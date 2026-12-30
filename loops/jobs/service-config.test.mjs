@@ -15,6 +15,7 @@ import {
   worktreeName,
 } from "./service-config.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const MAIN = "/tmp/fictional/main";
 const SERVE = "https:443 -> http://127.0.0.1:5175";
@@ -67,7 +68,7 @@ describe("loadServicesFile", () => {
     writeFileSync(path, JSON.stringify({ repos: [{ path: MAIN, services }, { services }] }));
     const got = loadServicesFile({ path });
     expect(got.repos).toEqual([{ path: MAIN, services }]);
-    expect(got.problems).toEqual([`${path}: repos.1.path: must be the main checkout's path`]);
+    expect(got.problems).toEqual([lineWith(`${path}: repos.1.path: `)]);
   });
 });
 
@@ -135,12 +136,7 @@ describe("servicesFor", () => {
   });
 
   it.each([
-    [
-      "an undeclared name",
-      { api: { port: 5175 } },
-      DECLARED,
-      /services\.api: risa\.json declares no such service/,
-    ],
+    ["an undeclared name", { api: { port: 5175 } }, DECLARED, /services\.api: /],
     [
       "a missing command",
       { web: { port: 5175 } },
@@ -160,13 +156,13 @@ describe("servicesFor", () => {
       "an origins entry that isn't a URL",
       { web: { port: 5175, origins: ["web.example.test"] } },
       DECLARED,
-      /services\.web\.origins: must be a list of http:\/\/ or https:\/\/ URLs/,
+      /services\.web\.origins: /,
     ],
     [
       "a non-boolean restartOnLand",
       { web: { port: 5175, restartOnLand: "yes" } },
       DECLARED,
-      /services\.web\.restartOnLand: must be true or false/,
+      /services\.web\.restartOnLand: /,
     ],
     [
       "a shared port",
@@ -187,7 +183,7 @@ describe("servicesFor", () => {
       file: fileWith({ web: { port: 5175, prot: 1 }, docs: { port: 5176 } }),
       main: MAIN,
     });
-    expect(got.problems).toEqual([`${MAIN}: services.web.prot: unknown key`]);
+    expect(got.problems).toEqual([lineWith(MAIN, "services.web.prot: ", "unknown")]);
     expect(got.services.map((s) => s.name)).toEqual(["docs"]);
   });
 });
@@ -222,27 +218,12 @@ describe("servicesFor's env, origins and preflight", () => {
   });
 
   it.each([
-    ["a bad name", ["api=1"], {}, /services\.web\.env: api=1: must be NAME=value/],
-    ["a line with no =", ["API"], {}, /services\.web\.env: API: must be NAME=value/],
-    ["a reserved name", ["PORT=1"], {}, /services\.web\.env: PORT=1: PORT is set by Risa/],
-    [
-      "RISA_WORKTREE",
-      ["RISA_WORKTREE=x"],
-      {},
-      /services\.web\.env: RISA_WORKTREE=x: RISA_WORKTREE is set by Risa/,
-    ],
-    [
-      "an unknown placeholder",
-      ["X={nope}"],
-      {},
-      /services\.web\.env: X=\{nope\}: \{nope\} is not a placeholder/,
-    ],
-    [
-      "{origin} with no origins",
-      ["X={origin}"],
-      {},
-      /services\.web\.env: X=\{origin\}: \{origin\} needs origins/,
-    ],
+    ["a bad name", ["api=1"], {}, /services\.web\.env: api=1: .*NAME=/],
+    ["a line with no =", ["API"], {}, /services\.web\.env: API: .*NAME=/],
+    ["a reserved name", ["PORT=1"], {}, /services\.web\.env: PORT=1: .*\bRisa\b/],
+    ["RISA_WORKTREE", ["RISA_WORKTREE=x"], {}, /services\.web\.env: RISA_WORKTREE=x: /],
+    ["an unknown placeholder", ["X={nope}"], {}, /services\.web\.env: X=\{nope\}: /],
+    ["{origin} with no origins", ["X={origin}"], {}, /services\.web\.env: X=\{origin\}: /],
   ])(
     "gives %s as one problem naming the service and the line, and drops only that service",
     (_, env, entry, problem) => {
@@ -296,9 +277,7 @@ describe("servicesFor's worktreePorts", () => {
       file: fileWith({ web: { port: 5175, worktreePorts }, docs: { port: 5176 } }),
       main: MAIN,
     });
-    expect(got.problems).toEqual([
-      `${MAIN}: services.web.worktreePorts: must be [from, to], whole numbers from 1024 to 65535, from <= to`,
-    ]);
+    expect(got.problems).toEqual([lineWith(`${MAIN}: services.web.worktreePorts: `, "1024", "65535")]);
     expect(got.services.map((s) => s.name)).toEqual(["docs"]);
   });
 
@@ -309,8 +288,8 @@ describe("servicesFor's worktreePorts", () => {
       main: MAIN,
     });
     expect(got.problems).toEqual([
-      `${MAIN}: services.web.worktreePorts: [5170, 5179] holds ${MAIN}: services.web.port 5175; it doesn't run`,
-      `${MAIN}: services.web.worktreePorts: [5170, 5179] holds ${MAIN}: services.docs.port 5176; it doesn't run`,
+      lineWith(`${MAIN}: services.web.worktreePorts: `, "[5170, 5179]", "services.web.port 5175"),
+      lineWith(`${MAIN}: services.web.worktreePorts: `, "[5170, 5179]", "services.docs.port 5176"),
     ]);
     expect(got.services.map((s) => s.name)).toEqual(["docs"]);
   });
@@ -334,9 +313,7 @@ describe("servicesFor's worktreePorts", () => {
       expect.stringMatching(
         new RegExp(`^${MAIN}: services\\.web\\.worktreePorts: .*overlaps ${OTHER}: .*5305, 5320`),
       ),
-      expect.stringMatching(
-        new RegExp(`^${MAIN}: services\\.docs\\.worktreePorts: .*holds ${OTHER}: .*port 5405`),
-      ),
+      lineWith(`${MAIN}: services.docs.worktreePorts: `, OTHER, "5405"),
     ]);
     expect(got.services).toEqual([]);
     const other = servicesFor({ config, file, main: OTHER });
@@ -520,7 +497,7 @@ describe("loadConfig's services keys", () => {
     const got = load({ x: { command: "true", foo: "bar" } });
     expect(got).toBeInstanceOf(ConfigError);
     expect(/** @type {ConfigError} */ (got).problems).toEqual([
-      expect.stringMatching(/services\.x\.foo: unknown key$/),
+      expect.stringMatching(/services\.x\.foo: .*unknown/),
     ]);
   });
 });

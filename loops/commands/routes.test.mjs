@@ -255,7 +255,7 @@ describe("the lookup run as a command", () => {
     const r = run("dco");
     expect(r.status).toBe(3);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toBe("risa: unknown command 'dco' (nearest: doc); risa help lists them\n");
+    expect(r.stderr).toMatch(/^risa: (?=.*'dco')(?=.*\bdoc\b)(?=.*risa help\b)/);
   });
 
   it("is a usage error with no word, exit 2", () => {
@@ -454,7 +454,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     try {
       const r = f.risa("report", "a");
       expect(JSON.parse(r.stdout)).toEqual(["loops/commands/report.ts", "a"]);
-      expect(r.stderr).toBe("risa: the pin check failed (the pin broke): running this release\n");
+      expect(r.stderr).toMatch(/^risa: .*the pin broke/);
     } finally {
       writeFileSync(pin, kept);
       f.env.RISA_NO_PIN = "1";

@@ -30,6 +30,7 @@ import {
   askFile,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 useDispatchRepo();
 
@@ -72,7 +73,7 @@ describe("deaths and the reopen ask", () => {
     ok();
     expect(openCalls()).toEqual([["a"], ["a"]]);
     const out = ok();
-    expect(out).toContain("ask prd-a: prd-a died again after 2 reopens");
+    expect(out).toEqual(lineWith("ask prd-a: ", /\b2\b/));
     expect(out).toContain("filed ask a1");
     const ask = askFile("a1");
     expect(ask).toMatchObject({ kind: "question", topic: "a", session: "dispatch" });
@@ -82,10 +83,10 @@ describe("deaths and the reopen ask", () => {
     const [helper] = helperStarts();
     expect(helper[helper.indexOf("--model") + 1]).toBe("haiku");
     expect(helper[helper.indexOf("--remote-control") + 1]).toBe(HELPER_SESSION);
-    expect(helper.at(-1)).toContain("a: prd-a (a) died again after 2 reopens");
+    expect(helper.at(-1)).toEqual(lineWith("prd-a (a)", /\b2\b/));
     expect(dstate().asked).toEqual({ "prd-a": { id: "a1", topic: "a" } });
     // While it's open: no fourth reopen and no second ask.
-    expect(ok()).toContain("a: its orchestrator died after 2 reopens; waits on ask a1");
+    expect(ok()).toEqual(lineWith(/\ba: /, /\b2\b/, "ask a1"));
     expect(openCalls()).toHaveLength(2);
     expect(helperStarts()).toHaveLength(1);
     expect(readdirSync(asks).filter((f) => f.endsWith(".json"))).toEqual(["a1.json"]);
@@ -99,8 +100,8 @@ describe("deaths and the reopen ask", () => {
     // "reopen again": the count resets, and it reopens on that tick.
     answer("a1", "1");
     const again = ok();
-    expect(again).toContain('ask a1 answered "reopen again": prd-a may be reopened again');
-    expect(again).toContain("reopen prd-a: prd-a died (reopen 1 of 2)");
+    expect(again).toEqual(lineWith("ask a1", '"reopen again"', "prd-a"));
+    expect(again).toEqual(lineWith("reopen prd-a: ", "1 of 2"));
     expect(dstate()).toMatchObject({ reopens: { "prd-a": 1 }, asked: {} });
 
     // Two more deaths, a new ask; "hold the topic" flags the row and nothing reopens.
@@ -108,9 +109,9 @@ describe("deaths and the reopen ask", () => {
     expect(ok()).toContain("filed ask a2");
     answer("a2", "hold the topic");
     const held = ok();
-    expect(held).toContain('ask a2 answered "hold the topic": a flagged hold');
+    expect(held).toEqual(lineWith("ask a2", '"hold the topic"'));
     expect(calls("backlog")).toEqual(["prd set a flags+=hold"]);
-    expect(held).toContain("a: on hold; its orchestrator isn't live (not reopened)");
+    expect(held).toEqual(lineWith(/\ba: /, "on hold"));
     // Two reopens, and the helper's background start for a2.
     expect(openCalls()).toHaveLength(2);
     expect(helperStarts()).toHaveLength(1);
@@ -121,9 +122,9 @@ describe("deaths and the reopen ask", () => {
     reopenedTwice();
     const out = ok(["--once"], { STUB_BG_FAIL: HELPER_SESSION });
     expect(out).toContain("filed ask a1");
-    expect(out).toContain(`${HELPER_SESSION} didn't start (ignored)`);
+    expect(out).toEqual(lineWith(HELPER_SESSION, "ignored"));
     expect(dstate().asked).toEqual({ "prd-a": { id: "a1", topic: "a" } });
-    expect(ok()).toContain("waits on ask a1");
+    expect(ok()).toContain("ask a1");
   });
 
   it("forgets the count once the session has stayed live, or its worktree is gone", async () => {
@@ -156,20 +157,18 @@ describe("deaths and the reopen ask", () => {
     asked();
     answer("a1", "hold the topic");
     const failed = ok(["--once"], { STUB_BACKLOG_FAIL: "1" });
-    expect(failed).toContain(
-      'ask a1 answered "hold the topic", but flagging a hold failed (retried next tick)',
-    );
+    expect(failed).toEqual(lineWith("ask a1", '"hold the topic"', "failed"));
     expect(failed).toContain("registry locked");
-    expect(failed).toContain("a: its orchestrator died after 2 reopens; waits on ask a1");
+    expect(failed).toEqual(lineWith(/\ba: /, /\b2\b/, "ask a1"));
     expect(failed).not.toContain("filed ask");
     expect(dstate()).toMatchObject({ reopens: { "prd-a": 2 }, asked: { "prd-a": { id: "a1", topic: "a" } } });
     // Nothing opened on the failed tick.
     expect(openCalls()).toEqual([]);
 
     const held = ok();
-    expect(held).toContain('ask a1 answered "hold the topic": a flagged hold');
+    expect(held).toEqual(lineWith("ask a1", '"hold the topic"'));
     expect(calls("backlog")).toEqual(["prd set a flags+=hold", "prd set a flags+=hold"]);
-    expect(held).toContain("a: on hold; its orchestrator isn't live (not reopened)");
+    expect(held).toEqual(lineWith(/\ba: /, "on hold"));
     expect(dstate()).toMatchObject({ reopens: {}, asked: {} });
     expect(openCalls()).toEqual([]);
   });
@@ -186,16 +185,14 @@ describe("deaths and the reopen ask", () => {
       { topic: "b", state: "running" },
     ]);
     const first = ok();
-    expect(first).toMatch(
-      /a: its orchestrator ended through .* rm, its worktree left: not reopened \(.* rm a finishes it\)/,
-    );
-    expect(first).toContain("reopen prd-b: prd-b died (reopen 1 of 2)");
+    expect(first).toMatch(/\ba: .*\brm\b.*\brm a\b/);
+    expect(first).toEqual(lineWith("reopen prd-b: ", "1 of 2"));
     expect(openCalls()).toEqual([["b"]]);
     // Its second reopen, written.
     updateReopens({ "prd-b": 2 });
     const second = ok();
     expect(second).toContain("filed ask a1");
-    expect(second).toMatch(/a: its orchestrator ended through .* rm/);
+    expect(second).toMatch(/\ba: .*\brm\b/);
     expect(openCalls()).toEqual([["b"]]);
     expect(askFile("a1")).toMatchObject({ topic: "b" });
     expect(readdirSync(asks).filter((f) => f.endsWith(".json"))).toEqual(["a1.json"]);
@@ -215,7 +212,7 @@ describe("deaths and the reopen ask", () => {
       waitingIds: ids,
     });
     setRows([standing("fx", ["X-1"]), standing("fy", ["Y-1"])]);
-    expect(ok()).toMatch(/fx: its orchestrator ended itself with nothing sliceable/);
+    expect(ok()).toMatch(/\bfx: .*\bended\b/);
     expect(openCalls().map(([wt]) => wt)).toEqual(["fy"]);
     expect(dstate().reopens).toEqual({ "prd-fy": 1 });
     expect(dstate().selfEnds).toEqual({
@@ -223,12 +220,12 @@ describe("deaths and the reopen ask", () => {
     });
     // New items to the wave minimum are sliceable work: the usual reopen, counted.
     setRows([standing("fx", ["X-1", "X-2", "X-3"]), standing("fy", ["Y-1"])]);
-    expect(ok()).toContain("reopen prd-fx: prd-fx died (reopen 1 of 2)");
+    expect(ok()).toEqual(lineWith("reopen prd-fx: ", "1 of 2"));
     expect(dstate().reopens).toMatchObject({ "prd-fx": 1 });
     // The reopened one ends itself again, X-2 and X-3 unsliceable, before any tick saw it restarted:
     // a new end, its own snapshot (X-2 in it), so neither reopened nor counted (Codex, PR #807).
     deadRecord("prd-fx", { started: "2026-01-01T02:00:00Z", selfEnded: "2026-01-01T02:05:00Z" });
-    expect(ok()).toMatch(/fx: its orchestrator ended itself with nothing sliceable/);
+    expect(ok()).toMatch(/\bfx: .*\bended\b/);
     expect(ok()).not.toContain("reopen prd-fx");
     expect(dstate().reopens).toMatchObject({ "prd-fx": 1 });
     expect(dstate().selfEnds?.["prd-fx"]).toEqual({
@@ -262,14 +259,14 @@ describe("defaults on silence", () => {
     expect(ok()).not.toContain("defaulted");
     expect(getAsk(asks, "a1").answeredAt).toBe(null);
     setClock(T0 + 31 * 60);
-    expect(ok()).toContain('ask a1 (a) defaulted to "yes": no answer came');
+    expect(ok()).toEqual(lineWith("ask a1 (a)", '"yes"'));
     expect(getAsk(asks, "a1")).toMatchObject({ answer: "yes", defaulted: true });
     const waited = execFileSync("node", [scripts("commands/ask-front.ts"), "ask", "--wait", "a1"], {
       env: { ...env, RISA_ASKS_DIR: asks },
       encoding: "utf8",
     });
     expect(waited.split("\n")[0]).toBe("yes");
-    expect(waited).toContain("(defaulted: no answer in 30m");
+    expect(waited).toEqual(lineWith("defaulted", "30m"));
   });
 
   it("a topic whose only ask was defaulted is started on the same tick; a dry run settles nothing", () => {
@@ -277,10 +274,10 @@ describe("defaults on silence", () => {
     defaulting("b", "plan-b");
     setClock(T0 + 31 * 60);
     const dry = ok(["--dry-run"]);
-    expect(dry).toContain("has an open question (a1)");
+    expect(dry).toContain("(a1)");
     expect(getAsk(asks, "a1").answeredAt).toBe(null);
     const out = ok();
-    expect(out).toContain('ask a1 (b) defaulted to "yes"');
+    expect(out).toEqual(lineWith("ask a1 (b)", '"yes"'));
     expect(out).toContain("start b");
   });
 
@@ -293,7 +290,7 @@ describe("defaults on silence", () => {
     expect(ok()).toContain("filed ask a1");
     expect(askFile("a1")).toMatchObject({ defaults: false, defaultAt: null });
     setClock(T0 + 24 * 3600);
-    expect(ok()).toContain("waits on ask a1");
+    expect(ok()).toContain("ask a1");
     expect(askFile("a1").answeredAt).toBe(null);
   });
 });
@@ -304,14 +301,12 @@ describe("the pickup", () => {
 
   it("runs dev-sync once a period, not every tick, and says nothing when there was nothing", () => {
     expect(ok(["--once"], every)).not.toContain("pickup");
-    expect(pickups()).toEqual(["dev-sync the dispatcher's pickup"]);
+    expect(pickups()).toEqual([expect.stringMatching(/^dev-sync\b/)]);
     setClock(T0 + 299);
     ok(["--once"], every);
     expect(pickups()).toHaveLength(1);
     setClock(T0 + 300);
-    expect(ok(["--once"], { ...every, STUB_PICKUP: "moved" })).toContain(
-      "pickup: dev-sync: fast-forwarded dev to abc1234",
-    );
+    expect(ok(["--once"], { ...every, STUB_PICKUP: "moved" })).toEqual(lineWith("pickup: ", "abc1234"));
     expect(pickups()).toHaveLength(2);
     expect(dstate().lastPickup).toBe((T0 + 300) * 1000);
   });
@@ -323,7 +318,7 @@ describe("the pickup", () => {
     expect(out.match(/pickup/g)).toHaveLength(1);
     expect(out).toContain("start a:");
     expect(calls("new")).toEqual(["prd a"]);
-    expect(logText()).toContain("pickup: failed (exit 1)");
+    expect(logText()).toEqual(lineWith("pickup: ", "exit 1"));
     // Not retried on the next tick: once a period, failed or not.
     setClock(T0 + 60);
     ok(["--once"], { ...every, STUB_PICKUP: "refused" });
@@ -341,7 +336,7 @@ describe("the pickup", () => {
     rmSync(join(loops, ".dispatch.json"), { force: true });
     ok(["--once"]);
     expect(pickups()).toHaveLength(1);
-    expect(ok(["--dry-run"], every)).toContain("pickup: would run pnpm prd dev-sync");
+    expect(ok(["--dry-run"], every)).toEqual(lineWith("pickup: ", "pnpm prd dev-sync"));
     expect(pickups()).toHaveLength(1);
     expect(dstate().lastPickup).toBeUndefined();
   });

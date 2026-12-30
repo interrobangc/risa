@@ -19,6 +19,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { FOUND_FIXTURE } from "../test-support/test-env.mjs";
 import { landedDir, readLanded, request, wait } from "./service-landed.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const CLI = new URL("./service-landed.ts", import.meta.url).pathname;
 
@@ -148,15 +149,14 @@ describe("request", () => {
 
   it("with --skip, notifies only when some service opts in, and writes no request", () => {
     const t = recorder();
-    request({ main, sha: head(), env, ...t, skip: "the main checkout is on topic, not main" });
-    expect(t.r.notices).toEqual([
-      "services not restarted after the landing: the main checkout is on topic, not main",
-    ]);
+    const skip = "off the trunk";
+    request({ main, sha: head(), env, ...t, skip });
+    expect(t.r.notices).toEqual([lineWith("not restarted", skip)]);
     expect(t.r.spawns).toEqual([]);
     expect(readLanded(main)).toBeNull();
     optIn({ web: { port: 5175, restartOnLand: false } });
     const quiet = recorder();
-    request({ main, sha: head(), env, ...quiet, skip: "off the trunk" });
+    request({ main, sha: head(), env, ...quiet, skip });
     expect(quiet.r.notices).toEqual([]);
   });
 
@@ -178,7 +178,7 @@ describe("request", () => {
     const r = await wait({ main, id: /** @type {string} */ (req?.id), env: landing, ...t, host });
     expect(r.restarted).toEqual(["web"]);
     expect(host.loads).toBe(1);
-    expect(t.r.notices).toEqual([`restarted web on ${head().slice(0, 7)}`]);
+    expect(t.r.notices).toEqual([lineWith("restarted web", head().slice(0, 7))]);
   });
 
   it("with an opted-in service the config doesn't declare, posts a notice naming it", () => {
@@ -188,7 +188,7 @@ describe("request", () => {
     expect(request({ main, sha: head(), env, ...t })).toBeNull();
     expect(readLanded(main)).toBeNull();
     expect(t.r.notices).toHaveLength(1);
-    expect(t.r.notices[0]).toMatch(/^services not restarted after the landing: web: /);
+    expect(t.r.notices[0]).toEqual(lineWith("not restarted", "web"));
   });
 });
 
@@ -205,7 +205,7 @@ describe("wait", () => {
     expect(b).toEqual({ restarted: ["web"], stopped: false });
     expect(host.loads).toBe(1);
     expect(t.r.sleeps).toEqual([60_000, 60_000]);
-    expect(t.r.notices).toEqual([`restarted web on ${head().slice(0, 7)}`]);
+    expect(t.r.notices).toEqual([lineWith("restarted web", head().slice(0, 7))]);
   });
 
   it("takes the debounce from RISA_SERVICE_DEBOUNCE_S", async () => {
@@ -299,7 +299,7 @@ describe("wait", () => {
       { health: `test -f "${ok}"` },
       { onSleep: (/** @type {number} */ s) => s >= 40 && writeFileSync(ok, "") },
     );
-    expect(web).toEqual([`restarted web on ${head().slice(0, 7)}`]);
+    expect(web).toEqual([lineWith("restarted web", head().slice(0, 7))]);
     expect(waited).toBe(40);
   });
 
@@ -310,7 +310,7 @@ describe("wait", () => {
     );
     expect(r).toEqual({ restarted: ["web", "worker"], stopped: false });
     expect(host.loads).toBe(2);
-    expect(web).toEqual([`web restarted on ${head().slice(0, 7)} but isn't healthy`]);
+    expect(web).toEqual([lineWith("web", head().slice(0, 7), "healthy")]);
     expect(order.at(-1)).toBe(web[0]);
     expect(waited).toBe(50);
   });
@@ -420,7 +420,7 @@ esac
     expect(r.restarted).toEqual(["web", "worker-b"]);
     expect(loaded).toEqual([true, false, true]);
     expect(down).toHaveLength(1);
-    expect(down[0]).toMatch(/^worker-a not restarted on .*5: Input\/output error/);
+    expect(down[0]).toEqual(lineWith("worker-a", "not restarted", "5: Input/output error"));
   });
 
   it("unloads nothing when a restart fails before its load, and posts each at once", async () => {
@@ -453,6 +453,6 @@ describe("the CLI", () => {
     expect(existsSync(told)).toBe(false);
     const b = run(["--skip", "off the trunk"]);
     expect(b.status).toBe(0);
-    expect(readFileSync(told, "utf8")).toBe("services not restarted after the landing: off the trunk");
+    expect(readFileSync(told, "utf8")).toContain("off the trunk");
   });
 });

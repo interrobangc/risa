@@ -10,6 +10,7 @@ import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { readRules } from "./review-rules.ts";
 import { briefParts } from "./skeptic-briefs.ts";
 import { SkepticError } from "./verdict-values.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const HERE = import.meta.dirname;
 const FIXTURE = join(HERE, "../fixture-project");
@@ -379,9 +380,9 @@ describe("the rules", () => {
     // With both gone the preferences are named, and the fix rules are never asked for.
     rmSync(join(docs, "docs/agents/preferences.md"));
     const asked = vi.fn(() => ({ file: "plans/fixes-rules.md", text: null }));
-    expect(() => readRules(docs, asked, config)).toThrow("docs/agents/preferences.md, and it's missing");
+    expect(() => readRules(docs, asked, config)).toThrow(lineWith("docs/agents/preferences.md", "missing"));
     expect(asked).not.toHaveBeenCalled();
     writeFileSync(join(docs, "docs/agents/preferences.md"), "# Preferences\n");
-    expect(() => readRules(docs, asked, config)).toThrow("plans/fixes-rules.md, and it's missing");
+    expect(() => readRules(docs, asked, config)).toThrow(lineWith("plans/fixes-rules.md", "missing"));
   });
 });

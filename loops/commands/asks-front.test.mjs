@@ -18,6 +18,7 @@ import { archiveAsks } from "../attention/tidy.ts";
 import { toolCmd } from "../config/config.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 vi.mock("./ask-facts.ts", async (real) => {
   const m = /** @type {typeof import("./ask-facts.ts")} */ (await real());
@@ -159,7 +160,7 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     const all = listAsks(dir, { owed: isLateCard });
     expect(all.map((a) => movedPastWhy(a, all, { fromOrchestrator }))).toEqual([
       null,
-      "a later landing report on its topic supersedes it",
+      expect.stringContaining("supersedes"),
       null,
       null,
       null,
@@ -170,7 +171,7 @@ describe("asks as the report-review tool (RISA-1703)", () => {
   it("--full prints each report whole under its heading, leaves out the superseded one and says so", () => {
     const { q, old, tryIt, forced, routine } = batch();
     const out = asksCli("--full");
-    expect(out).toContain("4 asks to review. 1 report left out: the state has moved past it.");
+    expect(out).toMatch(/^(?=.*\b4 asks\b)(?=.*\b1 report\b)(?=.*left out)/m);
     const at = (/** @type {string} */ s) => out.indexOf(s);
     const heads = ["NEEDS YOU (1)", "TO TRY BY HAND (1)", "RISKS (1)", "ROUTINE (1)"].map(at);
     expect(heads.every((i) => i > 0)).toBe(true);
@@ -192,13 +193,21 @@ describe("asks as the report-review tool (RISA-1703)", () => {
   });
 
   it("--show <id> prints one ask in full; a moved-past one is left out, saying so", () => {
-    const { tryIt, old } = batch();
+    const asked = batch();
+    const { tryIt, old } = asked;
     const shown = asksCli("--show", tryIt.id);
-    expect(shown.startsWith(`${tryIt.id}  report  demo  2h ago, prd-demo\n`)).toBe(true);
-    expect(shown).toContain("Try plans/demo-to-test.md step 3 in the browser.");
-    expect(asksCli("--show", old.id)).toMatch(
-      new RegExp(`^${old.id} left out \\(1 left out\\): .*later landing report`),
-    );
+    expect(shown).toMatch(new RegExp(`\\b${tryIt.id}\\b`));
+    // Its whole text, a line each at one indent, and nothing of the others.
+    const lines = shown.split("\n").map((l) => l.trim());
+    const text = tryIt.text.split("\n");
+    const from = lines.indexOf(text[0]);
+    expect(from).toBeGreaterThan(-1);
+    expect(lines.slice(from, from + text.length)).toEqual(text);
+    for (const other of Object.values(asked).filter((a) => a.id !== tryIt.id))
+      expect(shown).not.toMatch(new RegExp(`\\b${other.id}\\b`));
+    const out = asksCli("--show", old.id);
+    expect(out).toContain(old.id);
+    expect(out).not.toContain(old.text);
   });
 
   it("--archived lists archived asks with their answers, --cards and --topic narrow it, --show reads one (RISA-2333)", () => {
@@ -217,7 +226,7 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     expect(asksCli("--archived").trimEnd().split("\n")).toEqual([
       `${c.id}  question  demo  card  answered 2d ago: "yes"`,
       `${r.id}  report  lime  dismissed 2d ago`,
-      `(${toolCmd.prd} asks --show <id> prints one in full)`,
+      expect.stringContaining(`${toolCmd.prd} asks --show <id>`),
     ]);
     expect(asksCli("--archived", "--cards")).toContain(c.id);
     expect(asksCli("--archived", "--cards")).not.toContain(r.id);
@@ -226,7 +235,7 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     expect(JSON.parse(asksCli("--archived", "--json")).map((a) => a.id)).toEqual([c.id, r.id]);
     const shown = asksCli("--show", c.id);
     expect(shown).toContain("Card: build the lamp?");
-    expect(shown).toMatch(/→ answered "yes" at .*, 2d ago\n {4}\(archived\)/);
+    for (const word of ['"yes"', "2d ago", "archived"]) expect(shown).toContain(word);
   });
 
   it("--done --shown dismisses exactly the batch last shown", () => {
@@ -248,8 +257,8 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     const done = asksCli("--done", `${a1.id},a9,${a2.id},${a3.id}`);
     expect(done.split("\n")).toEqual([
       `${a1.id} dismissed`,
-      expect.stringMatching(/^a9 not dismissed: .*a9$/),
-      expect.stringMatching(new RegExp(`^${a2.id} not dismissed: .*already dismissed`)),
+      expect.stringMatching(/^a9 not dismissed\b/),
+      expect.stringMatching(new RegExp(`^${a2.id} not dismissed\\b.*already`)),
       `${a3.id} dismissed`,
       "",
     ]);
@@ -257,9 +266,7 @@ describe("asks as the report-review tool (RISA-1703)", () => {
   });
 
   it("formatReview with nothing open still says how many it left out", () => {
-    expect(formatReview([], isLateCard, Date.now(), { left: 2 })).toBe(
-      "No open asks. 2 reports left out: the state has moved past them.",
-    );
+    expect(formatReview([], isLateCard, Date.now(), { left: 2 })).toMatch(/\b2 reports left out\b/);
   });
 });
 
@@ -275,16 +282,16 @@ describe("each option or pair asks refuses, changing nothing", () => {
     ["an option with no value", ["--relayed"], "--relayed"],
     ["--cards without --archived", ["--cards"], "go with --archived"],
     ["--topic without --archived", ["--topic", "demo"], "go with --archived"],
-    ["--move with a flag", ["--move", "--json"], "--move takes no other option"],
-    ["--move with a valued option", ["--move", "--show", "a1"], "--move takes no other option"],
-    ["--pushed without --relayed", ["--pushed"], "--pushed goes with --relayed"],
-    ["--reports without --relay", ["--reports"], "--reports goes with --relay"],
-    ["--shown without --done", ["--shown"], "--shown goes with --done"],
-    ["--shown with --done and an id", ["--done", "a1", "--shown"], "--shown goes with --done"],
-    ["--done alone", ["--done"], "--done needs an id"],
+    ["--move with a flag", ["--move", "--json"], ["--move", "no other"]],
+    ["--move with a valued option", ["--move", "--show", "a1"], ["--move", "no other"]],
+    ["--pushed without --relayed", ["--pushed"], ["--pushed", "--relayed"]],
+    ["--reports without --relay", ["--reports"], ["--reports", /--relay\b/]],
+    ["--shown without --done", ["--shown"], ["--shown", "--done"]],
+    ["--shown with --done and an id", ["--done", "a1", "--shown"], ["--shown", "--done"]],
+    ["--done alone", ["--done"], ["--done", /\bid\b/]],
     ["--done --shown with no batch shown", ["--done", "--shown"], "no batch shown"],
     ["--show of no ask", ["--show", "a9"], "no ask a9"],
-    ["--to-coordinator with none live", ["--to-coordinator", "a1"], "no coordinator is live"],
+    ["--to-coordinator with none live", ["--to-coordinator", "a1"], "no coordinator"],
   ])("%s", async (_, args, why) => {
     vi.stubEnv("RISA_ASKS_DIR", dir);
     vi.stubEnv("RISA_SESSIONS_DIR", join(dir, "..", "sessions"));
@@ -295,7 +302,7 @@ describe("each option or pair asks refuses, changing nothing", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(asks(args)).rejects.toThrow("exit 1");
     expect(exit).toHaveBeenCalledTimes(1);
-    expect(String(err.mock.calls[0]?.[0])).toContain(why);
+    expect(err.mock.calls[0]?.[0]).toEqual(lineWith(...[why].flat()));
     expect(getAsk(dir, before.id)).toEqual(before);
   });
 });

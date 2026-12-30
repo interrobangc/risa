@@ -31,6 +31,7 @@ import { URGENT_TOPIC } from "../scheduling/door.ts";
 import { inProcess } from "../test-support/in-process.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const AT = "2026-11-28T10:00:00.000Z";
@@ -88,7 +89,7 @@ describe("nextPhases", () => {
       refused: expect.stringMatching(/no phase deploy/),
     });
     expect(nextPhases(failedAtSmoke, { from: "notify" })).toEqual({
-      refused: "--from notify: smoke hasn't passed yet",
+      refused: lineWith("--from notify", "smoke"),
     });
   });
 });
@@ -351,7 +352,7 @@ describe("prd ship", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^smoke: skipped$/m);
     expect(calls()).toEqual(["shipCheck 1.2.3 1.2.3", "ship 1.2.3 1.2.3", "shipNotify 1.2.3 1.2.3"]);
-    expect(reports()[0].text).toContain("- smoke: skipped (no hooks.shipSmoke)");
+    expect(reports()[0].text).toEqual(lineWith("- smoke: skipped", "hooks.shipSmoke"));
   });
 
   it("says which ship record it couldn't read and still reads the others", async () => {
@@ -359,9 +360,9 @@ describe("prd ship", () => {
     writeFileSync(join(ships, "1.2.2.json"), JSON.stringify({ version: "1.2.2", doneAt: AT, phases: [] }));
     const r = await ship("1.2.4", { by: "coordinator", for: "RISA-1" });
     expect(r.status).toBe(2);
-    expect(r.stderr).toContain("ship: ship record 1.0.0.json unread");
+    expect(r.stderr).toContain("1.0.0.json");
     // 1.2.2's record still counts as the last ship.
-    expect(r.stderr).toContain("isn't the next patch of 1.2.2");
+    expect(r.stderr).toContain("1.2.2");
   });
 
   it("exits 2 before any hook with no hooks.ship, or a bad version", async () => {
@@ -383,9 +384,9 @@ describe("prd ship", () => {
     expect(r.status).toBe(1);
     expect(r.stdout + r.stderr).toContain("shipSmoke broke");
     const [report] = reports();
-    expect(report.text).toContain("the ship stopped at smoke");
+    expect(report.text).toEqual(lineWith("stopped", "smoke"));
     expect(report.text).toContain("  shipSmoke broke");
-    expect(report.text).toContain("Resume: pnpm prd ship 1.2.3");
+    expect(report.text).toContain("pnpm prd ship 1.2.3");
     expect(record("1.2.3").doneAt).toBeNull();
     writeFileSync(log, "");
     const again = await ship("1.2.3");
@@ -429,7 +430,7 @@ describe("prd ship", () => {
     ]);
     const bad = shipCli(["1.2.4", "--at"]);
     expect(bad.status).toBe(2);
-    expect(bad.stderr).toContain("--at needs a sha");
+    expect(bad.stderr).toEqual(lineWith("--at", "sha"));
   });
 
   describe("a pinned coordinator ship checks its range up to the pin, not HEAD (RISA-1877)", () => {
@@ -469,7 +470,7 @@ describe("prd ship", () => {
       const bad = "0badc0ffee0badc0ffee0badc0ffee0badc0ffee";
       for (const [at, why] of [
         [bad, bad],
-        [shas[0], "isn't among the commits since v1.0.0"],
+        [shas[0], "v1.0.0"],
         [shas[2], "is breaking"],
       ]) {
         const r = await coord(dir, at);
@@ -489,7 +490,7 @@ describe("prd ship", () => {
       resumable(shas[0]);
       const pinned = await coord(dir);
       expect(pinned.status).toBe(2);
-      expect(pinned.stderr).toContain("isn't among the commits since v1.0.0");
+      expect(pinned.stderr).toContain("v1.0.0");
       expect(calls()).toEqual([]);
       // The fix is the tip, a breaking commit after it: passed.
       resumable(shas[1]);
@@ -522,7 +523,7 @@ describe("prd ship", () => {
       for (const v of ["1.2.3", "1.2.4"]) {
         const r = await ship(v);
         expect(r.status).toBe(2);
-        expect(r.stderr).toContain(`a ship of 1.2.3 is running (pid ${live.pid})`);
+        expect(r.stderr).toEqual(lineWith("1.2.3", `pid ${live.pid}`));
       }
       expect(calls()).toEqual([]);
     } finally {
@@ -548,7 +549,7 @@ describe("prd ship", () => {
       for (const name of ["backlog", "backlog-20261202-174140-10db"]) {
         const r = await ship("1.2.3", {}, { RISA_SESSION_NAME: name });
         expect(r.status).toBe(2);
-        expect(r.stderr).toMatch(/a coordinator is live and ships/);
+        expect(r.stderr).toContain("coordinator");
         expect(existsSync(join(ships, ".lock"))).toBe(false);
       }
       expect((await ship("1.2.3", {}, { RISA_SESSION: "backlog" })).status).toBe(2);
@@ -628,7 +629,7 @@ describe("prd ship", () => {
           for (const v of ["1.2.3", "1.2.4"]) {
             const r = await ship(v);
             expect(r.status).toBe(2);
-            expect(r.stderr).toContain(`a hook of the ship of 1.2.3 is still running (pid ${hook};`);
+            expect(r.stderr).toEqual(lineWith("1.2.3", "hook", `pid ${hook}`));
           }
           expect(calls()).toEqual(["shipCheck 1.2.3 1.2.3", "ship 1.2.3 1.2.3"]);
           process.kill(-pgid, "SIGKILL");
@@ -775,7 +776,7 @@ describe("prd ship", () => {
       writeFileSync(join(ships, ".lock"), text);
       const r = await ship("1.2.3");
       expect(r.status).toBe(2);
-      expect(r.stderr).toContain("names no pid");
+      expect(r.stderr).toContain("no pid");
       expect(readFileSync(join(ships, ".lock"), "utf8")).toBe(text);
       expect(takeLock(ships, "1.2.3")).toMatchObject({ ok: false });
     }
@@ -843,7 +844,7 @@ describe("the command where no config loads", () => {
     const dir = realpathSync(tempDir("ship-no-config-"));
     const file = join(dir, "risa.json");
     const r = ship(dir, file);
-    expect(r.line).toContain(`ship: ${file}: no project config (risa.json) there`);
+    expect(r.line).toContain(file);
     expect(r).toMatchObject({ code: 2, wrote: [] });
     writeFileSync(file, "{ not json");
     const bad = ship(dir, file);

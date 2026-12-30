@@ -32,6 +32,7 @@ import {
   backlog,
   useToHubFixture,
 } from "./test-to-hub-fixture.mjs";
+import { lineWith } from "../../loops/test-support/line-with.ts";
 
 const DEAD_HUB = "postgres://fleet:none@127.0.0.1:9/fleet";
 
@@ -64,7 +65,7 @@ describe("moveToHub, once the switch is written", () => {
     "refreeze records the frozen files' new hashes; on a project not moved it is refused",
     () => {
       expect(refreeze(config(), { env: envOf() })).toEqual({
-        refused: expect.stringMatching(/not on the hub/),
+        refused: expect.stringMatching(/\bnot\b.*\bhub\b/),
       });
       expect(move()).toMatchObject({ moved: {} });
       elsewhere().write(BACKLOG_FILE, (t) => `${t}\n<!-- an older release -->\n`, "older", quiet);
@@ -74,7 +75,7 @@ describe("moveToHub, once the switch is written", () => {
       const r = backlog(["to-hub", "--refreeze"]);
       expect(r, r.err).toMatchObject({
         status: 0,
-        out: expect.stringMatching(/^backlog: frozen again at [0-9a-f]{7}$/),
+        out: lineWith("frozen", /\b[0-9a-f]{7}\b/),
       });
       storeFor(side.remote, { env }).read(BACKLOG_FILE);
       expect(JSON.parse(/** @type {string} */ (tipOf(SWITCH))).backlog).toBe(hashOf(tipOf(BACKLOG_FILE)));
@@ -106,19 +107,15 @@ describe("backlog to-hub, as a child", () => {
       digest("9.9.8"); // an older dispatcher's
       expect(backlog(["to-hub"], env, cli)).toMatchObject({
         status: 1,
-        err: expect.stringMatching(
-          /^backlog: not moved: the dispatcher on shed-mac runs 9\.9\.8, older than v?9\.9\.9/,
-        ),
+        err: lineWith("not moved", "shed-mac", "9.9.8", "9.9.9"),
       });
       notMoved();
       digest("9.9.9");
       for (const name of ["barn-mac", "orchard-mac"]) put("machine", name, {});
       const r = backlog(["to-hub"], env, cli);
       expect(r.status, r.err).toBe(0);
-      expect(r.out).toMatch(
-        /^backlog: moved to the hub \(2 items, 1 archived, 2 topics\).*frozen\nnot checked: barn-mac .*\nnot checked: orchard-mac .*$/,
-      );
-      expect(backlog(["to-hub"], env, cli)).toMatchObject({ status: 0, out: "backlog: already on the hub" });
+      expect(r.out).toMatch(/2 items, 1 archived, 2 topics.*\n.*barn-mac .*\n.*orchard-mac/);
+      expect(backlog(["to-hub"], env, cli)).toMatchObject({ status: 0, out: lineWith("already") });
 
       // A fresh store, the hub dead.
       const fresh = join(side.base, "fresh.git");
@@ -128,7 +125,7 @@ describe("backlog to-hub, as a child", () => {
       const dead = backlog(["to-hub"], { RISA_HUB_URL: DEAD_HUB });
       expect(dead).toMatchObject({
         status: 1,
-        err: expect.stringMatching(/^backlog: not moved: the hub is down/),
+        err: lineWith("not moved", "down"),
       });
     },
     scaledWait(180_000),

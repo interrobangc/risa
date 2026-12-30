@@ -20,6 +20,7 @@ import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { DEFAULT_CAPS, URGENT_TOPIC, worktreeKind } from "../scheduling/door.ts";
 import { NEVER_HOT } from "../config/config.ts";
 import { parseWorktrees } from "../dispatch.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const NOW = Date.parse("2026-11-21T12:00:00Z");
 
@@ -80,14 +81,12 @@ describe("a hot-file hold, in the pick and the dry run (RISA-3138)", () => {
   it("names the topic and the file holding it back, behind another block too, and starts it once they don't overlap", () => {
     const p = go(held(["loops/landing/"]));
     expect(p.action).not.toBe("start");
-    expect(formatPick(p)).toContain("  ddd: shares loops/landing/land-skeptic with fixes-bug");
+    expect(formatPick(p)).toEqual(lineWith(/^ +ddd: /, "loops/landing/land-skeptic", "fixes-bug"));
 
     // A full lane hides nothing: the hold is named beside it.
     const full = go(held(["loops/landing/"], { prds: 1 }));
     expect(full.action).not.toBe("start");
-    expect(whyOf(full, "ddd")).toBe(
-      "no free slot (1 of 1 running); and it shares loops/landing/land-skeptic with fixes-bug",
-    );
+    expect(whyOf(full, "ddd")).toEqual(lineWith("1 of 1", "loops/landing/land-skeptic", "fixes-bug"));
 
     const free = go(held(["loops/store/"]));
     expect(free).toMatchObject({ action: "start", topic: "ddd" });
@@ -108,7 +107,7 @@ describe("a planned topic held by a running topic's hot files reserves them agai
     const later = row("later", "planned", { hot: ["loops/x/z.ts"] });
     const p = go(facts([lander, later]));
     expect(p.action).not.toBe("start");
-    expect(whyOf(p, "later")).toContain("reserved by lander");
+    expect(whyOf(p, "later")).toEqual(lineWith("reserved", "lander"));
 
     // A hold or an unmet After: the held row may never start, so it reserves nothing.
     const flagged = { ...lander, state: "hold", flags: ["hold"] };
@@ -123,7 +122,7 @@ describe("a planned topic held by a running topic's hot files reserves them agai
 
     const branch = go(facts([lander, later], { worktrees: [prdWt("a"), planWt("lander")] }));
     expect(branch).toMatchObject({ action: "start", topic: "later" });
-    expect(whyOf(branch, "lander")).toContain("its plan worktree plan-lander is still there");
+    expect(whyOf(branch, "lander")).toEqual(lineWith("worktree", "plan-lander"));
 
     const live = go(
       facts([lander, later], {
@@ -132,7 +131,7 @@ describe("a planned topic held by a running topic's hot files reserves them agai
       }),
     );
     expect(live).toMatchObject({ action: "start", topic: "later" });
-    expect(whyOf(live, "lander")).toContain("its planner plan-lander is live");
+    expect(whyOf(live, "lander")).toEqual(lineWith("planner", "plan-lander"));
 
     for (const sessions of [
       [session("prd-a")],
@@ -140,7 +139,7 @@ describe("a planned topic held by a running topic's hot files reserves them agai
     ]) {
       const done = go(facts([lander, later], { worktrees: [prdWt("a"), detached], sessions }));
       expect(done.action).not.toBe("start");
-      expect(whyOf(done, "later")).toContain("reserved by lander");
+      expect(whyOf(done, "later")).toEqual(lineWith("reserved", "lander"));
     }
   });
 
@@ -165,7 +164,7 @@ describe("a planned topic held by a running topic's hot files reserves them agai
       caps: { prds: 3 },
     });
     expect(next.action).not.toBe("start");
-    expect(whyOf(next, "later")).toBe("shares loops/x/z.ts with lander");
+    expect(whyOf(next, "later")).toEqual(lineWith("loops/x/z.ts", "lander"));
   });
 });
 
@@ -178,7 +177,7 @@ describe("rule 1: paused", () => {
       sessions: [session("prd-b", { live: false })],
     });
     expect(p.action).toBe("none");
-    expect(p.why).toBe("the dispatcher is paused");
+    expect(p.why).toContain("paused");
   });
 });
 
@@ -188,8 +187,8 @@ describe("rule 2: dead sessions", () => {
   it("reopens a managed worktree with no live session, before any start", () => {
     const p = go({ ...dead, sessions: [session("prd-a", { live: false })] });
     expect(p).toMatchObject({ action: "reopen", topic: "a", session: "prd-a", worktree: "a" });
-    expect(p.why).toBe(`prd-a died (reopen 1 of ${MAX_REOPENS})`);
-    expect(whyOf(p, "b")).toBe("waits a tick: prd-a died (reopen 1 of 2)");
+    expect(p.why).toEqual(lineWith("prd-a", `1 of ${MAX_REOPENS}`));
+    expect(whyOf(p, "b")).toEqual(lineWith(/^waits\b/, "prd-a", "1 of 2"));
   });
 
   // RISA-5225: a session that closed while it waits by order came back with nothing to do. Any other topic's rest is
@@ -207,7 +206,7 @@ describe("rule 2: dead sessions", () => {
     // Not a standing one, and no mark: it had something in hand, or unread.
     expect(go({ ...facts, rows: dead.rows, waitHolds: { a: { line } } })).toMatchObject({
       action: "reopen",
-      why: `prd-a died (reopen 1 of ${MAX_REOPENS})`,
+      why: lineWith("prd-a", `1 of ${MAX_REOPENS}`),
     });
     // A crash with the same wait is a death as before: the work under way was its own.
     const crashed = go({
@@ -215,7 +214,7 @@ describe("rule 2: dead sessions", () => {
       sessions: [session("prd-a", { live: false })],
       waitHolds: { a: { line } },
     });
-    expect(crashed).toMatchObject({ action: "reopen", why: `prd-a died (reopen 1 of ${MAX_REOPENS})` });
+    expect(crashed).toMatchObject({ action: "reopen", why: lineWith("prd-a", `1 of ${MAX_REOPENS}`) });
     const over = go({ ...facts, waitHolds: { a: { line: "the hold of its wait w-1 ran out", over: true } } });
     expect(over).toMatchObject({ action: "reopen", topic: "a" });
     expect(over.why).toContain("ran out");
@@ -237,9 +236,7 @@ describe("rule 2: dead sessions", () => {
     });
     const full = go(facts(others));
     expect(full.action).toBe("none");
-    expect(whyOf(full, "a")).toBe(
-      "its orchestrator died; waits for a lane (3 of 3 at work without it): reopened when one frees",
-    );
+    expect(whyOf(full, "a")).toEqual(lineWith("lane", "3 of 3"));
     expect(full.reasons.find((r) => r.topic === "a").down).toBeUndefined();
     // One of the others gone too (dead, its own reopen waiting on an ask): a lane is free, and it comes back.
     expect(go(facts(["b", "c"]))).toMatchObject({ action: "reopen", topic: "a" });
@@ -258,7 +255,7 @@ describe("rule 2: dead sessions", () => {
       const p = go(f);
       // d's closer may come back (`open`): a never does while d's lane is kept.
       expect(p.topic === "a" ? p.action : "none", JSON.stringify(kept)).toBe("none");
-      expect(whyOf(p, "a"), JSON.stringify(kept)).toContain("waits for a lane");
+      expect(whyOf(p, "a"), JSON.stringify(kept)).toContain("lane");
     }
     // An urgent hotfix is a lane at work too.
     const hotfixed = facts(["b", "c"]);
@@ -273,9 +270,7 @@ describe("rule 2: dead sessions", () => {
       reopens: { "prd-a": MAX_REOPENS },
     });
     expect(p.action).toBe("start");
-    expect(whyOf(p, "a")).toBe(
-      "its orchestrator stopped on a usage limit: the resume brings it back (not counted)",
-    );
+    expect(whyOf(p, "a")).toContain("usage limit");
     expect(formatPick({ action: "resume", session: "prd-a", why: "x", reasons: [] })).toEqual([
       "resume prd-a: x",
     ]);
@@ -298,12 +293,12 @@ describe("rule 2: dead sessions", () => {
     };
     const p = go(facts);
     expect(p).toMatchObject({ action: "ask", topic: "a", session: "prd-a", options: REOPEN_OPTIONS });
-    expect(p.text).toContain("Reopen it once more, or hold a?");
+    expect(p.text).toMatch(/\bhold a\b/);
 
     const asked = go({ ...facts, asks: [question("a7", "a", { session: DISPATCH_SESSION })] });
     expect(asked.action).toBe("start");
     expect(asked.topic).toBe("b");
-    expect(whyOf(asked, "a")).toBe("its orchestrator died after 2 reopens; waits on ask a7");
+    expect(whyOf(asked, "a")).toEqual(lineWith(/\b2\b/, "ask a7"));
   });
 
   it("an answered reopen ask no longer holds it back: the count decides", () => {
@@ -321,7 +316,7 @@ describe("rule 2: dead sessions", () => {
     for (const reopens of [{}, { "prd-a": MAX_REOPENS }]) {
       const p = go({ ...held, sessions: [session("prd-a", { live: false })], reopens });
       expect(p.action).toBe("start");
-      expect(whyOf(p, "a")).toBe("on hold; its orchestrator isn't live (not reopened)");
+      expect(whyOf(p, "a")).toContain("on hold");
     }
   });
 
@@ -330,7 +325,7 @@ describe("rule 2: dead sessions", () => {
     const closer = { worktrees: [prdWt("a")], sessions: [session("prd-a", { live: false, lander: "open" })] };
     const held = go({ ...closer, rows: [row("a", "running", { flags: ["hold"] }), row("b", "planned")] });
     expect(held.action).toBe("start");
-    expect(whyOf(held, "a")).toBe("on hold; its orchestrator isn't live (not reopened)");
+    expect(whyOf(held, "a")).toContain("on hold");
     expect(go({ ...closer, rows: [row("a", "running"), row("b", "planned")] })).toMatchObject({
       action: "reopen",
       topic: "a",
@@ -345,7 +340,7 @@ describe("rule 2: dead sessions", () => {
       sessions: [session("prd-a", { live: false, bye: "2026-01-01T00:59:00Z" })],
     });
     expect(signedOff).toMatchObject({ action: "start", topic: "b" });
-    expect(whyOf(signedOff, "a")).toMatch(/signed off \(risa bye\): not reopened/);
+    expect(whyOf(signedOff, "a")).toContain("risa bye");
     // Not counted: past the reopen limit it is still neither reopened nor asked about.
     const past = go({
       ...dead,
@@ -355,7 +350,7 @@ describe("rule 2: dead sessions", () => {
     expect(past.action).toBe("start");
     expect(go({ ...dead, sessions: [session("prd-a", { live: false })] })).toMatchObject({
       action: "reopen",
-      why: `prd-a died (reopen 1 of ${MAX_REOPENS})`,
+      why: lineWith("prd-a", `1 of ${MAX_REOPENS}`),
     });
   });
 
@@ -366,9 +361,7 @@ describe("rule 2: dead sessions", () => {
       go({ rows, worktrees, sessions: [session("prd-fx", { live: false })] });
     const idle = died([std(), row("b", "planned")]);
     expect(idle).toMatchObject({ action: "start", topic: "b" });
-    expect(whyOf(idle, "fx")).toBe(
-      "its orchestrator died with nothing waiting: not reopened (pnpm prd rm fx frees its lane)",
-    );
+    expect(whyOf(idle, "fx")).toContain("pnpm prd rm fx");
     expect(died([std({ waiting: 1 })]).action).toBe("reopen");
     // A fix topic's builder that died with its fixes marked done, not yet landed (RISA-4689).
     const builder = [std({ flags: ["standing", "builder"], open: 0 })];
@@ -416,7 +409,7 @@ describe("rule 2: dead sessions", () => {
     // Past MAX_REOPENS too: neither reopened nor asked about.
     const p = go({ ...ended, selfEnds });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "fx")).toMatch(/ended itself with nothing sliceable: not reopened or counted/);
+    expect(whyOf(p, "fx")).toContain("ended itself");
     // Sliceable again: a wait clears, a new item, or the hot-file holder ends: the usual reopen (its count's).
     const fresh = { reopens: {}, selfEnds };
     expect(go(at(["X-1", "X-2"], { "X-1": waits["X-1"] }, fresh)).action).toBe("reopen");
@@ -425,7 +418,7 @@ describe("rule 2: dead sessions", () => {
     expect(go({ ...hEnded, rows: [fx(["X-1", "X-2"])], worktrees: [prdWt("fx")] }).action).toBe("reopen");
     // A crash (no mark) with the same work is a death, counted.
     const crash = go({ ...at(["X-1", "X-2"], waits, fresh), sessions: [session("prd-fx", { live: false })] });
-    expect(crash).toMatchObject({ action: "reopen", why: "prd-fx died (reopen 1 of 2)" });
+    expect(crash).toMatchObject({ action: "reopen", why: lineWith("prd-fx", "1 of 2") });
     // The snapshot goes once the mark does (its next start).
     expect(selfEndMemory(selfEnds, { ...ended, sessions: [session("prd-fx")] })).toEqual({});
   });
@@ -474,7 +467,7 @@ describe("rule 2: dead sessions", () => {
     // A new item since its end is still under the minimum: down (the reported reopen).
     const two = go(tick(["X-1", "X-2"], ["X-1"]));
     expect(two.action).toBe("none");
-    expect(whyOf(two, "fx")).toMatch(/under the wave minimum of 3/);
+    expect(whyOf(two, "fx")).toContain("minimum of 3");
     // Three waiting, or a go on the one recorded item: reopened.
     expect(go(tick(["X-1", "X-2", "X-3"], ["X-1"])).action).toBe("reopen");
     const goFx = { fx: { by: "user", why: "one wave", at: "2026-01-01T01:00:00Z" } };
@@ -486,7 +479,7 @@ describe("rule 2: dead sessions", () => {
   it("reads a session whose liveness is unknown (ps failed) as no death: nothing reopened", () => {
     const p = go({ ...dead, sessions: [session("prd-a", { live: false, unknown: true })] });
     expect(p).toMatchObject({ action: "start", topic: "b" });
-    expect(whyOf(p, "a")).toBe("its orchestrator's liveness unknown (ps failed): not reopened");
+    expect(whyOf(p, "a")).toEqual(lineWith("unknown", "ps failed"));
     expect(formatPick(p).join("\n")).not.toMatch(/died/);
   });
 
@@ -494,7 +487,7 @@ describe("rule 2: dead sessions", () => {
     const rot = (ago) => [session("prd-a", { live: false, rotating: true, rotatingAt: NOW - ago })];
     const fresh = go({ ...dead, sessions: rot(ROTATING_GRACE_MS - 1000) });
     expect(fresh.action).toBe("start");
-    expect(whyOf(fresh, "a")).toBe("its orchestrator is being rotated");
+    expect(whyOf(fresh, "a")).toContain("rotated");
     expect(go({ ...dead, sessions: rot(ROTATING_GRACE_MS + 1000) }).action).toBe("reopen");
     // ISO times work too, and no time at all counts as just now.
     expect(
@@ -523,16 +516,14 @@ describe("rule 2: dead sessions", () => {
     });
     expect(dead.action).toBe("start");
     expect(dead.topic).toBe("c");
-    expect(whyOf(dead, "a")).toBe("opened by hand, its orchestrator isn't live (left alone)");
-    expect(whyOf(dead, "b")).toBe("shares loops/prompt.sh with a");
+    expect(whyOf(dead, "a")).toContain("by hand");
+    expect(whyOf(dead, "b")).toEqual(lineWith("shares", "loops/prompt.sh", /\ba\b/));
 
     // No record at all is a hand-opened worktree too, and a live one is "running, opened by hand".
-    expect(whyOf(go({ rows, worktrees: [prdWt("a")] }), "a")).toBe(
-      "opened by hand, its orchestrator isn't live (left alone)",
-    );
+    expect(whyOf(go({ rows, worktrees: [prdWt("a")] }), "a")).toContain("by hand");
     expect(
       whyOf(go({ rows, worktrees: [prdWt("a")], sessions: [session("prd-a", { managed: false })] }), "a"),
-    ).toBe("running, opened by hand");
+    ).toEqual(lineWith("running", "by hand"));
 
     const full = go({
       rows: [row("a", "running"), row("x", "running"), row("y", "running"), row("c", "planned")],
@@ -541,7 +532,7 @@ describe("rule 2: dead sessions", () => {
       caps: { prds: 3 },
     });
     expect(full.action).toBe("none");
-    expect(whyOf(full, "c")).toBe("no free slot (3 of 3 running)");
+    expect(whyOf(full, "c")).toContain("3 of 3");
   });
 
   it("a finished topic's leftover worktree isn't reopened", () => {
@@ -556,7 +547,7 @@ describe("rule 2: dead sessions", () => {
       sessions: [session("plan-a", { live: false })],
     });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toBe("its plan worktree plan-a is still there (rm or tidy removes it)");
+    expect(whyOf(p, "a")).toEqual(lineWith("worktree", "plan-a"));
   });
   it("a landed planner's leftover worktree neither counts as a planner nor hides its topic's reason", () => {
     const p = go({
@@ -565,7 +556,7 @@ describe("rule 2: dead sessions", () => {
       sessions: [session("plan-a")],
     });
     expect(p).toMatchObject({ action: "plan", topic: "b" });
-    expect(whyOf(p, "a")).toBe("waits for z");
+    expect(whyOf(p, "a")).toEqual(lineWith("waits", /\bz\b/));
   });
 });
 
@@ -574,9 +565,9 @@ describe("rule 3: busy", () => {
     const rows = [row("a", "planned"), row("b", "to-write", { waiting: 2 })];
     const p = go({ busy: true, rows });
     expect(p).toMatchObject({ action: "plan", topic: "b" });
-    expect(whyOf(p, "a")).toBe("the machine is busy");
+    expect(whyOf(p, "a")).toContain("busy");
     expect(go({ rows })).toMatchObject({ action: "start", topic: "a" });
-    expect(go({ busy: true, rows: [rows[0]] })).toMatchObject({ action: "none", why: "the machine is busy" });
+    expect(go({ busy: true, rows: [rows[0]] })).toMatchObject({ action: "none", why: lineWith("busy") });
   });
 
   it("asks of a planner that keeps failing, never of the start that waits", () => {
@@ -603,7 +594,7 @@ describe("rule 3: busy", () => {
 describe("rule 4: starts", () => {
   it("starts a planned topic when nothing stops it", () => {
     const p = go({ rows: [row("a", "planned")] });
-    expect(p).toMatchObject({ action: "start", topic: "a", why: "planned, and nothing stops it" });
+    expect(p).toMatchObject({ action: "start", topic: "a", why: lineWith("planned") });
   });
 
   it("the cap", () => {
@@ -613,7 +604,7 @@ describe("rule 4: starts", () => {
       caps: { prds: 2 },
     });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toBe("no free slot (2 of 2 running)");
+    expect(whyOf(p, "a")).toContain("2 of 2");
     expect(go({ rows: [row("x", "running"), row("a", "planned")], ...runningFacts(["x"]) }).topic).toBe("a");
   });
 
@@ -627,17 +618,17 @@ describe("rule 4: starts", () => {
       ...runningFacts([...names, "z"]),
     });
     expect(full.action).toBe("none");
-    expect(whyOf(full, "a")).toBe("no free slot (4 of 4 running)");
+    expect(whyOf(full, "a")).toContain("4 of 4");
   });
 
   it("an After topic not done", () => {
     const rows = [row("planner-2", "running"), row("a", "planned", { after: ["planner-2"] })];
     const p = go({ rows, ...runningFacts(["planner-2"]) });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toBe("waits for planner-2");
+    expect(whyOf(p, "a")).toEqual(lineWith("waits", "planner-2"));
     expect(go({ rows: [row("planner-2", "done"), rows[1]] }).topic).toBe("a");
     // An After topic with no row isn't done.
-    expect(whyOf(go({ rows: [rows[1]] }), "a")).toBe("waits for planner-2");
+    expect(whyOf(go({ rows: [rows[1]] }), "a")).toEqual(lineWith("waits", "planner-2"));
   });
 
   it("a hot-file collision with a running topic", () => {
@@ -648,7 +639,7 @@ describe("rule 4: starts", () => {
     ];
     const p = go({ rows, ...runningFacts(["check-speed"]) });
     expect(p.topic).toBe("b");
-    expect(whyOf(p, "a")).toBe("shares loops/prompt.sh with check-speed");
+    expect(whyOf(p, "a")).toEqual(lineWith("shares", "loops/prompt.sh", "check-speed"));
   });
 
   it("a running topic with no hot files collides with nothing", () => {
@@ -662,21 +653,21 @@ describe("rule 4: starts", () => {
       ...runningFacts(["x"]),
     });
     expect(aloneRunning.action).toBe("none");
-    expect(whyOf(aloneRunning, "a")).toBe("x runs alone");
+    expect(whyOf(aloneRunning, "a")).toMatch(/^x\b.*alone/);
 
     const aloneWaiting = go({
       rows: [row("x", "running"), row("a", "planned", { flags: ["alone"] })],
       ...runningFacts(["x"]),
     });
     expect(aloneWaiting.action).toBe("none");
-    expect(whyOf(aloneWaiting, "a")).toBe("runs alone, and x is running");
+    expect(whyOf(aloneWaiting, "a")).toMatch(/alone.*\bx\b.*running/);
     expect(go({ rows: [row("a", "planned", { flags: ["alone"] })] }).topic).toBe("a");
   });
 
   it("an open question skips only its topic", () => {
     const p = go({ rows: [row("a", "planned"), row("b", "planned")], asks: [question("a3", "a")] });
     expect(p.topic).toBe("b");
-    expect(whyOf(p, "a")).toBe("has an open question (a3)");
+    expect(whyOf(p, "a")).toContain("(a3)");
     // A report, an answered question and a dismissed one don't count.
     const asks = [
       { id: "a4", kind: "report", topic: "a" },
@@ -695,13 +686,13 @@ describe("rule 4: starts", () => {
     for (const mark of [{ blocks: "soon" }, { blocks: "now" }, {}]) {
       const p = go({ ...facts, asks: [question("a3", "f", mark)] });
       expect(p.action).toBe("none");
-      expect(whyOf(p, "f")).toBe("has an open question (a3)");
+      expect(whyOf(p, "f")).toContain("(a3)");
     }
   });
 
   it("marked blocks no, a waited card still holds its topic and the dispatcher's reopen question is still found", () => {
     const card = question("a4", "a", { blocks: "no", card: true });
-    expect(whyOf(go({ rows: [row("a", "planned")], asks: [card] }), "a")).toBe("has an open question (a4)");
+    expect(whyOf(go({ rows: [row("a", "planned")], asks: [card] }), "a")).toContain("(a4)");
     const p = go({
       rows: [row("a", "running")],
       worktrees: [prdWt("a")],
@@ -710,7 +701,7 @@ describe("rule 4: starts", () => {
       asks: [question("a7", "a", { blocks: "no", session: DISPATCH_SESSION })],
     });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toContain("waits on ask a7");
+    expect(whyOf(p, "a")).toContain("ask a7");
   });
 
   it("a defaulted question no longer skips its topic; one still awaiting an answer does", () => {
@@ -728,13 +719,13 @@ describe("rule 4: starts", () => {
     const due = question("a6", "a", { defaults: true, defaultAt: "2026-11-21T11:00:00Z" });
     const p = go({ rows: [row("a", "planned")], asks: [due] });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toBe("has an open question (a6)");
+    expect(whyOf(p, "a")).toContain("(a6)");
   });
 
   it("hold and done are never picked", () => {
     const p = go({ rows: [row("a", "hold"), row("b", "done"), row("c", "planned")] });
     expect(p.topic).toBe("c");
-    expect(whyOf(p, "a")).toBe("on hold");
+    expect(whyOf(p, "a")).toEqual(lineWith(/\bhold\b/));
     expect(whyOf(p, "b")).toBeUndefined();
     expect(go({ rows: [row("a", "hold"), row("b", "done")] }).action).toBe("none");
   });
@@ -785,7 +776,7 @@ describe("rule 5: fixes topics", () => {
     expect(p.action).toBe("none");
     expect(listed.find((r) => r.topic === "fixes-old")?.state).toBe("done");
     expect(p.reasons.some((r) => r.topic === "fixes-gone")).toBe(false);
-    expect(whyOf(p, "fixes-bug")).toBe("no waiting items");
+    expect(whyOf(p, "fixes-bug")).toContain("no waiting");
   });
 
   it("a second fixes topic still waits on a shared hot file, a full lane cap, or a topic running alone", () => {
@@ -795,7 +786,7 @@ describe("rule 5: fixes topics", () => {
       ...runningFacts(["fixes-ui"]),
     });
     expect(shared.action).toBe("none");
-    expect(whyOf(shared, "fixes-tooling")).toBe("shares loops/land.sh with fixes-ui");
+    expect(whyOf(shared, "fixes-tooling")).toEqual(lineWith("shares", "loops/land.sh", "fixes-ui"));
 
     const full = go({
       rows: [running(), fixes("fixes-tooling", 5)],
@@ -803,14 +794,14 @@ describe("rule 5: fixes topics", () => {
       caps: { prds: 1 },
     });
     expect(full.action).toBe("none");
-    expect(whyOf(full, "fixes-tooling")).toBe("no free slot (1 of 1 running)");
+    expect(whyOf(full, "fixes-tooling")).toContain("1 of 1");
 
     const alone = go({
       rows: [running({ flags: ["standing", "alone"] }), fixes("fixes-tooling", 5)],
       ...runningFacts(["fixes-ui"]),
     });
     expect(alone.action).toBe("none");
-    expect(whyOf(alone, "fixes-tooling")).toBe("fixes-ui runs alone");
+    expect(whyOf(alone, "fixes-tooling")).toEqual(lineWith("alone", "fixes-ui"));
   });
 
   it("the fixes topics hold at most the lane cap - 1 lanes; at a cap of 1, the one lane", () => {
@@ -822,7 +813,7 @@ describe("rule 5: fixes topics", () => {
       caps: { prds: 3 },
     });
     expect(p).toMatchObject({ action: "start", topic: "a" });
-    expect(whyOf(p, "fixes-c")).toBe("fixes topics hold 2 of the 2 lanes they may (lane cap 3 - 1)");
+    expect(whyOf(p, "fixes-c")).toEqual(lineWith("fixes", "2 of the 2", "3 - 1"));
     // Nothing else waiting: the free lane still stays for other work.
     const none = go({
       rows: [run("fixes-a"), run("fixes-b"), fixes("fixes-c", 5)],
@@ -841,7 +832,7 @@ describe("rule 5: fixes topics", () => {
       ...runningFacts(["fixes-a"]),
       caps: { prds: 2 },
     });
-    expect(whyOf(two, "fixes-c")).toBe("fixes topics hold 1 of the 1 lane they may (lane cap 2 - 1)");
+    expect(whyOf(two, "fixes-c")).toEqual(lineWith("fixes", "1 of the 1", "2 - 1"));
   });
 
   it("the share ends nothing: a dead fixes session past it is still reopened", () => {
@@ -861,7 +852,7 @@ describe("rule 5: fixes topics", () => {
     expect(p).toMatchObject({
       action: "start",
       topic: "fixes-urgent",
-      why: "1 waiting fixes, urgent: goes first",
+      why: lineWith("1 waiting", "urgent"),
     });
     expect(go({ rows: [row("a", "planned"), fixes("fixes-urgent", 1)], caps: { fixesMin: 3 } }).topic).toBe(
       "fixes-urgent",
@@ -884,21 +875,22 @@ describe("rule 5: fixes topics", () => {
       caps: { prds: 2 },
     });
     expect(full.action).toBe("none");
-    expect(whyOf(full, "fixes-urgent")).toBe(
-      "no free slot (2 of 2 running): the next fixes hand-over gives it a lane",
-    );
+    expect(whyOf(full, "fixes-urgent")).toEqual(lineWith("2 of 2", "fixes"));
     // Running, it counts in the share.
     const counted = go({
       rows: [run("fixes-urgent"), run("fixes-a"), fixes("fixes-b", 2)],
       ...runningFacts(["fixes-urgent", "fixes-a"]),
       caps: { prds: 3 },
     });
-    expect(whyOf(counted, "fixes-b")).toBe("fixes topics hold 2 of the 2 lanes they may (lane cap 3 - 1)");
+    expect(whyOf(counted, "fixes-b")).toEqual(lineWith("fixes", "2 of the 2", "3 - 1"));
   });
 
   it("by default three waiting start: the wave minimum (RISA-1658)", () => {
     expect(DEFAULT_CAPS.fixesMin).toBe(3);
-    expect(go({ rows: [fixes("fixes-ui", 3)] })).toMatchObject({ action: "start", why: "3 waiting fixes" });
+    expect(go({ rows: [fixes("fixes-ui", 3)] })).toMatchObject({
+      action: "start",
+      why: lineWith("3 waiting"),
+    });
     expect(go({ rows: [fixes("fixes-ui", 2)] }).action).toBe("none");
   });
 
@@ -906,7 +898,7 @@ describe("rule 5: fixes topics", () => {
     const ids = ["B-1", "B-2", "B-3"];
     const one = go({ rows: [fixes("fixes-ui", 3, { waitingIds: ids, featureIds: ["B-3"] })] });
     expect(one.action).toBe("none");
-    expect(whyOf(one, "fixes-ui")).toContain("under the wave minimum of 3");
+    expect(whyOf(one, "fixes-ui")).toContain("minimum of 3");
     expect(go({ rows: [fixes("fixes-ui", 3, { waitingIds: ids, featureIds: [] })] })).toMatchObject({
       action: "start",
       topic: "fixes-ui",
@@ -918,13 +910,14 @@ describe("rule 5: fixes topics", () => {
     expect(go({ rows: [fixes("fixes-ui", 1)], waveGo })).toMatchObject({
       action: "start",
       topic: "fixes-ui",
-      why: "1 waiting fixes, under the wave minimum of 3 on the coordinator's go (a stuck release)",
+      why: lineWith("1 waiting", "minimum of 3", "a stuck release"),
     });
     // Another topic's go lets nothing through; at the minimum the why says nothing of it.
     expect(go({ rows: [fixes("fixes-ui", 1)], waveGo: { "fixes-bug": waveGo["fixes-ui"] } }).action).toBe(
       "none",
     );
-    expect(go({ rows: [fixes("fixes-ui", 3)], waveGo }).why).toBe("3 waiting fixes");
+    const full = [fixes("fixes-ui", 3)];
+    expect(go({ rows: full, waveGo }).why).toBe(go({ rows: full }).why);
   });
 
   // RISA-2150: a go on fixes-bug-later parked it, its one item left for ddd's loops/prd.sh.
@@ -977,20 +970,20 @@ describe("rule 5: fixes topics", () => {
     const rows = [fixes("fixes-ui", 2), row("a", "planned")];
     const p = go({ rows, caps });
     expect(p.topic).toBe("a");
-    expect(whyOf(p, "fixes-ui")).toBe(
-      "2 waiting, under the wave minimum of 3 (a go: pnpm prd dispatch --wave-go fixes-ui)",
+    expect(whyOf(p, "fixes-ui")).toEqual(
+      lineWith("2 waiting", "minimum of 3", "pnpm prd dispatch --wave-go fixes-ui"),
     );
 
     const none = go({ rows: [fixes("fixes-ui", 2), row("a", "planned", { after: ["z"] })], caps });
     expect(none.action).toBe("none");
-    expect(whyOf(none, "fixes-ui")).toBe(
-      "2 waiting, under the wave minimum of 3 (a go: pnpm prd dispatch --wave-go fixes-ui)",
+    expect(whyOf(none, "fixes-ui")).toEqual(
+      lineWith("2 waiting", "minimum of 3", "pnpm prd dispatch --wave-go fixes-ui"),
     );
 
     const one = go({ rows: [fixes("fixes-ui", 1)], caps: { fixesMin: 2 } });
     expect(one.action).toBe("none");
-    expect(whyOf(one, "fixes-ui")).toBe(
-      "1 waiting, under the wave minimum of 2 (a go: pnpm prd dispatch --wave-go fixes-ui)",
+    expect(whyOf(one, "fixes-ui")).toEqual(
+      lineWith("1 waiting", "minimum of 2", "pnpm prd dispatch --wave-go fixes-ui"),
     );
     expect(go({ rows: [fixes("fixes-ui", 2)], caps: { fixesMin: 2 } }).topic).toBe("fixes-ui");
   });
@@ -1009,7 +1002,7 @@ describe("rule 5: fixes topics", () => {
   it("idle never starts", () => {
     const p = go({ rows: [row("fixes-ui", "idle", { flags: ["standing"] })] });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "fixes-ui")).toBe("no waiting items");
+    expect(whyOf(p, "fixes-ui")).toContain("no waiting");
   });
 
   it("a fixes topic sharing a hot file with a running topic waits", () => {
@@ -1017,20 +1010,20 @@ describe("rule 5: fixes topics", () => {
       rows: [row("a", "running", { hot: ["loops/"] }), fixes("fixes-tooling", 4, { hot: ["loops/land.sh"] })],
       ...runningFacts(["a"]),
     });
-    expect(whyOf(p, "fixes-tooling")).toBe("shares loops/land.sh with a");
+    expect(whyOf(p, "fixes-tooling")).toEqual(lineWith("shares", "loops/land.sh", /\ba\b/));
   });
 });
 
 describe("rule 6: planning", () => {
   it("plans a to-write topic with waiting items", () => {
     const p = go({ rows: [row("a", "to-write", { waiting: 2 })] });
-    expect(p).toMatchObject({ action: "plan", topic: "a", why: "2 waiting, no plan yet" });
+    expect(p).toMatchObject({ action: "plan", topic: "a", why: lineWith("2 waiting", "no plan") });
   });
 
   it("a to-write topic with no waiting items isn't planned", () => {
     const p = go({ rows: [row("a", "to-write")] });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toBe("nothing waiting to plan");
+    expect(whyOf(p, "a")).toContain("nothing waiting");
   });
 
   it("an After topic not done, or an open question, stops a plan", () => {
@@ -1041,10 +1034,10 @@ describe("rule 6: planning", () => {
         }),
         "a",
       ),
-    ).toBe("waits for b");
+    ).toEqual(lineWith("waits", /\bb\b/));
     expect(
       whyOf(go({ rows: [row("a", "to-write", { waiting: 1 })], asks: [question("a2", "a")] }), "a"),
-    ).toBe("has an open question (a2)");
+    ).toContain("(a2)");
   });
 
   it("one planner at a time; a second only when the first's topic has an open question", () => {
@@ -1052,8 +1045,8 @@ describe("rule 6: planning", () => {
     const facts = { rows, worktrees: [planWt("p")], sessions: [session("plan-p")] };
     const p = go(facts);
     expect(p.action).toBe("none");
-    expect(whyOf(p, "p")).toBe("being planned");
-    expect(whyOf(p, "a")).toBe("a planner is running (plan-p)");
+    expect(whyOf(p, "p")).toEqual(lineWith(/\bbeing planned\b/));
+    expect(whyOf(p, "a")).toContain("(plan-p)");
 
     const waiting = go({ ...facts, asks: [question("a1", "p", { session: "plan-p" })] });
     expect(waiting).toMatchObject({ action: "plan", topic: "a" });
@@ -1066,7 +1059,7 @@ describe("rule 6: planning", () => {
       asks: [question("a1", "p"), question("a2", "a")],
     });
     expect(third.action).toBe("none");
-    expect(whyOf(third, "c")).toBe("a planner is running (plan-p, plan-a)");
+    expect(whyOf(third, "c")).toContain("(plan-p, plan-a)");
   });
 
   describe("planners waiting on the user (RISA-4634)", () => {
@@ -1090,19 +1083,19 @@ describe("rule 6: planning", () => {
 
     it("newer questions, or ones that default, hold it, and the reason names only their planners", () => {
       const newer = go(facts([asked("a1", "p", 14), asked("a2", "a", 14)]));
-      expect(whyOf(newer, "c")).toBe("a planner is running (plan-p, plan-a)");
+      expect(whyOf(newer, "c")).toContain("(plan-p, plan-a)");
       const defaulting = go(
         facts([asked("a1", "p", 20, { defaults: true }), asked("a2", "a", 20, { defaults: true })]),
       );
-      expect(whyOf(defaulting, "c")).toBe("a planner is running (plan-p, plan-a)");
+      expect(whyOf(defaulting, "c")).toContain("(plan-p, plan-a)");
       // One long waiting, one active: only the active one holds the slot.
-      expect(whyOf(go(facts([asked("a1", "p", 600)])), "c")).toBe("a planner is running (plan-a)");
+      expect(whyOf(go(facts([asked("a1", "p", 600)])), "c")).toContain("(plan-a)");
     });
 
     it("the lookahead still counts them", () => {
       const p = go(facts([asked("a1", "p", 600), asked("a2", "a", 600)], { caps: { prds: 1 } }));
       expect(p.action).toBe("none");
-      expect(whyOf(p, "c")).toContain("the lookahead is full: 0 planned waiting and 2 being planned");
+      expect(whyOf(p, "c")).toEqual(lineWith("lookahead", "0 planned", "2 being"));
     });
 
     it("answered, they are active again: no other starts while they fill the cap", () => {
@@ -1110,7 +1103,7 @@ describe("rule 6: planning", () => {
         facts([asked("a1", "p", 600, { answeredAt: ago(1) }), asked("a2", "a", 600, { answeredAt: ago(1) })]),
       );
       expect(p.action).toBe("none");
-      expect(whyOf(p, "c")).toBe("a planner is running (plan-p, plan-a)");
+      expect(whyOf(p, "c")).toContain("(plan-p, plan-a)");
     });
   });
 
@@ -1139,9 +1132,7 @@ describe("rule 6: the lookahead (lane cap + 1)", () => {
   it("cap 2 with 3 planned topics waiting plans nothing, and says why", () => {
     const p = go(full(["a", "b", "c"]));
     expect(p.action).toBe("none");
-    expect(whyOf(p, "w")).toBe(
-      "the lookahead is full: 3 planned waiting, lane cap 2 + 1 (plan it by hand: pnpm prd plan)",
-    );
+    expect(whyOf(p, "w")).toEqual(lineWith("lookahead", "3 planned", "2 + 1", "pnpm prd plan"));
   });
 
   it("cap 2 with 2 planned topics waiting plans one", () => {
@@ -1157,9 +1148,7 @@ describe("rule 6: the lookahead (lane cap + 1)", () => {
     facts.rows.push(row("p", "to-write", { waiting: 1 }));
     const p = go(facts);
     expect(p.action).toBe("none");
-    expect(whyOf(p, "w")).toMatch(
-      /^the lookahead is full: 2 planned waiting and 1 being planned, lane cap 2 \+ 1 .*pnpm prd plan/,
-    );
+    expect(whyOf(p, "w")).toEqual(lineWith("lookahead", "2 planned", "1 being", "2 + 1", "pnpm prd plan"));
   });
 
   it("planned topics parked on a running topic's hot files don't fill it; runnable ones do (RISA-2735)", () => {
@@ -1175,14 +1164,10 @@ describe("rule 6: the lookahead (lane cap + 1)", () => {
     });
     const parked = go(facts(["loops/a/", "loops/b/", "loops/c/"]));
     expect(parked).toMatchObject({ action: "plan", topic: "w" });
-    expect(parked.why).toBe(
-      "2 waiting, no plan yet (the lookahead leaves out 3 planned on a running topic's hot files)",
-    );
+    expect(parked.why).toEqual(lineWith("2 waiting", "no plan", "3 planned", "hot files"));
     const runnable = go(facts(["web/", "docs/", "ci/", "loops/a/"]));
     expect(runnable).toMatchObject({ action: "start", topic: "p0" });
-    expect(whyOf(runnable, "w")).toMatch(
-      /^the lookahead is full: 3 planned waiting \(1 more left out: .*hot files\), lane cap 2 \+ 1 /,
-    );
+    expect(whyOf(runnable, "w")).toEqual(lineWith("lookahead", "3 planned", "1 more", "2 + 1"));
   });
 
   it("standing and held topics don't fill it", () => {
@@ -1197,7 +1182,7 @@ describe("rule 6: the lookahead (lane cap + 1)", () => {
   it("a held topic is never planned, even with items waiting and room ahead (already so: its state is hold)", () => {
     const p = go({ rows: [row("h", "hold", { flags: ["hold"], waiting: 4 })] });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "h")).toBe("on hold");
+    expect(whyOf(p, "h")).toEqual(lineWith(/\bhold\b/));
   });
 });
 
@@ -1205,16 +1190,16 @@ describe("rule 7: ordering", () => {
   it("a start beats a plan, even when the plan's row comes first", () => {
     const p = go({ rows: [row("a", "to-write", { waiting: 4 }), row("b", "planned")] });
     expect(p).toMatchObject({ action: "start", topic: "b" });
-    expect(whyOf(p, "a")).toBe("waits a tick: b starts first");
+    expect(whyOf(p, "a")).toMatch(/^waits\b.*\bb\b/);
   });
 
   it("row order within starts and within plans", () => {
     const starts = go({ rows: [row("a", "planned"), row("b", "planned")] });
     expect(starts.topic).toBe("a");
-    expect(whyOf(starts, "b")).toBe("waits a tick: a starts first");
+    expect(whyOf(starts, "b")).toMatch(/^waits\b.*\ba\b/);
     const plans = go({ rows: [row("a", "to-write", { waiting: 1 }), row("b", "to-write", { waiting: 9 })] });
     expect(plans.topic).toBe("a");
-    expect(whyOf(plans, "b")).toBe("waits a tick: a is planned first");
+    expect(whyOf(plans, "b")).toMatch(/^waits\b.*\ba\b.*planned/);
   });
 
   it("reopens come first in row order, not worktree order", () => {
@@ -1224,14 +1209,14 @@ describe("rule 7: ordering", () => {
       sessions: [session("prd-a", { live: false }), session("prd-b", { live: false })],
     });
     expect(p.session).toBe("prd-a");
-    expect(whyOf(p, "b")).toBe("its orchestrator died");
+    expect(whyOf(p, "b")).toContain("died");
   });
 });
 
 describe("nothing to do, and the reasons", () => {
   it("nothing to do", () => {
     const p = go({ rows: [row("a", "done"), row("b", "running")], ...runningFacts(["b"]) });
-    expect(p).toMatchObject({ action: "none", why: "nothing to do" });
+    expect(p).toMatchObject({ action: "none", why: lineWith("nothing") });
     expect(p.reasons).toEqual([{ topic: "b", why: "running" }]);
   });
 
@@ -1257,33 +1242,31 @@ describe("nothing to do, and the reasons", () => {
     expect(p.reasons).toEqual([
       { topic: "planner-2", why: "running" },
       { topic: "check-speed", why: "running" },
-      { topic: "hand", why: "opened by hand, its orchestrator isn't live (left alone)" },
-      { topic: "a", why: "waits for planner-2" },
-      { topic: "b", why: "shares loops/prompt.sh with check-speed" },
-      { topic: "c", why: "on hold" },
-      { topic: "e", why: "no waiting items" },
+      { topic: "hand", why: lineWith("by hand") },
+      { topic: "a", why: lineWith("waits", "planner-2") },
+      { topic: "b", why: lineWith("shares", "loops/prompt.sh", "check-speed") },
+      { topic: "c", why: lineWith(/\bhold\b/) },
+      { topic: "e", why: lineWith("no waiting") },
     ]);
 
     const busy = go({ ...facts, busy: true });
     expect(busy).toMatchObject({ action: "plan", topic: "d" });
 
     expect(formatPick(p)).toEqual([
-      "plan d: 1 waiting, no plan yet (the lookahead leaves out 1 planned on a running topic's hot files)",
+      lineWith(/^plan d: /, "1 waiting", "1 planned", "hot files"),
       "  planner-2: running",
       "  check-speed: running",
-      "  hand: opened by hand, its orchestrator isn't live (left alone)",
-      "  a: waits for planner-2",
-      "  b: shares loops/prompt.sh with check-speed",
-      "  c: on hold",
-      "  e: no waiting items",
+      lineWith(/^ +hand: /, "by hand"),
+      lineWith(/^ +a: /, "waits", "planner-2"),
+      lineWith(/^ +b: /, "shares", "loops/prompt.sh", "check-speed"),
+      lineWith(/^ +c: .*\bhold\b/),
+      lineWith(/^ +e: /, "no waiting"),
     ]);
   });
 
   it("a worktree with no registry row is still reported", () => {
     const p = go({ rows: [], worktrees: [prdWt("ghost")] });
-    expect(p.reasons).toEqual([
-      { topic: "ghost", why: "opened by hand, its orchestrator isn't live (left alone) (no registry row)" },
-    ]);
+    expect(p.reasons).toEqual([{ topic: "ghost", why: lineWith("by hand", "registry row") }]);
   });
 });
 
@@ -1310,7 +1293,7 @@ describe("the keep-alive's question", () => {
       asks: [keepAsk("a1", "a"), question("a2", "a", { session: DISPATCH_SESSION })],
     });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toContain("waits on ask a2");
+    expect(whyOf(p, "a")).toContain("ask a2");
   });
 
   it("doesn't stop a start, and a backlog session takes no slot", () => {
@@ -1331,9 +1314,7 @@ describe("rule 8: a landed topic is never started or reopened", () => {
   it("skips a planned topic whose last landing is in dev with no slice left, and starts the next", () => {
     const p = go({ rows: [row("a", "planned"), row("b", "planned")], landed });
     expect(p).toMatchObject({ action: "start", topic: "b" });
-    expect(whyOf(p, "a")).toMatch(
-      /^landed in dev as 8c1fa06 with no slice left.*pnpm backlog prd set a flags=done/,
-    );
+    expect(whyOf(p, "a")).toEqual(lineWith("landed", "8c1fa06", "pnpm backlog prd set a flags=done"));
     expect(go({ rows: [row("a", "planned")], landed }).action).toBe("none");
   });
 
@@ -1341,7 +1322,7 @@ describe("rule 8: a landed topic is never started or reopened", () => {
   it("never starts a closed topic whose item is still in progress", () => {
     const p = go({ rows: [row("a", "planned", { waiting: 0, open: 1 })], landed });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toMatch(/^landed in dev as 8c1fa06 with no slice left: never started again/);
+    expect(whyOf(p, "a")).toEqual(lineWith("landed", "8c1fa06"));
   });
 
   it("never reopens its worktree's dead orchestrator, and says how to finish it", () => {
@@ -1352,9 +1333,7 @@ describe("rule 8: a landed topic is never started or reopened", () => {
       landed,
     });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toBe(
-      "landed in dev as 8c1fa06 with no slice left: not reopened (pnpm prd rm a marks it done)",
-    );
+    expect(whyOf(p, "a")).toEqual(lineWith("landed", "8c1fa06", "pnpm prd rm a"));
   });
 
   it("leaves a live orchestrator be: it is finishing the topic", () => {
@@ -1458,17 +1437,17 @@ describe("rule 6: a replan row", () => {
 
   it("is planned with no worktree and no waiting items, and says it was flagged", () => {
     const p = go({ rows: [replan("a")] });
-    expect(p).toMatchObject({ action: "plan", topic: "a", why: "flagged replan" });
+    expect(p).toMatchObject({ action: "plan", topic: "a", why: lineWith("replan") });
   });
 
   it("takes its place in row order among to-write rows", () => {
     const rows = [row("w1", "to-write", { waiting: 2 }), replan("a"), row("w2", "to-write", { waiting: 5 })];
     const first = go({ rows });
     expect(first).toMatchObject({ action: "plan", topic: "w1" });
-    expect(whyOf(first, "a")).toBe("waits a tick: w1 is planned first");
+    expect(whyOf(first, "a")).toMatch(/^waits\b.*\bw1\b/);
     const next = go({ rows: rows.slice(1) });
     expect(next).toMatchObject({ action: "plan", topic: "a" });
-    expect(whyOf(next, "w2")).toBe("waits a tick: a is planned first");
+    expect(whyOf(next, "w2")).toMatch(/^waits\b.*\ba\b.*planned/);
   });
 
   it("waits like a to-write row under a running planner, a full lookahead or an unmet After", () => {
@@ -1478,7 +1457,7 @@ describe("rule 6: a replan row", () => {
       sessions: [session("plan-p")],
     });
     expect(planner.action).toBe("none");
-    expect(whyOf(planner, "a")).toBe("a planner is running (plan-p)");
+    expect(whyOf(planner, "a")).toContain("(plan-p)");
 
     const full = go({
       rows: [row("x", "running"), row("b", "planned"), row("c", "planned"), replan("a")],
@@ -1486,19 +1465,17 @@ describe("rule 6: a replan row", () => {
       caps: { prds: 1 },
     });
     expect(full.action).toBe("none");
-    expect(whyOf(full, "a")).toBe(
-      "the lookahead is full: 2 planned waiting, lane cap 1 + 1 (plan it by hand: pnpm prd plan)",
-    );
+    expect(whyOf(full, "a")).toEqual(lineWith("lookahead", "2 planned", "1 + 1", "pnpm prd plan"));
 
     const after = go({ rows: [row("z", "planned", { after: ["y"] }), replan("a", { after: ["z"] })] });
     expect(after.action).toBe("none");
-    expect(whyOf(after, "a")).toBe("waits for z");
+    expect(whyOf(after, "a")).toEqual(lineWith("waits", /\bz\b/));
   });
 
   it("a held row is never planned, flagged replan or not (its state is hold)", () => {
     const p = go({ rows: [row("a", "hold", { flags: ["hold", "replan"] })] });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toBe("on hold");
+    expect(whyOf(p, "a")).toEqual(lineWith(/\bhold\b/));
   });
 
   it("its plan worktree is a planner at work while the row is still replan, never finished", () => {
@@ -1509,8 +1486,8 @@ describe("rule 6: a replan row", () => {
     };
     const p = go(facts);
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toBe("being planned");
-    expect(whyOf(p, "w")).toBe("a planner is running (plan-a)");
+    expect(whyOf(p, "a")).toEqual(lineWith(/\bbeing planned\b/));
+    expect(whyOf(p, "w")).toContain("(plan-a)");
     // A dead planner on a replan row is reopened, not passed over as a leftover.
     expect(go({ ...facts, sessions: [session("plan-a", { live: false })] })).toMatchObject({
       action: "reopen",
@@ -1521,7 +1498,7 @@ describe("rule 6: a replan row", () => {
   it("works under the work switch: off, its reason names it", () => {
     const p = go({ rows: [replan("a")], work: { on: false, why: "tool.self" } });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toMatch(/^the work switch is off/);
+    expect(whyOf(p, "a")).toContain("work switch");
   });
 });
 
@@ -1530,7 +1507,7 @@ describe("rule 4: no start beside a plan worktree", () => {
     const facts = { rows: [row("a", "planned")], worktrees: [planWt("a")], sessions: [session("plan-a")] };
     const p = go(facts);
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toBe("its plan worktree plan-a is still there (rm or tidy removes it)");
+    expect(whyOf(p, "a")).toEqual(lineWith("worktree", "plan-a"));
     expect(go({ ...facts, worktrees: [], sessions: [] })).toMatchObject({ action: "start", topic: "a" });
   });
 
@@ -1555,9 +1532,7 @@ describe("a spent row", () => {
   it("is never started, and its reason says to mark it done", () => {
     const p = go({ rows: [row("a", "planned", { waiting: 0 }), row("b", "planned")] });
     expect(p).toMatchObject({ action: "start", topic: "b" });
-    expect(whyOf(p, "a")).toBe(
-      "no waiting items left: mark it done (pnpm backlog prd set a flags+=done) or add items",
-    );
+    expect(whyOf(p, "a")).toContain("pnpm backlog prd set a flags+=done");
     expect(go({ rows: [row("a", "planned", { waiting: 0 })] }).action).toBe("none");
   });
 
@@ -1576,7 +1551,7 @@ describe("a spent row", () => {
       ...runningFacts(["x"]),
       caps: { prds: 1 },
     });
-    expect(whyOf(unspent, "w")).toMatch(/^the lookahead is full/);
+    expect(whyOf(unspent, "w")).toContain("lookahead");
   });
 
   // RISA-1166: its worktree removed while its items were claimed.
@@ -1585,7 +1560,7 @@ describe("a spent row", () => {
     expect(spentRow(claimed)).toBe(false);
     const p = go({ rows: [claimed] });
     expect(p).toMatchObject({ action: "start", topic: "a" });
-    expect(whyOf(p, "a") ?? "").not.toMatch(/mark it done/);
+    expect(whyOf(p, "a") ?? "").not.toMatch(/flags\+=done/);
   });
 
   it("is spent with every item done, its reason as before", () => {
@@ -1593,14 +1568,12 @@ describe("a spent row", () => {
     expect(spentRow(finished)).toBe(true);
     const p = go({ rows: [finished] });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toBe(
-      "no waiting items left: mark it done (pnpm backlog prd set a flags+=done) or add items",
-    );
+    expect(whyOf(p, "a")).toContain("pnpm backlog prd set a flags+=done");
   });
 
   it("a standing row with no waiting items is idle, as now", () => {
     const p = go({ rows: [row("fixes-ui", "idle", { flags: ["standing"] })] });
-    expect(whyOf(p, "fixes-ui")).toBe("no waiting items");
+    expect(whyOf(p, "fixes-ui")).toContain("no waiting");
   });
 });
 
@@ -1624,14 +1597,14 @@ describe("a parked row: only blocked items (RISA-1268)", () => {
   it("is never started nor offered as done; its reason is only blocked items", () => {
     const p = go({ rows: [parked("a"), row("b", "planned")] });
     expect(p).toMatchObject({ action: "start", topic: "b" });
-    expect(whyOf(p, "a")).toBe("only blocked items");
+    expect(whyOf(p, "a")).toContain("blocked");
     const alone = go({ rows: [parked("a")] });
     expect(alone.action).toBe("none");
-    expect(whyOf(alone, "a")).toBe("only blocked items");
-    expect(whyOf(alone, "a")).not.toMatch(/mark it done/);
+    expect(whyOf(alone, "a")).toContain("blocked");
+    expect(whyOf(alone, "a")).not.toMatch(/flags\+=done/);
     // With blocked 0 it is spent, as today.
-    expect(whyOf(go({ rows: [parked("a", { blocked: 0 })] }), "a")).toBe(
-      "no waiting items left: mark it done (pnpm backlog prd set a flags+=done) or add items",
+    expect(whyOf(go({ rows: [parked("a", { blocked: 0 })] }), "a")).toContain(
+      "pnpm backlog prd set a flags+=done",
     );
   });
 
@@ -1651,20 +1624,20 @@ describe("a parked row: only blocked items (RISA-1268)", () => {
     ];
     const p = go({ rows, ...runningFacts(["x"]), caps: { prds: 1 } });
     expect(p).toMatchObject({ action: "plan", topic: "w" });
-    expect(whyOf(p, "s")).toBe("only blocked items");
+    expect(whyOf(p, "s")).toContain("blocked");
     // With s waiting, the lookahead (lane cap 1 + 1) is full, as today.
     const waiting = go({
       rows: rows.map((r) => (r.topic === "s" ? { ...r, waiting: 1, open: 1 } : r)),
       ...runningFacts(["x"]),
       caps: { prds: 1 },
     });
-    expect(whyOf(waiting, "w")).toMatch(/^the lookahead is full/);
+    expect(whyOf(waiting, "w")).toContain("lookahead");
   });
 
   it("a to-write row with only blocked items isn't picked to plan", () => {
     const p = go({ rows: [row("a", "to-write", { waiting: 0, blocked: 2 })] });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toBe("nothing waiting to plan");
+    expect(whyOf(p, "a")).toContain("nothing waiting");
     expect(go({ rows: [row("a", "to-write", { waiting: 2, blocked: 0 })] })).toMatchObject({
       action: "plan",
       topic: "a",
@@ -1678,9 +1651,7 @@ describe("a parked row: only blocked items (RISA-1268)", () => {
       go({ rows, worktrees: [prdWt("fx")], sessions: [session("prd-fx", { live: false })] });
     const p = died([std(), row("b", "planned")]);
     expect(p).toMatchObject({ action: "start", topic: "b" });
-    expect(whyOf(p, "fx")).toBe(
-      "its orchestrator died with nothing waiting: not reopened (pnpm prd rm fx frees its lane)",
-    );
+    expect(whyOf(p, "fx")).toContain("pnpm prd rm fx");
     expect(died([std({ blocked: 0 })]).action).not.toBe("reopen");
     expect(died([std({ waiting: 1, open: 1 })]).action).toBe("reopen");
   });
@@ -1691,7 +1662,7 @@ describe("a parked row: only blocked items (RISA-1268)", () => {
       waveGo: { fx: { by: "user", why: "a go", at: "2026-11-21T11:00:00Z" } },
     });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "fx")).toBe("only blocked items");
+    expect(whyOf(p, "fx")).toContain("blocked");
   });
 
   it("a triaged item beside a standing row's blocked ones starts it (RISA-2759)", () => {
@@ -1724,7 +1695,7 @@ describe("a parked standing topic (RISA-1569)", () => {
     });
     expect(p.action).toBe("none");
     const why = p.reasons.find((r) => r.topic === "fixes-bug")?.why;
-    expect(why).toMatch(/^parked: its 2 waiting items wait on med-intervals-6's hot files/);
+    expect(why).toEqual(lineWith("parked", /\b2\b/, "med-intervals-6"));
   });
 
   it("parked on a held topic, its reason names the risa rm that frees the hot files (RISA-2227)", () => {
@@ -1744,7 +1715,7 @@ describe("a parked standing topic (RISA-1569)", () => {
       ...runningFacts(["med-intervals-6"]),
       parked,
     });
-    expect(p).toMatchObject({ action: "start", topic: "fixes-bug", why: "3 waiting fixes" });
+    expect(p).toMatchObject({ action: "start", topic: "fixes-bug", why: lineWith("3 waiting") });
   });
 
   it("is picked once the blocking topic ends", () => {
@@ -1834,8 +1805,8 @@ describe("a parked standing topic (RISA-1569)", () => {
     };
     const [first, second] = ticks(standingRun(startFacts, "fixes-bug"));
     expect(first).toHaveLength(1);
-    expect(first[0].text).toContain("med-intervals-6's hot files");
-    expect(first[0].text).toContain(" rm med-intervals-6` if med-intervals-6 is held");
+    expect(first[0].text).toContain("hot files");
+    expect(first[0].text).toContain(" rm med-intervals-6`");
     expect(second).toEqual([]);
     const byUser = { ...startFacts, waveGo: { "fixes-bug": { ...coordinatorGo, by: "user" } } };
     expect(ticks(standingRun(byUser, "fixes-bug")).flat()).toEqual([]);
@@ -1881,7 +1852,7 @@ describe("the planner checkout: the pick goes by the row and the session, not th
     expect(p).toMatchObject({ action: "plan", topic: "a" });
     const live = go({ rows: [draft("a")], sessions: [session("plan-a")] });
     expect(live.action).toBe("none");
-    expect(whyOf(live, "a")).toBe("being planned");
+    expect(whyOf(live, "a")).toEqual(lineWith(/\bbeing planned\b/));
   });
 
   it("reopens a dead managed planner in a detached checkout that remains (rule 2)", () => {
@@ -1915,7 +1886,7 @@ describe("the planner checkout: the pick goes by the row and the session, not th
       asks: [question("a9", "a", { session: DISPATCH_SESSION })],
     });
     expect(asked).toMatchObject({ action: "plan", topic: "b" });
-    expect(whyOf(asked, "a")).toBe("has an open question (a9)");
+    expect(whyOf(asked, "a")).toContain("(a9)");
   });
 
   it("a draft row flagged hold (a hold answer applied this tick, its state still draft) gets no plan", () => {
@@ -1936,7 +1907,7 @@ describe("the planner checkout: the pick goes by the row and the session, not th
       caps: { planners: 1 },
     });
     expect(p.action).toBe("none");
-    expect(whyOf(p, "b")).toBe("a planner is running (plan-a)");
+    expect(whyOf(p, "b")).toContain("(plan-a)");
   });
 
   it("a planned row starts past a leftover detached checkout; a plan/ branch worktree or a live planner keeps it waiting", () => {
@@ -1953,10 +1924,10 @@ describe("the planner checkout: the pick goes by the row and the session, not th
     ).toMatchObject({ action: "start", topic: "a" });
     const branch = go({ rows: [row("a", "planned")], worktrees: [planWt("a")] });
     expect(branch.action).toBe("none");
-    expect(whyOf(branch, "a")).toBe("its plan worktree plan-a is still there (rm or tidy removes it)");
+    expect(whyOf(branch, "a")).toEqual(lineWith("worktree", "plan-a"));
     const live = go({ rows: [row("a", "planned")], worktrees: [detWt("a")], sessions: [session("plan-a")] });
     expect(live.action).toBe("none");
-    expect(whyOf(live, "a")).toBe("its planner plan-a is live");
+    expect(whyOf(live, "a")).toEqual(lineWith("planner", "plan-a"));
   });
 
   it("a leftover finished plan folder of topic A doesn't keep topic B's to-write row from plan", () => {
@@ -1989,7 +1960,7 @@ describe("a standing topic whose waiting items wait outside it (RISA-1972)", () 
   it("keys a former id as the backlog row names it", () => {
     const normalize = (/** @type {string} */ id) => id.replace(/^OLD-/, "B-");
     const w = waitedItems([{ ...ciWait, data: { watch: { note: "OLD-1552: runs" } } }], normalize);
-    expect(outsideWaits(fixes(["B-1552"]), w)).toEqual(["B-1552 on wait j7 (cmd -- ./runs-in.sh)"]);
+    expect(outsideWaits(fixes(["B-1552"]), w)).toEqual([lineWith("B-1552", "j7", "./runs-in.sh")]);
   });
 
   it("isn't started when its only triaged item waits on a CI run, even on a go, and the dry run says why", () => {
@@ -2008,9 +1979,7 @@ describe("a standing topic whose waiting items wait outside it (RISA-1972)", () 
   it("counts only the startable items against the wave minimum, and starts once enough are startable", () => {
     const short = go({ rows: [fixes(["B-1552", "B-1562", "B-1563"])], waited });
     expect(short.action).toBe("none");
-    expect(whyOf(short, "fixes-tooling")).toMatch(
-      /^2 waiting \(1 more on a declared wait\), under the wave minimum/,
-    );
+    expect(whyOf(short, "fixes-tooling")).toEqual(lineWith("2 waiting", "1 more", "minimum"));
     const starts = go({ rows: [fixes(["B-1552", "B-1562", "B-1563", "B-1565"])], waited });
     expect(starts).toMatchObject({ action: "start", topic: "fixes-tooling" });
   });

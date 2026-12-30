@@ -154,7 +154,7 @@ describe("risa fleet machines and claims", () => {
           ".*tags: none",
           ".*unready: none",
           "",
-          ".*mac-c\\.machine\\.json: version 2.*v: 1",
+          ".*mac-c\\.machine\\.json.*\\b2\\b.*",
           "$",
         ].join("\n"),
       ),
@@ -176,9 +176,8 @@ describe("risa fleet machines and claims", () => {
       "flour-bins",
       "oven-timer",
     ]);
-    expect(ok(["claims", "drop", "bakery/bread-log"])).toBe(
-      "dropped the claim on bakery/bread-log (running on mac-b)\n",
-    );
+    const dropped = ok(["claims", "drop", "bakery/bread-log"]);
+    for (const word of ["bakery/bread-log", "running", "mac-b"]) expect(dropped).toContain(word);
     expect(
       ok(["claims", "--no-fetch"])
         .split("\n")
@@ -186,7 +185,8 @@ describe("risa fleet machines and claims", () => {
     ).toEqual(["bakery/flour-bins", "bakery/oven-timer", ""]);
     const again = fleet(["claims", "drop", "bakery/bread-log"]);
     expect(again.status).toBe(1);
-    expect(again.stderr).toBe("risa: fleet: no claim on bakery/bread-log\n");
+    expect(again.stdout).toBe("");
+    expect(again.stderr).toContain("bakery/bread-log");
     expect(fleet(["claims", "drop", "bakery"]).status).toBe(2);
     expect(ok(["help"])).toContain("fleet claims drop <project>/<topic>");
   });

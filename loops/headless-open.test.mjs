@@ -29,6 +29,7 @@ import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
 import { useCompileCache } from "./test-support/compile-cache.ts";
+import { lineWith } from "./test-support/line-with.ts";
 
 const compileCache = useCompileCache();
 
@@ -316,7 +317,7 @@ describe("open-session.sh on a headless record", () => {
     const r = run("sessions/open-session.sh", ["plan-T"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toBe("Reopened plan-T headless (resuming its conversation).");
+    expect(r.stdout.trim()).toEqual(lineWith("plan-T", "headless"));
     expect(calls().filter((c) => c.args[0] === "--bg")).toEqual([
       { args: ["--bg", "--resume", SESSION_ID, "resume prompt: plan T"], configDir: "/acct/project" },
     ]);
@@ -330,9 +331,7 @@ describe("open-session.sh on a headless record", () => {
     headlessRecord(null);
     const r = run("sessions/open-session.sh", ["plan-T"], { STUB_BG: "untrusted" });
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(
-      /headless reopen of plan-T failed \(.*plan-T didn't start headless: Workspace not trusted\.[^)]*\)/,
-    );
+    expect(r.stderr).toEqual(lineWith("plan-T", "Workspace not trusted."));
     expect(existsSync(join(state, "osascript-args"))).toBe(false);
   });
 });

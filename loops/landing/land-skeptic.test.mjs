@@ -13,6 +13,7 @@ import { CODEX_LOGIN } from "./codex-query.ts";
 import { verdictLine } from "./codex-review.ts";
 import { FIX_FIRST, getRecord, recordVerdict } from "../review/door.ts";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const TOPIC = "throwaway-x";
 
@@ -206,7 +207,7 @@ describe("creditsGo: --no-review with Codex out of credits", () => {
     const blockers = code(tip, "blockers");
     const r = creditsGo(store, TOPIC, tip, "dev", repo, [go]);
     expect(r.ok, r.line).toBe(false);
-    expect(r.line).toContain(`${blockers}, newer than ${go}, found blockers`);
+    expect(r.line).toEqual(lineWith(blockers, `newer than ${go}`, "found blockers"));
   });
 });
 
@@ -532,6 +533,6 @@ describe("a trunk merge that renumbered the branch's migration", () => {
   it("refuses when a file of the PR names the old number", () => {
     const { go, codex } = renumber({ branch: { "b.ts": `run("${OLD}")` } })();
     expect(go.ok, go.line).toBe(false);
-    expect(codex().notCarried).toContain("b.ts names a renumbered migration's old number");
+    expect(codex().notCarried).toEqual(lineWith("b.ts", "renumbered"));
   });
 });

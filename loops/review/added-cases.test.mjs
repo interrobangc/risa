@@ -94,7 +94,7 @@ it("a case moved in its file and suite isn't new; retitled, copied, or moved to 
 it("lists a row added to an old case's table, inline, named, wrapped, nested or on one line, and not one moved", () => {
   const each = (...rows) => ["it.each([", ...rows.map((r) => `  ${r},`), '])("case %s", () => {});'];
   expect(told(each('["a", 1]', '["b", 2]'), each('["b", 2]', '["a", 1]', '["c", 3]'))).toEqual([
-    'case %s[["c", 3],]',
+    'case %s[["c", 3]]',
   ]);
   const named = (open, close, ...rows) => [
     `const ROWS = ${open}`,
@@ -102,13 +102,13 @@ it("lists a row added to an old case's table, inline, named, wrapped, nested or 
     close,
     ...suite("s", "it.each(ROWS)(", '  "case %s",', "  () => {},", ");"),
   ];
-  expect(told(named("[", "];", '"a"'), named("[", "];", '"a"', "{ b: 1 }"))).toEqual(["case %s[{ b: 1 },]"]);
+  expect(told(named("[", "];", '"a"'), named("[", "];", '"a"', "{ b: 1 }"))).toEqual(["case %s[{ b: 1 }]"]);
   expect(
     told(
       named("/** @type {string[]} */ ([", "]);", '"a"'),
       named("/** @type {string[]} */ ([", "]);", '"a"', '"b"'),
     ),
-  ).toEqual(['case %s["b",]']);
+  ).toEqual(['case %s["b"]']);
   const suites = (...rows) => [
     "describe.each([",
     ...rows.map((r) => `  ${r},`),
@@ -116,9 +116,9 @@ it("lists a row added to an old case's table, inline, named, wrapped, nested or 
     '  it("case", () => {});',
     "});",
   ];
-  expect(told(suites('"a"'), suites('"a"', '"b"'))).toEqual(['["b",]']);
+  expect(told(suites('"a"'), suites('"a"', '"b"'))).toEqual(['["b"]']);
   expect(told(['it.each(["a"])("t %s", () => {});'], ['it.each(["a", "b"])("t %s", () => {});'])).toEqual([
-    't %s[(["a", "b"])]',
+    't %s["b"]',
   ]);
 });
 
@@ -139,7 +139,7 @@ it("lists a row added to a loop that makes cases, and none to data no case is ma
     "  ];",
     "});",
   ];
-  expect(told(loop('["a", 1]'), loop('["a", 1]', '["b", 2]'))).toEqual(['ends ${how}[["b", 2],]']);
+  expect(told(loop('["a", 1]'), loop('["a", 1]', '["b", 2]'))).toEqual(['ends ${how}[["b", 2]]']);
   const byName = (...rows) => [
     "const STEPS = {",
     ...rows.map((r) => `  ${r}: ["x"],`),
@@ -148,7 +148,81 @@ it("lists a row added to a loop that makes cases, and none to data no case is ma
     "  it(`resumes from ${step}`, () => {});",
     "}",
   ];
-  expect(told(byName("a"), byName("a", "b"))).toEqual(['resumes from ${step}[b: ["x"],]']);
+  expect(told(byName("a"), byName("a", "b"))).toEqual(['resumes from ${step}[b: ["x"]]']);
+});
+
+it("names every case a table feeds, and a loop's on one line that grew", () => {
+  const fed = (...rows) => [
+    `const PROGRAMS = [${rows.join(", ")}];`,
+    'it.each(PROGRAMS)("starts %s", () => {});',
+    'it.each(PROGRAMS)("ends %s", () => {});',
+    "for (const p of PROGRAMS) {",
+    "  it(`reads ${p}`, () => {});",
+    "  it(`writes ${p}`, () => {});",
+    "}",
+  ];
+  const row = '["b"]';
+  expect(told(fed('"a"'), fed('"a"', '"b"'))).toEqual(
+    ["starts %s", "ends %s", "reads ${p}", "writes ${p}"].map((t) => t + row),
+  );
+  const line = (list, body = "") => [
+    `for (const n of ${list}) it(\`loop \${n}\`, () => {${body}});`,
+    `${list}.forEach((n) => it(\`each \${n}\`, () => {${body}}));`,
+  ];
+  expect(told(line("[1, 2]"), line("[1, 2, 3, 4]"))).toEqual([
+    "loop ${n}[3]",
+    "loop ${n}[4]",
+    "each ${n}[3]",
+    "each ${n}[4]",
+  ]);
+  expect(told(line("[1, 2]"), line("[1, 2]", " run(); "))).toEqual([]);
+});
+
+it("a row moved to another case's table is new there; one laid out otherwise is not", () => {
+  const two = (first, second) => [
+    ...suite("s", "it.each([", ...first.map((r) => `  ${r},`), '])("one %s", () => {});'),
+    ...suite("s", "it.each([", ...second.map((r) => `  ${r},`), '])("two %s", () => {});'),
+  ];
+  expect(told(two(['"a"', '"no hub"'], ['"b"']), two(['"a"'], ['"b"', '"no hub"']))).toEqual([
+    'two %s["no hub"]',
+  ]);
+  const laid = (...lines) => ["it.each([", ...lines.map((l) => `  ${l}`), '])("t %s", () => {});'];
+  expect(told(laid('["a", 1],'), laid("[", '  "a",', "  1, // one", "],"))).toEqual([]);
+  expect(told(laid('["a", 1],'), ['it.each([["a", 1]])("t %s", () => {});'])).toEqual([]);
+  // Space in a string is no layout.
+  expect(told(laid('["a", ""],'), laid('["a", " "],'))).toEqual(['t %s[["a", " "]]']);
+});
+
+it("reads past a regex, a comment or a division with a quote or a bracket in it", () => {
+  const rows = (...more) => [
+    "it.each([",
+    ...more.map((r) => `  ${r},`),
+    '  ["old", /couldn\'t be [(] fetched/],',
+    "  // it's [ no row",
+    '  ["half", 4 / 2, "/"],',
+    '])("drops %s", () => {});',
+  ];
+  expect(told(rows(), rows('["new", /isn\'t/]'))).toEqual(['drops %s[["new", /isn\'t/]]']);
+});
+
+it("tells a row over several lines whole, though git keeps its brackets", () => {
+  const rows = (...names) => [
+    "it.each([",
+    ...names.flatMap((n) => ["  [", `    "${n}",`, `    ["--${n}"],`, "  ],"]),
+    '])("t %s", () => {});',
+  ];
+  expect(told(rows("a", "b"), rows("a", "c"))).toEqual(['t %s[[ "c", ["--c"], ]]']);
+  expect(told(rows("a", "b"), rows("a", "c", "b"))).toEqual(['t %s[[ "c", ["--c"], ]]']);
+  expect(told(rows("a", "b"), rows("b", "a"))).toEqual([]);
+  const keyed = (...names) => [
+    "const STEPS = {",
+    "  first: [",
+    ...names.map((n) => `    ["${n}"],`),
+    "  ],",
+    "};",
+    'it.each(STEPS.first)("t %s", () => {});',
+  ];
+  expect(told(keyed("a"), keyed("a", "b"))).toEqual(['t %s[["b"]]']);
 });
 
 it("says maybe of a row whose table the diff doesn't show", () => {
@@ -160,6 +234,6 @@ it("says maybe of a row whose table the diff doesn't show", () => {
     ...rows(12),
     '])("t", () => {});',
   ];
-  expect(told(file(false), file(true), 1)).toEqual(['[["new", 1],]?']);
-  expect(told(file(false), file(true))).toEqual(['t[["new", 1],]']);
+  expect(told(file(false), file(true), 1)).toEqual(['[["new", 1]]?']);
+  expect(told(file(false), file(true))).toEqual(['t[["new", 1]]']);
 });

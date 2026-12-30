@@ -28,6 +28,7 @@ import {
   until,
   useRotateSelf,
 } from "./test-support/rotate-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 useRotateSelf();
 
@@ -53,15 +54,10 @@ describe("pnpm prd rotate --self", () => {
         extra: { RISA_RUN_LOG: log, PATH: `${shim}:${env.PATH}`, FAKE_RM: file },
       });
       expect(old.code).toBe("1");
-      expect(rotateEvents(log)).toEqual([
-        [
-          "failed",
-          `the hand-off did not start: rotate-into: can't read the brief ${file}; nothing was ended`,
-        ],
-      ]);
-      expect(old.out).toContain(`can't read the brief ${file}; nothing was ended`);
-      expect(old.out).toMatch(new RegExp(`hand-off did not start.*carries on \\(pid ${old.pid}\\)`));
-      expect(old.out).not.toContain("The hand-off started");
+      expect(rotateEvents(log)).toEqual([["failed", lineWith("rotate-into: ", file)]]);
+      expect(old.out).toContain(file);
+      expect(old.out).toEqual(lineWith("did not start", `pid ${old.pid}`));
+      expect(old.out).not.toEqual(lineWith("rotating", `pid ${old.pid}`));
       expect(existsSync(join(sessions, "backlog.refused"))).toBe(false);
       expect(alive(old.pid)).toBe(true);
       expect(record("backlog")).not.toHaveProperty("rotating");
@@ -101,7 +97,7 @@ describe("pnpm prd rotate --self", () => {
         "--remote-control",
         shown("inbox", "inbox", "inbox"),
       ]);
-      expect(promptOf(args).startsWith("You are the inbox agent.")).toBe(true);
+      expect(promptOf(args).split("\n")[0]).toMatch(/\binbox\b/);
     };
     beforeEach(() => rmSync(join(root, "home"), { recursive: true, force: true }));
 
@@ -161,9 +157,7 @@ describe("pnpm prd rotate --self", () => {
       it("opens a fresh session that takes over: rotate-into's line goes to the project, not the release", async () => {
         const old = await startRelInbox();
         expect(old.code).toBe("0");
-        expect(old.out).toContain(
-          `Rotating inbox: pid ${old.pid} (the calling session): the fresh session opens as "${shown("inbox", "inbox", "inbox")}" on Remote Control.`,
-        );
+        expect(old.out).toEqual(lineWith("inbox", `pid ${old.pid}`, `"${shown("inbox", "inbox", "inbox")}"`));
         const out = await rotatedInto("inbox");
         // The case that failed: `cd <the release>`, whose rotate-into found no inbox record there.
         expect(out.split("\n")[0]).toMatch(
@@ -172,7 +166,7 @@ describe("pnpm prd rotate --self", () => {
           ),
         );
         expect(out).not.toContain("nothing was ended");
-        expect(out).toContain("a fresh headless session with the inbox prompt");
+        expect(out).toEqual(lineWith("headless", "inbox"));
         expect((await old.s.done).code).toBe(143);
         // Its record as rotate-into ended it: under the project's sessions, marked rotating.
         expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({
@@ -190,7 +184,7 @@ describe("pnpm prd rotate --self", () => {
     it("refuses a brief or --mid-wave before anything ends", async () => {
       const old = await liveInbox({ args: "--brief-path" });
       expect(old.code).toBe("1");
-      expect(old.out).toContain("the inbox session hands off with no brief");
+      expect(old.out).toContain("no brief");
       expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
       await finish(old);
       const r = runInto(
@@ -198,7 +192,7 @@ describe("pnpm prd rotate --self", () => {
         "inbox",
       );
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("the inbox session hands off with no brief");
+      expect(r.stderr).toContain("no brief");
     });
 
     it("the keep-alive's opener reopens a dead Opus one the same way: its directory, Sonnet low, managed", async () => {

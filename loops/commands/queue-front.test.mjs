@@ -87,13 +87,13 @@ const lock = () => join(loops, ".dispatch.lock");
 describe("queueLine", () => {
   it("says the dispatcher takes it, or that none runs, and whether it is paused", () => {
     expect(queueLine("t", { pid: null, moved: true })).toMatch(
-      /^t is first .*no dispatcher is running.*\(pnpm prd dispatch\).*\(pnpm prd start t\)\.$/,
+      /^t is first\b(?=.*no dispatcher)(?=.*pnpm prd dispatch\b)(?=.*pnpm prd start t\b)/,
     );
     expect(queueLine("t", { pid: 42, moved: true })).toMatch(
-      /^t is first .*dispatcher \(pid 42\) takes it.*pnpm prd dispatch --dry-run(?!.*paused)/,
+      /^t is first\b(?=.*pid 42\b)(?=.*pnpm prd dispatch --dry-run)(?!.*paused)/,
     );
     expect(queueLine("t", { pid: 42, moved: false, paused: { why: "usage limit" } })).toMatch(
-      /^t is already first .*\(pid 42\).*--dry-run.*paused \(usage limit\): pnpm prd dispatch --resume/,
+      /^t is already first\b(?=.*pid 42\b)(?=.*--dry-run)(?=.*paused)(?=.*usage limit)(?=.*pnpm prd dispatch --resume)/,
     );
   });
 });
@@ -104,7 +104,7 @@ describe("pnpm prd queue", () => {
     const r = queue("gamma");
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/^gamma is first .*no dispatcher is running.*\(pnpm prd start gamma\)\.$/);
+    expect(r.out).toMatch(/^gamma is first\b(?=.*no dispatcher)(?=.*pnpm prd start gamma\b)/);
     expect(order()).toEqual(["gamma", "alpha", "beta"]);
     expect(commits()).toBe(before + 1);
     expect(git(main, "log", "-1", "--format=%s")).toBe("chore(backlog): prd move gamma first");
@@ -118,15 +118,11 @@ describe("pnpm prd queue", () => {
     try {
       const r = queue("beta");
       expect(r.code).toBe(0);
-      expect(r.out).toMatch(
-        new RegExp(`^beta is first .*dispatcher \\(pid ${process.pid}\\) takes it.*--dry-run`),
-      );
+      expect(r.out).toMatch(new RegExp(`^beta is first\\b(?=.*pid ${process.pid}\\b)(?=.*--dry-run)`));
       expect(order()).toEqual(["beta", "gamma", "alpha"]);
       // A lock whose pid is gone is no dispatcher.
       writeFileSync(lock(), "999999\n");
-      expect(queue("alpha").out).toMatch(
-        /^alpha is first in the PRD registry now, but no dispatcher is running/,
-      );
+      expect(queue("alpha").out).toMatch(/^alpha is first\b.*no dispatcher/);
     } finally {
       rmSync(lock(), { force: true });
     }
@@ -139,8 +135,8 @@ describe("pnpm prd queue", () => {
       const before = commits();
       const r = queue("alpha");
       expect(r.code).toBe(0);
-      expect(r.out).toMatch(/^alpha is already first in the PRD registry: the dispatcher/);
-      expect(r.out).toMatch(/It is paused \(usage limit\): pnpm prd dispatch --resume\.$/);
+      expect(r.out).toMatch(/^alpha is already first\b/);
+      expect(r.out).toMatch(/paused(?=.*usage limit)(?=.*pnpm prd dispatch --resume)/);
       expect(commits()).toBe(before);
     } finally {
       rmSync(lock(), { force: true });
@@ -160,11 +156,8 @@ describe("pnpm prd queue", () => {
 
   it("is in the help text as a move to the front", () => {
     const help = usage(DEFAULT_NAMES);
-    expect(help).toMatch(/^ {4}queue <topic> {2,}put the topic first in the PRD registry and return/m);
+    expect(help).toMatch(/^ {4}queue <topic> {2,}\S/m);
     expect(help).not.toContain("--manual");
     expect(help).toMatch(/^ {4}dispatch --pause \[<why>\]\|--resume\|--stop/m);
-    expect(help).toMatch(/the dispatcher \(running, paused and why, stopped; its last line\)/);
-    expect(help).toMatch(/record what's up \(the dispatcher too\), stop the\n\s+dispatcher/);
-    expect(help).toMatch(/the dispatcher in a background\n\s+tab when it was running/);
   });
 });

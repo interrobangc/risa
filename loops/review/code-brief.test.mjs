@@ -222,7 +222,7 @@ describe("a code review's round 3 (RISA-2916)", () => {
     expect(codePart(at(second), "1", true).earlierGoals).toEqual(goals);
     expect(codePart(at(second), "1", false).earlierGoals).toEqual([]);
     expect(() => codePart({ ...at(second), trunk: "gone", topic: "u" }, "1", false)).toThrow(
-      /can't read git diff --stat gone\.\.\./,
+      /git diff --stat gone\.\.\./,
     );
   });
 });

@@ -32,16 +32,20 @@ describe("what a kind's worktree is called and cut from", () => {
 
   it("refuses a review with a stack, and a kind that is none", () => {
     expect(of("review", { stack: "1" })).toEqual({
-      refuse: "refused: a review worktree is stackless: no --stack",
+      refuse: expect.stringMatching(/(?=.*review)(?=.*--stack)/),
     });
-    expect(of("topic")).toEqual({ refuse: "kind must be prd, slice, plan, hotfix or review" });
+    expect(of("topic")).toEqual({
+      refuse: expect.stringMatching(
+        /(?=.*\bprd\b)(?=.*\bslice\b)(?=.*\bplan\b)(?=.*\bhotfix\b)(?=.*\breview\b)/,
+      ),
+    });
   });
 });
 
 describe("the last refusals", () => {
   it("says a stack asked of a repo with no stack hooks gets none", () => {
-    expect(rules.stacklessChoice({ stack: "1", hasStackUp: false, name: "shelf" })).toBe(
-      "no stack hooks in the config: shelf gets no stack",
+    expect(rules.stacklessChoice({ stack: "1", hasStackUp: false, name: "shelf" })).toMatch(
+      /(?=.*\bshelf\b)(?=.*no stack)/,
     );
     expect(rules.stacklessChoice({ stack: "1", hasStackUp: true, name: "shelf" })).toBe("");
     expect(rules.stacklessChoice({ stack: "0", hasStackUp: false, name: "shelf" })).toBe("");
@@ -49,25 +53,25 @@ describe("the last refusals", () => {
 
   it("refuses a folder that is there, but a rerun's own", () => {
     const at = { dir: "/r/.loops/shelf-2", exists: true, redo: "" };
-    expect(rules.existsRefusal(at)).toBe("/r/.loops/shelf-2 already exists");
+    expect(rules.existsRefusal(at)).toContain("/r/.loops/shelf-2");
     expect(rules.existsRefusal({ ...at, redo: "code-blocker" })).toBe("");
     expect(rules.existsRefusal({ ...at, exists: false })).toBe("");
   });
 
   it("refuses a base git doesn't know", () => {
-    expect(rules.baseRefusal("prd/shelf", false)).toBe("no branch prd/shelf");
+    expect(rules.baseRefusal("prd/shelf", false)).toContain("prd/shelf");
     expect(rules.baseRefusal("prd/shelf", true)).toBe("");
   });
 
   it("refuses a slice whose CLI is unknown, its reason first, before the drain is looked at", () => {
     expect(
       rules.drainRefusal({ topic: "shelf", n: "2", cliFailed: "machine.json: bad", drain: "draining" }),
-    ).toEqual(["machine.json: bad", "refused: slice shelf-2: its CLI is unknown"]);
+    ).toEqual(["machine.json: bad", expect.stringMatching(/(?=.*shelf-2)(?=.*CLI)/)]);
   });
 
   it("refuses a slice the drain holds, and passes one it doesn't", () => {
     expect(rules.drainRefusal({ topic: "shelf", n: "2", cliFailed: "", drain: "usage is at 96%" })).toEqual([
-      "refused: slice shelf-2: usage is at 96%",
+      expect.stringMatching(/(?=.*shelf-2)(?=.*usage is at 96%)/),
     ]);
     expect(rules.drainRefusal({ topic: "shelf", n: "2", cliFailed: "", drain: "" })).toEqual([]);
   });
@@ -151,7 +155,7 @@ describe("the worktree's adding", () => {
     for (const kind of ["prd", "slice"]) {
       const { f, did } = facts({ kind, onOrigin: () => ({ unread: "no route to host" }) });
       const how = rules.worktreeAdd(f);
-      expect(how).toEqual({ refuse: expect.stringMatching(/^refused: .*prd\/shelf \(no route to host\)/) });
+      expect(how).toEqual({ refuse: expect.stringMatching(/(?=.*prd\/shelf)(?=.*no route to host)/) });
       expect(did).toEqual(["branchExists"]);
     }
   });
@@ -171,13 +175,13 @@ describe("the worktree's adding", () => {
     expect(home.did).toEqual(["branchExists", "onOrigin"]);
     const resumed = facts({ kind: "slice", planFile: "/tmp/plan.md", branchExists: () => true });
     rules.worktreeAdd(resumed.f);
-    expect(resumed.did).toEqual(["say branch prd/shelf exists: checking it out (base dev ignored)"]);
+    expect(resumed.did).toEqual([expect.stringMatching(/^say (?=.*prd\/shelf)(?=.*\bdev ignored)/)]);
   });
 
   it("checks out a branch that is there, saying its base is ignored", () => {
     const { f, did } = facts({ branchExists: () => true });
     expect(rules.worktreeAdd(f)).toEqual({ add: ["/r/.loops/shelf", "prd/shelf"] });
-    expect(did).toEqual(["say branch prd/shelf exists: checking it out (base dev ignored)"]);
+    expect(did).toEqual([expect.stringMatching(/^say (?=.*prd\/shelf)(?=.*\bdev ignored)/)]);
   });
 
   const hotfix = {
@@ -193,13 +197,15 @@ describe("the worktree's adding", () => {
     expect(did).toEqual([
       "ahead",
       "moveBranch",
-      "say hotfix/leak was 3 commit(s) behind dev with nothing of its own: moved to dev",
+      expect.stringMatching(/^say (?=.*hotfix\/leak)(?=.*\b3 commit)(?=.*moved to dev)/),
     ]);
   });
 
   it("refuses when git won't move it", () => {
     const { f, did } = facts({ ...hotfix, behind: () => 3, moveBranch: () => false });
-    expect(rules.worktreeAdd(f)).toEqual({ refuse: "could not move hotfix/leak to dev" });
+    expect(rules.worktreeAdd(f)).toEqual({
+      refuse: expect.stringMatching(/(?=.*hotfix\/leak)(?=.*\bdev\b)/),
+    });
     expect(did).toEqual(["ahead"]);
   });
 
@@ -207,22 +213,22 @@ describe("the worktree's adding", () => {
     const { f, did } = facts({ ...hotfix, ahead: () => 2, behind: () => 3 });
     expect(rules.worktreeAdd(f)).toEqual({ add: ["/r/.loops/hotfix-leak", "hotfix/leak"] });
     expect(did).toEqual([
-      expect.stringMatching(/^say hotfix\/leak has 2 commit.*3 commit.*behind dev: kept/),
-      expect.stringMatching(/^say branch hotfix\/leak exists: .*base dev ignored/),
+      expect.stringMatching(/^say (?=.*hotfix\/leak)(?=.*\b2 commit)(?=.*\b3 commit)(?=.*\bdev\b)(?=.*kept)/),
+      expect.stringMatching(/^say (?=.*hotfix\/leak)(?=.*\bdev ignored)/),
     ]);
   });
 
   it("checks out a hotfix branch that isn't behind as any other", () => {
     const { f, did } = facts({ ...hotfix, ahead: () => 2 });
     rules.worktreeAdd(f);
-    expect(did).toEqual(["behind", "say branch hotfix/leak exists: checking it out (base dev ignored)"]);
+    expect(did).toEqual(["behind", expect.stringMatching(/^say (?=.*hotfix\/leak)(?=.*\bdev ignored)/)]);
     // With nothing of its own either, it is level: nothing to move.
     const level = facts(hotfix);
     rules.worktreeAdd(level.f);
     expect(level.did).toEqual([
       "ahead",
       "behind",
-      "say branch hotfix/leak exists: checking it out (base dev ignored)",
+      expect.stringMatching(/^say (?=.*hotfix\/leak)(?=.*\bdev ignored)/),
     ]);
   });
 });

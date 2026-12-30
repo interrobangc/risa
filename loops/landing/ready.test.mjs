@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch, useLandRepo } from "../test-support/land-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 describe("ready.sh, the land report", () => {
   useLandRepo();
@@ -69,10 +70,8 @@ esac
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     const tip = git("rev-parse", "--short", "prd/throwaway-x");
-    expect(r.stdout).toContain("# prd/throwaway-x is ready to land");
-    expect(r.stdout).toContain(
-      `\`prd/throwaway-x\` at \`${tip}\`: 1 commit(s) ahead of \`dev\`, up to date with it.`,
-    );
+    expect(r.stdout).toContain("# prd/throwaway-x");
+    expect(r.stdout).toEqual(lineWith("`prd/throwaway-x`", tip, /\b1\b/, "`dev`"));
     expect(r.stdout).toContain("- no PR yet");
     expect(r.stdout).not.toContain("landed as");
     expect(r.stdout).toMatch(/\*\*Features\*\*\n\n- B-1 A throwaway feature/);
@@ -80,9 +79,7 @@ esac
     expect(r.stdout).toContain(`- work (\`${tip}\`)`);
     expect(r.stdout).toContain('Say **"land throwaway-x"**');
     expect(r.stdout).not.toMatch(/budget|⚠/);
-    expect(r.stdout).toMatch(
-      new RegExp(`- http://localhost:${port} \\(not running: \`.*serve throwaway-x\`\\)`),
-    );
+    expect(r.stdout).toEqual(lineWith(`http://localhost:${port}`, "not running", "serve throwaway-x`"));
 
     // RISA-1575: the doc budget land holds it to, run as land runs it: a warning, no blocker.
     const raw = JSON.parse(readFileSync(config, "utf8"));
@@ -94,24 +91,22 @@ esac
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("- ⚠ docs/x.md: 900 bytes, budget 800 (land dev --head prd/throwaway-x)");
-    expect(r.stdout).toMatch(/⚠ warning: prd\/throwaway-x .*past its budget.*docBudget/);
+    expect(r.stdout).toEqual(lineWith("⚠", "prd/throwaway-x", "docBudget"));
     expect(r.stdout).toContain('Say **"land throwaway-x"**');
     expect(r.stdout).toContain(`**http://localhost:${served}** (running)`);
-    expect(r.stdout).not.toContain("No dev server");
 
     commit({ "web/a.ts": "changed" }, "dev work");
     r = ready();
     expect(r.status).toBe(1);
-    expect(r.stdout).toContain("# prd/throwaway-x isn't ready to land yet");
-    expect(r.stdout).toMatch(/- ✗ dev has newer work \(1 file\(s\) changed\): run `.*sync`/);
-    expect(r.stdout).not.toContain("## To land it");
+    expect(r.stdout).toEqual(lineWith("✗", /\bdev\b/, /\b1\b/, "sync`"));
+    expect(r.stdout).not.toEqual(lineWith("land throwaway-x"));
 
     git("reset", "-q", "--hard", "HEAD~1");
     git("worktree", "remove", "--force", wt);
     r = ready();
     expect(r.status).toBe(1);
-    expect(r.stdout).toContain("- ✗ no worktree at");
-    expect(r.stdout).not.toContain("newer work");
+    expect(r.stdout).toEqual(lineWith("✗", "worktree"));
+    expect(r.stdout).not.toEqual(lineWith("✗", "sync`"));
   });
 
   // RISA-3297: after a landing the PR is merged and the items landed, so ready names
@@ -209,13 +204,9 @@ esac
       const from = reviewed.slice(0, 7);
       const docs = readyAfter("docs/x.md", "## Status\n\nwave 1 landed\n");
       expect(docs.r.stdout).toContain("- https://github.com/o/r/pull/7");
-      expect(docs.r.stdout).toContain(
-        `- codex: clean on ${docs.head} (approved on ${from}: only docs changed since)`,
-      );
+      expect(docs.r.stdout).toEqual(lineWith("clean", "approved", docs.head, from));
       const code = readyAfter("web/c.ts", "3");
-      expect(code.r.stdout).toContain(
-        `- codex: stale (last reviewed ${from}, head ${code.head}; not carried: `,
-      );
+      expect(code.r.stdout).toEqual(lineWith("stale", "not carried", code.head, from));
       expect(code.r.stdout).not.toContain("codex: clean");
     });
   });

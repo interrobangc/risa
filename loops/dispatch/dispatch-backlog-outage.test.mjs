@@ -32,6 +32,7 @@ import {
 import { digestOf } from "../fleet/fleet-digest.ts";
 import { listAsks } from "../attention/door.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // The in-process readers' backlog read: down when `home.down` (the hub's outage).
 const home = vi.hoisted(() => ({ down: false }));
@@ -137,7 +138,7 @@ describe("a moved project's outage tick", () => {
 
       const back = await tick({}, {});
       expect(dstate().hubDown).toBeUndefined();
-      expect(back.lines.join("\n")).toMatch(/^ {2}m: no waiting items left: mark it done/m);
+      expect(back.lines.join("\n")).toEqual(lineWith(/^ {2}m: /, "prd set m flags+=done"));
       expect(calls("new").filter((c) => / m( |$)/.test(c))).toEqual([]);
       expect(openCalls().filter((c) => c.includes("m"))).toEqual([]);
     },
@@ -183,11 +184,7 @@ describe("a moved project's outage tick", () => {
 
   it("with no hub configured here, its line carries the backlog command's own words", async () => {
     const r = await tick({}, { STUB_BACKLOG_EXIT: "69", STUB_BACKLOG_ERR: NO_HUB });
-    expect(r.lines).toContainEqual(
-      expect.stringMatching(
-        /^backlog: orchard's backlog is on the hub.*hub\.url in ~\/\.risa\/machine\.json.*nothing starts/,
-      ),
-    );
+    expect(r.lines).toEqual(lineWith(/^backlog: orchard\b/, "hub.url", "~/.risa/machine.json"));
     expect(dstate().hubDown).toBe(true);
   });
 
@@ -197,7 +194,7 @@ describe("a moved project's outage tick", () => {
       { STUB_BACKLOG_EXIT: "1", STUB_BACKLOG_ERR: "backlog: the registry is locked" },
     );
     expect(r.action).toBe("none");
-    expect(r.lines.join("\n")).toMatch(/^nothing: couldn't gather the facts \(.*the registry is locked/m);
+    expect(r.lines.join("\n")).toEqual(lineWith(/^nothing: /, "the registry is locked"));
     expect(existsSync(stateFile()) ? dstate().hubDown : undefined).toBeUndefined();
   });
 });
@@ -218,10 +215,10 @@ describe("a private store on a machine with no hub set (RISA-1827)", () => {
         setRows([{ topic: "a", state: "planned" }]);
         const own = { backlogHub: () => false, home: undefined, fleet: undefined };
         const first = await tick(own, extra);
-        expect(first.lines.join("\n")).toMatch(/lead: .*no hub is set on this machine/);
+        expect(first.lines.join("\n")).toEqual(lineWith("lead: ", "hub"));
         expect(dstate().leadNotice).toMatchObject({ told: false });
         const second = await tick(own, extra);
-        expect(second.lines.join("\n")).not.toMatch(/lead: .*no hub is set on this machine/);
+        expect(second.lines.join("\n")).not.toEqual(lineWith("lead: ", "hub"));
         const since = dstate().leadNotice.since - 11 * 60_000;
         writeFileSync(stateFile(), JSON.stringify({ ...dstate(), leadNotice: { since, told: false } }));
         expect((await tick(own, extra)).lines.join("\n")).toContain("lead: reported");

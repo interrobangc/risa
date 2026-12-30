@@ -9,10 +9,10 @@
 // (chat-lost.ts), as no companion may be up to hear it. Whoever hears it or reads that looks for the message in the file
 // first, after longer than it is tried here (the publisher's SETTLE_MS). Of a text handed over it is told whether its
 // line got in the file (SAVED), which is where the hub learns that it was seen.
-import { appendFileSync, closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { appendFileSync, closeSync, openSync } from "node:fs";
 import { saidHash } from "../said.ts";
 import { noteLost } from "./chat-lost.ts";
-import { messageIdOf, type ChatLine } from "./files.ts";
+import { messageIdOf, tornEnd, type ChatLine } from "./files.ts";
 import type { ItemCompletedNotification } from "./rpc.ts";
 import { messageOf } from "./turns.ts";
 
@@ -21,7 +21,6 @@ export const KEEP_MS = 5_000;
 const RETRY_MS = 1_000;
 /** How long before a line's time is up its last try is made. */
 const LAST_MS = 100;
-const NEWLINE = 0x0a;
 
 /** An agent's message the file may never get: its turn, its id (files.ts messageIdOf), the hash of what it said (said.ts). */
 export type Unsaved = { turnId: string; id: string; said: string; at: number };
@@ -56,10 +55,7 @@ export function chatFileOf({
   const append = (k?: Kept): boolean => {
     const fd = openSync(file, "a+");
     try {
-      const { size } = fstatSync(fd);
-      const last = Buffer.alloc(1);
-      const torn = size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== NEWLINE;
-      const text = `${torn ? "\n" : ""}${k ? `${JSON.stringify(k.line)}\n` : ""}`;
+      const text = `${tornEnd(fd)}${k ? `${JSON.stringify(k.line)}\n` : ""}`;
       // Asked last: whatever came before may have taken long.
       if (k && late(k)) return false;
       if (text) appendFileSync(fd, text);

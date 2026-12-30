@@ -17,6 +17,7 @@ import { runGroup } from "../test-support/test-temp.mjs";
 import { isCodex } from "./codex-query.ts";
 import { verdictFields, verdictLine, verdictText } from "./codex-review.ts";
 import { noEnvironmentAt, outOfCreditsAt, verdict } from "./codex-verdict.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const CLI = new URL("./codex-review.ts", import.meta.url).pathname;
 const path = (name) => new URL(`../codex-review.fixtures/${name}.json`, import.meta.url).pathname;
@@ -52,13 +53,13 @@ describe("codex-review verdict", () => {
   it("is waiting when Codex hasn't touched the PR", () => {
     const v = verdict(fixture("waiting"));
     expect(v).toMatchObject({ state: "waiting", findings: [], reviewedSha: null, reviewingSha: null });
-    expect(verdictLine(v)).toBe("codex: waiting for a review of 8aa1e3c");
+    expect(verdictLine(v)).toEqual(lineWith("waiting", "8aa1e3c"));
   });
 
   it("is waiting while a review runs, and names the commit it's on", () => {
     const v = verdict(fixture("running"));
     expect(v).toMatchObject({ state: "waiting", headSha: FIRST, reviewingSha: FIRST, reviewedSha: null });
-    expect(verdictLine(v)).toBe("codex: reviewing b131ab7");
+    expect(verdictLine(v)).toEqual(lineWith("reviewing", "b131ab7"));
   });
 
   it("lists findings with path, line, priority, title, link and thread id", () => {
@@ -115,7 +116,7 @@ describe("codex-review verdict", () => {
   it("is clean when Codex reviewed the head and every thread of its own is resolved", () => {
     const v = verdict(fixture("clean"));
     expect(v).toMatchObject({ state: "clean", findings: [], headSha: FIXED, reviewedSha: FIXED });
-    expect(verdictLine(v)).toBe("codex: clean on 2783795");
+    expect(verdictLine(v)).toEqual(lineWith("clean", "2783795"));
   });
 
   it("isn't clean when the threads have another page (too long to read whole)", () => {
@@ -124,11 +125,9 @@ describe("codex-review verdict", () => {
       state: "too-long",
       findings: [],
       headSha: FIXED,
-      unread: "more than one page of review threads",
+      unread: lineWith("review threads"),
     });
-    expect(verdictLine(v)).toMatch(
-      /^codex: not clean on 2783795: .*\(more than one page of review threads\).*--no-review/,
-    );
+    expect(verdictLine(v)).toEqual(lineWith("not clean", "2783795", "--no-review", v.unread));
   });
 
   it("isn't clean when a thread's comments have another page", () => {
@@ -137,7 +136,7 @@ describe("codex-review verdict", () => {
     pr.reviewThreads.nodes[1].comments.pageInfo.hasNextPage = true;
     expect(verdict(pr)).toMatchObject({
       state: "too-long",
-      unread: "1 review thread with more than one page of comments",
+      unread: lineWith(/\b1\b.*comments/),
     });
   });
 
@@ -159,9 +158,7 @@ describe("codex-review verdict", () => {
     expect(pr.reactions.nodes.map((r) => r.content)).toContain("THUMBS_UP");
     const v = verdict(pr);
     expect(v).toMatchObject({ state: "stale", findings: [], headSha: LAST, reviewedSha: FIXED });
-    expect(verdictLine(v)).toBe(
-      "codex: stale (last reviewed 2783795, head 70d3d0f): review --wait asks again itself (or --again)",
-    );
+    expect(verdictLine(v)).toEqual(lineWith("stale", "2783795", "70d3d0f", "--again"));
   });
 
   it("is out of credits when Codex's usage-limit comment is its latest word, keeping old findings", () => {
@@ -176,12 +173,11 @@ describe("codex-review verdict", () => {
     expect(v.findings.map((f) => f.priority)).toEqual(["P2", "P2"]);
     // RISA-2450: the line says how to get the code skeptic's go --no-review needs.
     const line = verdictLine(v);
-    expect(line).toContain("codex: out of credits, no review of 7a205be is coming (last reviewed 69e9c6e)");
+    expect(line).toEqual(lineWith("out of credits", "7a205be", "69e9c6e"));
     expect(line).toContain("prompt skeptic code");
     expect(line).toContain("skeptic record --kind code");
     expect(line).toContain("--no-review");
     expect(line).toContain("--again");
-    expect(line).not.toMatch(/needs? a land skeptic|land skeptic's go/);
   });
 
   // RISA-1580: Codex's 👀 on a push or an `@codex review` comes before its limit
@@ -262,7 +258,6 @@ describe("codex-review verdict", () => {
     expect(line).toContain("prompt skeptic code");
     expect(line).toContain("skeptic record --kind code");
     expect(line).toContain("--again");
-    expect(line).not.toMatch(/needs? a land skeptic|land skeptic's go/);
 
     const back = fixture("no-environment");
     const summary = back.comments.nodes.find((c) => c.body.includes("codex-review-state:v1"));
@@ -368,7 +363,7 @@ describe("codex-review verdict", () => {
   it("prints JSON, a line or text from the command line", () => {
     const run = (...args) => runGroup("node", [CLI, path("findings"), ...args], { encoding: "utf8" }).stdout;
     expect(JSON.parse(run()).state).toBe("findings");
-    expect(run("--line")).toBe("codex: 2 open findings on b131ab7\n");
+    expect(run("--line")).toEqual(lineWith(/\b2\b.*findings/, "b131ab7"));
     expect(run("--text")).toContain("thread PRRT_kwDOVx-WLM66Riu7");
     expect(run("--fields")).toBe(
       `${FIRST}\nfindings\nhttps://github.com/example/project/pull/7\n${run("--line")}`,

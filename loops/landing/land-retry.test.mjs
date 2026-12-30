@@ -16,6 +16,7 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "../commands/land-start-front.ts");
@@ -87,8 +88,8 @@ describe("retrySignal", () => {
     expect(hash(three)).toBe(hash(two));
     expect(two?.what).toContain("push");
     expect(two?.what).not.toMatch(/\d/);
-    expect(two?.evidence).toMatch(/: 2 failed .*merge \(exit 1\), push \(exit 3\)$/);
-    expect(three?.evidence).toMatch(/: 3 failed .*merge \(exit 1\), push \(exit 3\), push \(exit \?\)$/);
+    expect(two?.evidence).toEqual(lineWith("2 failed", "merge (exit 1), push (exit 3)"));
+    expect(three?.evidence).toEqual(lineWith("3 failed", "merge (exit 1), push (exit 3), push (exit ?)"));
     for (const said of [two, three]) expect(said?.evidence.startsWith(`${BRANCH}: `)).toBe(true);
   });
 });

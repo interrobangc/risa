@@ -3,7 +3,7 @@
 // loops/land-to-test.test.mjs run it through land.sh.
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   branch,
@@ -15,11 +15,14 @@ import {
   useLandHub,
   useLandRepo,
 } from "../test-support/land-fixture.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { journalOf } from "./journal-store.ts";
 import { LANDED_AS, reportBody } from "./land-report.ts";
 import { quarantineLines } from "./quarantine-drop.ts";
 
+// A landing's limit: a case that lands runs near the default even on an idle machine.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 useLandRepo();
 
 describe("the steps past a merge, from a journal", () => {

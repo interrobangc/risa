@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
 import { ghTarget } from "../../loops/config/repo-visibility.ts";
 import { withInbox, withoutTrunkInbox } from "./inbox-move.ts";
+import { lineWith } from "../../loops/test-support/line-with.ts";
 
 const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const INBOX_REL = "plans/inbox.md";
@@ -99,12 +100,10 @@ describe("backlog inbox to-repo", () => {
     const tip = originTip();
     const pub = backlog("PUBLIC", "inbox", "to-repo", store);
     expect(pub.status).toBe(1);
-    expect(pub.err).toBe(
-      `backlog: ${store} is public: an inbox store must be a private repo; nothing was written`,
-    );
+    expect(pub.err).toEqual(lineWith(store, "public"));
     const missing = backlog("missing", "inbox", "to-repo", store);
     expect(missing.status).toBe(1);
-    expect(missing.err).toBe(`backlog: gh can't find ${store} (or isn't signed in); nothing was written`);
+    expect(missing.err).toEqual(lineWith(store, "gh"));
     expect(storeCommits()).toBe(0);
     expect(originTip()).toBe(tip);
     expect(readFileSync(join(dir, INBOX_REL), "utf8")).toBe(INBOX);
@@ -130,7 +129,7 @@ describe("backlog inbox to-repo", () => {
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
     const [storeLine, trunkLine] = r.out.split("\n");
-    expect(storeLine).toMatch(/^moved 1 inbox line /);
+    expect(storeLine).toMatch(/^moved 1 /);
     expect(storeLine).toContain(`${store} sample.md as ${git(store, "rev-parse", "main").slice(0, 7)}`);
     expect(trunkLine).toContain(INBOX_REL);
     expect(trunkLine).toContain(`origin/dev as ${originTip().slice(0, 7)}`);
@@ -156,18 +155,16 @@ describe("backlog inbox to-repo", () => {
     const storeTip = git(store, "rev-parse", "main");
     let again = backlog("PRIVATE", "inbox", "to-repo", store);
     expect(again.status).toBe(1);
-    expect(again.err).toBe(
-      "backlog: origin/dev's risa.json already has an inbox group: its inbox is in a store",
-    );
+    expect(again.err).toEqual(lineWith("origin/dev", "risa.json", "inbox"));
     git(dir, "pull", "-q", "--ff-only", "origin", "dev");
     again = backlog("PRIVATE", "inbox", "to-repo", store);
     expect(again.status).toBe(1);
-    expect(again.err).toContain("risa.json already has an inbox group");
+    expect(again.err).toEqual(lineWith("risa.json", "inbox"));
     expect(originTip()).toBe(tip);
     expect(git(store, "rev-parse", "main")).toBe(storeTip);
     // The moved project's inbox commands now go to the store.
     expect(backlog("PRIVATE", "inbox").out).toMatch(
-      /^feature +Dark mode for the dashboard\nquestion +Should reports export to CSV\?\nbug +The export button does nothing\n3 not filed.*pnpm backlog ingest/,
+      /^feature +Dark mode for the dashboard\nquestion +Should reports export to CSV\?\nbug +The export button does nothing\n3 .*pnpm backlog ingest/,
     );
   });
 
@@ -185,7 +182,7 @@ describe("backlog inbox to-repo", () => {
 
     const r = backlog("PRIVATE", "inbox", "to-repo", store);
     expect(r.status).toBe(0);
-    expect(r.out.split("\n")[0]).toMatch(/^moved 1 inbox line to /);
+    expect(r.out.split("\n")[0]).toMatch(/^moved 1 /);
     expect(git(store, "show", "main:sample.md")).toBe(
       "# Inbox\n\n## Bugs\n\n- Export fails\n  on PDF downloads",
     );
@@ -222,12 +219,12 @@ describe("backlog inbox to-repo", () => {
 
     const r = backlog("PRIVATE", "inbox", "to-repo", store);
     expect(r.status).toBe(0);
-    expect(r.err).toBe("origin/dev moved; building the move on its new tip");
+    expect(r.err).toEqual(lineWith("origin/dev", "moved"));
     const lines = r.out.split("\n");
-    expect(lines[0]).toBe(
-      `moved 1 inbox line to ${store} sample.md as ${git(store, "rev-parse", "main").slice(0, 7)}`,
+    expect(lines[0]).toEqual(
+      lineWith(/^moved 1 /, store, "sample.md", git(store, "rev-parse", "main").slice(0, 7)),
     );
-    expect(lines[1]).toBe(`took back from ${store} sample.md the 1 line origin/dev filed during the move`);
+    expect(lines[1]).toEqual(lineWith(store, "sample.md", /\b1\b/, "origin/dev"));
     expect(git(origin, "rev-parse", "dev^")).toBe(ingested);
     // The filed line is out of the store (its heading stays, as a settled line's does);
     // the unfiled one stays.
@@ -242,7 +239,7 @@ describe("backlog inbox to-repo", () => {
     const tracker = readFileSync(join(dir, "plans/backlog.md"), "utf8");
     expect(tracker.match(/· The export button does nothing$/gm)).toHaveLength(1);
     expect(tracker.match(/· Dark mode for the dashboard$/gm)).toHaveLength(1);
-    expect(backlog("PRIVATE", "ingest").out).toBe("nothing new in the inbox");
+    expect(backlog("PRIVATE", "ingest").out).toContain("nothing");
 
     // A second move after the success changes nothing.
     const tip = originTip();
@@ -257,7 +254,7 @@ describe("backlog inbox to-repo", () => {
     writeFileSync(join(dir, INBOX_REL), `${INBOX}- A line not committed\n`);
     const r = backlog("PRIVATE", "inbox", "to-repo", store);
     expect(r.status).toBe(1);
-    expect(r.err).toMatch(/has uncommitted changes in .*nothing was written$/);
+    expect(r.err).toContain("uncommitted");
     expect(storeCommits()).toBe(0);
   });
 

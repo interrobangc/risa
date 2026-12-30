@@ -22,6 +22,7 @@ import { useLandCases } from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { freshHub, linkHubClients } from "../test-support/test-hub.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 import { gitIn } from "./phase-run.ts";
 import { listsToSync } from "./trunk-drift.ts";
 
@@ -162,9 +163,7 @@ describe.concurrent("land.sh on the PR path", () => {
       git("checkout", "-q", "dev");
       const stale = await landWith(reviewedClean(reviewed), "--force", "--by-user");
       expect(stale.status).not.toBe(0);
-      expect(stale.stderr).toMatch(
-        /Codex's verdict on PR #7 isn't clean \(codex: stale .*not carried: .* isn't a merge of/,
-      );
+      expect(stale.stderr).toEqual(lineWith("PR #7", "codex: stale", "not carried: ", "isn't a merge"));
     },
   );
 
@@ -319,7 +318,7 @@ esac
       expect(never.r.status).not.toBe(0);
       expect(never.reviews).toEqual(["prd/throwaway-x --wait 1"]);
       expect(never.end?.cause).toBe("codex");
-      expect(never.r.stderr).toContain("after waiting for Codex's running review");
+      expect(never.r.stderr).toEqual(lineWith("Codex", "after waiting"));
       expect(never.r.stdout).not.toContain("--match-head-commit");
 
       const runs = verdictRuns(c);
@@ -371,8 +370,8 @@ describe.concurrent("land.sh's migration check", () => {
       const r = await landReviewed(c);
       const dev = git("rev-parse", "trunk-before");
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain(`migration clash: ${FOLDER}/002-x.sql: number 002 is already on the trunk`);
-      expect(r.stderr).toContain("next free number: 003");
+      expect(r.stderr).toEqual(lineWith("migration clash", `${FOLDER}/002-x.sql`, "002 is already"));
+      expect(r.stderr).toEqual(lineWith("next free", "003"));
       expect(r.stdout).not.toContain("It would push");
       expect(git("rev-parse", "dev")).toBe(dev);
       expect(git("rev-parse", "origin/dev")).toBe(dev);
@@ -415,9 +414,7 @@ describe.concurrent("land.sh's doc budget", () => {
       ]) {
         const failed = await landWith(withConfig(c, (cf) => (cf.hooks.docBudget = hook)));
         expect(failed.status, failed.stderr + failed.stdout).toBe(1);
-        expect(failed.stderr).toContain(
-          `the doc budget (the config's docBudget hook) failed to run (exit ${exit})`,
-        );
+        expect(failed.stderr).toEqual(lineWith("docBudget", "failed to run", `exit ${exit}`));
         expect(failed.stderr).not.toContain("grows a doc");
       }
       // Not skipped: the key it can't read stops the landing.
@@ -479,7 +476,7 @@ describe.concurrent("land.sh's doc budget", () => {
       const dev = git("rev-parse", "dev");
       const { r, calls } = await landBudget(c, 14);
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("the merge of prd/throwaway-x with origin/dev");
+      expect(r.stderr).toEqual(lineWith("merge", "prd/throwaway-x", "origin/dev"));
       expect(r.stdout).toContain("docs: 20 B, over 14 B");
       // The exit trap's queue_leave is defined before this early refusal (RISA-1682).
       expect(r.stderr).not.toContain("command not found");

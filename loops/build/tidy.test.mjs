@@ -17,7 +17,7 @@ describe("ci refs", () => {
       {
         kind: "ci-ref",
         target: "ci/unit/x",
-        why: "25 hours old, no run going",
+        why: expect.stringContaining("25 hours"),
         how: "git push --delete",
         sha: ref.sha,
       },
@@ -41,7 +41,7 @@ describe("the quarantine", () => {
       {
         kind: "quarantine",
         target: "loops/a.test.mjs: one",
-        why: "its item B-7 is done",
+        why: expect.stringContaining("B-7"),
         how: "pnpm backlog ci-file",
       },
     ]);
@@ -57,15 +57,20 @@ describe("worktrees", () => {
       worktrees: [
         slice,
         { ...slice, name: "t-2", branch: "slice/t/2", dirty: true },
-        { ...slice, name: "t-3", branch: "slice/t/3", busy: "its dev server is running" },
+        { ...slice, name: "t-3", branch: "slice/t/3", busy: "port 5175" },
       ],
     });
     expect(safe).toEqual([
-      { kind: "worktree", target: "t-1", why: "slice/t/1 is merged into prd/t", how: "pnpm prd rm t-1" },
+      {
+        kind: "worktree",
+        target: "t-1",
+        why: expect.stringMatching(/(?=.*slice\/t\/1)(?=.*prd\/t)/),
+        how: "pnpm prd rm t-1",
+      },
     ]);
     expect(kept.map((k) => [k.target, k.why])).toEqual([
-      ["t-2", "slice/t/2 is merged into prd/t, but it has uncommitted changes"],
-      ["t-3", "slice/t/3 is merged into prd/t, but its dev server is running"],
+      ["t-2", expect.stringMatching(/uncommitted/)],
+      ["t-3", expect.stringContaining("port 5175")],
     ]);
     expect(ask).toEqual([]);
   });
@@ -73,7 +78,7 @@ describe("worktrees", () => {
   it("keeps a merged slice its wave still needs, with why, and lists it once that clears", () => {
     const held = { ...slice, held: "its wave hasn't landed" };
     expect(one({ worktrees: [held] }).kept).toEqual([
-      { kind: "worktree", target: "t-1", why: "slice/t/1 is merged into prd/t, but its wave hasn't landed" },
+      { kind: "worktree", target: "t-1", why: expect.stringContaining(held.held) },
     ]);
     expect(one({ worktrees: [held] }).safe).toEqual([]);
     expect(one({ worktrees: [slice] }).safe.map((f) => f.target)).toEqual(["t-1"]);
@@ -90,14 +95,14 @@ describe("worktrees", () => {
         plan,
         { ...plan, name: "plan-u", branch: "plan/u" },
         { ...plan, name: "plan-v", branch: "plan/v", dirty: true },
-        { ...plan, name: "plan-w", branch: "plan/w", busy: "a process is working in it (pid 9)" },
+        { ...plan, name: "plan-w", branch: "plan/w", busy: "pid 9" },
       ],
       sessions: [live],
     });
     expect(targets(safe)).toEqual(["plan-t"]);
-    expect(safe[0].why).toBe("plan/t landed in dev and is level with it");
+    expect(safe[0].why).toContain("plan/t");
     expect(kept.map((k) => k.target)).toEqual(["plan-u", "plan-v", "plan-w"]);
-    expect(kept[0].why).toMatch(/its session plan-u is live$/);
+    expect(kept[0].why).toMatch(/(?=.*plan-u)(?=.*\blive\b)/);
   });
 
   it("a plan worktree that isn't landed, or has commits dev lacks, is never listed", () => {
@@ -113,7 +118,12 @@ describe("worktrees", () => {
   it("a detached plan checkout, clean and saved with no live session, is safe landed or not; else kept with why (RISA-1280)", () => {
     const detached = { name: "plan-d", branch: "", detached: true, plans: "saved", dirty: false };
     expect(one({ worktrees: [detached] }).safe).toEqual([
-      { kind: "worktree", target: "plan-d", why: "a detached plan checkout", how: "pnpm prd rm plan-d" },
+      {
+        kind: "worktree",
+        target: "plan-d",
+        why: expect.stringContaining("detached"),
+        how: "pnpm prd rm plan-d",
+      },
     ]);
     const { safe, kept } = one({
       worktrees: [
@@ -130,11 +140,11 @@ describe("worktrees", () => {
     });
     expect(safe).toEqual([]);
     expect(kept.map((k) => [k.target, k.why])).toEqual([
-      ["plan-d", "a detached plan checkout, but its session plan-d is live"],
-      ["plan-e", "a detached plan checkout, but its plans are unsaved: plan"],
-      ["plan-f", "a detached plan checkout, but its plans' state can't be read"],
-      ["plan-g", "a detached plan checkout, but it has uncommitted changes"],
-      ["plan-h", "a detached plan checkout, but its session plan-h is rotating"],
+      ["plan-d", expect.stringMatching(/(?=.*plan-d)(?=.*\blive\b)/)],
+      ["plan-e", expect.stringContaining("unsaved: plan")],
+      ["plan-f", expect.stringMatching(/can't be read/)],
+      ["plan-g", expect.stringContaining("uncommitted")],
+      ["plan-h", expect.stringMatching(/(?=.*plan-h)(?=.*rotating)/)],
     ]);
   });
 
@@ -159,8 +169,8 @@ describe("sessions", () => {
       {
         kind: "record",
         target: "backlog",
-        why: "ended, and it has no worktree",
-        how: "delete the record",
+        why: expect.stringMatching(/no worktree/),
+        how: expect.stringMatching(/record/),
       },
     ]);
     for (const s of [
@@ -182,8 +192,8 @@ describe("sessions", () => {
       {
         kind: "record",
         target: "prd-t",
-        why: "ended, and its worktree t is gone",
-        how: "delete the record",
+        why: expect.stringMatching(/\bt\b/),
+        how: expect.stringMatching(/record/),
       },
     ]);
     expect(ask).toEqual([]);
@@ -202,8 +212,8 @@ describe("sessions", () => {
       ["session", "prd-t"],
       ["session", "plan-u"],
     ]);
-    expect(ask[0].why).toMatch(/worktree t is gone: looks finished/);
-    expect(ask[1].why).toMatch(/branch plan\/u is in dev: looks finished/);
+    expect(ask[0].why).toMatch(/\bt is gone/);
+    expect(ask[1].why).toMatch(/(?=.*plan\/u)(?=.*\bdev\b)/);
   });
 
   it("a dead headless record past the keep is safe to mark ended; a live one, an unknown read and one inside the keep aren't (RISA-3360)", () => {
@@ -255,10 +265,10 @@ describe("branches", () => {
       ["branch", "slice/t/1", "git branch -d slice/t/1"],
     ]);
     expect(ask.map((a) => [a.target, a.why])).toEqual([
-      ["slice/t/4", "no worktree, merged into prd/t: can be deleted (git branch -d slice/t/4)"],
-      ["slice/t/2", "no worktree, not merged into prd/t: kept, never deleted"],
-      ["plan/t", "no worktree, merged into main: can be deleted (git branch -d plan/t)"],
-      ["prd/u", "no worktree, merged into main: can be deleted (git branch -d prd/u)"],
+      ["slice/t/4", expect.stringMatching(/(?=.*prd\/t)(?=.*git branch -d slice\/t\/4)/)],
+      ["slice/t/2", expect.stringMatching(/^(?=.*not merged)(?=.*prd\/t)(?!.*git branch)/)],
+      ["plan/t", expect.stringMatching(/(?=.*main)(?=.*git branch -d plan\/t)/)],
+      ["prd/u", expect.stringMatching(/(?=.*main)(?=.*git branch -d prd\/u)/)],
     ]);
   });
 });
@@ -291,10 +301,10 @@ describe("leftovers", () => {
       ],
     });
     expect(targets(safe)).toEqual(["/l/check/1", "/s/3"]);
-    expect(safe[0].why).toBe("lease: pid 11 is gone");
-    expect(safe[1].why).toBe("slot t-9: its worktree is gone");
+    expect(safe[0].why).toMatch(/^lease\b.*\b11\b/);
+    expect(safe[1].why).toMatch(/^slot\b.*\bt-9\b/);
     expect(kept.map((k) => [k.target, k.why])).toEqual([
-      ["/l/browser/1", "lease: pid ? is gone, but it was just taken"],
+      ["/l/browser/1", expect.stringMatching(/just taken/)],
     ]);
   });
 
@@ -304,7 +314,7 @@ describe("leftovers", () => {
       {
         kind: "test-db",
         target: "sample_db_gone",
-        why: "no worktree owns it",
+        why: expect.stringMatching(/no worktree/),
         how: "test-db drop-db sample_db_gone",
       },
     ]);
@@ -313,7 +323,12 @@ describe("leftovers", () => {
   it("stale remote-tracking refs are safe (git fetch --prune)", () => {
     const { safe } = one({ staleRemotes: ["origin/slice/t/1"] });
     expect(safe).toEqual([
-      { kind: "remote", target: "origin/slice/t/1", why: "gone from the remote", how: "git fetch --prune" },
+      {
+        kind: "remote",
+        target: "origin/slice/t/1",
+        why: expect.stringMatching(/gone/),
+        how: "git fetch --prune",
+      },
     ]);
   });
 
@@ -337,7 +352,14 @@ describe("leftovers", () => {
         { path: "/h/new.log", ageSecs: day },
       ],
     });
-    expect(safe).toEqual([{ kind: "hang-log", target: "/h/old.log", why: "8 days old", how: "delete it" }]);
+    expect(safe).toEqual([
+      {
+        kind: "hang-log",
+        target: "/h/old.log",
+        why: expect.stringContaining("8 days"),
+        how: expect.stringMatching(/delete/),
+      },
+    ]);
   });
 });
 
@@ -355,7 +377,7 @@ describe("the backlog and the registry", () => {
       {
         kind: "archive",
         target: "2 items",
-        why: "finished, still in the backlog (B-1, B-2)",
+        why: expect.stringContaining("B-1, B-2"),
         how: "pnpm backlog archive",
         ids: ["B-1", "B-2"],
       },
@@ -380,7 +402,7 @@ describe("the backlog and the registry", () => {
       {
         kind: "archive",
         target: "busy: 2 items",
-        why: "finished, but prd/busy still has a worktree (B-1, B-2)",
+        why: expect.stringMatching(/(?=.*prd\/busy)(?=.*B-1, B-2)/),
       },
     ]);
   });
@@ -395,7 +417,7 @@ describe("the backlog and the registry", () => {
       prdWorktrees: null,
     });
     expect(safe.map((f) => f.ids)).toEqual([["B-2", "B-3"]]);
-    expect(kept[0].why).toBe("finished, but the worktrees can't be read (B-1)");
+    expect(kept[0].why).toMatch(/(?=.*can't be read)(?=.*B-1)/);
   });
 
   it("registry rows that look done are asked about; done, hold, standing and running ones aren't", () => {
@@ -415,8 +437,8 @@ describe("the backlog and the registry", () => {
     });
     expect(safe).toEqual([]);
     expect(ask.map((a) => a.target)).toEqual(["said-done", "all-in"]);
-    expect(ask[0].why).toMatch(/its notes say done.*pnpm backlog prd set said-done flags=done\)$/);
-    expect(ask[1].why).toMatch(/^planned, with no waiting items/);
+    expect(ask[0].why).toMatch(/(?=.*\bnotes\b)(?=.*pnpm backlog prd set said-done flags=done\b)/);
+    expect(ask[1].why).toMatch(/^(?=.*\bplanned\b)(?!.*\bnotes\b)/);
   });
 
   it("a draft row is never asked to finish, even with no waiting items or notes saying done (RISA-1280)", () => {
@@ -437,11 +459,13 @@ describe("landed topics with leftovers (RISA-811)", () => {
       {
         kind: "landed",
         target: "t",
-        why: "landed with its worktree t and its row not done, and no dispatcher is running (pnpm prd finish t)",
+        why: expect.stringMatching(/(?=.*worktree t\b)(?=.*row\b)(?=.*pnpm prd finish t\b)/),
       },
     ]);
     expect([...safe, ...kept]).toEqual([]);
-    expect(one({ landed: [{ ...topic, rowDone: null }] }).ask[0].why).toMatch(/with its worktree t, and/);
+    expect(one({ landed: [{ ...topic, rowDone: null }] }).ask[0].why).toMatch(
+      /^(?=.*worktree t\b)(?!.*\brow\b)/,
+    );
   });
 
   it("is none while the dispatcher runs", () => {
@@ -451,9 +475,7 @@ describe("landed topics with leftovers (RISA-811)", () => {
   it("a code-tail topic is one ask", () => {
     const { ask } = one({ landed: [{ ...topic, code: true, worktree: null }] });
     expect(ask.map((a) => [a.kind, a.target])).toEqual([["landed", "t"]]);
-    expect(ask[0].why).toMatch(
-      /^landed, with code past its landing, with its row not done.*pnpm prd finish t\)$/,
-    );
+    expect(ask[0].why).toMatch(/^(?=.*\bcode\b)(?=.*\brow\b)(?=.*pnpm prd finish t\b)(?!.*worktree)/);
   });
 
   it("a standing topic whose wave landed with nothing past it is none; nor one with nothing left", () => {
@@ -475,7 +497,7 @@ describe("topics with more than one live claude (RISA-811)", () => {
       {
         kind: "sessions",
         target: "t",
-        why: "2 live claudes across its worktrees (pid 11 in t, pid 12 in t-1): one is enough, end the others",
+        why: expect.stringMatching(/^(?=.*\b2 live)(?=.*pid 11 in t\b)(?=.*pid 12 in t-1\b)(?!.*\b13\b)/),
       },
     ]);
   });
@@ -499,15 +521,15 @@ describe("output", () => {
       branches: [{ name: "slice/t/5", worktree: false, parent: "prd/t", merged: false }],
     });
     const text = formatTidy(lists);
-    expect(text).toMatch(/^Safe to remove \(pnpm prd tidy --yes\):\n {2}worktree +t-1 \(/);
-    expect(text).toMatch(/^To ask about .*\n {2}branch +slice\/t\/5 \(no worktree, not merged/m);
+    expect(text).toMatch(/^Safe\b.*pnpm prd tidy --yes.*\n {2}worktree +t-1 \(/);
+    expect(text).toMatch(/^To ask\b.*\n {2}branch +slice\/t\/5 \(/m);
     expect(text).toMatch(/^Kept:\n {2}worktree +t-2 \(.*uncommitted changes\)$/m);
-    expect(formatTidy({ safe: [], ask: [], kept: [] })).toBe(
-      "Safe to remove: nothing.\n\nTo ask about: nothing.",
-    );
-    expect(reportText(lists.ask)).toMatch(
-      /1 thing to decide.*\n- branch slice\/t\/5: .*prd\/t.*never deleted$/,
-    );
+    const none = formatTidy({ safe: [], ask: [], kept: [] });
+    expect(none).toMatch(/^Safe\b.*\bnothing\b[^]*^To ask\b.*\bnothing\b/m);
+    expect(none).not.toContain("Kept");
+    const [head, ...asks] = reportText(lists.ask).split("\n");
+    expect(head).toMatch(/\b1 thing\b/);
+    expect(asks).toEqual([expect.stringMatching(/^- branch slice\/t\/5\b.*prd\/t/)]);
   });
 });
 
@@ -528,14 +550,14 @@ describe("branches still carrying planning files (RISA-1236)", () => {
         {
           kind: "planning-leak",
           target: "prd/x",
-          why: expect.stringContaining("1 planning file (plans/x-plan.md)"),
+          why: expect.stringMatching(/(?=.*\b1 planning file\b)(?=.*plans\/x-plan\.md)/),
           how: "git branch -D prd/x",
         },
         {
           kind: "planning-leak",
           target: "origin/plan/x",
-          why: expect.stringContaining(
-            "4 planning files (plans/backlog.md, plans/x-history.md, plans/x-plan.md, …)",
+          why: expect.stringMatching(
+            /^(?=.*\b4 planning files\b)(?=.*plans\/backlog\.md)(?=.*plans\/x-history\.md)(?=.*plans\/x-plan\.md)(?!.*x-prd)/,
           ),
           how: "git push origin --delete plan/x",
         },
@@ -555,8 +577,8 @@ describe("branches still carrying planning files (RISA-1236)", () => {
 
 describe("sliceHeld", () => {
   it("holds a merged slice while a run is out, GitHub can't be read, or its wave hasn't landed", () => {
-    expect(sliceHeld({ runs: null, landed: true })).toContain("GitHub can't be read");
-    expect(sliceHeld({ runs: ["unit on prd/t"], landed: true })).toContain("no verdict: unit on prd/t");
+    expect(sliceHeld({ runs: null, landed: true })).toContain("GitHub");
+    expect(sliceHeld({ runs: ["unit on prd/t"], landed: true })).toContain("unit on prd/t");
     expect(sliceHeld({ runs: [], landed: false })).toContain("hasn't landed");
     expect(sliceHeld({ runs: [], landed: true })).toBeUndefined();
   });

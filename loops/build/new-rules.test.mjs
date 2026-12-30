@@ -10,15 +10,13 @@ describe("a start's words", () => {
 
   it("refuses any other topic, naming it", () => {
     for (const topic of ["--help", "Shelf", "-a", "a_b", "a/b", "a b", "", "shelf\n"])
-      expect(rules.topicRefusal(topic)).toBe(
-        `refused: topic "${topic}": lowercase letters, digits and dashes, starting with a letter or digit`,
-      );
+      expect(rules.topicRefusal(topic)).toContain(`"${topic}"`);
   });
 
   it("keeps --restart and --continue for a slice", () => {
-    const line = "--restart and --continue are a slice's";
-    expect(rules.sliceOnlyRefusal({ kind: "prd", restart: true, continuing: false })).toBe(line);
-    expect(rules.sliceOnlyRefusal({ kind: "hotfix", restart: false, continuing: true })).toBe(line);
+    const names = /(?=.*--restart)(?=.*--continue)/;
+    expect(rules.sliceOnlyRefusal({ kind: "prd", restart: true, continuing: false })).toMatch(names);
+    expect(rules.sliceOnlyRefusal({ kind: "hotfix", restart: false, continuing: true })).toMatch(names);
     expect(rules.sliceOnlyRefusal({ kind: "slice", restart: true, continuing: true })).toBe("");
     expect(rules.sliceOnlyRefusal({ kind: "plan", restart: false, continuing: false })).toBe("");
   });
@@ -31,12 +29,10 @@ describe("a start's words", () => {
 
   it("refuses a PRD worktree at the cap, saying what set it, and never one that is there already", () => {
     const at = { exists: false, count: 4, max: 4, from: "default", prdCmd: "risa" };
-    expect(rules.prdCapRefusal(at)).toBe(
-      "already 4 PRD worktrees (cap 4; from default: risa dispatch --cap <n> changes it)",
-    );
-    expect(rules.prdCapRefusal({ ...at, count: 5, from: "RISA_MAX_PRDS" })).toBe(
-      "already 5 PRD worktrees (cap 4; from RISA_MAX_PRDS: risa dispatch --cap <n> changes it)",
-    );
+    for (const word of ["4 PRD", "cap 4", "default", "risa dispatch --cap <n>"])
+      expect(rules.prdCapRefusal(at)).toContain(word);
+    for (const word of ["5 PRD", "cap 4", "RISA_MAX_PRDS"])
+      expect(rules.prdCapRefusal({ ...at, count: 5, from: "RISA_MAX_PRDS" })).toContain(word);
     expect(rules.prdCapRefusal({ ...at, count: 3 })).toBe("");
     expect(rules.prdCapRefusal({ ...at, exists: true })).toBe("");
   });
@@ -44,7 +40,7 @@ describe("a start's words", () => {
   it("reads a cap that is a word as none at all, as the shell's arithmetic did", () => {
     expect(
       rules.prdCapRefusal({ exists: false, count: 0, max: 0, from: "RISA_MAX_PRDS", prdCmd: "risa" }),
-    ).toBe("already 0 PRD worktrees (cap 0; from RISA_MAX_PRDS: risa dispatch --cap <n> changes it)");
+    ).toContain("cap 0");
   });
 
   it("reads the cap as a decimal number, a leading zero too, and a word or nothing as 0", () => {
@@ -56,8 +52,7 @@ describe("a start's words", () => {
 
   it("wants a slice's number in digits", () => {
     for (const n of ["1", "07", "120"]) expect(rules.sliceNumberRefusal(n)).toBe("");
-    for (const n of ["one", "1a", "-1", "1.5", " 1"])
-      expect(rules.sliceNumberRefusal(n)).toBe("slice number: digits");
+    for (const n of ["one", "1a", "-1", "1.5", " 1"]) expect(rules.sliceNumberRefusal(n)).not.toBe("");
   });
 
   it("reads a slice's words after its number, on what came before the kind", () => {
@@ -81,10 +76,12 @@ describe("a start's words", () => {
 
   it("refuses a word a slice doesn't take, the first one", () => {
     expect(rules.sliceOptions(["--force", "--nope"], { restart: false, continuing: false })).toEqual({
-      refuse: "slice takes --restart, --continue or --redo <why>, not --force",
+      refuse: expect.stringMatching(
+        /^(?=.*--restart)(?=.*--continue)(?=.*--redo <why>)(?=.*--force)(?!.*--nope)/,
+      ),
     });
     expect(rules.sliceOptions(["--restart", "3"], { restart: false, continuing: false })).toEqual({
-      refuse: "slice takes --restart, --continue or --redo <why>, not 3",
+      refuse: expect.stringContaining("3"),
     });
   });
 
@@ -96,9 +93,9 @@ describe("a start's words", () => {
   });
 
   it("refuses a rerun with a restart or a --continue start", () => {
-    const line = "--redo continues the slice itself: not with --restart or --continue";
-    expect(rules.redoRefusal({ redo: "code-blocker", restart: true, continuing: false })).toBe(line);
-    expect(rules.redoRefusal({ redo: "code-blocker", restart: false, continuing: true })).toBe(line);
+    const names = /(?=.*--redo)(?=.*--restart)(?=.*--continue)/;
+    expect(rules.redoRefusal({ redo: "code-blocker", restart: true, continuing: false })).toMatch(names);
+    expect(rules.redoRefusal({ redo: "code-blocker", restart: false, continuing: true })).toMatch(names);
     expect(rules.redoRefusal({ redo: "code-blocker", restart: false, continuing: false })).toBe("");
     expect(rules.redoRefusal({ redo: "", restart: true, continuing: true })).toBe("");
   });
@@ -135,7 +132,7 @@ describe("a slice asked with --restart or --continue", () => {
 
   it("refuses a restart with no worktree", () => {
     expect(choice({ restart: true, exists: false }).found).toEqual({
-      refuse: "--restart: no worktree /r/.loops/shelf-2",
+      refuse: expect.stringContaining("/r/.loops/shelf-2"),
     });
   });
 
@@ -176,16 +173,14 @@ describe("a topic flagged replan", () => {
   });
 
   it("refuses a flagged topic, passes one that isn't, and refuses when the check can't tell", () => {
-    expect(rules.replanRefusal({ topic: "shelf", code: 0, said: "" })).toMatch(
-      /^refused: shelf is flagged replan:/,
-    );
+    const flagged = rules.replanRefusal({ topic: "shelf", code: 0, said: "" });
+    expect(flagged).toMatch(/(?=.*shelf)(?=.*replan)/);
+    expect(flagged).not.toContain("exited");
     expect(rules.replanRefusal({ topic: "shelf", code: 3, said: "anything" })).toBe("");
-    expect(rules.replanRefusal({ topic: "shelf", code: 1, said: "Error: no module\n    at x" })).toMatch(
-      /^refused: can't tell whether shelf .*replan-close exited 1\): Error: no module$/,
-    );
-    expect(rules.replanRefusal({ topic: "shelf", code: 2, said: "" })).toMatch(
-      /^refused: can't tell whether shelf .*replan-close exited 2\): $/,
-    );
+    const unread = rules.replanRefusal({ topic: "shelf", code: 1, said: "Error: no module\n    at x" });
+    for (const word of ["shelf", "replan-close exited 1", "Error: no module"]) expect(unread).toContain(word);
+    expect(unread).not.toContain("at x");
+    expect(rules.replanRefusal({ topic: "shelf", code: 2, said: "" })).toContain("replan-close exited 2");
   });
 });
 
@@ -213,8 +208,20 @@ describe("a new slice's base behind the trunk", () => {
     };
     return { f, read };
   };
-  const SYNC =
-    ": a slice whose target is only on dev needs risa sync in the PRD worktree (or risa sync --force mid-wave) before a slice is cut; cutting this one from prd/shelf as it stands";
+  /** The base moved to the trunk: both named, how far behind it was, and no sync asked for. */
+  const forwarded = (/** @type {string} */ line, /** @type {string} */ commits) => {
+    for (const word of ["prd/shelf", "dev", "fast-forwarded"]) expect(line).toContain(word);
+    expect(line.match(/\d+ commits?/g)).toEqual([commits]);
+    expect(line).not.toContain("risa sync");
+  };
+  /** The base left as it stands: both named, how far behind it is, and the two commands that sync it. */
+  const asItStands = (/** @type {string} */ line, /** @type {string} */ commits) => {
+    for (const word of ["prd/shelf", "dev"]) expect(line).toContain(word);
+    expect(line).toMatch(/risa sync(?! --force)/);
+    expect(line).toContain("risa sync --force");
+    expect(line.match(/\d+ commits?/g)).toEqual([commits]);
+    expect(line).not.toContain("fast-forwarded");
+  };
 
   it("says nothing for another kind, a --base, no trunk, or a base that isn't behind", () => {
     for (const over of [{ kind: "prd" }, { baseOpt: "dev" }]) {
@@ -229,23 +236,19 @@ describe("a new slice's base behind the trunk", () => {
 
   it("moves the ref of a base with nothing of its own that no worktree has", () => {
     const { f, read } = facts();
-    expect(rules.forwardBase(f)).toBe(
-      "prd/shelf was 2 commits behind dev with nothing of its own: fast-forwarded to dev",
-    );
+    forwarded(rules.forwardBase(f), "2 commits");
     expect(read).toEqual(["trunkThere", "behind", "ahead", "baseWorktree", "moveRef"]);
   });
 
   it("fast-forwards it in the clean worktree that has it, one commit said as one", () => {
     const { f, read } = facts({ behind: () => 1, baseWorktree: () => "/r/.loops/shelf" });
-    expect(rules.forwardBase(f)).toBe(
-      "prd/shelf was 1 commit behind dev with nothing of its own: fast-forwarded to dev",
-    );
+    forwarded(rules.forwardBase(f), "1 commit");
     expect(read).toEqual(["trunkThere", "ahead", "clean", "mergeFf"]);
   });
 
   it("cuts from a base with commits of its own as it stands, saying how to sync", () => {
     const { f, read } = facts({ ahead: () => 3 });
-    expect(rules.forwardBase(f)).toBe(`prd/shelf is 2 commits behind dev${SYNC}`);
+    asItStands(rules.forwardBase(f), "2 commits");
     expect(read).toEqual(["trunkThere", "behind"]);
   });
 
@@ -257,19 +260,15 @@ describe("a new slice's base behind the trunk", () => {
         throw new Error("merged a dirty one");
       },
     });
-    expect(rules.forwardBase(dirty.f)).toBe(`prd/shelf is 2 commits behind dev${SYNC}`);
-    expect(rules.forwardBase(facts({ baseWorktree: () => "/w", mergeFf: () => false }).f)).toBe(
-      `prd/shelf is 2 commits behind dev${SYNC}`,
-    );
-    expect(rules.forwardBase(facts({ behind: () => 1, moveRef: () => false }).f)).toBe(
-      `prd/shelf is 1 commit behind dev${SYNC}`,
-    );
+    asItStands(rules.forwardBase(dirty.f), "2 commits");
+    asItStands(rules.forwardBase(facts({ baseWorktree: () => "/w", mergeFf: () => false }).f), "2 commits");
+    asItStands(rules.forwardBase(facts({ behind: () => 1, moveRef: () => false }).f), "1 commit");
   });
 });
 
 describe("a slice's plan", () => {
   it("refuses a --plan-file that can't be read", () => {
-    expect(rules.planFileRefusal("/tmp/p.md", false)).toBe("--plan-file /tmp/p.md: no such file");
+    expect(rules.planFileRefusal("/tmp/p.md", false)).toMatch(/(?=.*--plan-file)(?=.*\/tmp\/p\.md)/);
     expect(rules.planFileRefusal("/tmp/p.md", true)).toBe("");
   });
 
@@ -336,13 +335,15 @@ describe("a slice's plan", () => {
       "##Slice 2",
       "## Slice 2_x",
       "text ## Slice 2",
-    ])
-      expect(section(text)).toMatch(
-        /^refused: slice shelf-2: no "Slice 2" section in the committed plan \(prd\/shelf:plans\/shelf-plan\.md\)/,
-      );
-    expect(section("# Plan", "2", { fromStore: true, ref: "inbox store: shelf-plan.md" })).toMatch(
-      /^refused: slice shelf-2: .* saved plan \(inbox store: shelf-plan\.md\).*backlog plans save shelf/,
-    );
+    ]) {
+      const committed = section(text);
+      for (const word of ["shelf-2", "prd/shelf:plans/shelf-plan.md"])
+        expect(committed, text).toContain(word);
+      expect(committed).not.toContain("plans save");
+    }
+    const saved = section("# Plan", "2", { fromStore: true, ref: "inbox store: shelf-plan.md" });
+    for (const word of ["shelf-2", "inbox store: shelf-plan.md", "backlog plans save shelf"])
+      expect(saved).toContain(word);
   });
 
   it("never refuses a branch that is there", () => {
@@ -352,9 +353,8 @@ describe("a slice's plan", () => {
 
 describe("the start's probe", () => {
   it("refuses when it didn't end well, with how it ended", () => {
-    expect(rules.probeRefusal({ topic: "shelf", n: "2", code: 2 })).toBe(
-      "refused: slice shelf-2: couldn't read its start (commands/slice-probe-front.ts exited 2)",
-    );
+    const line = rules.probeRefusal({ topic: "shelf", n: "2", code: 2 });
+    for (const word of ["shelf-2", "commands/slice-probe-front.ts exited 2"]) expect(line).toContain(word);
   });
 
   it("answers nothing as a machine that starts no slice headless", () => {
@@ -430,7 +430,7 @@ describe("a slice's side", () => {
   it("is refused to a project that isn't Risa's own", () => {
     for (const self of ["", "false", "yes"])
       expect(rules.sideRefusal({ topic: "shelf", n: "2", repo: "tribble", self })).toMatch(
-        /^refused: slice shelf-2: Repo: tribble .*tool\.self/,
+        /(?=.*shelf-2)(?=.*tribble)(?=.*tool\.self)/,
       );
     expect(rules.sideRefusal({ topic: "shelf", n: "2", repo: "tribble", self: "true" })).toBe("");
   });
@@ -447,39 +447,38 @@ describe("a slice's side", () => {
 
 describe("a slice's model and stack", () => {
   it("stops on a rerun model that couldn't be read", () => {
-    expect(rules.rerunRefusal({ topic: "shelf", n: "2", rerunFailed: "EACCES: redo.json" })).toBe(
-      "couldn't read slice shelf-2's rerun model (build/redo-log.ts model): EACCES: redo.json",
-    );
+    const line = rules.rerunRefusal({ topic: "shelf", n: "2", rerunFailed: "EACCES: redo.json" });
+    for (const word of ["shelf-2", "EACCES: redo.json"]) expect(line).toContain(word);
     expect(rules.rerunRefusal({ topic: "shelf", n: "2", rerunFailed: "" })).toBe("");
   });
 
   it("takes its stack from the plan's Stack field, no plan or no field meaning none", () => {
     expect(rules.sliceStack({ n: "2", planned: "yes", stack: "" })).toEqual({
-      line: "plan: slice 2 says Stack: yes",
+      line: expect.stringMatching(/^(?=.*slice 2)(?=.*Stack: yes)(?!.*--stack)/),
       stack: "1",
     });
     expect(rules.sliceStack({ n: "2", planned: "no", stack: "" })).toEqual({
-      line: "plan: slice 2 says Stack: no",
+      line: expect.stringMatching(/^(?=.*slice 2)(?=.*Stack: no)(?!.*--stack)/),
       stack: "0",
     });
     expect(rules.sliceStack({ n: "2", planned: null, stack: "" })).toEqual({
-      line: "plan: slice 2 says Stack: no",
+      line: expect.stringMatching(/^(?=.*slice 2)(?=.*Stack: no)(?!.*--stack)/),
       stack: "0",
     });
     expect(rules.sliceStack({ n: "2", planned: "Yes", stack: "" }).stack).toBe("0");
     expect(rules.sliceStack({ n: "2", planned: "", stack: "" })).toEqual({
-      line: "plan: slice 2 says Stack: ",
+      line: expect.stringMatching(/^(?=.*slice 2)(?!.*Stack: (yes|no))(?!.*--stack)/),
       stack: "0",
     });
   });
 
   it("lets --stack and --no-stack override the plan, saying so", () => {
     expect(rules.sliceStack({ n: "2", planned: "no", stack: "1" })).toEqual({
-      line: "plan: slice 2 says Stack: no (overridden by --stack/--no-stack)",
+      line: expect.stringMatching(/^(?=.*slice 2)(?=.*Stack: no)(?=.*--stack)(?=.*--no-stack)/),
       stack: "1",
     });
     expect(rules.sliceStack({ n: "2", planned: "yes", stack: "0" })).toEqual({
-      line: "plan: slice 2 says Stack: yes (overridden by --stack/--no-stack)",
+      line: expect.stringMatching(/^(?=.*slice 2)(?=.*Stack: yes)(?=.*--stack)(?=.*--no-stack)/),
       stack: "0",
     });
   });

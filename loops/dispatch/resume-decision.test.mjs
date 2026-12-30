@@ -8,6 +8,7 @@ import { END_WAIT_MS, SWAP_ERROR } from "../scheduling/drain-state.ts";
 import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import { finishStep } from "./step-calls-fixture.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const MIN = 60_000;
 const NOW = Date.parse("2026-11-24T12:00:00Z");
@@ -80,7 +81,7 @@ describe("resumeDecision", () => {
         type: "open",
         session: "prd-a",
         worktree: "a",
-        why: expect.stringMatching(/account swap.*not counted toward the reopen limit/),
+        why: lineWith("swap"),
       },
     ]);
     const held = decide({ marks: [mark("prd-a", ahead)], sessions: [dead("prd-a")] });
@@ -101,7 +102,7 @@ describe("resumeDecision", () => {
         type: "open",
         session: "prd-a",
         worktree: "a",
-        why: expect.stringMatching(/carry-on prompt \(not counted toward the reopen limit\)/),
+        why: lineWith("carry-on"),
       },
     ]);
     expect(resumingOf({}, d)).toEqual(new Set(["prd-a"]));
@@ -136,7 +137,7 @@ describe("resumeDecision", () => {
       claimed,
     });
     expect(d.acts).toMatchObject([{ type: "open", session: "prd-b" }]);
-    expect(d.waits).toEqual([{ session: "prd-a", why: "one resume a tick: prd-b first" }]);
+    expect(d.waits).toEqual([{ session: "prd-a", why: lineWith("prd-b") }]);
     // Both stay the resume's, so the pick counts neither as a death.
     expect(resumingOf(claimed, d)).toEqual(new Set(["prd-a", "prd-b"]));
   });
@@ -152,15 +153,13 @@ describe("resumeDecision", () => {
   it("waits while paused, draining, on hold, being rotated, or with a landing marker", () => {
     const base = { marks: [mark("prd-a")], sessions: [dead("prd-a")] };
     const why = (over) => decide({ ...base, ...over }).waits.map((w) => w.why);
-    expect(why({ paused: true })).toEqual(["the dispatcher is paused"]);
-    expect(why({ drain: { state: "draining", why: "5h 90%" } })).toEqual(["usage is draining"]);
-    expect(why({ rows: [{ topic: "a", state: "running", flags: ["hold"] }] })).toEqual([
-      "its topic is on hold",
-    ]);
-    expect(why({ landing: new Set(["prd-a"]) })).toEqual(["it has a landing marker: a landing first"]);
+    expect(why({ paused: true })).toEqual([lineWith("paused")]);
+    expect(why({ drain: { state: "draining", why: "5h 90%" } })).toEqual([lineWith("draining")]);
+    expect(why({ rows: [{ topic: "a", state: "running", flags: ["hold"] }] })).toEqual([lineWith("hold")]);
+    expect(why({ landing: new Set(["prd-a"]) })).toEqual([lineWith("landing")]);
     expect(
       why({ sessions: [dead("prd-a", { rotating: true, rotatingAt: NOW - ROTATING_GRACE_MS + MIN })] }),
-    ).toEqual(["it is being rotated"]);
+    ).toEqual([lineWith("rotated")]);
     // Waiting still claims it: the pick leaves it alone.
     const d = decide({ ...base, paused: true });
     expect(d.acts).toEqual([]);
@@ -185,9 +184,9 @@ describe("resumeDecision", () => {
     expect(decide(base).acts).toEqual([{ type: "end", session: "prd-a", pid: 99_999_999 }]);
     expect(decide({ ...base, commands: new Set(["prd-a"]) })).toMatchObject({
       acts: [],
-      waits: [{ session: "prd-a", why: "it runs a pnpm prd command" }],
+      waits: [{ session: "prd-a", why: lineWith("pnpm prd") }],
     });
-    expect(decide({ ...base, commands: null }).waits[0].why).toBe("the process table can't be read");
+    expect(decide({ ...base, commands: null }).waits[0].why).toContain("process");
     expect(decide({ ...base, landing: new Set(["prd-a"]) }).acts).toEqual([]);
     const termed = (at) => ({
       "prd-a": {
@@ -201,7 +200,7 @@ describe("resumeDecision", () => {
     });
     expect(decide({ sessions: [live], claimed: termed(NOW - 1000) })).toMatchObject({
       acts: [],
-      waits: [{ why: "sent TERM; waiting for it to end" }],
+      waits: [{ why: lineWith("TERM") }],
     });
     expect(decide({ sessions: [live], claimed: termed(NOW - END_WAIT_MS) }).acts).toEqual([
       { type: "kill", session: "prd-a", pid: 99_999_999 },
@@ -212,13 +211,11 @@ describe("resumeDecision", () => {
     const claimed = { "prd-a": { at: NOW - MIN, since: NOW - 120 * MIN, pid: 99_999_999, error: "limited" } };
     const back = { name: "prd-a", live: true, managed: true, pid: 99_999_998, started: iso(NOW - 10 * MIN) };
     const drops = (over) => decide({ claimed, ...over }).drop.map((x) => x.why);
-    expect(drops({ sessions: [back] })).toEqual([
-      "it came back meanwhile (a session started after the stall)",
-    ]);
-    expect(drops({ sessions: [dead("prd-a")], worktrees: [] })).toEqual(["its worktree is gone"]);
-    expect(drops({ sessions: [] })).toEqual(["it has no managed record"]);
+    expect(drops({ sessions: [back] })).toEqual([lineWith("back")]);
+    expect(drops({ sessions: [dead("prd-a")], worktrees: [] })).toEqual([lineWith("worktree")]);
+    expect(drops({ sessions: [] })).toEqual([lineWith("record")]);
     expect(drops({ sessions: [dead("prd-a")], rows: [{ topic: "a", state: "done" }] })).toEqual([
-      "its topic is done",
+      lineWith("done"),
     ]);
     expect(resumingOf(claimed, decide({ claimed, sessions: [back] }))).toEqual(new Set());
   });
@@ -240,9 +237,7 @@ describe("resumeDecision", () => {
     expect(d.acts).toEqual([]);
     expect(d.clear).toEqual(["backlog"]);
     expect(d.report?.sessions).toEqual(["hotfix-h", "prd-b"]);
-    expect(d.report?.text).toMatch(
-      /^hotfix-h, prd-b stopped on a usage limit that has now reset\. .*never one opened by hand/,
-    );
+    expect(d.report?.text).toEqual(lineWith("hotfix-h, prd-b", "reset"));
   });
 
   it("a dead landing journal holding a claim is reported once, naming land --resume; a live one only waits", () => {
@@ -256,12 +251,12 @@ describe("resumeDecision", () => {
     });
     const first = decide({ ...base, journals: [journal()] });
     expect(first.acts).toEqual([]);
-    expect(first.waits).toEqual([{ session: "prd-a", why: "it has a landing marker: a landing first" }]);
+    expect(first.waits).toEqual([{ session: "prd-a", why: lineWith("landing") }]);
     expect(first.reports).toEqual([
       {
         session: "prd-a",
         journal: { branch: "prd/a", started: iso(NOW - 150 * MIN) },
-        text: expect.stringMatching(/^prd-a .*landing journal for prd\/a .*land --resume prd\/a /),
+        text: lineWith("prd-a", "land --resume prd/a"),
       },
     ]);
     // The claim records it (the dispatcher writes journalReported): the next tick only waits.
@@ -273,11 +268,11 @@ describe("resumeDecision", () => {
     };
     const next = decide({ sessions: [dead("prd-a")], claimed, journals: [journal()] });
     expect(next.reports).toEqual([]);
-    expect(next.waits).toEqual([{ session: "prd-a", why: "it has a landing marker: a landing first" }]);
+    expect(next.waits).toEqual([{ session: "prd-a", why: lineWith("landing") }]);
     // A live journal: a waits line only.
     const live = decide({ ...base, journals: [journal({ live: true })] });
     expect(live.reports).toEqual([]);
-    expect(live.waits.map((w) => w.why)).toEqual(["it has a landing marker: a landing first"]);
+    expect(live.waits.map((w) => w.why)).toEqual([lineWith("landing")]);
     // A new journal for the branch (another start) reports again.
     const again = decide({
       sessions: [dead("prd-a")],

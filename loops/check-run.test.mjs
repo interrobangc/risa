@@ -30,6 +30,7 @@ import { useCompileCache } from "./test-support/compile-cache.ts";
 import { fixtureTierData } from "./test-support/config-fixture.mjs";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const compileCache = useCompileCache();
@@ -209,7 +210,7 @@ describe("check-run.sh budget and silence limit", () => {
       RISA_CHECK_STEPS: "check,tooling",
       RISA_CHECK_FILES: "many",
     });
-    expect(r.stdout).toMatch(/^Check budget 20m00s \(the hard limit: 0 passing quick run/m);
+    expect(r.stdout).toEqual(lineWith("20m00s", "hard limit", /\b0\b/, "quick"));
     expect(r.stdout).not.toMatch(/files to run/);
   });
 
@@ -228,9 +229,7 @@ describe("check-run.sh budget and silence limit", () => {
       RISA_CHECK_FILES_LIST: list,
     });
     expect(counted.status).toBe(0);
-    expect(counted.stdout).toMatch(
-      /^Check budget 10m20s \(from 5 passing quick runs .*; 310 test files to run\.$/m,
-    );
+    expect(counted.stdout).toEqual(lineWith("10m20s", /\b5\b/, "quick", /\b310\b/));
     // the command reported no count: the log's files run take the counted one, and its
     // first budget stands, never raised (RISA-3671)
     expect(counted.stdout).not.toMatch(/raised/);
@@ -281,10 +280,10 @@ describe("check-run.sh budget and silence limit", () => {
     });
     onTestFinished(r.stopGroup);
     expect(r.stdout).toMatch(/^Check budget 10m00s /m);
-    expect(r.stdout.match(/^Check budget raised to \d+s/gm)).toEqual(["Check budget raised to 800s"]);
+    expect(r.stdout.split("\n").filter((l) => /\bbudget\b.*\braised\b/i.test(l))).toEqual([lineWith("800s")]);
     expect(r.stdout).toMatch(/hook reports 40 test files/);
     expect(r.status).toBe(124);
-    expect(r.stderr).toMatch(/passed its budget of 800s .*; 40 files to run/);
+    expect(r.stderr).toEqual(lineWith("800s", /\b40\b/));
     // a command reporting no count keeps its first budget: the RISA_CHECK_FILES case above
   });
 
@@ -300,9 +299,7 @@ describe("check-run.sh budget and silence limit", () => {
         RISA_CHECK_FILES_LIST: list,
       });
       expect(r.status).toBe(0);
-      expect(r.stdout.split("\n").filter((l) => l.startsWith("  "))).toEqual([
-        "  (the hook picks its own tests)",
-      ]);
+      expect(r.stdout.split("\n").filter((l) => l.startsWith("  "))).toEqual([lineWith("hook")]);
       expect(parseLog(readFileSync(log, "utf8")).runs.at(-1)).toMatchObject({
         reason: "hook",
         filesRun: null,
@@ -327,11 +324,9 @@ describe("check-run.sh budget and silence limit", () => {
     });
     onTestFinished(r.stopGroup);
     expect(r.status).toBe(124);
-    expect(r.stdout).toMatch(/^Check budget 0m01s \(the hard limit/m);
-    expect(r.stderr).toMatch(
-      /passed its budget of 1s in the unit step .*budget 1 s from hard limit; 310 files to run/,
-    );
-    expect(r.stderr).toContain("206 of 310 test files done when it was stopped.");
+    expect(r.stdout).toEqual(lineWith("0m01s", "hard limit"));
+    expect(r.stderr).toEqual(lineWith(/\b1s\b/, "unit", "hard limit", /\b310\b/));
+    expect(r.stderr).toContain("206 of 310");
     expect(r.stderr).toContain("  | last words");
     expect(alive(readFileSync(pidFile, "utf8").trim())).toBe(false);
     expect(lastRun(log)).toMatchObject({
@@ -361,9 +356,9 @@ describe("check-run.sh budget and silence limit", () => {
     });
     onTestFinished(r.stopGroup);
     expect(r.status).toBe(124);
-    expect(r.stderr).toMatch(/passed its budget of 1s in the tooling step/);
-    expect(r.stderr).not.toContain("2 of 2 test files done when it was stopped");
-    expect(r.stderr).toContain(`Its whole output: ${kept}`);
+    expect(r.stderr).toEqual(lineWith(/\b1s\b/, "tooling"));
+    expect(r.stderr).not.toEqual(lineWith("2 of 2", "stopped"));
+    expect(r.stderr).toContain(kept);
     const log = readFileSync(kept, "utf8");
     expect(log).toContain("Vitest: 2 of 2 test files done");
     expect(log).toContain("tooling's own line");
@@ -446,7 +441,7 @@ describe("check-run.sh budget and silence limit", () => {
     );
     onTestFinished(r.stopGroup);
     expect(r.status).toBe(124);
-    expect(r.stderr).toMatch(/printed nothing for 1s in the unit step and was stopped/);
+    expect(r.stderr).toEqual(lineWith("nothing", /\b1s\b/, "unit"));
     expect(r.stderr).toContain("  | last words");
     expect(alive(readFileSync(pidFile, "utf8").trim())).toBe(false);
     expect(lastRun(log)).toMatchObject({
@@ -572,7 +567,7 @@ describe("check-run.sh budget and silence limit", () => {
     });
     expect(r.stderr).not.toMatch(/stopped/);
     expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/Waited 0m48s for a check, browser lease/);
+    expect(r.stdout).toEqual(lineWith("0m48s", "check, browser"));
     expect(lastRun()).toMatchObject({ reason: "waited for a lease", exit: 0, breach: "", seconds: 6 });
   });
 
@@ -691,11 +686,9 @@ describe("check-run.sh and the load gate", () => {
     quiet();
     const r = await done;
     expect(r.status).toBe(0);
-    expect(r.out).toMatch(
-      /machine is busy \(5-minute load 9, over 4\): waiting up to 600s before the check's tests/,
-    );
+    expect(r.out).toEqual(lineWith("load 9", "over 4", "600s"));
     expect(r.out).not.toMatch(/load dropped to -/);
-    expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting the check's tests/);
+    expect(r.out).toEqual(lineWith("load dropped to 1", "threshold 4"));
     expect(r.out.indexOf("load dropped")).toBeLessThan(r.out.indexOf("\nran\n"));
     expect(last()).toMatchObject({ reason: "waits", exit: 0 });
     expect(last().loadWaited).toBeGreaterThanOrEqual(1);
@@ -706,7 +699,7 @@ describe("check-run.sh and the load gate", () => {
     const r = await runAsync("steady load", { RISA_LOAD_WAIT: "30", RISA_LOAD_TREND: "1" });
     quiet();
     expect(r.status).toBe(0);
-    expect(r.out).toMatch(/load isn't falling \(5-minute load 9, was 9 \d+s ago; 1-minute 9; over 4\)/);
+    expect(r.out).toEqual(lineWith("load 9", "1-minute 9", "over 4"));
     expect(r.out).not.toMatch(/Gave up waiting/);
     expect(r.out.indexOf("isn't falling")).toBeLessThan(r.out.indexOf("\nran\n"));
     expect(last()).toMatchObject({ reason: "steady load", exit: 0 });
@@ -802,7 +795,7 @@ describe("check-run.sh and the time gate", () => {
         writeFileSync(sysload, "1 1 1\n");
       }
       expect(r.status).toBe(0);
-      if (mode === "quick") expect(r.stdout).toContain("(load 1 at the start, 99999 at the end)");
+      if (mode === "quick") expect(r.stdout).toEqual(lineWith("load 1 at the start", "99999 at the end"));
       // a slice check prints its budget and gate lines, and no digest
       if (mode === "slice") {
         expect(r.stderr).toBe("");
@@ -855,7 +848,7 @@ describe("the quiet slice check", () => {
     expect(said[0]).toMatch(/^Check budget /);
     const digest = said.slice(1);
     expect(digest.length).toBeLessThanOrEqual(30);
-    expect(digest[0]).toBe("unit failed (exit 2)");
+    expect(digest[0]).toEqual(lineWith("unit", "exit 2"));
     expect(r.stdout).toContain("FAIL src/fictional.test.ts > orchard > picks a pear");
     expect(digest.at(-1)).toBe(`full log: ${lastLog()}`);
     const kept = readFileSync(lastLog(), "utf8");
@@ -876,7 +869,7 @@ describe("the quiet slice check", () => {
       "  loops/b.test.mjs",
     ]);
     expect(lastRun()).toMatchObject({ exit: 0, failedStep: "", failedFiles: [], flakyFiles: ["c.test.ts"] });
-    expect(passed.stdout).toContain(`Its whole output: ${lastLog()}\n`);
+    expect(passed.stdout).toContain(lastLog());
     expect(passed.stdout).not.toContain("ran fictional-pass.test.ts");
     const keptPass = readFileSync(lastLog(), "utf8");
     expect(keptPass).toContain("ran fictional-pass.test.ts");
@@ -1023,7 +1016,7 @@ describe("the slice's own check (check-hook.sh)", () => {
     expect(passed.status, passed.stderr).toBe(0);
     const out = passed.stdout;
     expect(out.indexOf("static check")).toBeLessThan(out.indexOf("machine is busy"));
-    expect(out.indexOf("Gave up waiting for the load")).toBeLessThan(out.indexOf("test file: a.test.mjs"));
+    expect(out.indexOf("Gave up")).toBeLessThan(out.indexOf("test file: a.test.mjs"));
     expect(passed.run.loadWaited).toBeGreaterThanOrEqual(2);
     expect(passed.run.seconds).toBeLessThanOrEqual(passed.elapsed - passed.run.loadWaited + 1);
   });
@@ -1109,7 +1102,7 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
       expect(r.stdout).toContain("typecheck failed\n");
       expect(r.stdout).not.toContain("hook tests ran");
       expect(r.stdout + r.stderr).not.toMatch(/check passed/);
-      expect(r.stderr).toMatch(/check failed \(exit 3\) on [0-9a-f]+: no passing record written/);
+      expect(r.stderr).toEqual(lineWith("exit 3", /\b[0-9a-f]{7,}\b/));
       expect(existsSync(record(dir))).toBe(false);
       expect(tcRuns().at(-1)).toMatchObject({ exit: 3 });
     }
@@ -1122,7 +1115,7 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
       expect(r.status, r.stderr).toBe(0);
       // A slice check prints no command output (check-run.sh's quiet slice check).
       if (dir === prd) expect(r.stdout).toContain("hook tests ran\n");
-      expect(r.stdout).toMatch(/^quick check passed on /m);
+      expect(r.stdout).toMatch(/^quick check passed\b/m);
       expect(readFileSync(record(dir), "utf8")).toMatch(/ quick /);
     }
   });

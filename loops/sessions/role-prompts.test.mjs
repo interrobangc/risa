@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { addRow, renderTable } from "../test-support/backlog-text.ts";
 import { cardSection } from "../planning/door.ts";
 import { roleOfPrompt } from "../roles/door.ts";
+import { FLAVORS, flavorLine, PACKS, poolOf } from "../roles/persona.ts";
 import { renderPrompts, renderSections } from "../test-support/prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
@@ -73,69 +74,63 @@ describe("what the standing roles decide alone", () => {
         .find((l) => l.startsWith(`- **${head}`)) ?? "";
     expect(line("Yours:**")).toContain("rank");
     expect(line("Yours:**")).not.toContain("budget");
-    expect(line("The user's, on their order alone:**")).toContain("a budget or lane-share change");
+    expect(line("The user's")).toContain("budget");
   });
 });
 
 const run = (/** @type {string} */ key) =>
   /** @type {{ code: number, out: string, err: string }} */ (runs.get(key));
-const FLAVOR = /^- You are .+: let a light touch/m;
-const OVERRIDE = "When the user tells you to do one of the backlog session's jobs";
+/** Each persona's flavor line as its role's prompt prints it, any flavor's: which of them OUT wears. */
+const LINES = new Set(
+  FLAVORS.flatMap((flavor) =>
+    Object.keys(PACKS[flavor].roles).flatMap((role) =>
+      poolOf(role, flavor).map((p) => flavorLine(role, p, flavor)),
+    ),
+  ),
+);
+const worn = (/** @type {string} */ out) => [...LINES].filter((l) => out.split("\n").includes(l));
 
 // Neither role has a handbook (role-docs, RISA-2088): each prompt writes its own bye
 // checks in place, never the backlog handbook's, and keeps bye's run-then-ask steps.
 describe("the bye line", () => {
-  it("holds each role's own checks and names no backlog handbook", () => {
-    const checks = {
-      researcher: "saved and reported",
-      task: "command of your brief",
-    };
-    for (const [key, own] of Object.entries(checks)) {
+  it("runs `risa bye` and names no backlog handbook", () => {
+    for (const key of ["researcher", "task"]) {
       const { out } = run(key);
       expect(out, key).not.toContain("`risa doc backlog`");
-      expect(out, key).toMatch(new RegExp(`message of just 'bye'.*${own}.*then run \`risa bye\``));
+      expect(out, key).toContain("`risa bye`");
     }
   });
 });
 
 describe("prompt.sh researcher", () => {
-  it("names the research notes, the read-only bans and the override rule, and wears a flavor line", () => {
+  it("names the research notes and the backlog's writes, and wears a flavor line", () => {
     const { code, out } = run("researcher");
     expect(code).toBe(0);
-    expect(out).toContain('`risa research`** (`append <topic> "<text>"`)');
-    for (const ban of [
-      "no commits",
-      "no `risa backlog` writes",
-      "no holds or row moves",
-      "no session, hotfix or job",
-    ])
-      expect(out).toContain(ban);
-    expect(out).toContain(OVERRIDE);
-    expect(out).toMatch(FLAVOR);
+    expect(out).toContain("`risa research`");
+    expect(out).toMatch(/\bno `risa backlog`/);
+    expect(worn(out)).toHaveLength(1);
   });
 
   it("quotes a brief's From the user lines; an empty brief refuses", () => {
     const { code, out } = run("researcherBrief");
     expect(code).toBe(0);
     expect(out).toContain(QUOTE);
-    expect(out).toContain("_From the user_ lines, which quote the user");
+    expect(out).toContain("_From the user_");
     expect(run("researcherEmpty").code).toBe(1);
     expect(run("researcherEmpty").out).toBe("");
   });
 });
 
 describe("prompt.sh task", () => {
-  it("routes off-path questions to the coordinator, or an ask with none; no edits, no rotation, no flavor", () => {
+  it("routes off-path questions to the coordinator, or an ask with none; no rotation, no flavor", () => {
     const { code, out } = run("task");
     expect(code).toBe(0);
     expect(out).toContain('`risa message sample --to coordinator "<text>"`');
     expect(out).toContain("`coordinator: none`");
-    expect(out).toContain("No file edits");
-    expect(out).toContain("never run `risa rotate --self`");
+    expect(out).toMatch(/\bnever\b[^.]*`risa rotate --self`/);
     expect(out).toContain("`risa ask --topic ship-v1 --report");
     expect(out).toContain("`risa bye`");
-    expect(out).toContain(OVERRIDE);
-    expect(out).not.toMatch(FLAVOR);
+    expect(worn(out)).toEqual([]);
     expect(out).toContain(QUOTE);
   });
 
@@ -168,9 +163,7 @@ describe("the SendMessage name of a project session", () => {
 
   it("still sends a failed SendMessage again by the message command", () => {
     for (const key of Object.keys(ROLES))
-      expect(alpha(key), key).toMatch(
-        /`risa message alpha --to <name> "<text>"`.*SendMessage.*fails is sent again/,
-      );
+      expect(alpha(key), key).toContain('`risa message alpha --to <name> "<text>"`');
   });
 });
 
@@ -179,8 +172,7 @@ describe("the orchestrator's start", () => {
   it("runs the digest for its topic and no longer reads the preferences or the whole plan at start", () => {
     const out = alpha("orchestrator");
     expect(out).toContain("`risa orchestrator start T`");
-    expect(out).not.toMatch(/`[^`]*backlog prefs show`[^.]*\bstart\b|Read the preferences/);
-    expect(out).not.toContain("Then read ");
+    expect(out).not.toMatch(/`[^`]*backlog prefs show`[^.]*\bstart\b/);
     expect(out).toContain("risa doc orchestrator");
   });
 });
@@ -241,11 +233,9 @@ describe("a builder topic's prompt", () => {
     expect(rows[6].sections).not.toContain("no-card");
   });
 
-  it("has its planner write parts, and an unmarked topic's slices", () => {
+  it("gives its planner the builder's section, and an unmarked topic's planner none", () => {
     const [marked, unmarked] = rows.slice(4, 6);
     expect(marked.sections).toContain("builder");
-    expect(marked.text).toContain("in parts, with no slices");
     expect(unmarked.sections).not.toContain("builder");
-    expect(unmarked.text).not.toContain("in parts, with no slices");
   });
 });

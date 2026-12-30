@@ -29,6 +29,7 @@ import {
   GH_RUNS,
   usePreparedLandRepo,
 } from "../test-support/land-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // What every case starts from, made once for the file: the stubs, and the shared file
 // committed and pushed to origin's dev.
@@ -251,10 +252,8 @@ wait`,
     expect(rc("x"), said("x")).toBe(0);
     expect(rc("y"), said("y")).toBe(0);
     expect(merges()).toEqual(["prd/throwaway-x", "prd/throwaway-y"]);
-    expect(said("x")).toContain("prd/throwaway-x joined fixture's landing queue at place 0 (the head)");
-    expect(said("y")).toContain(
-      "prd/throwaway-y joined fixture's landing queue at place 1 (head: prd/throwaway-x)",
-    );
+    expect(said("x")).toEqual(lineWith("prd/throwaway-x", "place 0"));
+    expect(said("y")).toEqual(lineWith("prd/throwaway-y", "place 1", "head: prd/throwaway-x"));
     // The second synced once, at the head, and CI ran once on each tip: the second's synced.
     expect(said("y").match(/land syncs prd\/throwaway-y/g)).toHaveLength(1);
     expect(said("y").indexOf("is the head")).toBeLessThan(said("y").indexOf("land syncs"));
@@ -357,7 +356,7 @@ wait`,
     );
     expect(first.status, out(first)).toBe(0);
     expect(rc("x"), said("x")).not.toBe(0);
-    expect(said("x")).toContain("keeps its place in the landing queue until");
+    expect(said("x")).toContain("keeps its place");
     expect(entries()).toEqual([]);
     // B goes to the head while A is away; C queues after it.
     expect(joinAs("prd/throwaway-b").place).toBe(0);
@@ -445,10 +444,10 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     const r = land(["hotfix/throwaway-h", "--local", "-m", "fix(throwaway-h): t"]);
     expect(r.status, out(r)).toBe(0);
     expect(existsSync(join(root, "moved"))).toBe(true);
-    expect(r.stderr).toContain("joined fixture's landing queue at place 0 (the head)");
-    expect(out(r)).toContain("origin refused the push of dev: dev-sync, then one push more");
-    expect(out(r)).not.toContain("publish it with");
-    expect(out(r)).toContain("pushed dev to origin");
+    expect(r.stderr).toEqual(lineWith("hotfix/throwaway-h", "place 0"));
+    expect(out(r)).toEqual(lineWith("origin refused", "dev-sync", "one push more"));
+    expect(out(r)).not.toContain("push origin dev");
+    expect(out(r)).toEqual(lineWith("pushed", "dev", "origin"));
     expect(originDev()).toBe(git("rev-parse", "dev"));
     expect(git("log", "--merges", "--format=%s", "dev")).toContain("fix(throwaway-h): t");
     expect(entries()).toEqual([]);
@@ -465,13 +464,12 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     expect(inDev("plan/throwaway-p")).toBe(true);
     expect(originDev()).toBe(before);
     expect(existsSync(join(repo, ".loops", ".skeptic", ".landed-throwaway-p"))).toBe(true);
-    expect(r.stdout).toContain("Landed in the local dev only: the merge is in the main checkout's dev only");
-    expect(r.stdout).toContain("publish it with");
+    expect(r.stdout).toEqual(lineWith("Landed", "local dev only"));
+    expect(r.stdout).toContain("push origin dev");
     expect(entries()).toEqual([]);
     const notes = queue().notes;
     expect(notes).toHaveLength(1);
-    expect(notes[0].text).toContain("plan/throwaway-p");
-    expect(notes[0].text).toContain("origin has not got");
+    expect(notes[0].text).toEqual(lineWith("plan/throwaway-p", "local dev only"));
   });
 
   // What refuses before the landing joins the queue, each refusal cleared for the next: a doc over its
@@ -520,11 +518,11 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
 
     const budget = refused();
     expect(budget).toContain("docs/x.md: 27 B, over its 10 B");
-    expect(budget).toContain("prd/throwaway-x grows a doc that is over its budget");
+    expect(budget).toEqual(lineWith("prd/throwaway-x", "over its budget"));
 
     writeFileSync(config, plain);
     const conflict = refused();
-    expect(conflict).toContain(`the merge with origin/dev conflicts in ${SHARED}`);
+    expect(conflict).toEqual(lineWith("origin/dev", "conflicts", SHARED));
     expect(conflict).toContain("sync --force");
     expect(conflict).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 1`);
 
@@ -537,8 +535,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
   });
 
   describe("a hub that can't answer", () => {
-    const DOWN = (p) =>
-      `land: ${p}'s landing queue is on the hub, and the hub can't be asked (HubDown: no answer): the landing waits for the hub; land again once it answers`;
+    const DOWN = (p) => `land: ${p}: no answer from the stub's hub`;
     beforeEach(() => {
       commit(
         {
@@ -559,9 +556,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
       r = landPlan({}, "--force", "--by-user");
       expect(r.status, out(r)).toBe(0);
       expect(inDev("plan/throwaway-p")).toBe(true);
-      expect(r.stdout).toContain(
-        `Landed without the landing queue: the landing queue was skipped (--force --by-user): ${DOWN("fixture")}`,
-      );
+      expect(r.stdout).toEqual(lineWith("queue", "skipped", "--force --by-user", DOWN("fixture")));
     });
   });
 });

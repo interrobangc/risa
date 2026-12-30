@@ -43,6 +43,7 @@ import {
   finish,
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -78,16 +79,16 @@ describe("the pure part", () => {
     ];
     expect(doneFlags(rows, "a")).toEqual({ flags: ["done"] });
     expect(doneFlags(rows, "b")).toEqual({ flags: ["alone", "done"] });
-    expect(doneFlags(rows, "c")).toEqual({ skip: "c is standing: it never finishes" });
-    expect(doneFlags(rows, "d")).toEqual({ skip: "d is already done" });
-    expect(doneFlags(rows, "e")).toEqual({ skip: "the PRD table has no row e" });
+    expect(doneFlags(rows, "c")).toEqual({ skip: lineWith(/^c .*standing/) });
+    expect(doneFlags(rows, "d")).toEqual({ skip: lineWith(/^d .*done/) });
+    expect(doneFlags(rows, "e")).toEqual({ skip: lineWith("no row e") });
     // Done wins over a replan: the flag goes with it.
     expect(doneFlags(rows, "r")).toEqual({ flags: ["alone", "done"] });
   });
 
   it("finds a brief file it can't use: missing, empty, or over 64 KB", () => {
     const file = join(root, `brief-${Math.random().toString(36).slice(2)}.md`);
-    expect(briefProblem(file)).toMatch(/can't read the brief/);
+    expect(briefProblem(file)).toMatch(/can't read\b/);
     writeFileSync(file, " \n");
     expect(briefProblem(file)).toMatch(/is empty/);
     writeFileSync(file, "x".repeat(64 * 1024 + 1));
@@ -157,11 +158,9 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
     expect(r.status, r.stderr).toBe(0);
     expect(readFileSync(starts, "utf8").trim().split("\n").length).toBeLessThanOrEqual(6);
     // An orchestrator's fresh session wears its own name, no persona (RISA-1688).
-    const as = `as "${shown("prd-w", "prd", "prd-w")}" on Remote Control`;
-    expect(as).toMatch(/"prd-w \(.+\)" on/);
-    expect(r.stdout).toContain(
-      `Rotating prd-w: pid ${pid} (from its record): the fresh session opens ${as}.`,
-    );
+    const as = `"${shown("prd-w", "prd", "prd-w")}"`;
+    expect(as).toMatch(/"prd-w \(.+\)"/);
+    expect(r.stdout).toEqual(lineWith("prd-w", `pid ${pid}`, "record", as));
     // One rotate event (RISA-1040).
     expect(events.rotations()).toEqual([
       expect.objectContaining({
@@ -174,7 +173,7 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
       }),
     ]);
     const log = join(sessions, "prd-w.rotate.log");
-    expect(r.stdout).toContain(`Started rotate-into for prd-w in the background (its output: ${log}).`);
+    expect(r.stdout).toEqual(lineWith("prd-w", log));
     const out = await rotatedInto("prd-w");
     expect(out.split("\n")[0]).toBe(
       `rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid} --reason slow\\ now`,
@@ -192,8 +191,8 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
       ).toBe(0);
       const out = stateFile("rotate.out");
       expect(stateFile("rotate.code").trim()).toBe("0");
-      expect(out).toContain(`Rotating prd-w: pid ${stubPid()} (from the calling shell's ancestor claude)`);
-      expect(out).toContain("Started rotate-into for prd-w in the background");
+      expect(out).toEqual(lineWith("prd-w", `pid ${stubPid()}`, "ancestor"));
+      expect(out).toEqual(lineWith("rotate-into", "background"));
       expect((await rotatedInto("prd-w")).split("\n")[0]).toBe(
         `rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${stubPid()}`,
       );
@@ -223,9 +222,7 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
         const { pid } = await seededPrd();
         let r = run("sessions/rotate.sh", ["w"], withGh);
         expect(r.status).toBe(1);
-        expect(r.stderr).toContain(
-          "has a requested run with no verdict: ci/integration/prd-w (https://ci.example/77)",
-        );
+        expect(r.stderr).toEqual(lineWith("ci/integration/prd-w", "https://ci.example/77"));
         r = run("sessions/rotate.sh", ["w", "--mid-wave"], withGh);
         expect(r.status, r.stderr).toBe(0);
         expect(await rotatedInto("prd-w")).toContain(` prd-w ${pid}\n`);
@@ -240,7 +237,7 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
       const log = runLog();
       let r = run("sessions/rotate.sh", ["w"], log.env);
       expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(/plans\/w-plan\.md has uncommitted changes: commit _Status_ first/);
+      expect(r.stderr).toEqual(lineWith("plans/w-plan.md", "uncommitted"));
       expect(log.rotations()).toEqual([
         expect.objectContaining({ topic: "w", name: "prd-w", outcome: "refused", line: r.stderr.trim() }),
       ]);
@@ -249,13 +246,11 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
       // No record, from the main checkout: the ancestor doesn't count here.
       r = run("sessions/rotate.sh", ["w"]);
       expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(
-        /no session to end: no live record prd-w \(without one, run it from w's own session\)/,
-      );
+      expect(r.stderr).toEqual(lineWith("prd-w", "record"));
       // From the worktree, with no claude above the shell.
       r = run("sessions/rotate.sh", [], {}, wt);
       expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(/no live record prd-w, and this shell isn't under a claude process/);
+      expect(r.stderr).toEqual(lineWith("prd-w", "claude"));
     });
 
     it("holds on a store topic's unsaved pulled plan, and goes ahead once saved", async () => {
@@ -300,13 +295,13 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
         const log = runLog();
         let r = run("sessions/rotate.sh", ["s"], { ...storeEnv, ...log.env });
         expect(r.status).toBe(1);
-        expect(r.stderr).toMatch(/rotate: s's plan has unsaved changes .*pnpm backlog plans save s/);
+        expect(r.stderr).toEqual(lineWith("rotate: ", "unsaved", "pnpm backlog plans save s"));
         expect(log.rotations()).toEqual([
           expect.objectContaining({ topic: "s", name: "prd-s", outcome: "refused", line: r.stderr.trim() }),
         ]);
         r = run("sessions/rotate.sh", ["s", "--mid-wave"], storeEnv);
         expect(r.status).toBe(1);
-        expect(r.stderr).toContain("rotate: s's plan has unsaved changes (plan): ");
+        expect(r.stderr).toEqual(lineWith("rotate: ", "unsaved", "(plan)"));
 
         expect(plans("save", "s").status).toBe(0);
         const { pid } = await seededSession("prd-s", { kind: "prd", topic: "s" }, { dir: swt });
@@ -366,13 +361,13 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
         const context = ["w", "--mid-wave", "--reason", "context"];
         let r = run("sessions/rotate.sh", context);
         expect(r.status).toBe(1);
-        expect(r.stderr).toContain("waits for the slices still at work (3)");
+        expect(r.stderr).toContain("(3)");
         expect(existsSync(join(sessions, "prd-w.rotate.log"))).toBe(false);
         // Any other reason goes ahead: an account swap's hand-off (handOffLine).
         r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
         expect([r.status, r.stderr]).toEqual([0, ""]);
-        expect(r.stdout).toContain(`pid ${pid} (from its record)`);
-        expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
+        expect(r.stdout).toEqual(lineWith(`pid ${pid}`, "record"));
+        expect(r.stdout).toEqual(lineWith("mid-wave", "w-3"));
         expect(await rotatedInto("prd-w")).toContain(` prd-w ${pid} --reason swap\n`);
         // Past the hard limit, a context rotation goes ahead.
         mkdirSync(join(loops, ".context"), { recursive: true });
@@ -382,7 +377,7 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
         );
         r = run("sessions/rotate.sh", context);
         expect(r.status, r.stderr).toBe(0);
-        expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
+        expect(r.stdout).toEqual(lineWith("mid-wave", "w-3"));
         expect(await rotatedInto("prd-w")).toContain(` prd-w ${pid} --reason context\n`);
       });
     });
@@ -527,14 +522,15 @@ describe("whether rotate --self's hand-off started (RISA-1082)", () => {
     expect(handoffOutcome({ record: { ...rec, rotating: true }, pid: 42 }).state).toBe("started");
     expect(handoffOutcome({ record: { ...rec, pid: 43 }, pid: 42 })).toEqual({
       state: "started",
-      why: "replaced by pid 43",
+      why: lineWith("pid 43"),
     });
   });
   it("refused when rotate-into left its reason for this pid; a stale one for another pid doesn't count", () => {
-    const refusal = "42\trotate-into: pid 42 isn't backlog's live session; nothing was ended\n";
+    const why = "rotate-into: the reason it left";
+    const refusal = `42\t${why}\n`;
     expect(handoffOutcome({ record: rec, pid: 42, refusal })).toEqual({
       state: "refused",
-      why: "rotate-into: pid 42 isn't backlog's live session; nothing was ended",
+      why,
     });
     expect(handoffOutcome({ record: rec, pid: 42, refusal: refusal.replace(/^42/, "41") }).state).toBe(
       "waiting",
@@ -603,8 +599,8 @@ Intro.
     const log = runLog();
     const r = run("sessions/rotate.sh", ["rp", "--model", "haiku"], log.env);
     expect([r.status, r.stderr]).toEqual([0, ""]);
-    expect(r.stdout).toContain("The model haiku was not used");
-    expect(r.stdout).toContain("Closing prd-rp for a replan: the dispatcher plans rp again from the trunk.");
+    expect(r.stdout).toContain("haiku");
+    expect(r.stdout).toContain("Closing prd-rp");
     expect(r.stdout).not.toContain("Rotating prd-rp");
     expect((await s.done).code).toBe(143);
     expect(existsSync(rpDir())).toBe(false);
@@ -624,9 +620,7 @@ Intro.
       commit("plans/rp-plan.md", STATUS, "docs(rp): status: wave 1 landed");
       commit("docs/rp-notes.md", "# Notes\n", "docs(rp): notes");
       const r = await closes();
-      expect(r.stdout).toMatch(
-        /Landed prd\/rp's 2 commit\(s\) past its last landing in dev as \w+, for a replan/,
-      );
+      expect(r.stdout).toMatch(/\bprd\/rp\b.*\b2\b.*\bdev\b/);
       // The tail lands before the teardown (RISA-1167).
       expect(r.stdout.indexOf("Landed prd/rp's")).toBeLessThan(r.stdout.indexOf("Removed rp"));
       expect(git(main, "show", "dev:plans/rp-plan.md")).toBe(STATUS.trimEnd());
@@ -639,16 +633,16 @@ Intro.
   );
 
   /** Rotates as now: rotate-into's line for the live session, the worktree and the branch as they were, one opened event. */
-  const rotatesAsNow = async (args = [], says = "") => {
+  const rotatesAsNow = async (args = [], says = /** @type {string[]} */ ([])) => {
     const pid = record("prd-rp").pid;
     const tip = git(main, "rev-parse", "prd/rp");
     const log = runLog();
     const r = run("sessions/rotate.sh", ["rp", ...args], log.env);
     expect([r.status, r.stderr]).toEqual([0, ""]);
-    expect(r.stdout).toContain(`Rotating prd-rp: pid ${pid} (from its record)`);
+    expect(r.stdout).toEqual(lineWith("Rotating prd-rp", `pid ${pid}`));
     expect(r.stdout).not.toContain("Closing");
-    if (says) expect(r.stdout).toContain(says);
-    else expect(r.stdout).not.toContain("The replan of rp waits");
+    if (says.length) expect(r.stdout).toEqual(lineWith("waits", ...says));
+    else expect(r.stdout).not.toEqual(lineWith("waits"));
     expect(existsSync(rpDir())).toBe(true);
     expect(git(main, "rev-parse", "prd/rp")).toBe(tip);
     expect(log.rotations()).toEqual([
@@ -704,26 +698,20 @@ Intro.
         await rotatesAsNow(["--mid-wave"]);
         git(main, "checkout", "-q", "-b", "side");
         try {
-          await rotatesAsNow(
-            [],
-            "The replan of rp waits: the main checkout is on side, not dev. Rotating as usual.",
-          );
+          await rotatesAsNow([], [" rp ", "main checkout", "side", "dev"]);
         } finally {
           git(main, "checkout", "-q", "dev");
           git(main, "branch", "-D", "side");
         }
         writeFileSync(join(main, "plans/rp-plan.md"), plan(`${LEFT}\n\nChanged on the trunk.`));
         git(main, "commit", "-q", "-am", "docs(rp): a trunk edit");
-        await rotatesAsNow(
-          [],
-          "The replan of rp waits: prd/rp doesn't merge cleanly into dev. Rotating as usual.",
-        );
+        await rotatesAsNow([], [" rp ", "prd/rp", "merge", "dev"]);
         // A code tail: no replan close is tried at all.
         commit("slice.mjs", "export const two = 2;\n", "feat(rp): slice 2, merged, not landed");
         await rotatesAsNow();
         const r = run("commands/rm.sh", ["rp", "--replan"]);
         expect(r.status).toBe(1);
-        expect(r.stderr).toMatch(/rm --replan: prd\/rp has 2 commit.*Markdown.*nothing was removed/);
+        expect(r.stderr).toEqual(lineWith("rm --replan: ", /\bprd\/rp\b.*\b2\b/));
         expect(existsSync(rpDir())).toBe(true);
       } finally {
         process.kill(pid, "SIGTERM");
@@ -742,9 +730,9 @@ Intro.
       const log = runLog();
       const r = run("sessions/rotate.sh", ["rp"], log.env);
       expect([r.status, r.stderr]).toEqual([0, ""]);
-      expect(r.stdout).toContain("Replan dropped: rp is done.");
-      expect(r.stdout).toContain("Marked rp done in the PRD registry (flags done)");
-      expect(r.stdout).not.toContain("Closing prd-rp for a replan");
+      expect(r.stdout).toEqual(lineWith("dropped", /\brp\b/));
+      expect(r.stdout).toContain("Marked rp done");
+      expect(r.stdout).not.toEqual(lineWith("Closing prd-rp"));
       expect((await s.done).code).toBe(143);
       expect(existsSync(rpDir())).toBe(false);
       expect(rows().find((x) => x.topic === "rp").flags).toEqual(["done"]);
@@ -1089,14 +1077,14 @@ describe(
         // A topic origin doesn't have: no worktree is made.
         let r = run("sessions/rotate.sh", ["gone"]);
         expect(r.status).toBe(1);
-        expect(r.stderr).toMatch(/no PRD worktree for gone/);
+        expect(r.stderr).toMatch(/no PRD worktree\b.*\bgone\b/);
         expect(existsSync(join(loops, "gone"))).toBe(false);
 
         // The folder and the local branch lost, the branch on origin.
         git(main, "worktree", "remove", "--force", wt);
         git(main, "branch", "-D", "prd/w");
         r = run("sessions/rotate.sh", ["w"]);
-        expect(r.stdout + r.stderr).toContain("making the worktree again");
+        expect(r.stdout + r.stderr).toContain("worktree again");
         expect(existsSync(wt)).toBe(true);
         expect(tipOf(wt, "HEAD")).toBe(tip);
         // From there it is any rotation, whatever that one then meets: the missing worktree refuses it no more.

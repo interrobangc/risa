@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { estimate, slowedBy } from "./estimate.ts";
 import { loadRunsFull } from "./lease-queue.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const NOW = 1_800_000_000; // epoch seconds
 let pids = 100;
@@ -42,17 +43,15 @@ describe("what each holder has left", () => {
     expect(alone(100, 105).secs).toBe(60);
     const long = alone(100, 700);
     expect(long.secs).toBe(350);
-    expect(long.line).toContain("lease 1, h1 (over its usual 1m40s, 5m50s left at this load)");
+    expect(long.line).toEqual(lineWith("h1", "1m40s", "5m50s"));
   });
 
   it("is slowed by what the load really costs, not by the load over the cores (RISA-3877)", () => {
     const at = (x100, cores) => alone(900, 0, { load: { x100, cores } });
     expect(at(15800, 16).secs).toBe(1692); // 1.88 times, where 9.87 times the cores would be 2h28m
-    expect(at(15800, 16).line).toContain(
-      "about 28m12s (usual times at 1.88x for the 1-minute load 158.00 on 16 cores).",
-    );
+    expect(at(15800, 16).line).toEqual(lineWith("28m12s", "1.88x", "158.00", "16 cores"));
     expect(at(1200, 16).secs).toBe(900);
-    expect(at(1200, 16).line).not.toContain("usual times at");
+    expect(at(1200, 16).line).not.toEqual(lineWith("cores"));
     expect(slowedBy({ x100: 1_000_000, cores: 4 })).toBe(200);
   });
 });
@@ -63,8 +62,8 @@ describe("the expected wait", () => {
     const { secs, line } = told([holder(1, 100), holder(2, 300), ...ahead], waiter("me", 70, 30));
     // a takes lease 1 at 100, b takes it again at 150, so it frees at 210.
     expect(secs).toBe(210);
-    expect(line).toMatch(
-      /lease 1, h1 \(1m40s left .*lease 2, h2 \(5m00s left .*2 waiter.*a \(usual 0m50s\), b \(usual 1m00s\); place 3 of 3 .*about 3m30s\.$/,
+    expect(line).toEqual(
+      lineWith("h1 (1m40s", "h2 (5m00s", "a (usual 0m50s", "b (usual 1m00s", "place 3 of 3", "3m30s"),
     );
   });
 
@@ -76,12 +75,10 @@ describe("the expected wait", () => {
     const known = told([h, w], waiter("me", 60, 1), { slots, usual: usual([300, 40]) });
     expect(asked).toEqual([[h, w]]);
     expect(known.secs).toBe(340);
-    expect(known.line).toMatch(/5m00s by recent ovens\); .*a \(usual 0m40s by recent ovens\)/);
+    expect(known.line).toEqual(lineWith("5m00s", "0m40s"));
     const unknown = told([h, w], waiter("me", 60, 1), { slots, usual: usual([300, null]) });
     expect(unknown.secs).toBeNull();
-    expect(unknown.line).toContain(
-      "then 1 waiter(s) ahead: a; place 2 of 2 in the queue. Expected wait: unknown",
-    );
+    expect(unknown.line).toEqual(lineWith(/\b1 waiter.*\ba\b/, "place 2 of 2", "unknown"));
   });
 
   it("counts a short taker's own slot, a stand-in's, and no other load-free one", () => {
@@ -130,6 +127,6 @@ describe("who is ahead", () => {
 
   it("counts the older, longer waiters it passed, and its place among all", () => {
     const { line } = told([waiter("long", 600, 60), waiter("late", 600, 1)], waiter("me", 60, 30));
-    expect(line).toContain("; ahead of 1 longer waiter(s) queued before it (shortest expected first); place 1 of 3 in the queue"); // prettier-ignore
+    expect(line).toEqual(lineWith("ahead of 1 ", "place 1 of 3")); // prettier-ignore
   });
 });

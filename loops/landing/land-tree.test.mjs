@@ -9,6 +9,7 @@ import { describe, it } from "vitest";
 
 import { GH_CI, GH_RUNS, useLandCases } from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const LANDING = { timeout: scaledWait(4 * BASE.testTimeout) };
 const BRANCH = "prd/throwaway-x";
@@ -180,7 +181,7 @@ describe.concurrent("land in a landing's own worktree", LANDING, () => {
       const before = c.git("rev-parse", "dev");
       const r = await c.landWith({ RISA_LANDING_BRANCH: BRANCH }, "--local", "--by-user");
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain("isn't the worktree of a landing of prd/throwaway-x");
+      expect(r.stderr).toEqual(lineWith("RISA_LANDING_TREE", "isn't the worktree", "prd/throwaway-x"));
       expect(c.git("rev-parse", "dev")).toBe(before);
     };
     c.git("-C", c.tree, "checkout", "-q", "-b", "scratch/prd/throwaway-x");

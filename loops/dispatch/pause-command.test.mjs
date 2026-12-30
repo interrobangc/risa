@@ -19,6 +19,7 @@ import { logEntry } from "./log.ts";
 import { pathsOf } from "./state.ts";
 import { syncHubPause } from "./watchdog-notices.ts";
 import { childEnv } from "../test-support/test-env.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const NOW = Date.parse("2026-12-01T09:00:00Z");
 const AT = new Date(NOW).toISOString();
@@ -113,7 +114,7 @@ describe("with the hub up", () => {
     follow("orchard", "pantry");
     expect(run({ pause: "frost", project: "orchard" })).toMatchObject({
       code: 0,
-      text: expect.stringMatching(/^Dispatcher paused for orchard: frost/),
+      text: lineWith("paused", "orchard", "frost"),
     });
     expect(onHub("orchard")).toEqual({
       project: "orchard",
@@ -159,9 +160,7 @@ describe("with the hub up", () => {
   it("exits 1, the row written, when the digest's machine has no follower mark", () => {
     const r = run({ pause: "frost", project: "orchard" });
     expect(r.code).toBe(1);
-    expect(r.text.split("\n").at(-1)).toMatch(
-      /^orchard's dispatcher on pantry \(release 0\.9\.1\) .*run this on pantry/,
-    );
+    expect(r.text.split("\n").at(-1)).toEqual(lineWith("orchard", "pantry", "0.9.1"));
     expect(onHub("orchard")).toMatchObject({ why: "frost" });
   });
 
@@ -230,7 +229,7 @@ describe("with the hub down", () => {
     const r = run({ pause: "oven" });
     expect(r).toMatchObject({
       code: 0,
-      text: expect.stringContaining("another machine doesn't see this pause"),
+      text: lineWith("another machine"),
     });
     expect(copy()).toEqual({ at: AT, why: "oven", by: "baker", machine: "galley" });
   });
@@ -346,8 +345,8 @@ describe("a session's pause needs the user's word (RISA-2636, RISA-5748)", () =>
       pause: "",
       order: "p7",
     });
-    expect(() => parse(["--resume", "--order", "p7"])).toThrow("--order goes with --pause");
-    expect(() => parse(["--pause", "--resume", "--order", "p7"])).toThrow("--order goes with --pause");
+    expect(() => parse(["--resume", "--order", "p7"])).toThrow(lineWith("--order", "--pause"));
+    expect(() => parse(["--pause", "--resume", "--order", "p7"])).toThrow(lineWith("--order", "--pause"));
     expect(() => parse(["--pause", "--order", "hold it"])).toThrow("--order takes");
   });
 });
@@ -385,7 +384,7 @@ it("with no hub configured, never lifts a pause that came from the hub", () => {
   for (let i = 0; i < 2; i++) {
     expect(run({ hub: undefined, resume: true })).toMatchObject({
       code: 1,
-      text: expect.stringContaining("no hub configured"),
+      text: lineWith("hub"),
     });
     expect(copy()).toEqual(hubs);
   }

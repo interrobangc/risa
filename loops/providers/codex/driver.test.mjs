@@ -1,5 +1,13 @@
 // driver.ts against the fake app-server (loops/test-support/fake-codex-app-server.ts) as `codex` on PATH.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../../test-support/test-limits.mjs";
@@ -16,7 +24,16 @@ import {
 import { fakeRecord } from "../../test-support/fake-codex-app-server.ts";
 import { driverRequest } from "./control.ts";
 import { sandboxDenial } from "./driver.ts";
-import { SOCKET_PATH_MAX, codexDraftFile, codexFileOf, codexTurnsFile, readDriverState } from "./files.ts";
+import { turnsOf } from "./turns.ts";
+import { wrote } from "./wrote.ts";
+import {
+  SOCKET_PATH_MAX,
+  appendTurn,
+  codexDraftFile,
+  codexFileOf,
+  codexTurnsFile,
+  readDriverState,
+} from "./files.ts";
 import { codexFiles } from "../adapters/codex.ts";
 import { CARRY_ON_TEXT, MAX_BLIND_WAKES } from "./wake.ts";
 
@@ -283,10 +300,10 @@ describe("codex-driver", CASE, () => {
     d.cue([{ on: "turn/steer", send: items }]);
   };
 
-  // Three starts of the driver: three times a one-start case's room.
+  // Two starts of the driver: twice a one-start case's room.
   it(
-    "numbers a run's turns from 0, continues after a relaunch, and seeds a missing counter from the file",
-    { timeout: scaledWait(3 * 40_000) },
+    "numbers a run's turns from 0, and continues after a relaunch",
+    { timeout: scaledWait(2 * 40_000) },
     async () => {
       const d = start([{ on: "turn/steer", send: items }]);
       await d.running();
@@ -304,31 +321,77 @@ describe("codex-driver", CASE, () => {
       await wait(() => turnLines(d).length >= 4);
       expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3]);
       await stopIt(d, again);
-      // A state with no counter and two lines for the run starts at 2 again.
-      const { nextN: _, ...bare } = d.state();
-      writeFileSync(d.spec.state, JSON.stringify(bare) + "\n");
-      const third = d.again();
-      await d.running();
-      await d.ask({ op: "input", text: "again" });
-      await wait(() => turnLines(d).length >= 6);
-      expect(turnLines(d).map((l) => l.n)).toEqual([0, 1, 2, 3, 4, 5]);
-      await stopIt(d, third);
     },
   );
 
-  it("seeds the counter past a torn turns line and logs it once", async () => {
-    const d = start([{ on: "turn/steer", send: items }]);
+  it("numbers a thread gone on with past all it can have had, and up, whatever is left of its turns", async () => {
+    const d = start([{ on: "turn/steer", send: items }], { threadId: "thread-fake-1" });
     const file = codexTurnsFile(dirname(d.spec.state), d.spec.session);
-    const good = (n) => JSON.stringify({ run: "thread-fake-1", n, role: "assistant", text: "x" });
-    writeFileSync(file, [good(0), '{"run":"thread-fa', good(1)].join("\n") + "\n");
+    // A former driver's: many turns, the last cut off as it was killed.
+    const old = Array.from({ length: 600 }, (_, n) => ({ run: "thread-fake-1", n, role: "user", text: "x" }));
+    writeFileSync(file, `${old.map((l) => JSON.stringify(l)).join("\n")}\n{"run":"thread-fa`);
     await d.running();
     await d.ask({ op: "input", text: "go" });
-    await wait(() => readFileSync(file, "utf8").trim().split("\n").length >= 4);
-    const lines = readFileSync(file, "utf8").trim().split("\n");
-    expect(JSON.parse(lines[3]).n).toBe(2);
-    const torn = d.logged().filter((e) => e.event === "turns line torn");
-    expect(torn).toHaveLength(1);
-    expect(torn[0]).toMatchObject({ file, run: "thread-fake-1", torn: 1, first: 2 });
+    const own = () =>
+      readFileSync(file, "utf8")
+        .trim()
+        .split("\n")
+        .slice(601)
+        .map((l) => JSON.parse(l));
+    await wait(() => own().length === 2);
+    const [first, second] = own();
+    expect([first.text, second.n]).toEqual(["build the slice", first.n + 1]);
+    /** @type {string[]} */ const said = [];
+    const read = wrote.turns(file, { from: 0, log: (l) => said.push(l) }).turns;
+    expect(read.slice(600).map((t) => t.n)).toEqual([first.n, second.n]);
+    expect(said).toEqual([expect.stringContaining("a line that isn't JSON, skipped")]);
+    await stopIt(d);
+    // More than a tick of its clock later than any it gave.
+    await sleep(1_000);
+    // Killed again and its turns taken by the publisher: what comes next is past what came before.
+    rmSync(file);
+    rmSync(d.spec.state);
+    const again = d.again();
+    await d.running();
+    await d.ask({ op: "input", text: "more" });
+    await wait(() => turnLines(d).length === 2);
+    expect(first.n).toBeGreaterThan(600);
+    expect(turnLines(d)[0].n).toBeGreaterThan(second.n);
+    // The hub's column holds it.
+    expect(turnLines(d)[1].n).toBeLessThan(2 ** 31);
+    await stopIt(d, again);
+  });
+
+  it("spends a turn's number before the turn is written, so one killed between gives none twice", () => {
+    const dir = testTempDir("ct-");
+    const file = codexTurnsFile(dir, "s");
+    /** @type {any} */ const state = {};
+    /** @type {any[]} */ const saved = [];
+    const turns = turnsOf({
+      spec: /** @type {any} */ ({ state: join(dir, "s.codex.state.json"), session: "s" }),
+      state,
+      save: (patch) => {
+        saved.push([patch.nextN, existsSync(file)]);
+        Object.assign(state, patch);
+      },
+      log: () => {},
+      onDraft: () => {},
+    });
+    const item = { type: "agentMessage", id: "i1", text: "Racked." };
+    turns.completed(/** @type {any} */ ({ threadId: "thread-fake-1", turnId: "turn-1", item }));
+    expect(saved).toEqual([[{ "thread-fake-1": 1 }, false]]);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ n: 0, text: "Racked." });
+  });
+
+  it("writes a turn again where its file was taken away as it was written", () => {
+    const file = join(testTempDir("ct-"), "turns.jsonl");
+    const turn = (n) => ({ run: "thread-fake-1", n, role: "user", text: "x", at: "2026-12-16T00:00:00Z" });
+    appendTurn(file, turn(0));
+    // The publisher's rename, between the open and the write: JSON.stringify comes in there.
+    let taken = 0;
+    const late = { ...turn(1), toJSON: () => (taken++ || renameSync(file, `${file}.aside`), turn(1)) };
+    appendTurn(file, late);
+    expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(turn(1))}\n`);
   });
 
   it("names a session's driver files under the dir, the socket outside it when too long", () => {
@@ -403,6 +466,17 @@ describe("codex-driver draft", CASE, () => {
       [0, "user", "go"],
       [1, "assistant", "on it"],
     ]);
+    await wait(() => !existsSync(d.draft));
+  });
+
+  it("drops the draft a killed driver left, of a reply that never ends", async () => {
+    const d = draftDriver();
+    await d.running();
+    await d.ask({ op: "input", text: "go" });
+    await wait(() => readDraft(d.draft)?.text === "on it");
+    process.kill(d.child.pid, "SIGKILL");
+    await d.exit();
+    d.again();
     await wait(() => !existsSync(d.draft));
   });
 

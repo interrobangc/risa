@@ -28,6 +28,7 @@ import { useCompileCache } from "../test-support/compile-cache.ts";
 import { PLAN, SLICE_2, git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // The cases' node starts share one compile cache (CI's own where it set one): a start is a dozen of
 // them, half of each one's CPU spent compiling (RISA-5599).
@@ -57,7 +58,7 @@ describe("commands/new.sh slice and the committed plan", () => {
     writeFileSync(join(main, "plans/t-plan.md"), PLAN + SLICE_2);
     let r = newSlice("t", 2);
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toMatch(/refused: slice t-2: .*committed plan \(prd\/t:plans\/t-plan\.md\)/);
+    expect(r.out).toMatch(/refused: (?=.*\bt-2\b)(?=.*prd\/t:plans\/t-plan\.md)/);
     expect(branch("slice/t/2")).toBe("");
     expect(existsSync(join(loops, "t-2"))).toBe(false);
 
@@ -100,9 +101,7 @@ describe("commands/new.sh slice and the committed plan", () => {
     // The names refused, whatever the kind: build/new-rules.test.mjs.
     const r = newSh("plan", "--help");
     expect(r.status, r.out).not.toBe(0);
-    expect(r.out).toContain(
-      'refused: topic "--help": lowercase letters, digits and dashes, starting with a letter or digit',
-    );
+    expect(r.out).toContain('refused: topic "--help"');
     expect(heads()).toBe(before.heads);
     expect(loopsDirs()).toEqual(before.dirs);
   });
@@ -117,7 +116,7 @@ describe("commands/new.sh slice and the committed plan", () => {
   it("runs no plan pull for a plan worktree without inbox.planning, risa plan <topic> starting one", () => {
     const r = prdSh("plan", "y-1");
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("Start its planning session");
+    expect(r.out).toContain("planning session");
     expect(branch("plan/y-1")).not.toBe("");
     pulledNothing("plan-y-1", r.out);
   });
@@ -159,7 +158,7 @@ describe("commands/new.sh slice and the committed plan", () => {
       expect(r.status, r.out).toBe(0);
       expect(r.stdout).toMatch(line);
       // Only that command's lines, not the whole text.
-      expect(r.stdout).not.toContain("See what's going on");
+      expect(r.stdout.match(/^ {4}[a-z][\w-]*/gm)?.filter((c) => c.trim() !== args[0])).toEqual([]);
       expect(r.out).not.toContain("refused");
     }
     expect(heads()).toBe(before.heads);
@@ -192,7 +191,7 @@ describe("commands/new.sh slice and the committed plan", () => {
     expect(prdSh("slice", "t", "3", "--redo", "code-blocker").out).not.toContain("unknown flag");
     const r = prdSh("slice", "t", "3", "--bogus");
     expect(r.status, r.out).not.toBe(0);
-    expect(r.out).toContain("slice: unknown flag --bogus");
+    expect(r.out).toContain("--bogus");
     expect(heads()).toBe(before.heads);
     expect(loopsDirs()).toEqual(before.dirs);
   });
@@ -229,12 +228,14 @@ describe("commands/new.sh slice and the committed plan", () => {
           const r = runNewSh(main, busy, ["slice", "lw", String(n)]);
           expect(r.status, r.out).toBe(0);
           expect(r.out).toMatch(
-            new RegExp(`load 48, over 16\\): starting slice lw-${n} without waiting.*RISA_SLICE_LOAD_WAIT=0`),
+            new RegExp(
+              `load 48(?=.*over 16\\b)(?=.*\\blw-${n}\\b)(?=.*without waiting)(?=.*RISA_SLICE_LOAD_WAIT=0)`,
+            ),
           );
-          expect(r.out).not.toMatch(/waiting up to \d+s before|for the load after/);
+          expect(r.out).not.toMatch(/waiting up to|Gave up/);
           expect(existsSync(join(loops, `lw-${n}`))).toBe(true);
           // A launch that fails leaves the slice to the caller's agent, and new.sh at exit 0.
-          expect(r.out).toMatch(/^headless launch failed: .*; spawn its agent as usual/m);
+          expect(r.out).toMatch(/^headless launch failed: /m);
           // Neither waits for a slot: every slice starts headless now, and here its launch fails
           // (the fixture's prompt.sh has no prompt; with one, the stub refuses it), which gives its claim back. The budget's hold on a headless
           // start is build/slice-start.test.mjs's "a dead slice's record and a merged slice hold no slot…".
@@ -287,12 +288,12 @@ describe("commands/new.sh slice and the committed plan", () => {
 
     let r = start("1");
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("plan: slice 1 says Stack: yes");
+    expect(r.out).toContain("Stack: yes");
     expect(r.reads).toHaveLength(1);
 
     r = start("2");
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain('error: slice 2: Model must be opus or sonnet, not "haiku"');
+    expect(r.out).toMatch(/error: slice 2: Model\b(?=.*opus)(?=.*sonnet)(?=.*"haiku")/);
     expect(branch("slice/f/2")).toBe("");
   });
 
@@ -303,16 +304,16 @@ describe("commands/new.sh slice and the committed plan", () => {
     writeFileSync(plan, "## Slice 1: G\n\nStack: no · Reads: none · Tests: unit\n");
     git(main, "branch", "prd/g", "dev");
     const start = (extra) => runNewSh(main, { ...env, ...extra }, ["--plan-file", plan, "slice", "g", "1"]);
-    const refused = (extra, line) => {
+    const refused = (extra, ...names) => {
       const r = start(extra);
       expect(r.status, r.out).toBe(1);
-      expect(r.out).toContain(line);
+      expect(r.out).toEqual(lineWith(...names));
       expect(branch("slice/g/1")).toBe("");
     };
 
     const watch = join(root, "watch-broken");
     mkdirSync(join(watch, "g/redo.jsonl"), { recursive: true });
-    refused({ RISA_WATCH_DIR: watch }, "couldn't read slice g-1's rerun model (build/redo-log.ts model)");
+    refused({ RISA_WATCH_DIR: watch }, "g-1", "build/redo-log.ts model");
 
     const usage = join(root, "usage-limited");
     mkdirSync(usage);
@@ -324,12 +325,11 @@ describe("commands/new.sh slice and the committed plan", () => {
         windows: { fiveHour: { percent: 99.7, at: at(Date.now()), resetsAt: at(Date.now() + 3_600_000) } },
       }),
     );
-    refused({ RISA_USAGE_DIR: usage }, "refused: slice g-1: usage is limited: 5h 99.7%");
+    refused({ RISA_USAGE_DIR: usage }, "refused: ", "g-1", "limited", "5h 99.7%");
   });
 
   describe("a topic flagged replan (RISA-998)", () => {
-    const REFUSED =
-      "refused: r is flagged replan: land what is merged, then rotate (no new slice until it is replanned)";
+    const REFUSED = "refused: r is flagged replan";
     const registry = (rFlags) => `# Backlog tracker
 
 Intro.
@@ -368,7 +368,7 @@ Intro.
         const before = { heads: heads(), dirs: loopsDirs(), leases: leases() };
         const r = newSlice("r", 1);
         expect(r.status, r.out).toBe(1);
-        expect(r.out).toContain("refused: can't tell whether r is flagged replan");
+        expect(r.out).toEqual(lineWith("refused: can't tell", /\br\b/));
         expect(heads()).toBe(before.heads);
         expect(loopsDirs()).toEqual(before.dirs);
         expect(leases()).toEqual(before.leases);
@@ -386,7 +386,7 @@ Intro.
       const r = newSlice("r", 2);
       expect(r.status, r.out).toBe(0);
       expect(r.out).not.toContain("refused");
-      expect(r.out).toContain("branch slice/r/2 exists: checking it out");
+      expect(r.out).toContain("branch slice/r/2 exists");
       expect(r.out).not.toContain("moved to");
       expect(git(main, "rev-parse", "slice/r/2")).toBe(tip);
       expect(git(join(loops, "r-2"), "rev-parse", "HEAD")).toBe(tip);

@@ -298,12 +298,17 @@ function cut(file: RunFile) {
 }
 const dropStops = (run: Run) => rmSync(fileOf(run, "stops"), { force: true });
 
-/** A launch's file, made before its PROGRAM starts: its first event may come before its record is written. */
+/**
+ * A launch's file, made before its PROGRAM starts: its first event may come before its record is written. One that is
+ * there is left as it is, with no lock: a killed session's may stand a while, and its resume needs none (RISA-6043).
+ */
 export function reserveRun(run: Run, { program, now = Date.now() }: { program?: string; now?: number } = {}) {
+  if (existsSync(fileOf(run))) return;
   mkdirSync(folderOf(run.sessions, run.name), { recursive: true });
-  locked(run.sessions, run.name, () => {
+  const make = () => {
     if (!existsSync(fileOf(run))) writeRun(run, fresh(now, program));
-  });
+  };
+  locked(run.sessions, run.name, make);
 }
 
 /** A reservation whose launch failed, taken back. */

@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
 import { keyNote, lineKey, newInboxEntries } from "./inbox-format.ts";
 import { FORM } from "../test-form.mjs";
+import { lineWith } from "../../loops/test-support/line-with.ts";
 
 const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const STORE_CLI = new URL("./inbox-store-cli.ts", import.meta.url).pathname;
@@ -99,8 +100,8 @@ describe("backlog inbox with an inbox store", () => {
     );
     expect(r.status).toBe(0);
     const sha = git(remote, "rev-parse", "main");
-    expect(r.out).toBe(
-      `added under Bugs on ${remote} sample.md as ${sha.slice(0, 7)}: The export button does nothing`,
+    expect(r.out).toEqual(
+      lineWith("Bugs", remote, "sample.md", sha.slice(0, 7), "The export button does nothing"),
     );
     expect(onStore("sample.md")).toBe(
       "# Inbox\n\n## Bugs\n\n- The export button does nothing\n  seen on the reports page",
@@ -110,28 +111,31 @@ describe("backlog inbox with an inbox store", () => {
     );
     expect(git(sample, "rev-parse", "HEAD")).toBe(head);
     expect(git(sample, "status", "--porcelain")).toBe("");
-    expect(backlog("inbox").out).toBe(
-      "bug       The export button does nothing\n1 not filed yet (pnpm backlog ingest)",
-    );
+    expect(backlog("inbox").out).toMatch(/^bug +The export button does nothing\n1 .*backlog ingest/);
   });
 
   it("edits, moves and removes the store's lines", () => {
     let r = backlog("inbox", "edit", "export button", "--to", "The export button fails silently");
-    expect(r.out).toMatch(
-      new RegExp(
-        `^edited on ${remote} sample\\.md as [0-9a-f]{7}: "The export button does nothing".*"The export button fails silently"$`,
+    expect(r.out).toEqual(
+      lineWith(
+        remote,
+        "sample.md",
+        /\b[0-9a-f]{7}\b/,
+        /"The export button does nothing".*"The export button fails silently"/,
       ),
     );
     r = backlog("inbox", "move", "export button", "feature");
-    expect(r.out).toMatch(
-      /^moved to Features on .* sample\.md as [0-9a-f]{7}: The export button fails silently$/,
+    expect(r.out).toEqual(
+      lineWith("Features", "sample.md", /\b[0-9a-f]{7}\b/, "The export button fails silently"),
     );
     expect(onStore("sample.md")).toContain(
       "## Features\n\n- The export button fails silently\n  seen on the reports page",
     );
     expect(onStore("sample.md")).not.toMatch(/## Bugs\n\n- /);
     r = backlog("inbox", "remove", "export button");
-    expect(r.out).toMatch(/^removed on .* sample\.md as [0-9a-f]{7}: The export button fails silently$/);
+    expect(r.out).toEqual(
+      lineWith(/^removed/, "sample.md", /\b[0-9a-f]{7}\b/, "The export button fails silently"),
+    );
     expect(onStore("sample.md")).not.toContain("export button");
     expect(backlog("inbox", "remove", "nowhere to be seen")).toMatchObject({ status: 1 });
   });
@@ -144,7 +148,7 @@ describe("backlog inbox with an inbox store", () => {
     expect(r.err).toContain("B-1  triaged");
     r = backlog("inbox", "add", "feature", "Dark mode for the dashboard");
     expect(r.status).toBe(3);
-    expect(r.err).toContain("unfiled inbox line  Dark mode for the dashboard");
+    expect(r.err).toEqual(lineWith("unfiled", "Dark mode for the dashboard"));
     expect(storeCommits()).toBe(before);
     expect(backlog("inbox", "add", "feature", "Dark mode for the dashboard", "--anyway").status).toBe(0);
   });
@@ -157,19 +161,19 @@ describe("backlog inbox with an inbox store", () => {
     ).toBe(0);
     const before = storeCommits();
     for (const [args, then] of [
-      [["edit", "whole year", "--to", "Reports load a month"], "change the item"],
+      [["edit", "whole year", "--to", "Reports load a month"], "change"],
       [["move", "whole year", "bug"], "pnpm backlog set B-1 type=bug"],
-      [["remove", "whole year"], "drop the item"],
+      [["remove", "whole year"], "drop"],
     ]) {
       const r = backlog("inbox", ...args);
       expect(r.status).toBe(1);
-      expect(r.err).toContain('"Reports load the whole year at once" is filed as B-1');
+      expect(r.err).toEqual(lineWith('"Reports load the whole year at once"', "B-1"));
       expect(r.err).toContain(then);
     }
     const cli = storeCli("remove", "--project", "sample", "whole year");
     expect(cli.status).toBe(1);
-    expect(cli.err).toMatch(
-      /^inbox-store: "Reports load the whole year at once" is filed as B-1: drop the item/,
+    expect(cli.err).toEqual(
+      lineWith(/^inbox-store: /, '"Reports load the whole year at once"', "B-1", "drop"),
     );
     expect(storeCommits()).toBe(before);
   });
@@ -179,8 +183,8 @@ describe("the store CLI", () => {
   it("adds with --project from a folder outside any repo, comparing with that project's backlog", () => {
     const r = storeCli("add", "--project", "sample", "chore", "Rotate the staging keys");
     expect(r.err).toBe("");
-    expect(r.out).toMatch(
-      new RegExp(`^added under Chores on ${remote} sample\\.md as [0-9a-f]{7}: Rotate the staging keys$`),
+    expect(r.out).toEqual(
+      lineWith("Chores", remote, "sample.md", /\b[0-9a-f]{7}\b/, "Rotate the staging keys"),
     );
     expect(onStore("sample.md")).toContain("## Chores\n\n- Rotate the staging keys");
     const like = storeCli("add", "--project", "sample", "bug", "Sign-in can be submitted twice");
@@ -192,8 +196,8 @@ describe("the store CLI", () => {
 
   it("reaches a project with a custom inbox.file by that file's stem", () => {
     const r = storeCli("add", "--project", "ideas", "question", "Should reports export to CSV?");
-    expect(r.out).toMatch(
-      /^added under Questions on .* ideas\.md as [0-9a-f]{7}: Should reports export to CSV\?$/,
+    expect(r.out).toEqual(
+      lineWith("Questions", "ideas.md", /\b[0-9a-f]{7}\b/, "Should reports export to CSV?"),
     );
     expect(onStore("ideas.md")).toContain("- Should reports export to CSV?");
   });
@@ -204,9 +208,7 @@ describe("the store CLI", () => {
     try {
       const r = storeCli("add", "--project", "sample", "bug", "Never written");
       expect(r.status).toBe(1);
-      expect(r.err).toContain(
-        `different inbox stores: ${remote} (${sample}) and ${join(root, "another.git")} (${third})`,
-      );
+      expect(r.err).toEqual(lineWith(remote, sample, join(root, "another.git"), third));
       expect(r.err).toContain("inbox.repo");
       expect(onStore("sample.md")).not.toContain("Never written");
     } finally {

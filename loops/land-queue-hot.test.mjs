@@ -25,6 +25,7 @@ import {
   GH_RUNS,
   useLandRepo,
 } from "./test-support/land-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 useLandRepo({ queue: true });
 // Two landings a test, one of them gated twice: six times the base.
@@ -193,11 +194,9 @@ wait`,
     expect(rc("z"), said("z")).toBe(0);
     expect(rc("x"), said("x")).toBe(0);
     expect(merges()).toEqual(["prd/throwaway-z", "prd/throwaway-x"]);
-    expect(said("z")).toContain("prd/throwaway-z joined fixture's landing queue at place 0 (the head)");
-    expect(said("z")).toContain("hot lane: by the user");
-    expect(said("x")).toContain(
-      "prd/throwaway-x is no longer the landing queue's head (a hot landing passed it): stopping its run",
-    );
+    expect(said("z")).toEqual(lineWith("prd/throwaway-z", "place 0"));
+    expect(said("z")).toEqual(lineWith("hot lane", "user"));
+    expect(said("x")).toEqual(lineWith("prd/throwaway-x", "no longer", "stopping its run"));
     expect(cancels().length).toBeGreaterThan(0);
     expect(count(said("x"), "land syncs prd/throwaway-x")).toBe(1);
     expect(said("x").indexOf("stopping its run")).toBeLessThan(said("x").indexOf("land syncs"));
@@ -229,10 +228,8 @@ wait`,
     expect(r.status, out(r)).toBe(0);
     expect(rc("x"), said("x")).toBe(0);
     expect(rc("z"), said("z")).toBe(0);
-    expect(said("z")).toContain(
-      "plan/throwaway-z joined fixture's landing queue at place 1 (head: prd/throwaway-x)",
-    );
-    expect(said("z")).toContain("hot lane: by a coordinator");
+    expect(said("z")).toEqual(lineWith("plan/throwaway-z", "place 1", "head: prd/throwaway-x"));
+    expect(said("z")).toEqual(lineWith("hot lane", "coordinator"));
     expect(said("x")).not.toContain("stopping its run");
     expect(merges()).toEqual(["prd/throwaway-x"]);
     // z's merge holds x's: x, then z.
@@ -268,9 +265,7 @@ wait`,
     expect(r.status, out(r)).toBe(0);
     expect(existsSync(join(root, "dropped"))).toBe(true);
     expect(rc("x"), said("x")).toBe(0);
-    expect(said("x")).toContain(
-      "prd/throwaway-x lost the landing queue's lock before its merge: back to the landing queue",
-    );
+    expect(said("x")).toEqual(lineWith("prd/throwaway-x", "lost", "lock"));
     expect(said("x")).not.toContain("stopping its run");
     const rejoined = JSON.parse(readFileSync(join(root, "rejoined.json"), "utf8")).entries;
     expect(rejoined.map((e) => e.branch)).toEqual(["prd/throwaway-y", "prd/throwaway-x"]);
@@ -289,7 +284,8 @@ describe("landing/land.sh's hot flags", () => {
     expect(r.stderr).toContain("--by-coordinator");
     r = land(["throwaway-x", "--by-coordinator"]);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("--by-coordinator goes with --hot");
+    expect(r.stderr).toEqual(lineWith("--by-coordinator", "--hot"));
+    expect(r.stderr).not.toContain("--by-user");
     expect(queue()).toBe(null);
   });
 });

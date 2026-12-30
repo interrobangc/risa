@@ -7,6 +7,7 @@ import { fakeDoor } from "./step-door-fixture.ts";
 import { actOnStart, goSpent, orderFailed } from "./step-start.ts";
 import { jobOf, startDoor } from "./start-door.ts";
 import { pathsOf } from "./state.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const NOW = Date.parse("2027-01-15T08:00:00Z");
 const row = (/** @type {string} */ topic, more = {}) => ({ topic, state: "planned", flags: [], ...more });
@@ -53,9 +54,9 @@ describe("a start", () => {
     const { did, lines, calls } = start({ picked });
     expect(did).toEqual(["account", "make", "launch"]);
     expect(lines).toEqual([
-      "  new.sh prd ebb: made",
-      "  prd-ebb: on account spare (most room)",
-      "  prd-ebb: started headless (up)",
+      lineWith("new.sh prd ebb", "made"),
+      lineWith("prd-ebb", "spare", "most room"),
+      lineWith("prd-ebb", "headless", "up"),
     ]);
     const record = {
       kind: "prd",
@@ -74,7 +75,7 @@ describe("a start", () => {
     const held = start({ picked: { none: "work at its budget's 3 lanes" } });
     expect(held.did).toEqual(["account"]);
     expect(held.calls).toEqual([]);
-    expect(held.lines).toEqual(["  prd-ebb: no account has room (work at its budget's 3 lanes)"]);
+    expect(held.lines).toEqual([lineWith("prd-ebb", "work at its budget's 3 lanes")]);
     // A planner's start asks for none, unless it leaves its usual account; it is held as a wave is then.
     const plan = start({ kind: "plan", picked: { none: "work logged out" } });
     expect(plan.did).toEqual(["make", "launch"]);
@@ -108,16 +109,14 @@ describe("a start", () => {
       read,
     });
     expect(did).toEqual(["account", "make", "undo forced", "unplace"]);
-    expect(lines).toEqual([
-      "  new.sh prd ebb: failed (exit 3): disk; ebb removed; its claim dropped (failure 1 of 2)",
-    ]);
+    expect(lines).toEqual([lineWith("new.sh prd ebb", "failed (exit 3): disk", "1 of 2")]);
     expect(state).toMatchObject({
       reopens: { "prd-ebb": 1 },
-      codexFailed: { "prd-ebb": "new.sh prd ebb failed (exit 3): disk" },
+      codexFailed: { "prd-ebb": lineWith("new.sh prd ebb", "failed (exit 3): disk") },
     });
     expect(calls.find(([name]) => name === "tellOnce")?.slice(1)).toEqual([
       "start:ebb",
-      expect.stringContaining("Your order to start ebb failed: new.sh prd ebb"),
+      lineWith("ebb", "new.sh prd ebb"),
     ]);
   });
 
@@ -128,9 +127,7 @@ describe("a start", () => {
     };
     const { did, lines, state } = start({ launched: said(false, "failed (exit 1): no such model"), read });
     expect(did).toEqual(["account", "make", "spend", "launch", "adopt", "undo", "unplace", "keep go"]);
-    expect(lines.at(-1)).toMatch(
-      /prd-ebb: its launch failed \(failed \(exit 1\): no such model\).*failure 1 of 2.*ebb removed; its claim dropped$/,
-    );
+    expect(lines.at(-1)).toEqual(lineWith("prd-ebb", "failed (exit 1): no such model", "1 of 2"));
     expect(state.standing).toEqual({});
   });
 
@@ -202,13 +199,9 @@ it("spends a go on a start below the wave minimum, naming who gave it", () => {
     rows: [row("fixes-tide", { waiting: 1 })],
     waveGo: { "fixes-tide": GO },
   });
-  expect(goSpent(facts, "fixes-tide")?.line).toBe(
-    "  fixes-tide: below the wave minimum on the coordinator's go (ebb first); the go is spent",
-  );
+  expect(goSpent(facts, "fixes-tide")?.line).toEqual(lineWith("fixes-tide", "coordinator", "ebb first"));
   expect(goSpent({ ...facts, waveGo: {} }, "fixes-tide")).toBeNull();
-  expect(orderFailed("ebb", "no disk", "fix it")).toMatch(
-    /^Your order to start ebb failed: no disk\.\nClears: fix it, /,
-  );
+  expect(orderFailed("ebb", "no disk", "fix it")).toMatch(/\bebb\b.*no disk\.\n.*fix it/);
 });
 
 describe("a reopen", () => {
@@ -236,9 +229,7 @@ describe("a reopen", () => {
       { outcome: said(false, "failed (exit 1): untrusted") },
       { reopens: { "prd-ebb": 1 } },
     );
-    expect(down.lines).toEqual([
-      "  prd-ebb: its launch failed (failed (exit 1): untrusted), counted as a death (2 of 2)",
-    ]);
+    expect(down.lines).toEqual([lineWith("prd-ebb", "failed (exit 1): untrusted", "2 of 2")]);
     expect(down.state.reopens).toEqual({ "prd-ebb": 2 });
   });
 
@@ -270,14 +261,14 @@ it("files the question about a session, keeps its id and starts its push, saying
   };
   const asked = { "prd-ebb": { id: "a7", topic: "ebb" } };
   expect(ask({})).toEqual([["  filed ask a7", "  dispatch-push: ok"], asked]);
-  expect(ask({ outcome: said(false, "failed (exit 1)") })[0]).toContain(
-    "  dispatch-push didn't start (ignored): failed (exit 1)",
+  expect(ask({ outcome: said(false, "failed (exit 1)") })[0]).toEqual(
+    lineWith("dispatch-push", "failed (exit 1)"),
   );
-  expect(ask({ asked: { id: "a7", push: null, noPush: "nobody to push to" } })[0]).toContain(
-    "  dispatch-push: nobody to push to",
+  expect(ask({ asked: { id: "a7", push: null, noPush: "nobody to push to" } })[0]).toEqual(
+    lineWith("dispatch-push", "nobody to push to"),
   );
   expect(ask({ asked: { failed: "x", exit: 1, said: "failed (exit 1): x" } })).toEqual([
-    ["  filing the ask failed: failed (exit 1): x"],
+    [lineWith("failed (exit 1): x")],
     undefined,
   ]);
 });

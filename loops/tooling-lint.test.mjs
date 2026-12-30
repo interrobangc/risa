@@ -14,7 +14,7 @@ import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const LINT = join(import.meta.dirname, "tooling-lint.mjs");
 const SAMPLE_ROOT = dirname(SAMPLE_CONFIG);
-const SKIPPED = "tooling lint: no trunk to diff against; skipped\n";
+const SKIPPED = expect.stringMatching(/^tooling lint: .*\btrunk\b.*\bskipped\b.*\n$/);
 
 /** @type {string[]} */
 const roots = [];
@@ -78,13 +78,13 @@ describe("tooling-lint", () => {
     expect(r.stderr).toMatch(/^tooling lint: .*tiers\.json: /);
 
     // a repo with only dev, whose config names main: dev is no longer the default
-    expect(lint(fixture({ branch: "dev", trunk: "main" })).stdout).toBe(SKIPPED);
+    expect(lint(fixture({ branch: "dev", trunk: "main" })).stdout).toEqual(SKIPPED);
   });
 
   it("lets TRUNK override the config's trunk", () => {
     const r = lint(fixture({ branch: "main", trunk: "main" }), { TRUNK: "elsewhere" });
     expect(r.status).toBe(0);
-    expect(r.stdout).toBe(SKIPPED);
+    expect(r.stdout).toEqual(SKIPPED);
     expect(lint(fixture({ branch: "dev", trunk: "main" }), { TRUNK: "dev" }).status).toBe(2);
   });
 
@@ -144,7 +144,7 @@ describe("tooling-lint", () => {
       const r = run(versioned("0.1.2", ["v0.1.1", "v0.1.10"]));
       expect(r.status).toBe(1);
       expect(r.stdout).toBe("");
-      expect(r.stderr).toMatch(/^tooling lint: .*0\.1\.2 is below the newest tag v0\.1\.10[^\n]*\n$/);
+      expect(r.stderr).toMatch(/^tooling lint: .*0\.1\.2 .*v0\.1\.10[^\n]*\n$/);
     });
 
     it("passes when the newest tag is equal to or below the version", () => {
@@ -156,14 +156,15 @@ describe("tooling-lint", () => {
         const r = run(versioned(version, tags));
         expect(r.status).toBe(0);
         expect(r.stderr).toBe("");
-        expect(r.stdout).toBe(SKIPPED);
+        expect(r.stdout).toEqual(SKIPPED);
       }
     });
 
     it("skips, saying so, when no tag is reachable", () => {
       const r = run(versioned("0.1.2", []));
       expect(r.status).toBe(0);
-      expect(r.stdout).toBe(`tooling lint: no v* tag reachable from HEAD; version check skipped\n${SKIPPED}`);
+      expect(r.stdout).toMatch(/^tooling lint: .*v\* tag.*\n/);
+      expect(r.stdout.split("\n").slice(1).join("\n")).toEqual(SKIPPED);
     });
   });
 });

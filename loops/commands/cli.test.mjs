@@ -18,6 +18,7 @@ import { startLines } from "../test-support/start-lines.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { commandUsage } from "./usage.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const ARGS = ["alpha", "--beta"];
 const PASS = routes.filter((r) => r.kind === "pass");
@@ -287,7 +288,11 @@ describe("the front door's steps before a start", () => {
     const unknown = run(f, ["bogus", "x"]);
     expect(unknown).toMatchObject({ status: 1, out: "", err: `${unknownLine("bogus")}\n` });
     const front = run(f, ["job", "list"]);
-    expect(front).toMatchObject({ status: 1, out: "", err: "risa: job runs through bin/risa (risa job)\n" });
+    expect(front).toMatchObject({
+      status: 1,
+      out: "",
+      err: expect.stringMatching(/^risa: (?=.*bin\/risa)(?=.*risa job\b)/),
+    });
   });
 
   it("the flag check: an unknown flag refuses with the command's lines; each allowed flag starts it", () => {
@@ -297,7 +302,7 @@ describe("the front door's steps before a start", () => {
     expect(r).toMatchObject({
       status: 1,
       out: "",
-      err: `plan: unknown flag --bogus\n${commandUsage(NAMES, "plan")}`,
+      err: expect.stringContaining(`--bogus\n${commandUsage(NAMES, "plan")}`),
     });
     expect(logOf(log)).toEqual([]);
     // slice, start and hotfix are ts entries: stood in for by one that prints what it was called with (RISA-5758).
@@ -320,7 +325,7 @@ export const commands = new Map(["plan", "slice", "start", "hotfix"].map((w) => 
       });
     for (const bad of ["--open=yes", "--bogus", "--modelx=opus"])
       expect(run(f, ["hotfix", "h-1", bad])).toMatchObject({
-        ...{ status: 1, out: "", err: expect.stringContaining(`hotfix: unknown flag ${bad}\n`) },
+        ...{ status: 1, out: "", err: expect.stringMatching(new RegExp(`hotfix: .*${bad}\n`)) },
       });
   });
 
@@ -347,7 +352,7 @@ export const commands = new Map(["plan", "slice", "start", "hotfix"].map((w) => 
     expect(stack).toMatchObject({
       status: 1,
       out: "",
-      err: expect.stringContaining(`stack: this shell's folder ${gone} is gone`),
+      err: expect.stringContaining(gone),
     });
     expect(stack.err).toContain(`cd ${f.repo}`);
     const doc = run(f, ["doc", "x"], { env: { RISA_GONE_CWD: gone } });
@@ -395,7 +400,7 @@ export const commands = new Map(["plan", "slice", "start", "hotfix"].map((w) => 
     const config = run(f, ["doc", "x"], { env: { RISA_CONFIG: join(f.root, "none.json") } });
     expect(config.status).toBe(1);
     expect(config.out).toBe("");
-    expect(config.err.trimEnd().split("\n").at(-1)).toBe("lib.sh: the project config didn't load");
+    expect(config.err.trimEnd().split("\n").at(-1)).toMatch(/^lib\.sh: .*config/);
     const machine = join(f.root, "machine.json");
     writeFileSync(machine, "{ not json\n");
     const m = run(f, ["doc", "x"], { env: { RISA_MACHINE_CONFIG: machine } });
@@ -413,15 +418,16 @@ export const commands = new Map(["plan", "slice", "start", "hotfix"].map((w) => 
       status: 127,
       signal: null,
       out: "",
-      err: `risa: ${f.repo}/loops/roles/doc.ts: No such file or directory\n`,
+      err: lineWith(/^risa: /, `${f.repo}/loops/roles/doc.ts`, "No such file"),
     });
     const stack = run(f, ["stack", "x"]);
     expect(stack).toMatchObject({
       status: 126,
       signal: null,
       out: "",
-      err: `risa: ${f.repo}/loops/commands/stack.sh: Permission denied\n`,
+      err: lineWith(/^risa: /, `${f.repo}/loops/commands/stack.sh`, "Permission denied"),
     });
+    for (const r of [doc, stack]) expect(r.err).toMatch(/^.*\n$/);
   });
 
   it("a Node with no process.execve runs nothing: exit 1, no output, no notice, no start", () => {

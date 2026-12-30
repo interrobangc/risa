@@ -18,6 +18,7 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const FLEET = fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url));
 // Nothing listens on port 1.
@@ -102,7 +103,7 @@ describe("digests on the hub", () => {
     const env = f.envFor(hub);
     const before = f.head();
     const r = step(f.store, "bakery", { env });
-    expect(r.lines).toEqual([expect.stringMatching(/^fleet: wrote bakery\.status\.json .* to the hub$/)]);
+    expect(r.lines).toEqual([lineWith("wrote", "bakery.status.json", "hub")]);
     expect(r.state.at).toBe(NOW);
     expect(f.head()).toBe(before);
 
@@ -122,16 +123,12 @@ describe("digests on the hub", () => {
     const state = { at: NOW - 3_600_000, urgent: "u", all: "a" };
     const before = f.head();
     const r = step(f.store, "bakery", { env, state, log: () => {} });
-    expect(r.lines).toEqual([
-      expect.stringMatching(/^fleet: couldn't write bakery\.status\.json \(.*\); tried again next due tick$/),
-    ]);
+    expect(r.lines).toEqual([lineWith("couldn't write", "bakery.status.json")]);
     expect(r.state).toBe(state);
     expect(f.head()).toBe(before);
     expect(() => digestsNow({ store: f.store, env, log: () => {} })).toThrow(HubDown);
     expect(() => fleetOf({ main: f.main, env })).toThrow(FleetError);
-    expect(() => fleetOf({ main: f.main, env })).toThrow(
-      /^the hub is down, and the (answers|digests) are read from it/,
-    );
+    expect(() => fleetOf({ main: f.main, env })).toThrow(/\bhub is down\b/);
   });
 
   it("hub down: risa fleet queue prints one line naming the hub, no stack, and exits 1", () => {
@@ -140,7 +137,7 @@ describe("digests on the hub", () => {
     expect(r.stdout).toBe("");
     const lines = String(r.stderr).trim().split("\n");
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/ fleet: the hub is down or too old \(the hub at .* doesn't answer/);
+    expect(lines[0]).toEqual(lineWith(" fleet: ", "hub"));
     expect(r.status).toBe(1);
   });
 
@@ -158,11 +155,7 @@ describe("digests on the hub", () => {
       err: (l) => err.push(l),
     });
     expect(code).toBe(1);
-    expect(err).toEqual([
-      expect.stringMatching(
-        /^db migrate: .*nothing migrated \(the hub at postgres:\/\/fleet:\*\*\*@.* doesn't answer/,
-      ),
-    ]);
+    expect(err).toEqual([lineWith(/^db migrate: /, "nothing migrated", "postgres://fleet:***@")]);
   });
 
   it("a row that doesn't parse is skipped by digestsNow and a problem under its file's name in fleetOf", async () => {

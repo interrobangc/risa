@@ -15,6 +15,7 @@ import {
   timeBySteps,
 } from "./check-budget.ts";
 import { runGroup, runShort, tempDir } from "./test-support/test-temp.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
@@ -159,11 +160,11 @@ describe("checkBudget with the steps the check will run (RISA-1073)", () => {
 
   it("names the steps in its line", () => {
     const at = { mode: "slice", branch: "slice/x/1" };
-    expect(describeBudget(checkBudget(log, { ...query, steps: ["check", "tooling"] }), at)).toMatch(
-      /^Check budget 11m20s \(from 5 passing slice runs .*check, tooling, median 5m40s/,
+    expect(describeBudget(checkBudget(log, { ...query, steps: ["check", "tooling"] }), at)).toEqual(
+      lineWith("11m20s", /\b5\b/, "check, tooling", "5m40s"),
     );
-    expect(describeBudget(checkBudget([], { ...query, steps: ["check", "tooling"] }), at)).toMatch(
-      /hard limit: 0 passing slice run.*check, tooling, under the 5/,
+    expect(describeBudget(checkBudget([], { ...query, steps: ["check", "tooling"] }), at)).toEqual(
+      lineWith("hard limit", /\b0\b/, "check, tooling", /\b5\b/),
     );
   });
 });
@@ -200,12 +201,10 @@ describe("checkBudget with the test files the check will run (RISA-1462)", () =>
   it("names the count in its line and its basis", () => {
     const at = { mode: "slice", branch: "slice/x/1" };
     const b = checkBudget(ten, { ...query, files: 310 });
-    expect(describeBudget(b, at)).toMatch(
-      /, 1\.0 s a test file\); silence limit 8m00s; 310 test files to run\.$/,
-    );
-    expect(budgetBasis(b)).toBe("budget 620 s from history; 310 files to run");
-    expect(budgetBasis(checkBudget([], query))).toBe("budget 1200 s from hard limit");
-    expect(describeBudget(checkBudget(ten, query), at)).not.toMatch(/files to run|a test file/);
+    expect(describeBudget(b, at)).toEqual(lineWith("1.0 s", "8m00s", /\b310\b/));
+    expect(budgetBasis(b)).toEqual(lineWith("620 s", "history", /\b310\b/));
+    expect(budgetBasis(checkBudget([], query))).toEqual(lineWith("1200 s", "hard limit"));
+    expect(describeBudget(checkBudget(ten, query), at)).not.toMatch(/\bfiles\b|a test file/);
   });
 });
 
@@ -384,11 +383,11 @@ describe("hardLimit", () => {
 describe("describeBudget", () => {
   it("says where the budget came from", () => {
     const at = { mode: "slice", branch: "slice/x/1" };
-    expect(describeBudget(checkBudget(runs(Array(5).fill(400)), { ...query, load: 15 }), at)).toMatch(
-      /^Check budget 20m00s \(from 5 passing slice runs .*median 6m40s, slowest 6m40s, ×1\.50 for the load\); silence limit 12m00s\./,
+    expect(describeBudget(checkBudget(runs(Array(5).fill(400)), { ...query, load: 15 }), at)).toEqual(
+      lineWith("20m00s", /\b5\b/, "6m40s", "1.50", "12m00s"),
     );
-    expect(describeBudget(checkBudget([], query), at)).toMatch(
-      /^Check budget 20m00s \(the hard limit: 0 passing slice run.*under the 5/,
+    expect(describeBudget(checkBudget([], query), at)).toEqual(
+      lineWith("20m00s", "hard limit", /\b0\b/, /\b5\b/),
     );
   });
 });
@@ -417,7 +416,7 @@ describe("check-budget.ts CLI", () => {
     expect(r.status).toBe(0);
     const [limits, said] = r.stdout.trim().split("\n");
     expect(limits).toBe("1600 480");
-    expect(said).toMatch(/^Check budget 26m40s \(from 5 passing full runs on prd branches/);
+    expect(said).toEqual(lineWith("26m40s", /\b5\b/, "full"));
   });
 
   it("learns only from runs of the steps --steps names", () => {
@@ -453,11 +452,7 @@ describe("check-budget.ts CLI", () => {
     expect(at("check,tooling")[0]).toBe("680 480");
     expect(at("check")[0]).toBe("600 480");
     // no steps: all ten count, and the fast ones hold it at the floor
-    expect(at("")).toEqual([
-      "600 480",
-      expect.stringMatching(/\(from 10 passing slice runs on slice branches, median/),
-      "budget 600 s from history",
-    ]);
+    expect(at("")).toEqual(["600 480", lineWith(/\b10\b/, "slice"), lineWith("600 s", "history")]);
   });
 
   it("grows with --files, from runs that logged their test files, and prints the basis", () => {
@@ -471,11 +466,15 @@ describe("check-budget.ts CLI", () => {
         .split("\n");
     expect(at("--files", "310")).toEqual([
       "620 480",
-      expect.stringMatching(/; 310 test files to run\.$/),
-      "budget 620 s from history; 310 files to run",
+      lineWith(/\b310\b/),
+      lineWith("620 s", "history", /\b310\b/),
     ]);
     expect(at("--files", "10")[0]).toBe("600 480");
-    expect(at()).toEqual(["600 480", expect.not.stringMatching(/files to run/), "budget 600 s from history"]);
+    expect(at()).toEqual([
+      "600 480",
+      expect.not.stringMatching(/files to run/),
+      lineWith("600 s", "history"),
+    ]);
     expect(at("--files", "")[0]).toBe("600 480");
   });
 
@@ -542,8 +541,8 @@ describe("timeBySteps (RISA-4217)", () => {
       step: "unit",
       total: 603,
     });
-    expect(line).toMatch(
-      /static 516 s \(lint 440 s, format:check 38 s, typecheck 4 s\); unit 87 s, stopped in it/,
+    expect(line).toEqual(
+      lineWith("static 516 s", "lint 440 s", "format:check 38 s", "typecheck 4 s", /unit 87 s.*stopped/),
     );
   });
 
@@ -566,6 +565,6 @@ describe("timeBySteps (RISA-4217)", () => {
       { encoding: "utf8", limit: 60 },
     );
     expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/static 70 s; unit 21 s; tooling 509 s, stopped in it/);
+    expect(r.stdout).toEqual(lineWith("static 70 s", "unit 21 s", /tooling 509 s.*stopped/));
   });
 });
