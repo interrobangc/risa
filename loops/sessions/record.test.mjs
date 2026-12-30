@@ -403,9 +403,14 @@ describe("startedSince", () => {
     expect(at("2026-12-01T09:00:09.999Z")).toBe(false);
     expect(at("2026-12-01T09:00:11Z", { ended: "2026-12-01T09:00:12Z" })).toBe(false);
     // One whose start isn't known may have; a record that names no session has none.
-    for (const started of ["a while ago", "0", "2026", "2026-12-01"]) expect(at(started), started).toBe(true);
+    for (const started of ["a while ago", "0", "2026", "2026-12-01", "2026-02-30T09:00:00Z"])
+      expect(at(started), started).toBe(true);
     expect(startedSince({ bgId: "0ld" }, began)).toBe(true);
     expect(startedSince({ kind: "slice" }, began)).toBe(false);
+    // An older start, but another session than the one found first.
+    const old = { bgId: "0ld", started: "2020-01-01T00:00:00Z" };
+    expect(startedSince(old, began, "0ld")).toBe(false);
+    expect(startedSince(old, began, "an0ther")).toBe(true);
     expect(startedSince(null, began)).toBe(false);
   });
 });

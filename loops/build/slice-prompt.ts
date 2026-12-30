@@ -195,10 +195,11 @@ export async function slicePrompt(
   const n = Number(number);
   const slice = `${topic}-${n}`;
   const ownSession = Boolean(env.RISA_SLICE_HEADLESS);
+  const ownStart = ownSession || Boolean(env.RISA_SLICE_OWN_START);
   // A slice that is a session of its own: a second agent on its worktree would fight it (RISA-912).
   // That session's own start isn't asked: it refuses a held slice itself (RISA-4573); nor is that session.
   const itself = byHere(env as NodeJS.ProcessEnv, null).session === recordName(topic, String(n));
-  if (!ownSession && !itself && sliceRunsAlone(topic, String(n), env as NodeJS.ProcessEnv))
+  if (!ownStart && !itself && sliceRunsAlone(topic, String(n), env as NodeJS.ProcessEnv))
     throw new PromptRefusal(
       `slice ${n} runs headless as ${recordName(topic, n)}: spawn no agent; its hand-off comes through risa watch`,
     );

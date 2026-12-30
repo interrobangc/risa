@@ -44,7 +44,7 @@ import { dirname, join, resolve } from "node:path";
 import { planningStore } from "../config/config.ts";
 import { PLAN_KINDS, planFile, planHome, planPath, planText, writePlans } from "./plan-home.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { PAST_STALE_MS, underLock } from "../shared/update-record.ts";
+import { withLock } from "../shared/lock.ts";
 import type { PlanKind } from "./plan-home.ts";
 
 type Config = Record<string, any>;
@@ -161,10 +161,14 @@ function writeBase(dir: string, topic: string, base: Base): void {
 
 /**
  * FN, a look at DIR's copies of TOPIC and the write that rests on it, with no other pull or format of them between.
- * Only such short work: the lock goes to the next once it is five seconds old.
+ * A holder that runs yet, however slow, keeps the lock: the next gives up, having written nothing.
  */
-const alone = <T>(dir: string, topic: string, fn: () => T): T =>
-  underLock(basePath(dir, topic), fn, PAST_STALE_MS);
+function alone<T>(dir: string, topic: string, fn: () => T): T {
+  const base = basePath(dir, topic);
+  mkdirSync(dirname(base), { recursive: true });
+  // Longer than a holder that died keeps it.
+  return withLock(`${base}.lock`, fn, { waitMs: 35_000, what: `${topic}'s plan copy`, Error: PlanError });
+}
 
 /** Adds the topic's paths to the repo's info/exclude, each once (no store read). CONFIG is a valid config, DIR the worktree. */
 export function exclude(config: Config, dir: string, topic: string): void {

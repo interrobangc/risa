@@ -233,10 +233,32 @@ describe("a restart beside a rotation (RISA-3511)", () => {
     expect(starts()).toEqual([]);
     expect(alive(pid)).toBe(true);
     writeFileSync(join(sessions, `${NAME}.json`), whole);
+    // Nor where the next one's prompt can't be made: that comes before the stop.
+    const noPrompt = { ON_PROMPT: "exit 1" };
+    const unmade = launcher(["restart", "w", "2"], noPrompt);
+    expect(unmade.status, unmade.stdout + unmade.stderr).toBe(3);
+    expect(unmade.stdout).toContain(`${NAME} is left as it was`);
+    expect(starts()).toEqual([]);
+    expect(alive(pid)).toBe(true);
     const again = launcher(["restart", "w", "2"]);
     expect(again.status, again.stdout + again.stderr).toBe(0);
     expect(starts().map((c) => c[0])).toEqual(["stop", "--bg"]);
     expect(readRec().pid).not.toBe(pid);
+  });
+
+  it("starts a session that goes on though its prompt can't be made, its old one gone; a fresh start fails", () => {
+    oldSession();
+    writeRec({ ended: ago(60), pid: 99999999, bgId: undefined });
+    const noPrompt = { ON_PROMPT: "exit 1" };
+    const fresh = launcher(["start", "w", "2"], noPrompt);
+    expect(fresh.status, fresh.stdout + fresh.stderr).toBe(1);
+    expect(starts()).toEqual([]);
+    const on = launcher(["start", "w", "2", "--continue"], noPrompt);
+    expect(on.status, on.stdout + on.stderr).toBe(0);
+    expect(starts().map((c) => c[0])).toEqual(["--bg"]);
+    const told = starts()[0].at(-1);
+    expect(told).toContain("prompt slice w 2 --continue");
+    expect(told).toContain("exited 1");
   });
 
   it("leaves a rotation within the grace alone, and starts past it", () => {

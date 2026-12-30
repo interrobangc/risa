@@ -83,8 +83,8 @@ export type StartOptions = {
   brief: string | null;
   /** The rotation's own start, which its marking never refuses. */
   rotation?: boolean;
-  /** The worktree's copy of the plan was brought up already. */
-  planRead?: boolean;
+  /** A restart's, its plan brought up: stops the session the slice still has, once what this one starts with is made. */
+  takeOver?: () => void;
 };
 
 /** What a start is handed: how scheduling picks the account, where its line goes, and the slice prompt's own lookup of a side project. */
@@ -122,31 +122,34 @@ export const restartSlice = (topic: string, n: string, by: number, given: StartG
       throw new Held(
         `ps doesn't say when this command (pid ${by}) began, so whether ${w.name} came up since isn't known: run it again`,
       );
-    const refuseHeld = () => {
+    // SEEN: the session this found as it began; a record that names another by now is another's too.
+    const refuseHeld = (seen?: string) => {
       let record: ReturnType<typeof readRecordStrict>;
       try {
         record = readRecordStrict(w.sessions, w.name);
       } catch (e) {
         throw new Held(`${w.name}'s record can't be read (${saidOf(e)}), so whose session it is isn't known`);
       }
-      if (rotatingNow(w.sessions, w.name, record) || startedSince(record, begun))
+      if (rotatingNow(w.sessions, w.name, record) || startedSince(record, begun, seen))
         throw new Held(
           startHolder(w.sessions, w.name) ??
             `${w.name}'s session ${sessionIdOf(record)} was just started, or its record doesn't say when it was`,
         );
       return record;
     };
-    refuseHeld();
-    // Before the stop: a refused restart leaves the session it would have ended. The fetch takes seconds, and a
-    // rotation may end in them: who holds the slice is asked again, and the stop is of that one session alone.
+    const seen = sessionIdOf(refuseHeld());
+    // Before the stop, as the prompt is: a refused restart leaves the session it would have ended. Both take seconds,
+    // and a rotation may end in them: who holds the slice is asked again, and the stop is of that one session alone.
     await refusePlan(w, topic, n, given);
-    const was = refuseHeld();
-    try {
-      if (was) stopSlice(w, was);
-    } catch (e) {
-      throw e instanceof Taken ? new Held(e.message) : e;
-    }
-    await start(topic, n, { continuing: true, brief: null, planRead: true }, given);
+    const takeOver = () => {
+      const was = refuseHeld(seen);
+      try {
+        if (was) stopSlice(w, was);
+      } catch (e) {
+        throw e instanceof Taken ? new Held(e.message) : e;
+      }
+    };
+    await start(topic, n, { continuing: true, brief: null, takeOver }, given);
   });
 
 /** Whether slice N's record is live and headless. */
@@ -181,7 +184,7 @@ async function launch(
   w: Where,
   topic: string,
   n: string,
-  { continuing, brief: led, rotation, planRead }: StartOptions,
+  { continuing, brief: led, rotation, takeOver }: StartOptions,
   given: StartGiven,
   left: { drop: string | null },
 ) {
@@ -191,10 +194,10 @@ async function launch(
     const holder = startHolder(w.sessions, w.name, { rotation });
     if (holder) throw new Held(holder);
   };
-  refuseHeld();
+  if (!takeOver) refuseHeld();
   // The old session has ended already (a rotation's, a rerun's, one that died): this starts all the same, and is told.
   const plan =
-    continuing && !planRead ? await planGoingOn(w, topic, n, given) : { stale: null, unread: null };
+    continuing && !takeOver ? await planGoingOn(w, topic, n, given) : { stale: null, unread: null };
   if (plan.stale) console.error(`slice ${topic}-${n}: ${plan.stale}`);
   const brief = leadingBrief(w, topic, n, { given: led, continuing });
   if (!continuing) {
@@ -202,25 +205,20 @@ async function launch(
     // A brief left from an earlier attempt never leads a later prompt.
     left.drop = "left there, a fresh start never reads it";
   }
+  const { text, model } = opening(w, topic, n, agent, {
+    ...{ continuing, unread: plan.unread, rerun: brief.rerun },
+    live: Boolean(takeOver),
+  });
   const prompt = headlessPrompt({
-    prompt:
-      plan.unread === null
-        ? slicePromptText(w, topic, n, { continuing, rerun: brief.rerun, program: agent.cli })
-        : words("plan-unread", {
-            ...{ topic, n, worktree: w.worktree, why: plan.unread },
-            backlog: toolCmd.backlog,
-            // Its own words for a session that waits in the background, as the prompt's start gives them.
-            again: `${adapterFor(agent.cli).can.background ? "RISA_SLICE_HEADLESS=1 " : ""}${toolCmd.prd} prompt slice ${topic} ${n} --continue`,
-          }),
+    prompt: text,
     brief: [plan.stale, brief.text].filter(Boolean).join("\n\n"),
   });
+  takeOver?.();
   // The continuing prompt waits for a slice slot: a rotation's successor may be up by now.
   refuseHeld();
   const env = { ...process.env };
   // new.sh's, for this start alone.
   for (const k of ["RISA_SLICE_WAITED", "RISA_SLICE_SLOT_HELD", "RISA_SLICE_ITEMS"]) delete env[k];
-  const planned = () =>
-    plan.unread === null ? modelOf(w.main, w.worktree, topic, n) : modelUnread(w.main, topic, n);
   const went = startHeadless({
     name: w.name,
     kind: "slice",
@@ -228,7 +226,7 @@ async function launch(
     folder: w.worktree,
     sessions: w.sessions,
     program: agent.cli,
-    model: agent.cli !== DEFAULT_PROGRAM ? (agent.model ?? "") : planned(),
+    model,
     prompt,
     beside: nameOf("prd", topic),
     account: given.account,
@@ -244,6 +242,47 @@ async function launch(
   brief.taken();
   // The fresh session has its brief: the store's copy goes (rotate-into.sh drops its own --brief's).
   if (continuing && brief.found) left.drop = "left there, only a --continue start under 24 hours reads it";
+}
+
+/**
+ * The prompt slice N's session opens with and the model it runs on. Where they can't be made: LIVE, the slice's
+ * session runs yet, so it is left; a fresh start fails; any other that goes on has lost its session, so it is told to
+ * put the plan right in the prompt's place, as where the plan is UNREAD already.
+ */
+function opening(
+  w: Where,
+  topic: string,
+  n: string,
+  agent: ReturnType<typeof sliceAgent>,
+  {
+    continuing,
+    unread,
+    rerun,
+    live,
+  }: { continuing: boolean; unread: string | null; rerun: boolean; live: boolean },
+): { text: string; model: string } {
+  const modelBy = (planned: () => string) =>
+    agent.cli === DEFAULT_PROGRAM ? planned() : (agent.model ?? "");
+  let why = unread;
+  if (why === null)
+    try {
+      const text = slicePromptText(w, topic, n, { continuing, rerun, program: agent.cli });
+      return { text, model: modelBy(() => modelOf(w.main, w.worktree, topic, n)) };
+    } catch (e) {
+      if (live) throw new Held(`${saidOf(e)}: ${w.name} is left as it was`);
+      if (!continuing) throw e;
+      why = saidOf(e);
+      console.error(
+        `slice ${topic}-${n}: ${why}; its session starts all the same, told to put that right first`,
+      );
+    }
+  // Its own words for a session that waits in the background, as the prompt's start gives them.
+  const waits = adapterFor(agent.cli).can.background ? "RISA_SLICE_HEADLESS=1 " : "";
+  const text = words("plan-unread", {
+    ...{ topic, n, worktree: w.worktree, why, backlog: toolCmd.backlog },
+    again: `${waits}${toolCmd.prd} prompt slice ${topic} ${n} --continue`,
+  });
+  return { text, model: modelBy(() => modelUnread(w.main, topic, n)) };
 }
 
 /** Slice N can't go on by the saved plan: it has no such slice, or its prompt would refuse the section. */
@@ -368,6 +407,8 @@ function slicePromptText(
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     RISA_SLICE_HEADLESS: "1",
+    // A restart asks it while the session it follows runs yet.
+    RISA_SLICE_OWN_START: "1",
     ...(rerun ? { RISA_REDO_BRIEF_LED: "1" } : {}),
   };
   if (!adapterFor(program).can.background) delete env.RISA_SLICE_HEADLESS;
