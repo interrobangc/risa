@@ -10,14 +10,9 @@
 // (`printf x | (cat)`, `(cat) < /dev/null`); a substitution only by a pipe or its caller, as
 // it runs before its stage's redirects (`echo "$(cat)" < f` hangs); an output process
 // substitution, `>(tee x)`, always (it reads a pipe). A `{ …; }` group reads as `( …; )` and each redirect
-// joined to the command word or another redirect (`cat>out</dev/null`) as one apart from it (RISA-3764). The context hook (context-hook.ts)
-// runs it as its own process on each PreToolUse Bash call and denies what it refuses: no
-// module a project runs from node_modules may reach a .ts file.
-//
-//   node stdin-guard.ts        the refusal for the command on stdin, or nothing
+// joined to the command word or another redirect (`cat>out</dev/null`) as one apart from it (RISA-3764). The context hook
+// (context-hook.ts) asks it on each PreToolUse Bash call and denies what it refuses.
 
-import { readFileSync } from "node:fs";
-import { isMain } from "../shared/is-main.mjs";
 import { base, commandWords, parse, shellText } from "./kill-guard.ts";
 import type { Stage } from "./kill-guard.ts";
 import { closeParen, closeTick, heredocEnd, heredocWord } from "../shared/shell-text.ts";
@@ -219,9 +214,4 @@ function refusal(command: string, depth: number, fed: boolean): string | null {
 /** Why the Bash COMMAND is refused (a stage waits on stdin), or null when it may run. */
 export function stdinRefusal(command: string): string | null {
   return refusal(command, 0, false);
-}
-
-if (isMain(import.meta.url)) {
-  const why = stdinRefusal(readFileSync(0, "utf8"));
-  if (why) process.stdout.write(why);
 }

@@ -101,6 +101,6 @@ describe("a check's own gate", () => {
       env: { ...process.env, ...listed, RISA_LOAD_SMALL_SECS: "100", RISA_LOAD_GATE: "" },
       encoding: "utf8",
     });
-    expect(r.stdout, r.stderr).toMatch(/^ok 41.2 20 \d+\n$/);
+    expect(r.stdout, r.stderr).toMatch(/^ok 41.2 20 \d+ \d+\n$/);
   });
 });

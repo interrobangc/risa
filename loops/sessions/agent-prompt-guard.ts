@@ -6,14 +6,8 @@
 // in its prose a substitution that reads a file or a prompt (`$(cat `, `$(<`, `$(… prompt …)`,
 // `` `cat ``). Markdown that only quotes a command passes (RISA-3680): fenced code blocks
 // and code spans sharing their line with other text are skipped; a line that is only a span
-// still counts, as the prompt's whole line. A `$(git diff …)` inside a long prompt (a format line) passes. The context
-// hook (context-hook.ts) runs it as its own process on each PreToolUse Agent or Task
-// call and denies what it refuses: no module a project runs from node_modules may reach a .ts file.
-//
-//   node agent-prompt-guard.ts        the refusal for the prompt on stdin, or nothing
-
-import { readFileSync } from "node:fs";
-import { isMain } from "../shared/is-main.mjs";
+// still counts, as the prompt's whole line. A `$(git diff …)` inside a long prompt (a format line) passes. The context hook
+// (context-hook.ts) asks it on each PreToolUse Agent or Task call and denies what it refuses.
 
 const FIX =
   "the Agent tool runs no shell, so the agent gets that text as it stands: save the prompt to a file under this session's ~/.risa/tmp folder and give the agent a short prompt telling it to Read that file whole first and follow it, or paste the text itself";
@@ -60,9 +54,4 @@ export function promptRefusal(prompt: string): string | null {
   const m = READS_FILE.exec(prose(text));
   if (m) return `the prompt holds a shell substitution reading a file or a prompt (${m[0].trim()}…): ${FIX}`;
   return null;
-}
-
-if (isMain(import.meta.url)) {
-  const why = promptRefusal(readFileSync(0, "utf8"));
-  if (why) process.stdout.write(why);
 }
