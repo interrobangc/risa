@@ -174,15 +174,17 @@ function leftAfter(
   return [...byAccount.values()].filter((l) => l.stalled || Object.keys(l.windows ?? {}).length);
 }
 
+/** Whether resets A and B (ms, null for none) are one window's, a reading's rounding apart. Pure. */
+export const sameReset = (a: number | null, b: number | null) =>
+  a === null || b === null ? a === b : Math.abs(a - b) <= SAME_RESET_MS;
+
 /**
  * Whether input window W restates stored window WAS: the same percent and the same reset
  * (within SAME_RESET_MS, a reading's rounding). Pure.
  */
 function sameFigure(was: StoredWindow | undefined, w: InputWindow) {
   if (!was || typeof was !== "object" || finite(was.percent) !== w.percent) return false;
-  const before = was.resetsAt == null ? null : timeOf(was.resetsAt);
-  if (before === null || w.resetsAt === null) return before === w.resetsAt;
-  return Math.abs(before - w.resetsAt) <= SAME_RESET_MS;
+  return sameReset(was.resetsAt == null ? null : timeOf(was.resetsAt), w.resetsAt);
 }
 
 /**

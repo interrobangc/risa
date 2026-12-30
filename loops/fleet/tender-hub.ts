@@ -12,6 +12,7 @@
 //   publish alone (shown adds them, PINNED too): none without a connection, before a scan gave rows, or
 //   when it throws. What an earlier round held is dropped first, so a project it can't vouch for loses its row.
 // - send(db, rows): the scanned rows to the turn publisher (`turns`).
+// - usage(db, facts): the round's facts to the scanner of the accounts' limits (`usage`).
 import { loadMachineConfig } from "../config/machine.ts";
 import { releaseOf } from "../shared/this-release.ts";
 import { NEXT_KIND, TENDER_KIND, stageFromHub } from "../store/hub-rotate.ts";
@@ -24,12 +25,13 @@ export function tenderHub({
   call,
   turns,
   ranked,
+  usage,
   machine,
   env,
   pinned,
   now,
   log,
-}: Pick<Scanners, "call" | "turns" | "ranked"> & {
+}: Pick<Scanners, "call" | "turns" | "ranked" | "usage"> & {
   machine: string;
   env: Record<string, string | undefined>;
   pinned: boolean;
@@ -41,6 +43,7 @@ export function tenderHub({
   let owed = false;
   let tenderFault = "";
   let turnsFault = "";
+  const tellUsage = toldOnce(log);
   let held: Fact[] = [];
   const tellRank = toldOnce(log);
 
@@ -129,6 +132,27 @@ export function tenderHub({
       const line = faults.map(scrub).join("; ");
       if (line && line !== turnsFault) log(line);
       turnsFault = line;
+    },
+
+    async usage(db: any, facts: Fact[] | null) {
+      if (!db) return;
+      const faults: string[] = [];
+      try {
+        const did = await usage({
+          machine,
+          config: loadMachineConfig({ env }),
+          facts,
+          now: now(),
+          env,
+          call: (op, args) => call(db, op, args),
+          log: (line) => faults.push(line),
+        });
+        // A round it had nothing to do in says nothing of the last fault.
+        if (did === false) return;
+      } catch (e) {
+        faults.push(`the accounts' limits couldn't be told to the hub: ${message(e)}`);
+      }
+      tellUsage(faults);
     },
   };
 }

@@ -1,6 +1,6 @@
 // The state tender's round (state-tender.ts run) driving the turn publisher: called each connected
 // round with the scanned rows and each project's checkout, and given the hub's operations; its throw
-// logged once and the facts still sent. The machine, its repo and its session are fictional.
+// logged once and the facts still sent. And the recorder of the accounts' limits, in the same round. The machine, its repo and its session are fictional.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
@@ -8,11 +8,13 @@ import { connect } from "../store/hub-db.ts";
 import { createReader } from "../../types/hub-read.mjs";
 import { run } from "./state-tender.ts";
 import { scanners } from "../commands/state-tender.ts";
+import { providerUsageScan } from "../commands/provider-usage-scan.ts";
+import { usageFolder, writeReading } from "../usage/door.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 /** A tender over one fictional repo with a live session record, on a fresh hub; its rounds and what it saw. */
-async function tender(turns, { projectConfig = "" } = {}) {
+async function tender(turns, { projectConfig = "", over = {}, reading = /** @type {any} */ (null) } = {}) {
   // No process is named so: the default scan of this machine's claude processes finds none, and is quick.
   vi.stubEnv("RISA_CLAUDE_BIN", "no-such-claude-for-the-test");
   onTestFinished(() => vi.unstubAllEnvs());
@@ -28,6 +30,7 @@ async function tender(turns, { projectConfig = "" } = {}) {
       started: new Date(Date.now() - process.uptime() * 1000).toISOString(),
     }),
   );
+  if (reading) writeReading(usageFolder(repo), reading);
   if (projectConfig) writeFileSync(join(repo, "risa.json"), projectConfig);
   mkdirSync(join(home, ".risa"));
   const config = join(home, "machine.json");
@@ -46,7 +49,7 @@ async function tender(turns, { projectConfig = "" } = {}) {
     RISA_MACHINE_NAME: "galley",
   };
   const code = await run(
-    { ...scanners(), turns, nightly: async () => {} },
+    { ...scanners(), usage: async () => {}, turns, nightly: async () => {}, ...over },
     {
       env,
       connect: async () => ({ ...db, end: async () => {} }),
@@ -93,4 +96,35 @@ it("a publisher that throws runs both rounds, is logged once, and the facts stil
   expect(publish).toHaveBeenCalledTimes(2);
   expect(log.split("the turn publisher failed").length - 1).toBe(1);
   expect((await reader.session_records()).map((r) => r.key ?? r.name)).toContain("oven");
+});
+
+const noTurns = async () => ({ sent: 0, failed: 0 });
+
+it("tells the hub of the accounts' limits, an asking still running", async () => {
+  const ask = vi.fn(() => new Promise(() => {}));
+  const { reader } = await tender(noTurns, {
+    over: { usage: providerUsageScan({ ask: /** @type {any} */ (ask) }) },
+    reading: {
+      session: "oven",
+      account: null,
+      limits: { fiveHour: { percent: 30, resetsAt: Date.now() + 3_600_000 } },
+    },
+  });
+  expect(ask).toHaveBeenCalledTimes(1);
+  const rows = (await reader.provider_usage()).map((r) => [r.machine, r.account, r.name, r.percent]);
+  expect(rows).toEqual([
+    ["galley", "default", "five_hour", 30],
+    ["galley", "default", "weekly", null],
+    ["galley", "default", "weekly:fable", null],
+  ]);
+});
+
+it("a recorder that throws is logged once, and the facts still reach the hub", async () => {
+  const usage = vi.fn(async () => {
+    throw new Error("burnt");
+  });
+  const { reader, log } = await tender(noTurns, { over: { usage } });
+  expect(usage).toHaveBeenCalledTimes(2);
+  expect(log.split("burnt").length - 1).toBe(1);
+  expect((await reader.session_records()).map((r) => r.name)).toContain("oven");
 });

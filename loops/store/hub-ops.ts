@@ -118,7 +118,7 @@ import { consoleOps, mailOps, runTurnsOps, turnsOps } from "../messaging/door.ts
 import { JOURNAL_OPS } from "../landing/hub-journal.ts";
 import { LINE_RULES, NOTE_MAX, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
-import { costOps } from "../usage/door.ts";
+import { costOps, providerUsageOps } from "../usage/door.ts";
 import { factOps, leadOps } from "../fleet/door.ts";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.
@@ -662,6 +662,7 @@ export const OPS = {
   "backlog.import": backlogImport,
   "backlog.confirm": backlogConfirm,
   ...costOps,
+  ...providerUsageOps,
 };
 
 /** An error as the child prints it. */

@@ -17,6 +17,7 @@ import {
   folderTrusted,
   planOf,
 } from "./home.ts";
+import { askLimits } from "./limits.ts";
 
 const text = (v: unknown) => (typeof v === "string" && v ? v : null);
 
@@ -90,4 +91,5 @@ export const account: AccountFacts = {
     return `${name} is logged out, nothing started; log in: ${line}`;
   },
   plan: planOf,
+  limits: askLimits,
 };
