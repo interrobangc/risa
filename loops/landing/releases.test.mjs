@@ -460,6 +460,61 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     expect(now(() => [{ id: "BAKE-4", commit: id }], "v0.2.0").ids).toEqual([]);
   });
 
+  it("keeps a mixed landing's breaking line that nothing it brought said, the other item's breaking work gone", () => {
+    const { commit, land, now } = landedRepo();
+    land(
+      "feat: tokens and options (BAKE-2, BAKE-3)\n\nBREAKING CHANGE: removed --legacy",
+      ...["feat(api)!: require a token (BAKE-2)", "feat(cli): remove --legacy (BAKE-3)"],
+    );
+    commit("revert(api): no token yet (BAKE-2)");
+    expect(now()).toEqual({ ids: ["BAKE-3"], breaking: true });
+  });
+
+  it("counts what an older landing said is breaking once the work it brought is put back, until that is withdrawn", () => {
+    const { git, commit, land, now } = landedRepo();
+    const work = land("feat(cli)!: remove --legacy (BAKE-3)", "feat(cli): remove --legacy").made[0];
+    git(["revert", "--no-edit", String(work)]);
+    git(["tag", "v0.2.0"]);
+    git(["revert", "--no-edit", "HEAD"]);
+    expect(now(undefined, "v0.2.0")).toEqual({ ids: ["BAKE-3"], breaking: true });
+    git(["revert", "--no-edit", String(work)]);
+    expect(now(undefined, "v0.2.0").breaking).toBe(false);
+    commit("fix(oven): rise (BAKE-6)");
+    expect(now(undefined, "v0.2.0").breaking).toBe(false);
+  });
+
+  it("puts back of an older merge what it had brought alone, and drops of that what is withdrawn since", () => {
+    const { git, commit, land, now } = landedRepo();
+    land(
+      "feat: tokens, trims and a rise (BAKE-2, BAKE-3, BAKE-5)",
+      ...["feat(api)!: require a token (BAKE-2)", "fix(log): trim (BAKE-3)", "fix(oven): rise (BAKE-5)"],
+      "revert(log): not trimmed (BAKE-3)",
+    );
+    git(["revert", "--no-edit", "-m", "1", "HEAD"]);
+    git(["tag", "v0.2.0"]);
+    git(["revert", "--no-edit", "HEAD"]);
+    expect(now(undefined, "v0.2.0")).toEqual({ ids: ["BAKE-2", "BAKE-5"], breaking: true });
+    commit("revert(api): no token yet (BAKE-2)");
+    expect(now(undefined, "v0.2.0")).toEqual({ ids: ["BAKE-5"], breaking: false });
+  });
+
+  it("finds an older hotfix's landing behind dev-sync's merge of the two trunks", () => {
+    const { git, commit } = newRepo();
+    git(["checkout", "-q", "-b", "remote"]);
+    git(["checkout", "-q", "-b", "side"]);
+    const undo = commit("revert(cli): remove the switch (BAKE-4)");
+    git(["checkout", "-q", "remote"]);
+    git(["merge", "-q", "--no-ff", "-m", "fix(switch): land it (BAKE-4)", "side"]);
+    const landing = git(["rev-parse", "HEAD"]).trim();
+    git(["checkout", "-q", "main"]);
+    commit("docs: a local note");
+    git(["merge", "-q", "--no-ff", "-m", "chore(dev): merge origin/main after a GitHub merge", "remote"]);
+    git(["tag", "v0.2.0"]);
+    git(["revert", "--no-edit", undo]);
+    const items = () => [{ id: "BAKE-4", commit: landing }];
+    expect(itemsBetween("v0.2.0", "HEAD", { git, ids: IDS, items })).toEqual([]);
+  });
+
   it("counts a hotfix whose work is a revert where the backlog keeps its landing, not a fix withdrawn on its branch", () => {
     const { land, now } = landedRepo();
     const older = land("feat(cli): a switch (BAKE-2)", "feat(cli): a switch (BAKE-2)").id;

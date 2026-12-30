@@ -310,18 +310,19 @@ export function workBetween(
   const took = new Map<string, string>();
   /** The commits C, a revert, says it takes back, in the range or before it. */
   const undoneBy = (c: Commit) => c.reverts.flatMap((id) => byId.get(id) ?? commitNamed(id) ?? []);
-  /** The landing that brought C, a commit of an older release, onto the trunk; null where it was made there. */
-  const landingBefore = (c: Commit): Commit | null => {
-    if (!prevTag) return null;
+  /** The landing that brought C, a commit of an older release, onto the trunk up to TO; null where it was made there. */
+  const landingBefore = (c: Commit, to = prevTag): Commit | null => {
+    if (!to) return null;
     const since = (how: string) =>
-      git(["rev-list", how, `${c.id}..${prevTag}`])
+      git(["rev-list", how, `${c.id}..${to}`])
         .split("\n")
         .filter(Boolean);
     const trunk = new Set(since("--first-parent"));
     const first = since("--ancestry-path").findLast((id) => trunk.has(id));
     const landing = first ? commitNamed(first) : null;
     if (!landing || landing.parents.length < 2) return null;
-    return git(["rev-list", "-1", c.id, `^${landing.parents[0]}`]).trim() ? landing : null;
+    if (!git(["rev-list", "-1", c.id, `^${landing.parents[0]}`]).trim()) return null;
+    return JOINS_TRUNKS.test(landing.subject) ? landingBefore(c, landing.parents[1]) : landing;
   };
   /**
    * The reverts that were an item's own work, each with those items: the backlog has the revert as the item's, or the
@@ -376,14 +377,17 @@ export function workBetween(
         const [first = "", second = ""] = w.parents;
         return [keepsBranch(by, n, w) ? workBetween(second, first, opts) : workBetween(first, w.id, opts)];
       }
-      const landing = idsOf(w).length ? null : landingBefore(w);
-      const its = landing ? idsOf(landing) : idsOf(w);
+      const [landing, own] = [landingBefore(w), idsOf(w)];
+      const theirs = landing ? idsOf(landing) : [];
       // Of a landing that names several, nothing says whose it is.
-      const known = landing && its.length > 1 ? [] : its;
+      const known = own.length || theirs.length > 1 ? own : theirs;
+      // What its landing said of it holds again: that it is breaking, too.
+      const words =
+        landing && (!own.length || own.some((id) => theirs.includes(id))) ? [landing.message] : [];
       return [
         {
           named: new Map(known.map((id) => [id, { at: w.when, landing: false }])),
-          ...{ commits: [w.id], messages: [w.message] },
+          ...{ commits: [w.id], messages: [w.message, ...words] },
         },
       ];
     });
@@ -429,18 +433,19 @@ export function workBetween(
     };
     for (const id of out) takeOut(id, false);
     const [said, own] = [idsIn(c), [...owners(c.id), ...workOf(c)]];
+    const quoted = unquoted(c.subject).inner !== c.subject;
     const again = new Map(restored(c).flatMap((w) => [...w.named]));
     // Git's own revert of a revert: the work it names is in again, as it was. Where it names that revert's commit, that
     // one alone is undone, and was never gone by: an earlier withdrawal stands.
-    if (unquoted(c.subject).inner !== c.subject && !takesBack(c.subject) && !undoneBy(c).length)
+    if (quoted && !takesBack(c.subject) && !undoneBy(c).length)
       for (const id of said) {
         outByName.delete(id);
         outAt.delete(id);
       }
     // Git's own revert of a merge that keeps its branch names the merge's items, whose work stays.
     const branchKept =
+      quoted &&
       takesBack(c.subject) &&
-      unquoted(c.subject).inner !== c.subject &&
       c.reverts.some((id, n) => keepsBranch(c, n, byId.get(id) ?? commitNamed(id)));
     const backIn = new Set(
       workLeft(c).flatMap(([id, there]) => (there && !workOf(c).includes(id) ? [id] : [])),
@@ -449,6 +454,8 @@ export function workBetween(
     for (const id of new Set([...said, ...own, ...again.keys()])) {
       if (out.has(id) || branchKept || (backIn.has(id) && !again.has(id))) continue;
       const isOwn = own.includes(id);
+      // Git's quoted subject names all a merge named; what it puts back is what the merge had brought.
+      if (quoted && again.size && !again.has(id) && !isOwn) continue;
       // A revert's subject names what it takes back, whatever its type. Not where the backlog has the revert as the
       // item's work and nothing before it names the item: a hotfix's item keeps the newest commit naming it, which may
       // be the one that took it back (hotfixNamed).
@@ -523,9 +530,29 @@ export function workBetween(
         breakingSince([o.message]) &&
         (!its.length || itemsOf(o).some((id) => its.includes(id))),
     );
+    // A line of its own that says what breaks is the landing's word, not its branch's.
+    const lines = (m: string) => m.split("\n").filter((l) => breakingSince([`\n${l}`]));
+    const said = new Set(breaking.flatMap((o) => lines(o.message)));
+    if (lines(c.message).some((l) => !said.has(l))) return false;
     return breaking.length > 0 && !breaking.some(stands);
   };
-  const older = there.flatMap(restored);
+  /** What C put back of an older release, but for what was taken back again since: by its commit, or its items by name. */
+  const stillBack = (c: Commit) =>
+    restored(c).map((w) => {
+      const gone = w.commits.flatMap((id) => {
+        const o = commitNamed(id);
+        const its = o ? idsOf(o) : [];
+        const byName =
+          its.length > 0 && its.every((i) => (outByName.get(i) ?? -1) > (place.get(c.id) as number));
+        return o && (reverted.has(id) || byName) ? [o] : [];
+      });
+      const [ids, words] = [new Set(gone.map((o) => o.id)), new Set(gone.map((o) => o.message))];
+      return {
+        commits: w.commits.filter((id) => !ids.has(id)),
+        messages: ids.size === w.commits.length ? [] : w.messages.filter((m) => !words.has(m)),
+      };
+    });
+  const older = there.flatMap(stillBack);
   return {
     named,
     commits: [...there.map((c) => c.id), ...older.flatMap((w) => w.commits)],
