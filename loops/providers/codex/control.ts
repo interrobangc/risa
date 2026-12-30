@@ -2,7 +2,8 @@
 // `state` answers the driver's state; what each does is the driver's (driver.ts).
 import { createConnection, createServer } from "node:net";
 
-export type DriverRequest = { op: "input"; text: string } | { op: "stop" } | { op: "state" };
+/** A stop's `pid` is the driver it is meant for: another, started since on the same socket, refuses it (RISA-5822). */
+export type DriverRequest = { op: "input"; text: string } | { op: "stop"; pid?: number } | { op: "state" };
 
 /** The parts of a control connection the driver uses. */
 type Conn = {

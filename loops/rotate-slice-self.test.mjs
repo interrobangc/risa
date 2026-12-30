@@ -134,7 +134,8 @@ afterEach(() => {
 const oldSession = () => {
   mkdirSync(slState, { recursive: true });
   const p = spawn(process.execPath, ["-e", "setTimeout(() => {}, 600000)", slState], { stdio: "ignore" });
-  const started = new Date().toISOString();
+  // Up a while: a restart leaves alone one begun in its own second.
+  const started = new Date(Date.now() - 5_000).toISOString();
   writeFileSync(
     join(slState, "rows.json"),
     JSON.stringify([{ pid: p.pid, id: BG, kind: "background", sessionId: SID }]),
@@ -211,16 +212,53 @@ describe("a restart beside a rotation (RISA-3511)", () => {
 
   it("stops and restarts the session live as the command began, never one that came up since", () => {
     const pid = oldSession();
-    const r = launcher(["restart", "w", "2", "--was", ""]);
+    // This process began before that session's record says it did.
+    writeRec({ started: new Date().toISOString() });
+    const r = launcher(["restart", "w", "2", "--begun-by", String(process.pid)]);
     expect(r.status, r.stdout + r.stderr).toBe(3);
     expect(starts()).toEqual([]);
     expect(alive(pid)).toBe(true);
-    const was = launcher(["holder", "w", "2"]).stdout.trim();
-    expect(was).toBe(BG);
-    const again = launcher(["restart", "w", "2", "--was", was]);
+    // No start to go by: it can't tell, so it stops nothing.
+    const unsaid = launcher(["restart", "w", "2", "--begun-by", "99999999"]);
+    expect(unsaid.status, unsaid.stdout + unsaid.stderr).toBe(3);
+    expect(alive(pid)).toBe(true);
+    // Nor by a record that doesn't say when it started, or that can't be read.
+    for (const started of [undefined, "0"]) {
+      writeRec({ started });
+      expect(launcher(["restart", "w", "2"]).status, String(started)).toBe(3);
+    }
+    const whole = JSON.stringify({ ...readRec(), started: new Date(Date.now() - 5_000).toISOString() });
+    writeFileSync(join(sessions, `${NAME}.json`), whole.slice(0, -9));
+    expect(launcher(["restart", "w", "2"]).status).toBe(3);
+    expect(starts()).toEqual([]);
+    expect(alive(pid)).toBe(true);
+    writeFileSync(join(sessions, `${NAME}.json`), whole);
+    // Nor where the next one's prompt can't be made: that comes before the stop.
+    const noPrompt = { ON_PROMPT: "exit 1" };
+    const unmade = launcher(["restart", "w", "2"], noPrompt);
+    expect(unmade.status, unmade.stdout + unmade.stderr).toBe(3);
+    expect(unmade.stdout).toContain(`${NAME} is left as it was`);
+    expect(starts()).toEqual([]);
+    expect(alive(pid)).toBe(true);
+    const again = launcher(["restart", "w", "2"]);
     expect(again.status, again.stdout + again.stderr).toBe(0);
     expect(starts().map((c) => c[0])).toEqual(["stop", "--bg"]);
     expect(readRec().pid).not.toBe(pid);
+  });
+
+  it("starts a session that goes on though its prompt can't be made, its old one gone; a fresh start fails", () => {
+    oldSession();
+    writeRec({ ended: ago(60), pid: 99999999, bgId: undefined });
+    const noPrompt = { ON_PROMPT: "exit 1" };
+    const fresh = launcher(["start", "w", "2"], noPrompt);
+    expect(fresh.status, fresh.stdout + fresh.stderr).toBe(1);
+    expect(starts()).toEqual([]);
+    const on = launcher(["start", "w", "2", "--continue"], noPrompt);
+    expect(on.status, on.stdout + on.stderr).toBe(0);
+    expect(starts().map((c) => c[0])).toEqual(["--bg"]);
+    const told = starts()[0].at(-1);
+    expect(told).toContain("slice w 2 --continue`");
+    expect(told).toContain("exited 1");
   });
 
   it("leaves a rotation within the grace alone, and starts past it", () => {
@@ -497,6 +535,9 @@ describe("rotate --self from a headless slice", () => {
       expect(w).toHaveLength(1);
       expect(w[0]).toMatch(/^slice-session: couldn't drop slice-w-2's brief in the private store \(/);
       expect(freshPrompt().startsWith("PROMPT slice w 2\n")).toBe(true);
+      // Up a while: a restart leaves alone one begun in its own second.
+      const up = { ...readRec(), started: new Date(Date.now() - 5_000).toISOString() };
+      writeFileSync(join(sessions, `${NAME}.json`), JSON.stringify(up));
       s = launcher(["restart", "w", "2"], down);
       expect(s.status, s.stdout + s.stderr).toBe(0);
       w = warnings(s.stderr);

@@ -221,7 +221,7 @@ export function codexFiles(dir: string, name: string, launchId: string) {
  */
 function askDriver(
   socket: string,
-  req: { op: "input"; text: string } | { op: "stop" },
+  req: { op: "input"; text: string } | { op: "stop"; pid: number },
   ms: number,
 ): { error: string | null } {
   const code = `import(${JSON.stringify(CONTROL)})
@@ -481,7 +481,7 @@ export const adapter: Adapter = {
     return startDriver(name, next, launchFiles(files, name).specFile, env);
   },
   /**
-   * `stop` on the driver's socket (its spec names it), then its exit
+   * `stop` on the driver's socket (its spec names it), for this pid alone, then its exit
    * waited for; past that, or with no socket, SIGTERM to its process tree and group. A stop that
    * fell back to the signal says why in `said`, ok or not: the turn may never have been interrupted.
    * The socket (read from the spec once) is removed only once the driver is confirmed gone; a
@@ -498,15 +498,17 @@ export const adapter: Adapter = {
       }
       if (!socket) return `its spec ${filesOf(record)?.specFile} names no socket`;
       if (!existsSync(socket)) return `no socket at ${socket}`;
-      const refused = askDriver(socket, { op: "stop" }, STOP_ANSWER_MS).error;
+      const refused = askDriver(socket, { op: "stop", pid }, STOP_ANSWER_MS).error;
       if (refused) return refused;
       const until = Date.now() + STOP_EXIT_MS;
       while (startOf(pid) !== null && Date.now() < until) sleep(100);
       return startOf(pid) === null ? "" : `it answered the stop but didn't exit in ${STOP_EXIT_MS} ms`;
     })();
-    // The driver is confirmed gone: a socket a killed one left goes with it.
+    // The driver is confirmed gone: a socket a killed one left goes with it, never that of one started since.
     const gone = () => {
-      if (socket) rmSync(socket, { force: true });
+      if (!socket) return;
+      const now = readDriverState(specOf(record).state);
+      if (!now || now.pid === pid) rmSync(socket, { force: true });
     };
     if (!why) {
       gone();
