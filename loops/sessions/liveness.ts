@@ -66,8 +66,11 @@ export function wrappedAs(pid: number, table: ProcTable, env?: NodeJS.ProcessEnv
 export const isHosted = (record: SessionRecord): boolean =>
   isHeadless(record) && !unknownProgram(record) && adapterFor(record).can.hosted;
 
+/** moved: the pid its program's service lists it under, where the record's own process runs on beside that one. */
 export type LiveState =
-  { state: "live"; pid: number; startedMs: number } | { state: "dead" } | { state: "unknown"; cause: string };
+  | { state: "live"; pid: number; startedMs: number; moved?: number }
+  | { state: "dead" }
+  | { state: "unknown"; cause: string };
 
 /** liveState's options: NOW, STARTLESS, and PROBE and DAEMON standing in for ps and one read of the program's service (tests). */
 export type LiveOpts = {
@@ -114,7 +117,11 @@ export function liveState(
     probe: (pid) => probe(pid, now),
     read: daemon,
   });
-  if (held) return s.state === "gone" ? { state: "dead" } : own;
+  if (held) {
+    if (s.state === "gone") return { state: "dead" };
+    const moved = s.state === "live" && s.listed !== record.pid ? s.listed : undefined;
+    return moved === undefined ? own : { ...own, moved };
+  }
   if (s.state === "live") return { state: "live", pid: s.pid, startedMs: s.startedMs as number };
   return s.state === "unknown" ? s : { state: "dead" };
 }

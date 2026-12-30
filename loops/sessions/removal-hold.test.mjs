@@ -65,20 +65,18 @@ describe("the hold on a worktree that is removed (RISA-5882)", () => {
     expect(removalOf(sessions, folder)).toContain(`(pid ${side})`);
   });
 
-  it("is waited out by a rotation's fresh session, whose old one has ended, and by no other start", async () => {
+  it("bars no rotation's fresh session, whose old one has ended, as it gives way to that; any other start it does", () => {
     const { sessions, folder, rm } = made();
-    const got = /** @type {{ file: string }} */ (holdFolder(sessions, folder, rm));
+    holdFolder(sessions, folder, rm);
     writeRecord(sessions, "prd-t", { ...up(true), dir: folder });
-    expect(await removalBars(sessions, "prd-t", folder)).toContain(`(pid ${rm})`);
+    expect(removalBars(sessions, "prd-t", folder)).toContain(`(pid ${rm})`);
     writeRecord(sessions, "prd-t", { rotating: "true" });
     // The removal finds the mark and gives way.
     expect(lookIn(sessions, { folder, began: rm, first: true })).toEqual({ why: "prd-t is being rotated" });
-    const waits = removalBars(sessions, "prd-t", folder, 60_000);
-    expect(existsSync(got.file)).toBe(true);
-    rmSync(got.file);
-    expect(await waits).toBeNull();
-    holdFolder(sessions, folder, rm);
-    expect(await removalBars(sessions, "prd-t", folder, 0)).toContain(`(pid ${rm})`);
+    expect(removalBars(sessions, "prd-t", folder)).toBeNull();
+    // A mark too old for the removal to go by.
+    writeRecord(sessions, "prd-t", { rotating: "true", rotatingAt: new Date(0).toISOString() });
+    expect(removalBars(sessions, "prd-t", folder)).toContain(`(pid ${rm})`);
   });
 });
 
@@ -157,15 +155,26 @@ describe("what stands in a worktree held for its removal", () => {
     }
   });
 
-  it("records the ends of those it ended, and none over one that has ended", () => {
+  it("takes a start whose claim can't be read for no absent one", () => {
+    const { sessions, folder, rm } = made();
+    mkdirSync(join(sessions, "prd-t.pending"));
+    expect(() => lookIn(sessions, { folder, began: rm })).toThrow("prd-t.pending can't be read");
+  });
+
+  it("records the ends of those it ended, none over one that has ended, and tells of one back as another process", () => {
     const { sessions, folder } = made();
     const ended = new Date(0).toISOString();
-    writeRecord(sessions, "prd-t", { ...up(true), dir: folder });
-    writeRecord(sessions, "prd-u", { ...up(true), dir: folder, ended });
-    recordEnds(sessions, ["prd-t", "prd-u", "prd-none"]);
+    const [t, u, back] = [up(true), up(true), up(true)];
+    writeRecord(sessions, "prd-t", { ...t, dir: folder });
+    writeRecord(sessions, "prd-u", { ...u, dir: folder, ended });
+    const all = [`prd-t:${processIdOf(t)}`, `prd-u:${processIdOf(u)}`, "prd-none:1.1"];
+    expect(recordEnds(sessions, all)).toBeNull();
     expect(readRecord(sessions, "prd-t")?.ended).toBeTruthy();
     expect(readRecord(sessions, "prd-u")?.ended).toBe(ended);
     expect(readRecord(sessions, "prd-none")).toBeNull();
+    writeRecord(sessions, "prd-t", { ...back, ended: undefined });
+    expect(recordEnds(sessions, all)).toBe("prd-t");
+    expect(readRecord(sessions, "prd-t")?.ended).toBeUndefined();
   });
 
   it("lets go only the very process that was judged, however old another is", () => {

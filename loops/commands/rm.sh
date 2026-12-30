@@ -201,7 +201,7 @@ end_judged() {
   wait "$watch" 2>/dev/null || true
   ((rc != 3)) || { echo "rm: $who was started again since it was judged idle; nothing was removed" >&2; exit "$kept_code"; }
   ((rc == 0)) || die "rm: couldn't end $who; nothing was removed"
-  ended+=("$who")
+  ended+=("$who:$process")
   echo "rm: ended $who, judged idle"
 }
 # Every refusal, in one Node (commands/rm-checks.ts, RISA-4577), in the order they have always been

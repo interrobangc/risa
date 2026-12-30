@@ -167,6 +167,20 @@ describe("session.sh --headless --cli codex --resume", () => {
     expect(alive(before.pid)).toBe(true);
   });
 
+  it("is opened anew with its prompt, though the start that sent it dies before it writes the record (RISA-5882)", async () => {
+    cue([TURN_ENDS]);
+    launched();
+    const { opened } = record();
+    expect(await until("idle")).toBe("idle");
+    const send = [join(tool, "loops/sessions/headless.ts"), "launch", NAME, "--resume", "--", "more"];
+    const r = runShort(process.execPath, send, {
+      ...{ cwd: project, encoding: "utf8", limit: LIMIT },
+      env: { ...env, RISA_SESSIONS_DIR: sessions, RISA_MAIN: project },
+    });
+    expect([r.status, sent("turn/start").length], r.stderr).toEqual([0, 2]);
+    expect(Date.parse(record().opened)).toBeGreaterThan(Date.parse(opened));
+  });
+
   it("steers a running turn", async () => {
     launched();
     const before = record();

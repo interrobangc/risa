@@ -450,7 +450,8 @@ if (isMain(import.meta.url)) {
         ...{ closer: Number(closer) || undefined, own: Number(own) || undefined },
       };
       await look({ hold }, sessions, at, `${folder} stays`);
-      if (ended) (await import("../sessions/door.ts")).recordEnds(sessions, words(ended));
+      const back = ended && (await import("../sessions/door.ts")).recordEnds(sessions, words(ended));
+      if (back) throw new Kept(`rm: ${back} has another session since; ${folder} stays`);
     } else if (word === "side-dirs") for (const d of await sideDirsOf(rest)) console.log(d);
     else if (word === "landing-tree") {
       const [main = "", home = "", branch = "", rm = ""] = rest;

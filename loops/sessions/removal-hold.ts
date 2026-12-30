@@ -49,7 +49,9 @@ function claimsIn(sessions: string, end: string) {
     return []; // no records folder yet
   }
   return files.flatMap((f) => {
-    const { claim } = claimFile(join(sessions, f));
+    const { claim, unread } = claimFile(join(sessions, f));
+    // No word of what it holds is no word that it holds nothing.
+    if (unread) throw new Error(`the claim ${f} can't be read (${unread})`);
     return claim && claimRuns(claim) ? [{ name: f.slice(0, -end.length), claim }] : [];
   });
 }
@@ -91,28 +93,13 @@ export function holdFolder(
   };
 }
 
-/** How long a rotation's start waits for a removal to give way to it: that one's first look comes seconds after its hold. */
-const GIVES_WAY_MS = 20_000;
-
 /**
  * removalOf for NAME's start in DIR, whose claim is held. A rotation marks its record, finds no removal, and only
- * then ends its session: one that holds the worktree since then finds the mark or this claim and gives way, so its
- * fresh session waits for that, and is never lost to it (RISA-5882). Any other start is told at once.
+ * then ends its session: a removal that holds the worktree since then finds the mark, or this claim, and gives way,
+ * however long it takes. So its fresh session goes on past that hold, and is never lost to it (RISA-5882).
  */
-export async function removalBars(
-  sessions: string,
-  name: string,
-  dir: string,
-  ms = GIVES_WAY_MS,
-): Promise<string | null> {
-  const until = Date.now() + ms;
-  let going = removalOf(sessions, dir);
-  while (going && Date.now() < until && readRecord(sessions, name)?.rotating) {
-    await new Promise((done) => setTimeout(done, 200));
-    going = removalOf(sessions, dir);
-  }
-  return going;
-}
+export const removalBars = (sessions: string, name: string, dir: string): string | null =>
+  rotatingNow(sessions, name, readRecord(sessions, name)) ? null : removalOf(sessions, dir);
 
 /**
  * A session as its caller judged it: its very process (record.ts processIdOf), the pid it runs under, which its
@@ -163,7 +150,7 @@ export function lookIn(
   if (closer && !closing.length) return { why: `its close (pid ${closer}) no longer holds its session` };
   const began = processOf(pid, Date.now())?.startedMs;
   if (began === undefined) return { why: `when process ${pid} began can't be read` };
-  if (judged)
+  if (judged || sure)
     for (const name of names)
       try {
         readRecordStrict(sessions, name);
@@ -202,19 +189,23 @@ export function lookIn(
 const msOf = (time: string | undefined) => Date.parse(time ?? "") || 0;
 
 /**
- * Records in SESSIONS the ends of NAMES, the judged ones a removal ended, once its last look found none back. Not
- * before: a program's service may have dropped one for a moment only, and a session that goes on under an ended
+ * Records in SESSIONS the ends of the judged ENDED, each `<name>:<process>`, once their removal's last look found none
+ * back; the name of one that is another process's by now, or null. Not before: a program's service may have dropped one for a moment only, and a session that goes on under an ended
  * record is stood down as another's leftover (stand-down.ts).
  */
-export function recordEnds(sessions: string, names: string[]): void {
-  for (const name of names) {
-    const record = readRecord(sessions, name);
-    if (!record?.pid || record.ended) continue;
+export function recordEnds(sessions: string, ended: string[]): string | null {
+  for (const one of ended) {
+    const [name = "", process] = one.split(":");
+    const theirs = (r: SessionRecord | null) => !r || processIdOf(r) === process;
+    const open = (r: SessionRecord | null) => !!r && !r.ended && theirs(r);
     try {
-      writeRecord(sessions, name, { ended: new Date().toISOString() }, { ifPid: record.pid });
+      if (open(readRecord(sessions, name)))
+        writeRecord(sessions, name, { ended: new Date().toISOString() }, { when: open });
+      if (!theirs(readRecord(sessions, name))) return name;
     } catch (e) {
       // It has ended all the same: the removal goes on.
       console.error(`warning: couldn't record ${name}'s end: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  return null;
 }

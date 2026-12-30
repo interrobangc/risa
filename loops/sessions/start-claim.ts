@@ -32,8 +32,8 @@ const pendingFileOf = (dir: string, name: string) => {
 /** dir: the folder the session opens in, or the one held for its removal (removal-hold.ts). */
 export type Claim = { pid: number; started: string; dir?: string };
 
-/** The claim file F in one read: whether it is there, and the claim it holds, null for none that can be read. */
-export function claimFile(f: string): { there: boolean; claim: Claim | null } {
+/** The claim file F in one read: whether it is there, and the claim it holds, null for none that can be read; unread: why the file itself can't be. */
+export function claimFile(f: string): { there: boolean; claim: Claim | null; unread?: string } {
   try {
     const c = JSON.parse(readFileSync(f, "utf8"));
     return { there: true, claim: Number.isInteger(c?.pid) && typeof c?.started === "string" ? c : null };
@@ -41,7 +41,7 @@ export function claimFile(f: string): { there: boolean; claim: Claim | null } {
     const err = e as NodeJS.ErrnoException | undefined;
     if (err?.code === "ENOENT") return { there: false, claim: null };
     console.error(`sessions: reading the claim ${f} failed: ${err?.message}`);
-    return { there: true, claim: null };
+    return { there: true, claim: null, ...(err?.code && { unread: err.message }) };
   }
 }
 

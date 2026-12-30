@@ -114,7 +114,7 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
           };
         // Asked with the claim held, which that removal looks for (removal-hold.ts).
         const { removalBars } = await import("./removal-hold.ts");
-        const going = await removalBars(defaultDir(), name, process.cwd());
+        const going = removalBars(defaultDir(), name, process.cwd());
         if (going) releasePending(defaultDir(), name, pid);
         return going ? { code: alone ? 3 : 1, out: going } : { code: 0 };
       } catch (e) {

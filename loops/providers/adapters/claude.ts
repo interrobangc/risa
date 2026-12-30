@@ -667,9 +667,9 @@ export const adapter: Adapter = {
         if (listed.state === "unknown") return listed;
         if (listed.state === "gone") first = read(record, { since: Date.now() });
       }
-      if (first.state !== "gone") return first.state === "live" ? kept : first;
+      if (first.state !== "gone") return first.state === "live" ? { ...kept, listed: first.pid } : first;
       const again = read(record, { since: saysFrom(record, pass ?? Date.now()) });
-      if (again.state === "live") return kept;
+      if (again.state === "live") return { ...kept, listed: again.pid };
       return again.state === "gone" ? goneOf(record, pass ?? Date.now()) : again;
     }
     // A read this call makes itself is fresh, so the second one reads again only past a kept read.

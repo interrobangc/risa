@@ -85,6 +85,8 @@ export type RunnerState =
       pid: number;
       /** That process's start (epoch ms), when the adapter looked for it. */
       startedMs?: number;
+      /** The process its service lists for it, where the one the record names was found running first. */
+      listed?: number;
       status?: string | null;
       waitingFor?: unknown;
       /** Its companion (PAGE.md) kept dying: the session goes on without it. */

@@ -226,8 +226,9 @@ function processNow(name: string, record: SessionRecord, live: LiveOf, heartbeat
   });
   // A service restarts its sessions, a pid comes round again, and a live one is opened anew with a prompt: what was
   // heard before that says nothing of what runs now.
-  const began = isHeadless(record) && now.state === "live" ? now.startedMs : 0;
   const opened = openedMs(record);
+  // A terminal's process is the one its start opened, where the record says when.
+  const began = now.state === "live" && (isHeadless(record) || !opened) ? now.startedMs : 0;
   const since = Math.max(began, opened) - START_ROUNDING_MS;
   const heartbeats = read.filter((hb) => lastEvent([hb]) >= since);
   const unheard = !heartbeats.length && (pid !== record.pid || read.length > 0);

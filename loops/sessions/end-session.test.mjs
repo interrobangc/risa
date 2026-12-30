@@ -534,6 +534,10 @@ wait $!
     const configDir = join(state, "account");
     record("prd-own", s.pid, { headless: true, launchId: "l-1", bgId: row.id, configDir });
     const judged = ["prd-own", "--judged", `l-1.${s.pid}`, String(s.pid)];
+    // Its job runs as another process by now, the one judged still there beside it.
+    rows([{ ...row, pid: start("sleep", ["300"]).pid }]);
+    expect([(await end(judged)).status, existsSync(join(state, "stops"))]).toEqual([3, false]);
+    rows([row]);
     const r = await end(judged, { STOP_EXIT: "1", STOP_KILLS: String(s.pid) });
     expect([r.status, readFileSync(join(state, "stops"), "utf8").trim().split("\n").length], r.out).toEqual([
       3, 1,
