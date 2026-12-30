@@ -6,6 +6,9 @@ import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { askHere } from "../test-support/ask-here.ts";
+import { awayEnv } from "../test-support/away-env.ts";
+import { asks as asksCommand } from "./asks-front.ts";
 import { awayCommand } from "./away.ts";
 
 const T0 = Date.parse("2026-12-29T22:00:00.000Z");
@@ -193,4 +196,14 @@ describe("the dialogs already open", () => {
     expect([r.code, w.row.on]).toEqual([0, true]);
     expect(r.err).not.toBe("");
   });
+});
+
+it("the relay opens with what to do about dialogs only while it is on", async () => {
+  const relay = async (/** @type {boolean} */ on) => {
+    const root = testTempDir("away-relay-");
+    const env = { ...process.env, ...awayEnv(root, "backlog", null, on) };
+    return (await askHere(() => asksCommand(["--relay"]), { env, cwd: join(root, "bakery") })).stdout;
+  };
+  expect(await relay(true)).toMatch(/^Away mode is on/);
+  expect(await relay(false)).not.toContain("Away mode");
 });
