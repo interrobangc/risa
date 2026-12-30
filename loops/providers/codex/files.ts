@@ -194,20 +194,25 @@ export function tornEnd(fd: number): string {
   return size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== NEWLINE ? "\n" : "";
 }
 
+/** How often a turn is written before its file, taken away each time, is given up on. */
+const APPEND_TRIES = 5;
+
 /**
  * Appends TURN to FILE as one JSON line (the file is created, and kept across relaunches). Written again where the
  * publisher took the file away meanwhile, as it may have been done reading: the hub keeps one of a number.
+ * Throws where it is taken each time.
  */
 export function appendTurn(file: string, turn: TurnLine): void {
-  for (let isThere = false; !isThere;) {
+  for (let tries = 0; tries < APPEND_TRIES; tries++) {
     const fd = openSync(file, "a+");
     try {
       appendFileSync(fd, `${tornEnd(fd)}${JSON.stringify(turn)}\n`);
-      isThere = statSync(file, { throwIfNoEntry: false })?.ino === fstatSync(fd).ino;
+      if (statSync(file, { throwIfNoEntry: false })?.ino === fstatSync(fd).ino) return;
     } finally {
       closeSync(fd);
     }
   }
+  throw new Error(`${file} was taken away ${APPEND_TRIES} times as a turn was written`);
 }
 
 /** The session's draft file (offload-hub-turns-3): the agent message being written, its text so far. */

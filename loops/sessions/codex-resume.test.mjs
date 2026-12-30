@@ -454,9 +454,10 @@ describe("a Codex session's conversation on the hub (RISA-6043)", () => {
     expect(mailGiven().map((m) => m.params.threadId)).toEqual([next]);
   });
 
-  // NEXTN: the count its state holds, null for a broken one. UNSENT: whether its last turns are still in their file.
+  // NEXTN: the count its state holds, null for a broken one. UNSENT: whether its last turns are still in their file; "low": one numbered as an older release did.
   it.each([
     ["the low count of an older release, which began again at 0", 1, false],
+    ["the low count of an older release, and a turn of that count not yet sent", 1, "low"],
     ["a broken state", null, false],
     ["a broken state, and turns not yet sent", null, true],
     ["a count past the clock, which was set back since", 2_000_000_000, false],
@@ -465,10 +466,14 @@ describe("a Codex session's conversation on the hub (RISA-6043)", () => {
     cue([first]);
     launched();
     await settled(1);
-    if (!isUnsent) await t.scan();
+    if (isUnsent !== true) await t.scan();
     await end("SIGKILL");
-    if (!isUnsent) await t.scan();
-    expect(existsSync(headlessFile("turns.jsonl"))).toBe(isUnsent);
+    if (isUnsent !== true) await t.scan();
+    expect(existsSync(headlessFile("turns.jsonl"))).toBe(isUnsent === true);
+    if (isUnsent === "low") {
+      const low = { run: THREAD, n: 0, role: "user", text: "unseen", at: new Date().toISOString() };
+      writeFileSync(headlessFile("turns.jsonl"), JSON.stringify(low) + "\n");
+    }
     const left = nextN === null ? "{" : JSON.stringify({ ...driverState(), nextN: { [THREAD]: nextN } });
     writeFileSync(headlessFile("state.json"), left);
     // Its companion was killed as it wrote the chat's file: that lock stands as the session is resumed.

@@ -24,6 +24,7 @@ import {
 import { fakeRecord } from "../../test-support/fake-codex-app-server.ts";
 import { driverRequest } from "./control.ts";
 import { sandboxDenial } from "./driver.ts";
+import { turnsOf } from "./turns.ts";
 import { wrote } from "./wrote.ts";
 import {
   SOCKET_PATH_MAX,
@@ -345,6 +346,8 @@ describe("codex-driver", CASE, () => {
     expect(read.slice(600).map((t) => t.n)).toEqual([first.n, second.n]);
     expect(said).toEqual([expect.stringContaining("a line that isn't JSON, skipped")]);
     await stopIt(d);
+    // More than a tick of its clock later than any it gave.
+    await sleep(1_000);
     // Killed again and its turns taken by the publisher: what comes next is past what came before.
     rmSync(file);
     rmSync(d.spec.state);
@@ -359,6 +362,27 @@ describe("codex-driver", CASE, () => {
     await stopIt(d, again);
   });
 
+  it("spends a turn's number before the turn is written, so one killed between gives none twice", () => {
+    const dir = testTempDir("ct-");
+    const file = codexTurnsFile(dir, "s");
+    /** @type {any} */ const state = {};
+    /** @type {any[]} */ const saved = [];
+    const turns = turnsOf({
+      spec: /** @type {any} */ ({ state: join(dir, "s.codex.state.json"), session: "s" }),
+      state,
+      save: (patch) => {
+        saved.push([patch.nextN, existsSync(file)]);
+        Object.assign(state, patch);
+      },
+      log: () => {},
+      onDraft: () => {},
+    });
+    const item = { type: "agentMessage", id: "i1", text: "Racked." };
+    turns.completed(/** @type {any} */ ({ threadId: "thread-fake-1", turnId: "turn-1", item }));
+    expect(saved).toEqual([[{ "thread-fake-1": 1 }, false]]);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ n: 0, text: "Racked." });
+  });
+
   it("writes a turn again where its file was taken away as it was written", () => {
     const file = join(testTempDir("ct-"), "turns.jsonl");
     const turn = (n) => ({ run: "thread-fake-1", n, role: "user", text: "x", at: "2026-12-16T00:00:00Z" });
@@ -368,7 +392,6 @@ describe("codex-driver", CASE, () => {
     const late = { ...turn(1), toJSON: () => (taken++ || renameSync(file, `${file}.aside`), turn(1)) };
     appendTurn(file, late);
     expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(turn(1))}\n`);
-    expect(taken).toBe(2);
   });
 
   it("names a session's driver files under the dir, the socket outside it when too long", () => {

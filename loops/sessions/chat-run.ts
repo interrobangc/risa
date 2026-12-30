@@ -27,7 +27,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { STALE_MS, withLock } from "../shared/lock.ts";
+import { withLock } from "../shared/lock.ts";
 import { sessionPidFor } from "./heartbeat.ts";
 import { pidLive, rotatingNow } from "./liveness.ts";
 import { launchOf, processIdOf, readRecord } from "./record.ts";
@@ -67,8 +67,6 @@ const STARTING_MS = 10 * 60_000;
 export const MAX_STOPS = 8;
 /** The longest a change waits for the lock: less than the hook's own limit. */
 const LOCK_WAIT_MS = 5_000;
-/** A wait that outlasts the lock of a holder that was killed. */
-export const PAST_STALE_MS = STALE_MS + LOCK_WAIT_MS;
 /** A wait of none: the lock is tried once. */
 export const NO_WAIT = -1;
 /** The lock stayed held. */
@@ -302,18 +300,15 @@ const dropStops = (run: Run) => rmSync(fileOf(run, "stops"), { force: true });
 
 /**
  * A launch's file, made before its PROGRAM starts: its first event may come before its record is written. One that is
- * there is left as it is, with no lock: a killed session's may stand for STALE_MS, and its resume needs none (RISA-6043).
+ * there is left as it is, with no lock: a killed session's may stand a while, and its resume needs none (RISA-6043).
  */
-export function reserveRun(
-  run: Run,
-  { program, now = Date.now(), waitMs }: { program?: string; now?: number; waitMs?: number } = {},
-) {
+export function reserveRun(run: Run, { program, now = Date.now() }: { program?: string; now?: number } = {}) {
   if (existsSync(fileOf(run))) return;
   mkdirSync(folderOf(run.sessions, run.name), { recursive: true });
   const make = () => {
     if (!existsSync(fileOf(run))) writeRun(run, fresh(now, program));
   };
-  locked(run.sessions, run.name, make, waitMs);
+  locked(run.sessions, run.name, make);
 }
 
 /** A reservation whose launch failed, taken back. */

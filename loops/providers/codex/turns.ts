@@ -59,7 +59,7 @@ export function turnsOf({
    * last number known where the clock was set back.
    */
   const nextN = (run: string): number => {
-    // Kept in memory (saved with the next turn), so the drafts before it have its number too.
+    // Kept in memory (saved before the next turn), so the drafts before it have its number too.
     state.nextN ??= {};
     return (state.nextN[run] ??= run === spec.threadId ? Math.max(resumedAt(), spec.nextN ?? 0) : 0);
   };
@@ -122,8 +122,9 @@ export function turnsOf({
     try {
       const run = p.threadId ?? state.threadId ?? "";
       const n = nextN(run);
-      appendTurn(turnsFile, { run, n, role, text, at: new Date().toISOString() });
+      // Its number is spent before it is written: a driver killed in between leaves a gap, never one given twice.
       save({ nextN: { ...state.nextN, [run]: n + 1 } });
+      appendTurn(turnsFile, { run, n, role, text, at: new Date().toISOString() });
     } catch (e) {
       log("turn not stored", { error: (e as Error).message });
     }

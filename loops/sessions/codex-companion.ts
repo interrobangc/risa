@@ -211,11 +211,14 @@ class Mail {
     }
   }
 
-  private shown(dir: string, claimed: any[], who: Who | null, ids: string[]) {
+  /** Marks CLAIMED shown to WHO; false where it can't be: the driver keeps its note then, for the next companion to do it. */
+  private shown(dir: string, claimed: any[], who: Who | null, ids: string[]): boolean {
     try {
       markShown(dir, claimed, who);
+      return true;
     } catch (e) {
       this.log("mail not marked shown", { messages: ids, error: errorOf(e) });
+      return false;
     }
   }
 
@@ -258,15 +261,19 @@ class Mail {
       this.failures = 0;
       this.againAt = 0;
       for (const id of ids) this.given.add(id);
-      this.shown(dir, claimed, who, ids);
+      if (!this.shown(dir, claimed, who, ids)) return this.letGo(claim.ids);
     }
     this.settled(text, claim.ids);
   }
 
   /** TEXT is done with, its messages IDS no longer in hand: what became of each is as the mailbox says. */
   private settled(text: string, ids: string[]) {
-    for (const id of ids) this.inHand.delete(id);
+    this.letGo(ids);
     this.say({ say: "settled", id: text });
+  }
+
+  private letGo(ids: string[]) {
+    for (const id of ids) this.inHand.delete(id);
   }
 
   /** Settles TEXT, which a companion before this one left: released when the driver never took it, else marked shown. */
@@ -299,7 +306,7 @@ class Mail {
       this.log("mail given back", { messages: mine, why: outcome.error });
     } else {
       for (const id of mine) this.given.add(id);
-      this.shown(dir, claimed, who, mine);
+      if (!this.shown(dir, claimed, who, mine)) return this.letGo(ids);
     }
     this.settled(text.id, ids);
   }

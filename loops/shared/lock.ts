@@ -47,8 +47,7 @@ import {
 import { fileURLToPath } from "node:url";
 import { type Probe, type Start, nameWriter, writerOf } from "./processes.ts";
 
-/** A lock this old whose holder isn't known to run is a crashed one's. */
-export const STALE_MS = 30_000;
+const STALE_MS = 30_000;
 const GUARD_STALE_MS = 10_000;
 const WAIT_MS = 20_000;
 /** A wait this long (or half a shorter bound) is told to `onWait`. */
