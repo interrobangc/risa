@@ -210,7 +210,7 @@ describe("what else a role gets", () => {
     expect(gets("side").settings).toEqual({ tab: "watch", background: "context" });
     expect(gets("slice").settings).toEqual({ tab: null, background: "context" });
     for (const kind of ["tender", "coordinator"])
-      expect(gets(kind).settings, kind).toEqual({ tab: "context", background: null });
+      expect(gets(kind).settings, kind).toEqual({ tab: "context", background: "context" });
   });
 
   it("lets every session read a role's doc unasked, and only a setting or a print run takes tools away", () => {

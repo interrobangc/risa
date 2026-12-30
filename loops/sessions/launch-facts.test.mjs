@@ -103,6 +103,19 @@ describe("a session's launch", () => {
     expect(hook(gather("slice", { background: true }))).toBe("slice-context.ts");
   });
 
+  it("runs a coordinator's and a tender's context watch in the background too, on every event it reads (RISA-4767)", () => {
+    for (const kind of ["coordinator", "tender"]) {
+      const launch = gather(kind, { background: true });
+      expect(launch.env.RISA_CONTEXT_HOOK, kind).toMatch(/\/sessions\/context\.ts$/);
+      const file = JSON.parse(readFileSync(String(launch.hooks?.file), "utf8"));
+      for (const event of ["PreToolUse", "PostToolUse", "Stop", "UserPromptSubmit"])
+        expect(
+          commands(file, event).some((/** @type {string} */ c) => c.includes("RISA_CONTEXT_HOOK")),
+          `${kind} ${event}`,
+        ).toBe(true);
+    }
+  });
+
   it("where it has no hooks of its own, each it is given notes the session's socket", () => {
     const s = settings("hotfix");
     const events = Object.keys(s.hooks).filter((event) =>

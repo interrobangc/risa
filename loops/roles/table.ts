@@ -219,7 +219,7 @@ const standing: Entry = {
   as: { login: "backlog" },
   limitsSet: true,
   drops: EVERYTHING,
-  settings: { tab: "context", background: null },
+  settings: CONTEXT,
 };
 
 /**
