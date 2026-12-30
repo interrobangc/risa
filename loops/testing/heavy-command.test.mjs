@@ -133,6 +133,12 @@ describe("a whole check of the project's own", () => {
     },
   );
 
+  it("keeps the weight of another whole check in it", () => {
+    const both = `node types.mjs && ${lease}`;
+    const nested = { ...project, whole: ["node types.mjs", both] };
+    expect(checkWeight(["bash", "-c", both], nested)).toBe("mixed");
+  });
+
   it("typed as words, or beside a heavy one, is read the same", () => {
     expect(checkWeight(lease.split(" "), own)).toBe("own turn");
     expect(checkWeight(["bash", "-c", `pnpm lint && ${lease}`], own)).toBe("mixed");
