@@ -16,7 +16,13 @@ const PROJECTS_MS = 30_000;
 type Project = { project: string; folder: string; main: string };
 
 /** The machine config's projects; one whose config doesn't load is told and left out. */
-function readProjects(env: NodeJS.ProcessEnv, log: (line: string) => void): Project[] {
+export function projectsHere({
+  env,
+  log,
+}: {
+  env: NodeJS.ProcessEnv;
+  log: (line: string) => void;
+}): Project[] {
   return (loadMachineConfig({ env })?.repos ?? []).flatMap(({ path }) => {
     try {
       const { config } = loadConfig({ path: configIn(path) ?? join(path, CONFIG_NAME), env });
@@ -38,7 +44,7 @@ export function courierFacts({
   let read: { at: number; projects: Project[] } | null = null;
   const projects = () => {
     if (!read || Date.now() - read.at >= PROJECTS_MS)
-      read = { at: Date.now(), projects: readProjects(env, log) };
+      read = { at: Date.now(), projects: projectsHere({ env, log }) };
     return read.projects;
   };
   return {

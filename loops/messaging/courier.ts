@@ -138,7 +138,7 @@ export async function runCourier(
   const startedAt = new Date().toISOString();
   const link = hubLink({ env, connect, log });
   /** The projects switched on, as the last pass knew them. */
-  let switched: { project: string; folder: string }[] = [];
+  let switched: { project: string; folder: string; since?: string }[] = [];
   let doorAt: string | null = null;
   let waiting: Waiting = {};
   let expiredAt = -Infinity;
@@ -342,8 +342,8 @@ export async function runCourier(
     failed = false;
     const projects = facts.projects();
     const names = projects.map((p) => p.project);
-    const { on, rows }: Queued = await call("console.queued", { projects: names });
-    switched = projects.filter((p) => on.includes(p.project));
+    const { on, since, rows }: Queued = await call("console.queued", { projects: names });
+    switched = projects.filter((p) => on.includes(p.project)).map((p) => ({ ...p, since: since[p.project] }));
     const holderOf = await facts.holders(db);
     const runs: SeenRun[] = [];
     const faults: string[] = [];
@@ -395,6 +395,7 @@ export async function runCourier(
     connect,
     call: hubCall,
     projects: () => switched,
+    passMs,
     ...(now ? { now } : {}),
   });
   const door = await listenCourier(answer, { env, log });

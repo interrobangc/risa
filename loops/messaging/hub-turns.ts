@@ -14,6 +14,8 @@
 //   restarted tender never re-sends a trimmed run, RISA-4230). Returns how many it added.
 //   It also deletes each draft its added rows overtake (same machine, project, session and run,
 //   an added n at least the draft's), notifying `drafts` with its project.
+//   A conversation of run_logs (hub-run-turns.ts) that gains a turn from before its project was last switched on to
+//   phone chat is no longer caught up there: what was said until then may be here alone.
 // - turns.last({ machine, project, session, run }): the highest n stored for that run,
 //   -1 with none (a restarted tender resumes after it).
 // - turns.draft({ machine, project, session, run, n, text, now? }): a reply's text so far, one
@@ -26,7 +28,7 @@
 // Each refuses a missing machine (and turns.last a missing project, session or run) and answers
 // HubOld on a hub below the session-turns migration (turns.draft: session-drafts).
 import { HubOld, migrationFiles, schemaOf } from "../store/hub-db.ts";
-import type { Db } from "../store/hub-db.ts";
+import type { Db, Tx } from "../store/hub-db.ts";
 
 /** The session-turns migration's number, from the release's files (renumbered at landing). */
 export const turnsSchema = () =>
@@ -35,6 +37,43 @@ export const turnsSchema = () =>
 /** The session-drafts migration's number, found by name as turnsSchema finds its own. */
 export const draftsSchema = () =>
   migrationFiles().find((f: { name: string; n: number }) => f.name === "session-drafts")?.n ?? Infinity;
+
+/** The run-turns migration's number, found by name too. */
+export const runTurnsSchema = () => migrationFiles().find((f) => f.name === "run-turns")?.n ?? Infinity;
+
+/**
+ * T has CONVERSATION's place in run_logs to judge, until it ends: a late turn of it, and the end of its file, each
+ * wait here for the other, so whichever is second sees the first. Taken before the conversation's row there.
+ */
+export const judgeConversation = (t: Tx, conversation: string) =>
+  t.query("select pg_advisory_xact_lock(hashtextextended($1, 6067))", [conversation]);
+
+/** CONVERSATION is known to be from before PROJECT was last switched on, for good: its turns that tell so are trimmed. */
+export const keepBefore = (t: Tx, conversation: string, project: string) =>
+  t.query(
+    `update console_conversations c set bound_at = p.switched_at - interval '1 millisecond'
+     from console_projects p where p.project = $2 and c.conversation = $1 and c.bound_at >= p.switched_at`,
+    [conversation, project],
+  );
+
+/** The conversations that ROWS, turns just stored, show to be from before their project was last switched on. */
+async function lateTurns(t: Tx, rows: { project: string; run: string; at: Date | null }[]) {
+  const late: { project: string; run: string }[] = await t.query(
+    `select distinct e.project, e.run from jsonb_to_recordset($1::text::jsonb) as e(project text, run text, at timestamptz)
+     join console_projects p on p.project = e.project and e.at < p.switched_at order by e.run`,
+    [JSON.stringify(rows)],
+  );
+  for (const { project, run } of late) {
+    await judgeConversation(t, run);
+    await keepBefore(t, run, project);
+    const left = await t.query(
+      `update run_logs set caught_up_at = null
+       where conversation = $1 and project = $2 and caught_up_at is not null returning project`,
+      [run, project],
+    );
+    if (left.length) await t.query("select pg_notify('run_turns', $1)", [project]);
+  }
+}
 
 /** A turn's stored text, at most this many UTF-8 bytes. */
 export const TEXT_MAX = 64 * 1024;
@@ -106,12 +145,13 @@ async function appendTurns(db: Db, a: any) {
              run text, n int, role text, text text, at timestamptz, ord int)
            order by e.ord
            on conflict (machine, project, session, run, n) do nothing
-           returning project, session, run, n`,
+           returning project, session, run, n, at`,
           [JSON.stringify(turns.map((e: any, ord: number) => ({ ...e, ord }))), a.machine, now],
         )
       : [];
     for (const project of new Set(rows.map((r) => r.project)))
       await t.query("select pg_notify('turns', $1)", [project]);
+    if (rows.length && schema >= runTurnsSchema()) await lateTurns(t, rows);
     if (rows.length && schema >= draftsSchema())
       await notifyDrafts(
         t,

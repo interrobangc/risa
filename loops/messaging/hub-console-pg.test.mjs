@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { freshHub } from "../test-support/test-hub.ts";
-import { envelope, switchedProject, takeAsk } from "./console-fixture.ts";
+import { appendAsk, envelope, switchedProject, takeAsk } from "./console-fixture.ts";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
 const ROUNDS = 10;
@@ -14,15 +14,17 @@ describe.skipIf(!SERVER)("two callers of the console's mailbox", () => {
   let a;
   /** @type {any} */
   let b;
+  /** @type {any} */
+  let c;
   /** @type {() => Promise<void>} */
   let drop = async () => {};
   beforeAll(async () => {
     const hub = await freshHub("", SERVER);
     drop = hub.drop;
-    [a, b] = await Promise.all([connect(hub.url), connect(hub.url)]);
+    [a, b, c] = await Promise.all([connect(hub.url), connect(hub.url), connect(hub.url)]);
   });
   afterAll(async () => {
-    await Promise.all([a?.end(), b?.end()]);
+    await Promise.all([a?.end(), b?.end(), c?.end()]);
     await drop();
   });
 
@@ -75,6 +77,83 @@ describe.skipIf(!SERVER)("two callers of the console's mailbox", () => {
       const [ended] = await Promise.all([OPS["console.cancel"](a, unsent), OPS["console.send"](b, unsent)]);
       expect(ended.state).toBe("cancelled");
       expect((await OPS["console.lookup"](a, unsent)).state).toBe("cancelled");
+    }
+  });
+
+  it("a switch to off against a send and a take: no message is left waiting", async () => {
+    for (let i = 0; i < ROUNDS; i++) {
+      const project = await switchedProject(a);
+      const [sent, racing] = [envelope({ project }), envelope({ project })];
+      await OPS["console.send"](a, sent);
+      const [, taken] = await Promise.all([
+        OPS["console.switch"](a, { project, on: false }),
+        OPS["console.take"](b, takeAsk(project)),
+        OPS["console.send"](c, racing),
+      ]);
+      const got = new Set(taken.messages.map((/** @type {any} */ m) => m.id));
+      for (const e of [sent, racing])
+        expect((await OPS["console.lookup"](a, e)).state).toBe(got.has(e.id) ? "claimed" : "refused");
+    }
+  });
+
+  /** WORK done in a transaction of b's that has read the switch and is still open as a's switch to off comes: its answer. */
+  async function offDuring(/** @type {string} */ project, /** @type {(t: any) => Promise<unknown>} */ work) {
+    const [{ pid }] = await a.query("select pg_backend_pid() as pid");
+    /** @type {Promise<any>} */
+    let off = Promise.resolve();
+    await b.tx(async (/** @type {any} */ t) => {
+      // As every release reads it, with no lock of its own.
+      await t.query("select 1 from console_projects where project = $1", [project]);
+      off = OPS["console.switch"](a, { project, on: false });
+      off.catch(() => {});
+      const waits = "select pg_backend_pid() = any(pg_blocking_pids($1::int)) as yes";
+      const waiting = expect
+        .poll(async () => (await t.query(waits, [pid]))[0].yes, { timeout: 8_000 })
+        .toBe(true);
+      // One that failed, or didn't wait, says so itself.
+      await Promise.race([waiting, off.then((r) => expect(r).toBe("still waiting"))]);
+      await work({ ...b, query: t.query.bind(t), tx: (/** @type {any} */ f) => f(t) });
+    });
+    return off;
+  }
+
+  it("a switch to off waits for a send that found the project on, and ends its message", async () => {
+    const project = await switchedProject(a);
+    const e = envelope({ project });
+    expect(await offDuring(project, (t) => OPS["console.send"](t, e))).toEqual({ changed: true, ended: 1 });
+    expect((await OPS["console.lookup"](a, e)).state).toBe("refused");
+  });
+
+  it("a switch to off waits for an append that found the project on, and its conversation isn't caught up after", async () => {
+    const project = await switchedProject(a);
+    const ask = appendAsk(project, { to: 10, end: true });
+    await offDuring(project, (t) => OPS["run_turns.append"](t, ask));
+    const { [ask.conversation]: log } = await OPS["run_turns.positions"](a, {
+      conversations: [ask.conversation],
+    });
+    expect(log).toMatchObject({ position: 10, caughtUp: false });
+  });
+
+  it("a turn from before the switch on, stored as the conversation's end is told: it isn't caught up, whichever is first", async () => {
+    for (let i = 0; i < ROUNDS; i++) {
+      const project = await switchedProject(a);
+      const ask = appendAsk(project, { to: 10, end: true, closedAt: new Date().toISOString(), remade: true });
+      const at = new Date(Date.now() - 60_000).toISOString();
+      const turn = {
+        project,
+        session: "scout",
+        run: ask.conversation,
+        n: 0,
+        role: "assistant",
+        text: "hot",
+        at,
+      };
+      await Promise.all([
+        OPS["run_turns.append"](a, ask),
+        OPS["turns.append"](b, { machine: "galley", turns: [turn] }),
+      ]);
+      const read = await OPS["run_turns.positions"](a, { conversations: [ask.conversation] });
+      expect(read[ask.conversation]).toMatchObject({ position: 10, caughtUp: false, closed: true });
     }
   });
 

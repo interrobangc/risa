@@ -55,7 +55,8 @@ export type LogHere = { conversation: string; runs: LogRun[]; stops: StopHere[] 
 /** One as its owner has it: that name's runs and Stops alone, READ in its newest one's file; HELD: one of them is on it now. */
 type OwnLog = LogHere & { read: LogRun; held: boolean };
 
-type Project = { project: string; folder: string };
+/** SINCE: when it was switched on. */
+type Project = { project: string; folder: string; since?: string };
 
 /** What is known of a conversation while its log is there. */
 type Followed = {
@@ -125,6 +126,7 @@ export function startPublisher(
     connect,
     call: hubCall,
     projects,
+    passMs,
     tickMs = TICK_MS,
     now = Date.now,
   }: {
@@ -135,12 +137,16 @@ export function startPublisher(
     call: (db: Db, op: CourierOp, args: any) => Promise<any>;
     /** The projects switched on, with their folders, as the courier's last pass knew them. */
     projects: () => Project[];
+    /** How often the courier passes: by then a project switched off is out of PROJECTS. */
+    passMs: number;
     tickMs?: number;
     now?: () => number;
   },
 ): Publisher {
   const link = hubLink({ env, connect, log: tell });
   let followed = new Map<string, Followed>();
+  /** Since when each project is on, as the last round had it. */
+  const onSince = new Map<string, string | undefined>();
   /** Since when a hub call has been out, or none has gone well. */
   let outSince: number | null = null;
   /** The last thing said of each subject: a fault that lasts is one line. */
@@ -361,8 +367,19 @@ export function startPublisher(
     const { name, launch } = log.read;
     const { conversation } = log;
     const who = { project, name, machine: facts.machine, run: launch, conversation };
-    const answer: AppendAnswer = await call("run_turns.append", { ...who, from: f.stored, ...a });
+    const answer: AppendAnswer = await call("run_turns.append", {
+      ...who,
+      from: f.stored,
+      ...a,
+      remade: log.read.rereads,
+    });
     if ("refused" in answer) {
+      if (answer.refused === "off") {
+        // Switched off since the courier's last pass, whose next one ends this. On again, the hub is asked anew.
+        f.stored = null;
+        f.retryAt = now() + passMs;
+        return false;
+      }
       const { owner } = answer;
       f.owner = owner;
       tell(`${project}/${name}'s conversation is ${owner.project}/${owner.name}'s: it isn't published`);
@@ -544,6 +561,10 @@ export function startPublisher(
     const there = new Set<string>();
     for (const p of projects()) {
       const { logs, faults } = facts.logs(p.folder);
+      // Off and on again since: the hub no longer has these caught up, and is asked anew.
+      if (onSince.has(p.project) && onSince.get(p.project) !== p.since)
+        for (const log of logs) followed.delete(log.conversation);
+      onSince.set(p.project, p.since);
       for (const fault of faults) say(fault, `it is left out: ${fault}`);
       for (const log of logs) {
         there.add(log.conversation);

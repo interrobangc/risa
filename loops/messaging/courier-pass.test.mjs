@@ -123,6 +123,7 @@ describe("the publisher told to stop", () => {
         return /** @type {any} */ (db).cut;
       },
       projects: () => [{ project: "bakery", folder: "/bakery" }],
+      passMs: 5_000,
     });
     let stopped = false;
     void done.then(() => (stopped = true));
