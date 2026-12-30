@@ -24,12 +24,20 @@ export const waveFiles = (loops: string) => ({
 /** Who may give a go. */
 export const GO_BY: string[] = ["user", "coordinator"];
 
+/** The files whose failed read was said: once per process. */
+const said = new Set<string>();
+
 /** The stored --wave-min, or null when none or not 1-MAX_WAVE_MIN. */
 function storedWaveMin(file: string): number | null {
   let text;
   try {
     text = readFileSync(file, "utf8").trim();
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR" && !said.has(file)) {
+      said.add(file);
+      console.error(`wave-min: reading ${file} failed: ${message}`);
+    }
     return null;
   }
   return /^[1-9][0-9]?$/.test(text) ? Number(text) : null;
@@ -52,8 +60,10 @@ export function storeWaveMin(file: string, n: string): void {
   if (n === "default") {
     try {
       unlinkSync(file);
-    } catch {
-      /* none stored */
+    } catch (e) {
+      const { code, message } = e as NodeJS.ErrnoException;
+      if (code !== "ENOENT" && code !== "ENOTDIR")
+        console.error(`wave-min: dropping ${file} failed: ${message}`);
     }
     return;
   }
@@ -106,7 +116,10 @@ export function spendGo(dir: string, topic: string): boolean {
   try {
     unlinkSync(join(dir, `${topic}.json`));
     return true;
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`wave-min: ${topic}'s go couldn't be deleted, so it stands: ${message}`);
     return false;
   }
 }

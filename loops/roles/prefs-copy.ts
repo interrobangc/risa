@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { planningStore } from "../config/config.ts";
+import { gitMissingPath } from "../shared/is-main.mjs";
 import { markFaults } from "./orders.ts";
 import type { Known } from "./orders.ts";
 import { prefsHome, prefsPath, prefsText } from "./prefs-home.ts";
@@ -76,7 +77,11 @@ function tracked(config: Config, dir: string) {
   try {
     git(dir, ["cat-file", "-e", `HEAD:${rel(config)}`]);
     return true;
-  } catch {
+  } catch (e) {
+    const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+    // A repo with no commit yet tracks nothing.
+    if (!gitMissingPath(why) && !/^fatal: invalid object name '/m.test(why))
+      console.error(`prefs-copy: looking for ${rel(config)} at HEAD failed: ${why.split("\n").at(-1)}`);
     return false;
   }
 }

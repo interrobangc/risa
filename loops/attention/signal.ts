@@ -109,8 +109,9 @@ function logFailure({
       return Number.isFinite(at) && at <= now && now - at < DEDUPE_MS;
     });
     if (!recent) ports.log.append(log, "signal", { key, source, outcome, why }, { now: new Date(now) });
-  } catch {
-    // a signal never fails its caller
+  } catch (e) {
+    // A signal never fails its caller.
+    console.error(`signal: logging ${key} failed: ${(e as Error).message}`);
   }
 }
 

@@ -136,13 +136,21 @@ export function drainSettings(
   };
 }
 
+/** The files whose failed read was said: once per process. */
+const said = new Set<string>();
+
 /** The stored allowance (`dispatch --allow`, .loops/.drain-allow): its topic, or null when none. */
 export function readAllowance(file: string | null | undefined) {
   if (!file) return null;
   let text;
   try {
     text = readFileSync(file, "utf8").trim();
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR" && !said.has(file)) {
+      said.add(file);
+      console.error(`drain-facts: reading ${file} failed: ${message}`);
+    }
     return null;
   }
   return allowableTopic(text) ? text : null;

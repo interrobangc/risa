@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readUsage, runStatusLine } from "../usage/door.ts";
 import { recordedAccount } from "../sessions/record.ts";
 import { clearLaneAccounts } from "../scheduling/lane-accounts.ts";
@@ -74,6 +74,22 @@ describe("the current account", () => {
     expect(readAccountState(file)).toEqual(state);
     writeFileSync(file, "{");
     expect(readAccountState(file)).toBeNull();
+  });
+
+  it("says a state file that won't parse once, and nothing of a missing one (RISA-3653)", () => {
+    const file = join(tmp, "state/broken.json");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const said = () => error.mock.calls.filter(([l]) => String(l).startsWith("accounts:")).length;
+    try {
+      expect(readAccountState(file)).toBeNull();
+      expect(said()).toBe(0);
+      mkdirSync(join(tmp, "state"), { recursive: true });
+      writeFileSync(file, "{");
+      expect([readAccountState(file), readAccountState(file)]).toEqual([null, null]);
+      expect(said()).toBe(1);
+    } finally {
+      error.mockRestore();
+    }
   });
 });
 

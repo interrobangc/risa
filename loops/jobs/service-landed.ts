@@ -74,12 +74,21 @@ const landedFile = (main: string) => join(landedDir(main), "landed.json");
 /** A landing's request: its commit, the commands it handed in: what prints the release to run from, and what posts a notice. */
 export type Landed = { id: string; sha: string; at: number; rootFrom?: string; notify?: string };
 
+/** The files whose failed read was said: once per process. */
+const said = new Set<string>();
+
 /** The request in landed.json, or null. */
 export function readLanded(main: string): Landed | null {
+  const file = landedFile(main);
   try {
-    const v = JSON.parse(readFileSync(landedFile(main), "utf8"));
+    const v = JSON.parse(readFileSync(file, "utf8"));
     return v && typeof v === "object" && typeof v.id === "string" ? v : null;
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR" && !said.has(file)) {
+      said.add(file);
+      console.error(`service-landed: reading ${file} failed: ${message}`);
+    }
     return null;
   }
 }

@@ -88,6 +88,7 @@ export function folderTrusted(dir: string, state = claudeState()) {
   try {
     known = JSON.parse(readFileSync(state, "utf8")).projects ?? {};
   } catch {
+    // fallback: no readable state: nothing is marked trusted
     return false;
   }
   for (let d = dir; ; d = dirname(d)) {
