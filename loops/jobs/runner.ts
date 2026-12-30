@@ -18,7 +18,7 @@
 // one starting on a stamped record writes it stopped and runs nothing; one no longer the record's
 // (`runnerPid`: a re-arm took it over) writes nothing (RISA-1708).
 import { spawn } from "node:child_process";
-import { closeSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { settingOf } from "../config/setting.ts";
@@ -383,9 +383,11 @@ function runCommand(id: string, env: Env, dir: string, log: number, record: JobR
       // A wait: a runner a re-arm took over, or a TERM or a signal to its poll with no
       // stop stamp (a shutdown), leaves the record running for the tick to re-arm.
       const now = readRecord(dir, id);
+      // The jobs folder gone, its poll ended by itself (waits.ts): there is no record to write an end on.
+      const unheard = !existsSync(dir);
       const superseded = now?.runnerPid && now.runnerPid !== process.pid;
       const stamped = Boolean(now?.watch?.stopAsked);
-      if (superseded || ((stopping || signal) && !stamped)) {
+      if (unheard || superseded || ((stopping || signal) && !stamped)) {
         ended = true;
         if (killer) clearTimeout(killer);
         return close();
