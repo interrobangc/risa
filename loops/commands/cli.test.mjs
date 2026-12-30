@@ -303,8 +303,8 @@ describe("the front door's steps before a start", () => {
     // slice, start and hotfix are ts entries: stood in for by one that prints what it was called with (RISA-5758).
     writeFileSync(
       join(f.repo, "loops/commands/commands.ts"),
-      `const say = (word: string, args: string[]) => (console.log(JSON.stringify([word, ...args])), 0);
-export const commands = new Map(["plan", "slice", "start", "hotfix"].map((w) => [w, say]));
+      `const say = (own: string) => (word: string, args: string[]) => (console.log(JSON.stringify([own, word, ...args])), 0);
+export const commands = new Map(["plan", "slice", "start", "hotfix"].map((w) => [w, say(w)]));
 `,
     );
     for (const args of [
@@ -316,7 +316,7 @@ export const commands = new Map(["plan", "slice", "start", "hotfix"].map((w) => 
       ["hotfix", "h-1", "--by", "--odd", "--item=R-1", "--now", "--interactive", "--model", "opus"],
     ])
       expect(run(f, args), args.join(" ")).toMatchObject({
-        ...{ status: 0, out: `${JSON.stringify(args)}\n` },
+        ...{ status: 0, out: `${JSON.stringify([args[0], ...args])}\n` },
       });
     for (const bad of ["--open=yes", "--bogus", "--modelx=opus"])
       expect(run(f, ["hotfix", "h-1", bad])).toMatchObject({
