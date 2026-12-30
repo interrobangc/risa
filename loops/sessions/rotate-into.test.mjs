@@ -293,9 +293,13 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
       const { s, pid } = await seededPrd({ cli: "codex", model: "gpt-record" });
       write("gpt-after");
       const counted = countNode("$*");
+      // Only looked for: this suite's session.sh is a stub.
+      const codex = join(root, "codex-there");
+      mkdirSync(codex, { recursive: true });
+      writeFileSync(join(codex, "codex"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
       const r = runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`, {
         ...env2,
-        PATH: counted.path,
+        PATH: `${counted.path}:${codex}`,
       });
       expect(r.status, r.stderr).toBe(0);
       await s.done;

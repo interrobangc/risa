@@ -7,13 +7,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../config/config.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { adapterFor, launchChoice, startEnv } from "../providers/door.ts";
+import { adapterFor, launchChoice, startEnv, withoutSession } from "../providers/door.ts";
 import type { Launch, LaunchWords } from "../providers/door.ts";
 import { countsAs, describe, roleOfSession } from "../roles/door.ts";
 import type { RoleFacts } from "../roles/door.ts";
 import { userFacing } from "./captain.ts";
 import { CONTEXT_LINK, LONG_RUN_TURN_LINE, homeFolders } from "./agent-cli.ts";
-import { programFor } from "./program-choice.ts";
+import { programFor, startRefusal } from "./program-choice.ts";
 import { CONTEXT_SETTINGS, INBOX_MARK, RECORDER, takesPosts } from "./posts.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { launchFolder, readRecord, recordedAccount } from "./record.ts";
@@ -91,6 +91,35 @@ export const accountOf = (kind: string, main: string | null, name: string | null
 /** ENV on that account: for what a start does itself before its program has the session (its memory's copy). */
 export const onAccount = (env: NodeJS.ProcessEnv, kind: string, main: string, name: string) =>
   startEnv(env, { main, pin: countsAs(kind).login, account: recordedAccount(main, name, env) });
+
+/**
+ * Why a background start of NAME, a session of KIND in MAIN, on the program CLI would be refused, or null; nothing
+ * is launched. It asks what the launch itself does, in the environment the launch gets: the account's folder and
+ * the fleet's lock (onAccount), whatever the program, then the program's version, the shape and the login.
+ */
+export function launchRefusal({
+  cli,
+  kind,
+  name,
+  main,
+  env = process.env,
+}: {
+  cli: string;
+  kind: string;
+  name: string;
+  main: string;
+  env?: NodeJS.ProcessEnv;
+}): string | null {
+  const { account, version } = adapterFor(cli);
+  try {
+    const on = onAccount(withoutSession(env), kind, main, name);
+    return (
+      version(on).problem ?? startRefusal({ cli, kind }) ?? account.refusal(account.home(on), { env: on })
+    );
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
 
 /** What another session's hooks and commands go by: a launch sets its own or has none (offload-last-hop-4). */
 export const SESSION_ENV = [

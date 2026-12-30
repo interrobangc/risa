@@ -933,6 +933,10 @@ describe("a background session ends through its job, and a resumed retired one s
 });
 
 describe("the model a rotation goes on with (rotateInto, RISA-5141, RISA-5259)", () => {
+  beforeEach(() => {
+    vi.stubEnv("RISA_CLAUDE_BIN", "/x/stub");
+    vi.stubEnv("RISA_LOGIN_CHECK", "off");
+  });
   afterEach(() => vi.unstubAllEnvs());
   /** The facts of NAME's rotation, its record RECORD, its row's flags FLAGS (null: unread) and the machine's AGENTS. */
   const rotated = async (
@@ -1002,15 +1006,15 @@ describe("the model a rotation goes on with (rotateInto, RISA-5141, RISA-5259)",
 
   describe("whether the next session can start, asked before anything is ended", () => {
     /** @type {string} */ let bin;
-    /** The accounts asked about: a logged-out one is refused by its folder's name. @type {(string | null)[]} */
+    /** The accounts asked about. @type {(string | null)[]} */
     let askedOf;
     beforeEach(() => {
       bin = testTempDir("rotate-codex-bin-");
       writeFileSync(join(bin, "codex"), "#!/bin/sh\n");
       chmodSync(join(bin, "codex"), 0o755);
       vi.stubEnv("PATH", bin);
-      vi.stubEnv("RISA_CLAUDE_BIN", "/x/stub");
       vi.stubEnv("RISA_CLAUDE_CONFIG_DIR", "");
+      vi.stubEnv("CLAUDE_CONFIG_DIR", "/homes/inherited");
       askedOf = [];
       for (const id of ["codex", "claude"])
         vi.spyOn(adapterFor(id).account, "refusal").mockImplementation((dir) => {
@@ -1020,18 +1024,20 @@ describe("the model a rotation goes on with (rotateInto, RISA-5141, RISA-5259)",
     });
     afterEach(() => void vi.restoreAllMocks());
 
-    it("names a logged-out program it goes over to, and one it stays on when a model is named", async () => {
+    it("names a logged-out program, whichever it goes on with and whoever chose the model", async () => {
       const over = await rotated("plan-crust", { model: "opus" }, [], {}, ["--model", "gpt-test"]);
       expect(over).toMatchObject({ cli: "codex", why: "codex is logged out" });
       const named = await rotated("plan-crust", { model: "opus" }, [], {}, ["--model", "haiku"]);
       expect(named.why).toBe("claude is logged out");
-      // With none named, its own program's login is the start's to read, as before.
-      const ran = { cli: "codex", model: "gpt-old" };
-      expect((await rotated("plan-crust", ran, [])).why).toBe("");
+      const byRow = await rotated("plan-crust", { model: "opus" }, ["design-fable"]);
+      expect(byRow.why).toBe("claude is logged out");
+      // Nothing names a folder here, so the launch keeps the one it inherits.
+      expect(askedOf.slice(1)).toEqual(["/homes/inherited", "/homes/inherited"]);
     });
 
-    it("names a program that isn't installed", async () => {
+    it("names a program that isn't installed, a folder of its name being none", async () => {
       rmSync(join(bin, "codex"));
+      mkdirSync(join(bin, "codex"));
       const over = await rotated("plan-crust", { model: "opus" }, [], {}, ["--model", "gpt-test"]);
       expect(over.why).toContain("t installed");
     });
@@ -1049,10 +1055,10 @@ describe("the model a rotation goes on with (rotateInto, RISA-5141, RISA-5259)",
       vi.stubEnv("RISA_MACHINE_CONFIG", machine);
       const ran = { cli: "codex", model: "gpt-old" };
       const back = ["--model", "sonnet"];
-      expect((await rotated("prd-crust", { ...ran, account: "second" }, [], {}, back)).why).toBe(
-        "claude is logged out",
-      );
-      expect((await rotated("prd-crust", { ...ran, account: "first" }, [], {}, back)).why).not.toBe("");
+      for (const account of ["second", "first"])
+        expect((await rotated("prd-crust", { ...ran, account }, [], {}, back)).why).toBe(
+          "claude is logged out",
+        );
       expect(askedOf).toEqual([second, first]);
     });
 

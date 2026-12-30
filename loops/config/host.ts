@@ -42,7 +42,7 @@
 // RISA_SERVICES_DIR (default ~/.risa/services: a launchd service's plist when it
 // doesn't start at login; required under Vitest on launchd).
 import { spawn, spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { constants as osConstants, homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
@@ -58,8 +58,10 @@ export function onPath(cmd: string, env = process.env) {
   for (const d of (env.PATH ?? "").split(delimiter)) {
     if (!d) continue;
     try {
-      accessSync(join(d, cmd), constants.X_OK);
-      return join(d, cmd);
+      const file = join(d, cmd);
+      accessSync(file, constants.X_OK);
+      // A folder can be searched, which reads as executable.
+      if (statSync(file).isFile()) return file;
     } catch {
       /* not here */
     }

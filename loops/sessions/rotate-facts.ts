@@ -33,23 +33,16 @@
 import { readFileSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import {
-  defaultDir,
-  isHeadless,
-  readRecord,
-  readRecordStrict,
-  recordedAccount,
-  sameProcess,
-} from "./record.ts";
+import { defaultDir, isHeadless, readRecord, readRecordStrict, sameProcess } from "./record.ts";
 import { processIdOf } from "./chat-run.ts";
 import { liveState, recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import type { Machine } from "../config/machine.ts";
-import { Refusal, adapterFor, launchChoice, programOf } from "../providers/door.ts";
+import { Refusal, adapterFor, programOf } from "../providers/door.ts";
 import { startChoice } from "./start-choice.ts";
 import type { RowAsk, RowFacts, StartChoice } from "./start-choice.ts";
-import { countsAs, describe, nameOf, readName } from "../roles/door.ts";
+import { describe, nameOf, readName } from "../roles/door.ts";
 
 /** The most a brief may be: it travels as one argument, and a failed start would come after the old session ended. */
 export const BRIEF_MAX_BYTES = 64 * 1024;
@@ -210,10 +203,10 @@ export async function rotateInto(
   let why = "";
   try {
     choice = await nextOn(record, { kind, topic, main, handsOff, asked }, given);
-    // On another program, or a model named now: whether a session may start there must be known before this one ends.
-    // The inbox's own start and a slice's launcher choose for themselves.
-    const chosen = handsOff !== "line" && handsOff !== "branch";
-    if (chosen && (asked || choice.cli !== programOf(record))) why = cantStart(choice.cli, kind, name, main);
+    // Whatever would refuse the next session's launch is known before this one ends. The inbox's own start and a
+    // slice's launcher choose for themselves.
+    if (handsOff !== "line" && handsOff !== "branch")
+      why = (await import("./launch-facts.ts")).launchRefusal({ cli: choice.cli, kind, name, main }) ?? "";
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     why = e.message;
@@ -235,23 +228,6 @@ export async function rotateInto(
     sessions: dir,
     text: `${assignments(out)}\nstart_words=(${words.map(quoted).join(" ")})`,
   };
-}
-
-/**
- * Why NAME's next session, of KIND, can't start on the program CLI in MAIN, or "": the program isn't there or is too
- * old, a fleet lock bars this machine, or the account the launch opens it on (launch-facts.ts accountOf) is logged out.
- */
-function cantStart(cli: string, kind: string, name: string, main: string): string {
-  const { account, can, version } = adapterFor(cli);
-  const { problem } = version(process.env);
-  if (problem) return problem;
-  if (!can.accounts) return account.refusal(null) ?? "";
-  try {
-    const choice = launchChoice({ main, pin: countsAs(kind).login, account: recordedAccount(main, name) });
-    return account.refusal(choice?.dir ?? null) ?? "";
-  } catch (e) {
-    return e instanceof Error ? e.message : String(e);
-  }
 }
 
 /**
