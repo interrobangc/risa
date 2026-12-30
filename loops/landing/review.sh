@@ -129,14 +129,19 @@ pr_head() {
 # A branch whose whole diff is Markdown (landing-lib.sh, docs_only) needs no review:
 # land lands it without a verdict, and pr asks none (RISA-4124, RISA-5778). --json prints
 # state "not-needed". docs_only reads local refs, so only when the PR's head is
-# the local tip (another machine may have pushed code); never on --again, an
+# the local tip (another machine may have pushed code), asked again at each look of a
+# wait: GitHub can name the head before a push for a moment; never on --again, an
 # explicit ask for a review.
-if ((!again)) && docs_only "$trunk" "$ref" &&
-  [[ $(pr_head) == "$(git -C "$main" rev-parse "$ref")" ]]; then
+docs_tip=""
+if ((!again)) && docs_only "$trunk" "$ref"; then docs_tip=$(git -C "$main" rev-parse "$ref"); fi
+# docs_done HEAD → says so and ends the run where HEAD, the PR's, is the docs-only tip.
+docs_done() {
+  [[ -n $docs_tip && $1 == "$docs_tip" ]] || return 0
   say "PR #$number needs no Codex review: $branch's diff against $trunk is Markdown only, which land lands without a verdict"
   ((!json)) || printf '{"state":"not-needed","number":%s}\n' "$number"
   exit 0
-fi
+}
+[[ -z $docs_tip ]] || docs_done "$(pr_head)"
 # A PR type the config's `codexReview` turns off has no review to wait for (RISA-4567;
 # codex-type.sh), so only --again, an explicit ask, reads on. A topic wave's own code
 # review gates it: exit 0, "not-needed". A fix topic or a hotfix lands on the code
@@ -232,6 +237,7 @@ if [[ -n $wait ]]; then
   asked="" others=0 errors=0
   ((!again)) || asked=$(field headSha)
   while [[ $state == waiting || $state == stale ]]; do
+    docs_done "$(field headSha)"
     # Codex reviews a PR's first push by itself, but a later one only when
     # asked (RISA-1766): a stale verdict that doesn't carry (no review under
     # way, so not waiting) asks again once per head, as --again does, and waits

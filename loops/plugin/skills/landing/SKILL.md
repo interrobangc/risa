@@ -95,7 +95,7 @@ A skeptic is always a run of its own, never an agent of yours:
 
 ## The PR
 
-As soon as a wave is green (with a landing queue, once it is merged and reviewed), open it with `risa pr <topic>`, rerun after every push, and run `risa review <topic> --wait`. A wave whose diff is Markdown only has no code review and no Codex review: open the PR and land. A Markdown-only hotfix has no Codex review. A `ci/test-times.json` refresh still goes past Codex.
+As soon as a wave is green (with a landing queue, once it is merged and reviewed), open it with `risa pr <topic>`, rerun after every push, and run `risa review <topic> --wait`. A wave whose diff is Markdown only has no code review and no Codex review: open the PR and land. A Markdown-only hotfix has neither too. A `ci/test-times.json` refresh still goes past Codex.
 
 **What `risa review` ends with:**
 

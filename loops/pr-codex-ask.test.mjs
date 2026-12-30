@@ -124,6 +124,15 @@ describe("landing/pr.sh's Codex ask", () => {
     expect(comments()).toEqual(["pr comment https://example.test/pr/8"]);
   });
 
+  it("asks nothing for a hotfix that changes Markdown alone, however a file is named (RISA-5778)", () => {
+    git("checkout", "-qb", "hotfix/throwaway-y");
+    commit({ "docs/café.md": "2" }, "fix");
+    git("checkout", "-q", "dev");
+    const r = pr({}, "hotfix/throwaway-y");
+    expect(r.status, r.stderr).toBe(0);
+    expect(comments()).toEqual([]);
+  });
+
   it("asks for a topic's PR", () => {
     rowFlags([]);
     branch({ "web/b.ts": "2" });

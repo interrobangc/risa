@@ -419,6 +419,22 @@ describe("review.sh over commits after Codex's approval", () => {
     expect(JSON.parse(r.stdout)).toMatchObject({ headSha: "0123456789abcdef0123456789abcdef01234567" });
   });
 
+  it("a wait that GitHub first showed the head before the push ends once it shows the Markdown-only tip", () => {
+    const head = docsOnly();
+    const r = runGroup("bash", ["loops/landing/review.sh", "throwaway-x", "--wait", "1", "--json"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: {
+        ...{ ...env(), GH_LOG: join(root, "gh.log"), RISA_REVIEW_POLL: "0" },
+        // The stub's state changes after the wait's first ask.
+        PR_FIXTURE: prAt("0123456789abcdef0123456789abcdef01234567", reviewed),
+        PR_FIXTURE_ASKED: prAt(head, reviewed),
+      },
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "")).toMatchObject({ state: "not-needed" });
+  });
+
   it("--again on a Markdown-only PR asks Codex anyway", () => {
     const head = docsOnly();
     const gh = join(root, "gh.log");
