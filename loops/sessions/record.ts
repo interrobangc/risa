@@ -50,10 +50,6 @@ export type SessionRecord = {
   session?: string;
   release?: string;
   by?: string;
-  /** A hotfix's: the fix text it was opened with, as given, and each other one it was opened again with. */
-  opening?: string;
-  /** Which worktree those words were given for: one made later under the same name has its own. */
-  openingOf?: string;
   lander?: string;
   landerBack?: number;
   bgId?: string;

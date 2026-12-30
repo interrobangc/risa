@@ -13,7 +13,7 @@ import {
   markLanded,
   recordVerdict,
 } from "../review/door.ts";
-import { writeRecord } from "../sessions/door.ts";
+import { keepOpening, writeRecord } from "../sessions/door.ts";
 import { orderRefusal } from "./review-facts.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { inProcess } from "../test-support/in-process.ts";
@@ -483,16 +483,17 @@ describe("rounds and the brief, in a repo", async () => {
     expect(r.out).toContain("## Slice 1: THE-PATH");
   });
 
-  it("a hotfix's brief has the words its record says it was opened with, and the user's orders (RISA-4768, RISA-5776)", async () => {
-    const sessions = join(dir, "sessions");
-    mkdirSync(sessions);
+  it("a hotfix's brief has the words it was opened with, and the user's orders (RISA-4768, RISA-5776)", async () => {
     git("checkout", "-q", "-b", "hotfix/lamp", "dev");
     const tip = commit("lamp-fix.txt");
+    // The brief is of the branch checked out here, so its worktree stands beside it on none.
+    const worktree = join(repo, ".loops/hotfix-lamp");
+    git("worktree", "add", "-q", "--detach", worktree);
     const partsOf = async () =>
       JSON.parse(
         (
           await runAs(
-            { RISA_SESSIONS_DIR: sessions },
+            {},
             ...["brief", "code", "--topic", "hotfix-lamp", "--tip", tip, "--round", "1", "--parts"],
             ...["--evidence", evidence("diff: /tmp/w.diff\n")],
           )
@@ -500,12 +501,12 @@ describe("rounds and the brief, in a repo", async () => {
       );
     const cardOf = async () => (await partsOf()).find((p) => p.part === "card");
     try {
-      writeRecord(sessions, "hotfix-lamp", { kind: "hotfix", by: "user" });
       expect(await cardOf()).not.toHaveProperty("opening");
-      writeRecord(sessions, "hotfix-lamp", { opening: "Only the lamp" });
+      keepOpening(worktree, "Only the lamp");
       expect(await cardOf()).toMatchObject({ opening: true });
       expect((await partsOf()).find((p) => p.part === "orders")).toMatchObject({ projects: [], unread: [] });
     } finally {
+      git("worktree", "remove", "--force", worktree);
       git("checkout", "-q", "prd/t");
     }
   });

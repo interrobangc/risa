@@ -664,6 +664,13 @@ case $kind in
     ;;
 esac
 
+# A hotfix's opening words, for its code review (hotfix-opening.ts, RISA-4768): kept by the start that holds the
+# claim, and before anything runs, so no later failure loses them. The session itself never sees the variable.
+if [[ -n ${RISA_HOTFIX_OPENING:-} ]]; then
+  node "$bin/sessions/hotfix-opening.ts" || die "session.sh: not starting $name: the words it was opened with weren't kept for its review"
+fi
+unset RISA_HOTFIX_OPENING
+
 # Headless: the background launch, then the record from what it printed, and done.
 if $headless; then
   if $resume; then

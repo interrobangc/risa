@@ -11,7 +11,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import type { OtherOrders } from "../review/door.ts";
 import { aboutRisa, ordersIn, prefsText, unmarked } from "../roles/door.ts";
 import type { Known } from "../roles/door.ts";
-import { readRecord, sessionsDirFor } from "../sessions/door.ts";
+import { openingIn } from "../sessions/door.ts";
 import { mainOrHere } from "../shared/checkout.ts";
 
 type Config = Record<string, any>;
@@ -158,6 +158,6 @@ export function otherOrders(config: Config, own: string, env: Env = process.env)
   return out;
 }
 
-/** The words hotfix TOPIC was opened with (hotfix-arm.ts keeps them in its session's record), "" with none. */
-export const hotfixOpening = (topic: string, env: NodeJS.ProcessEnv = process.env): string =>
-  String(readRecord(sessionsDirFor(mainOrHere(process.cwd()), env), topic)?.opening ?? "");
+/** The words hotfix TOPIC was opened with, read from its worktree; "" with none. */
+export const hotfixOpening = (topic: string): string =>
+  openingIn(join(mainOrHere(process.cwd()), ".loops", topic));

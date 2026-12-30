@@ -6,7 +6,7 @@
 // copy of loops/ and bin/risa, a topic's worktree .loops/t, a real machine config naming the repo
 // (ROOT/machine.json), and every program the command starts or reads replaced by a stub
 // (test-support/arms-hotfix-stubs.ts): commands/new.sh (makes only the hotfix's folder),
-// session.sh (exit STUB_SESSION; with STUB_REOPENED, another start has recorded those words meanwhile),
+// session.sh (exit STUB_SESSION),
 // prompt.sh (answers `prompt <its args>`), the backlog command
 // (loops/commands/backlog-front.ts: `show` answers an item whose status STUB_ITEM picks, `add` answers as
 // STUB_ADD says, `list` as STUB_LIST says, `set` succeeds) and sessions.ts (the real module, its records in a JSON file, STUB_SESSIONS, a record's `live` and
@@ -29,6 +29,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { openingIn } from "../sessions/hotfix-opening.ts";
 import { stubTool } from "../test-support/arms-hotfix-stubs.ts";
 import { SAMPLE, installed, launches, runs } from "../test-support/arms-record.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -44,8 +45,8 @@ import { runGroup } from "../test-support/test-temp.mjs";
  * the main checkout); the reservations ([name, target]; none
  * unless named) and the sessions records (none unless named); the variables every start was
  * given (RISA_MAIN the repo's); the tool folder (the repo's unless named); the words a refusal's
- * stderr must name (NAMES); the words the hotfix's record keeps of its openings (OPENING, null: none), checked where named.
- * @typedef {{ code: number, names?: string[], launch?: [string, string, string[]][], prompt?: string[], perm?: string, made?: boolean, at?: string, backlog?: string[][], items?: string[][], sessions?: object, opening?: string | null, env?: Record<string, string>, tool?: string }} Want
+ * stderr must name (NAMES); the words it was opened with (OPENING), as the start is given them or, with none, as its worktree keeps them, checked where named.
+ * @typedef {{ code: number, names?: string[], launch?: [string, string, string[]][], prompt?: string[], perm?: string, made?: boolean, at?: string, backlog?: string[][], items?: string[][], sessions?: object, opening?: string, env?: Record<string, string>, tool?: string }} Want
  */
 /**
  * One case here: its name, the arguments after `risa`, where it runs (main, wt), the
@@ -322,61 +323,12 @@ const CASES = [
     args: ["hotfix", "x", "--by", "user", "--open"],
     setup: worktree("hotfix-x"),
   },
-  // The words it was opened with, kept for its review (RISA-4768).
+  // The words it was opened with, for its review (RISA-4768): as given, with no item's id or notes put to
+  // them, to the start, which keeps them once it holds the claim (session-headless-resume.test.mjs).
   {
-    name: "a new worktree under an old record's name: its own words alone, as given",
+    name: "--open with an item and words: the words alone go with the start",
     want: {
       code: 0,
-      launch: [HEADLESS],
-      prompt: P(`${ID}: ${LONG}`),
-      made: true,
-      backlog: [SET("user")],
-      items: [],
-      sessions: TAKEN("user"),
-      opening: LONG,
-    },
-    args: ["hotfix", "x", "--by", "user", "--item", ID, "--open", LONG],
-    setup: records({ "hotfix-x": { ...KINDS, by: "user", opening: "Old words" } }),
-  },
-  {
-    name: "a new worktree with an item and no words clears an old record's",
-    want: {
-      code: 0,
-      launch: [HEADLESS],
-      prompt: P(BRIEF),
-      made: true,
-      backlog: [SET("user")],
-      items: [],
-      sessions: TAKEN("user"),
-      opening: null,
-    },
-    args: ["hotfix", "x", "--by", "user", "--item", ID, "--open"],
-    setup: records({ "hotfix-x": { ...KINDS, by: "user", opening: "Old words" } }),
-  },
-  ...[
-    { fix: "And the lamp", opening: "Fix it\n\nOpened again with:\n\nAnd the lamp" },
-    { fix: "Fix it", opening: "Fix it" },
-  ].map(({ fix, opening }) => ({
-    name: `opened again with ${fix}`,
-    want: { code: 0, launch: [HEADLESS], prompt: P(fix), sessions: BY_USER, opening },
-    args: ["hotfix", "x", "--open", fix],
-    setup: (/** @type {Project} */ f) => {
-      worktree("hotfix-x")(f);
-      records({ "hotfix-x": { ...KINDS, by: "user", opening: "Fix it" } })(f);
-    },
-  })),
-  {
-    name: "a start whose worktree another made meanwhile leaves the words that one recorded",
-    want: { code: 1, made: true, opening: "Fix it", sessions: BY_USER },
-    args: ["hotfix", "x", "--by", "user", "--open", "And the lamp"],
-    env: { STUB_NEW: "1" },
-    setup: records({ "hotfix-x": { ...KINDS, by: "user", opening: "Fix it" } }),
-  },
-  {
-    name: "a session that is open keeps its words though its item can't be claimed",
-    want: {
-      code: 1,
-      names: [ID],
       launch: [HEADLESS],
       prompt: P(`${ID}: Fix it`),
       made: true,
@@ -386,31 +338,26 @@ const CASES = [
       opening: "Fix it",
     },
     args: ["hotfix", "x", "--by", "user", "--item", ID, "--open", "Fix it"],
-    env: { STUB_SET: "1" },
   },
-  ...[
-    {
-      name: "refused by the session's start: its words aren't kept",
-      env: { STUB_SESSION: "1" },
-      code: 1,
-      opening: "Fix it",
-    },
-    {
-      name: "beside another start's words: below what the record says once it is open",
-      env: { STUB_REOPENED: "Not the legal pages" },
+  {
+    name: "--open with an item and no words: none go with it",
+    want: {
       code: 0,
-      opening: "Not the legal pages\n\nOpened again with:\n\nAnd the lamp",
+      launch: [HEADLESS],
+      prompt: P(BRIEF),
+      made: true,
+      backlog: [SET("user")],
+      items: [],
+      sessions: TAKEN("user"),
+      opening: "",
     },
-  ].map(({ name, env, code, opening }) => ({
-    name: `opened again, ${name}`,
-    want: { code, launch: [HEADLESS], prompt: P("And the lamp"), sessions: BY_USER, opening },
-    args: ["hotfix", "x", "--open", "And the lamp"],
-    env,
-    setup: (/** @type {Project} */ f) => {
-      worktree("hotfix-x")(f);
-      records({ "hotfix-x": { ...KINDS, by: "user", opening: "Fix it" } })(f);
-    },
-  })),
+    args: ["hotfix", "x", "--by", "user", "--item", ID, "--open"],
+  },
+  {
+    name: "with no --open, no start to give them to: kept at once",
+    want: { code: 0, launch: [HINT], prompt: P("Fix it"), made: true, sessions: BY_USER, opening: "Fix it" },
+    args: ["hotfix", "x", "--by", "user", "Fix it"],
+  },
   // The program follows the model: another program's runs in the background, named on its line; a
   // model no program runs is refused where it is named, before anything is made.
   {
@@ -613,10 +560,8 @@ function after(/** @type {Project} */ f) {
   const sessions = join(f.root, "sessions.json");
   return JSON.stringify({
     items: held,
-    // Less which worktree a record's words are of: each run has its own.
-    sessions: existsSync(sessions)
-      ? JSON.parse(readFileSync(sessions, "utf8"), (k, v) => (k === "openingOf" ? undefined : v))
-      : null,
+    sessions: existsSync(sessions) ? JSON.parse(readFileSync(sessions, "utf8")) : null,
+    opening: openingIn(join(loopsOf(f), "hotfix-x")),
   });
 }
 
@@ -692,10 +637,12 @@ function check(/** @type {HotfixCase} */ c, /** @type {Seen} */ seen) {
   }
   const state = JSON.parse(seen.after);
   expect(state.items, `${at}the reservations`).toEqual(w.items ?? null);
-  const { opening = null, ...own } = state.sessions?.["hotfix-x"] ?? {};
-  const kept = state.sessions?.["hotfix-x"] ? { ...state.sessions, "hotfix-x": own } : state.sessions;
-  expect(kept, `${at}the sessions records`).toEqual(w.sessions ?? null);
-  if (w.opening !== undefined) expect(opening, `${at}the words it was opened with`).toBe(w.opening);
+  expect(state.sessions, `${at}the sessions records`).toEqual(w.sessions ?? null);
+  if (w.opening !== undefined) {
+    const start = [...seen.started, ...seen.logged].find((l) => l.file.endsWith("/sessions/session.sh"));
+    const opening = start ? (start.env.RISA_HOTFIX_OPENING ?? "") : state.opening;
+    expect(opening, `${at}the words it was opened with`).toBe(w.opening);
+  }
 }
 
 describe("what risa hotfix starts and writes", () => {

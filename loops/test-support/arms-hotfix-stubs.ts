@@ -17,14 +17,11 @@ const SHELL_LINES = `stub_lines() {
 const script = (body: string) =>
   `#!/usr/bin/env bash\n${SHELL_LINES}\nstub_lines "$@" >> "$STUB_LOG"\n${body}\n`;
 
-/** commands/new.sh: the hotfix's folder in the main checkout's .loops with its `.git` file, nothing else; STUB_NEW: exits with it. */
+/** commands/new.sh: the hotfix's worktree in the main checkout's .loops, nothing else. */
 const NEW_SH = script(`main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-[[ -z \${STUB_NEW:-} ]] || exit "$STUB_NEW"
-mkdir -p "$main/.loops/hotfix-$2"
-echo "gitdir: $main/.git" > "$main/.loops/hotfix-$2/.git"`);
+git -C "$main" worktree add -q -b "hotfix/$2" "$main/.loops/hotfix-$2"`);
 const SESSION_SH = script(
-  `if [[ -n \${STUB_SESSION:-} ]]; then echo "session stub: no start" >&2; exit "$STUB_SESSION"; fi
-if [[ -n \${STUB_REOPENED:-} ]]; then sed -i.bak "s/Fix it/$STUB_REOPENED/" "$STUB_SESSIONS"; fi`,
+  `if [[ -n \${STUB_SESSION:-} ]]; then echo "session stub: no start" >&2; exit "$STUB_SESSION"; fi`,
 );
 const PROMPT_SH = script(`echo "prompt $*"`);
 
@@ -82,8 +79,7 @@ export * from "./door-real.ts";
 const file = process.env.STUB_SESSIONS;
 const all = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {});
 export const readRecordStrict = (_dir, name) => all()[name] ?? null;
-export const writeRecord = (_dir, name, fields, { when } = {}) => {
-  if (when && !when(readRecordStrict(_dir, name))) return null;
+export const writeRecord = (_dir, name, fields) => {
   const next = { ...readRecordStrict(_dir, name), ...fields };
   fs.writeFileSync(file, JSON.stringify({ ...all(), [name]: next }));
   return next;

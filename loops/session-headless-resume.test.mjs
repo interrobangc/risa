@@ -3,17 +3,19 @@
 // --continue or --resume of claude's, so session.sh records a `reopened` marker
 // (the resume's time) that reopenedAtOf reads first; a fresh headless start
 // clears it. session.sh runs against a stub headless.ts that logs its args and
-// prints a record's fields, as the real launcher does once its row is listed.
+// prints a record's fields, as the real launcher does once its row is listed. The words a hotfix is
+// opened with are kept by such a start too (RISA-4768).
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { reopenedAtOf } from "./dispatch/dispatch-stuck.ts";
-import { writeRecord } from "./sessions/record.ts";
+import { openingIn } from "./sessions/hotfix-opening.ts";
+import { takenBy, writeRecord } from "./sessions/record.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { runGroup, runShort, testTempDir } from "./test-support/test-temp.mjs";
 import { useCompileCache } from "./test-support/compile-cache.ts";
 
 const compileCache = useCompileCache();
@@ -26,6 +28,7 @@ const SCRIPTS = {
     "sessions/sessions.ts",
     "sessions/session-names.ts",
     "sessions/captain.ts",
+    "sessions/hotfix-opening.ts",
     "config/host.ts",
     "config/machine.ts",
     "config/config.ts",
@@ -41,6 +44,10 @@ import path from "node:path";
 const a = process.argv.slice(2);
 fs.appendFileSync(path.join(process.env.STUB_STATE, "launches"), JSON.stringify(a) + "\\n");
 const resume = a.includes("--resume");
+if (process.env.STUB_FAILS) {
+  fs.writeFileSync(path.join(process.env.STUB_STATE, "saw"), String(process.env.RISA_HOTFIX_OPENING));
+  process.exit(1);
+}
 console.log("pid=424242");
 console.log("started=${STARTED}");
 console.log("sessionId=${SESSION_ID}");
@@ -61,11 +68,11 @@ function repo(dir, name) {
     if (existsSync(join(FIXTURE_CONFIG, "..", f))) copyFileSync(join(FIXTURE_CONFIG, "..", f), join(dir, f));
 }
 
-const session = (/** @type {string[]} */ args) =>
+const session = (/** @type {string[]} */ args, { cwd = project, more = {} } = {}) =>
   runGroup("bash", [join(tool, "loops/sessions/session.sh"), ...args], {
-    cwd: project,
+    cwd,
     encoding: "utf8",
-    env,
+    env: { ...env, ...more },
     limit: 60,
   });
 const record = () => JSON.parse(readFileSync(join(sessions, "plan-T.json"), "utf8"));
@@ -141,6 +148,34 @@ describe("session.sh --headless --resume (RISA-1313)", () => {
     const rec = record();
     expect(rec).not.toHaveProperty("reopened");
     expect(reopenedAtOf(rec)).toBeNull();
+  });
+});
+
+describe("the words a hotfix is opened with (RISA-4768)", () => {
+  it("are kept by the start that holds the claim, before its launch, which isn't given them; not by a refused one", () => {
+    const git = (/** @type {string[]} */ ...a) =>
+      expect(
+        runShort("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a]).status,
+      ).toBe(0);
+    git("commit", "-q", "--allow-empty", "-m", "init");
+    const cwd = join(project, ".loops/hotfix-lamp");
+    git("worktree", "add", "-q", "-b", "hotfix/lamp", cwd);
+    const open = (/** @type {string} */ words, more = {}) =>
+      session(
+        ["hotfix-lamp", "--kind", "hotfix", "--headless", "--alone", "start", "--", "--model", "opus", "fix"],
+        {
+          cwd,
+          more: { RISA_HOTFIX_OPENING: words, ...more },
+        },
+      );
+    // Whatever fails from the launch on, the words are there already.
+    expect(open("Not the legal pages", { STUB_FAILS: "1" }).status).toBe(1);
+    expect(readFileSync(join(state, "saw"), "utf8")).toBe("undefined");
+    expect(openingIn(cwd)).toBe("Not the legal pages");
+
+    writeRecord(sessions, "hotfix-lamp", { kind: "hotfix", ...takenBy(process.pid) });
+    expect(open("The legal pages too").status).toBe(3);
+    expect(openingIn(cwd)).toBe("Not the legal pages");
   });
 });
 
