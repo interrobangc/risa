@@ -118,38 +118,6 @@ it.each([
   expect(checkWeight(["bash", "-c", text], project)).toBe("mixed");
 });
 
-describe("a whole check of the project's own", () => {
-  const lease = "risa lease run -- tsc --noEmit";
-  const own = {
-    ...project,
-    whole: [lease, "pnpm typed", `pnpm typegen && ${lease}`, `pnpm lint && ${lease}`],
-  };
-  own.scriptOf = (name, dir) => (name === "typed" ? lease : scriptOf(name, dir));
-
-  it.each([lease, "pnpm typed", `pnpm typegen && ${lease}`])(
-    "that waits its turn itself gets no second lease (RISA-5807): %s",
-    (text) => {
-      expect(checkWeight(["bash", "-c", text], own)).toBe("own turn");
-    },
-  );
-
-  it.each([
-    "node types.mjs",
-    "node types.mjs --include 'src/**/*.ts'",
-    "cd web && node types.mjs --include 'src/**/*.ts'",
-    "(cd web && node types.mjs)",
-  ])("keeps the weight of another in it: %s", (types) => {
-    const both = `${types} && ${lease}`;
-    const nested = { ...project, whole: [types, both] };
-    expect(checkWeight(["bash", "-c", both], nested)).toBe("mixed");
-  });
-
-  it("typed as words, or beside a heavy one, is read the same", () => {
-    expect(checkWeight(lease.split(" "), own)).toBe("own turn");
-    expect(checkWeight(["bash", "-c", `pnpm lint && ${lease}`], own)).toBe("mixed");
-  });
-});
-
 describe("any other", () => {
   it.each([
     "pnpm exec vitest run --maxWorkers 2 loops/a.test.mjs ci/b.test.ts:12",

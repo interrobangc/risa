@@ -31,7 +31,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **`risa wait any` no longer wakes for a job whose end was read with `risa job show`** (RISA-5933)
 - **A Codex finding is never filed twice because the backlog couldn't be read:** its thread stays open and the next call tries again (RISA-5800)
 - **A landing's routine waits go to the coordinator, not the user:** a check or Codex's review out a second time, and a third round of Codex's findings, in `risa:landing` (RISA-5779)
-- **A check that waits its turn itself gets no second check lease** when the project's config names it as a whole check: with one slot it waited on its own wrapper (RISA-5807)
 - **`risa backlog unblock` names each wait** on a project no fleet digest names, not the prefix alone (RISA-5932), and **`risa report file` says why** a reopened item went to the inbox instead of its topic (RISA-5892)
 
 ## v0.60.0
