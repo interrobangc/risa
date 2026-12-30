@@ -265,7 +265,7 @@ describe("publishTurns", () => {
       return call(op, args);
     };
     expect(await pr.scan([], { call: failing })).toEqual({ sent: 0, failed: 1 });
-    const aside = readdirSync(headless).filter((f) => f.includes(".aside-"));
+    const aside = readdirSync(headless).filter((f) => f.includes(".kept-"));
     expect(aside).toHaveLength(1);
     expect(existsSync(turns)).toBe(false);
     expect(existsSync(draft)).toBe(false);

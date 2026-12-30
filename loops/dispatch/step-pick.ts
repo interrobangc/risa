@@ -66,7 +66,7 @@ export const holdWordsStep: Step<{ choice: DispatchPick; read: PickFacts }, Disp
 
 /** The tick's result as fields (`dispatch --json`): the pick and the facts that shaped it. Pure. */
 export function summaryOf(
-  { facts, gate }: Pick<StepFacts["g"], "facts" | "gate">,
+  { facts, gate, brake }: Pick<StepFacts["g"], "facts" | "gate" | "brake">,
   {
     choice,
     read,
@@ -77,7 +77,7 @@ export function summaryOf(
   return {
     pick: { action, topic, session, reasons },
     caps: { prds: read.caps?.prds, fixesMin: read.caps?.fixesMin },
-    busy: gate.busy ? { load: gate.load ?? null, threshold: gate.threshold } : null,
+    busy: brake.held ? { load: gate.load ?? null, threshold: gate.threshold } : null,
     work: facts.work ?? null,
     drain: facts.drain?.state ?? "normal",
     swap: auto?.decision ? { to: auto.decision.swap.name, from: auto.auto.current.name } : null,
@@ -98,10 +98,9 @@ export const pickWordsStep: Step<Parameters<typeof summaryOf>[1], ReturnType<typ
       if (choice.action === "resume") formatPick(choice).forEach(say);
       return null;
     }
-    const { load, threshold, busy } = g.gate;
     const [head, ...reasons] = formatPick(choice);
     say(head);
-    if (busy) say(`  (the 5-minute load ${Math.round((load ?? 0) * 10) / 10} is over ${threshold})`);
+    if (g.brake.words) say(`  (${g.brake.words})`);
     reasons.forEach(say);
     if (mode.dryRun && g.items) noRowLines(g.items, g.facts.rows).forEach(say);
     return summaryOf(g, earlier);

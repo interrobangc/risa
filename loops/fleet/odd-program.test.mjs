@@ -76,7 +76,7 @@ it("publishTurns sends the good row's turns, and says once why the odd one's are
       refused,
       call: async (op, args) => {
         if (op === "turns.append") sent.push(...args.turns.map((t) => t.session));
-        return -1;
+        return op === "turns.stored" ? [] : 1;
       },
       log: (l) => said.push(l),
     });

@@ -16,8 +16,9 @@
 //   an added n at least the draft's), notifying `drafts` with its project.
 //   A conversation of run_logs (hub-run-turns.ts) that gains a turn from before its project was last switched on to
 //   phone chat is no longer caught up there: what was said until then may be here alone.
-// - turns.last({ machine, project, session, run }): the highest n stored for that run,
-//   -1 with none (a restarted tender resumes after it).
+// - turns.last({ machine, project, session, run }): the highest n stored for that run, -1 with none. Older releases'.
+// - turns.stored({ machine, project, session, run }): every n stored for that run, lowest first (a restarted tender
+//   sends the others; one number for all below it would hide a turn that came late, RISA-6070).
 // - turns.draft({ machine, project, session, run, n, text, now? }): a reply's text so far, one
 //   row per session (db/migrations/NNN-session-drafts.sql), N the turn number the finished item
 //   will take. With TEXT (cut as a turn's is) it stores the session's row; with `text: null` it
@@ -25,7 +26,7 @@
 //   transaction; it deletes drafts not updated for DRAFT_DAYS before NOW. Returns whether the
 //   session's row changed. Only finished turns are kept: a draft is never history.
 //
-// Each refuses a missing machine (and turns.last a missing project, session or run) and answers
+// Each refuses a missing machine (and turns.last and turns.stored a missing project, session or run) and answers
 // HubOld on a hub below the session-turns migration (turns.draft: session-drafts).
 import { HubOld, migrationFiles, schemaOf } from "../store/hub-db.ts";
 import type { Db, Tx } from "../store/hub-db.ts";
@@ -175,17 +176,19 @@ async function appendTurns(db: Db, a: any) {
   });
 }
 
-async function lastTurn(db: Db, a: any) {
+async function storedTurns(db: Db, a: any, op = "turns.stored"): Promise<number[]> {
   for (const k of ["machine", "project", "session", "run"])
-    if (!isText(a?.[k])) throw new Error(`turns.last: no ${k}`);
+    if (!isText(a?.[k])) throw new Error(`${op}: no ${k}`);
   await needTurns(db);
-  const [r] = await db.query(
-    `select coalesce(max(n), -1)::int as n from session_turns
-     where machine = $1 and project = $2 and session = $3 and run = $4`,
+  const rows = await db.query(
+    `select n from session_turns
+     where machine = $1 and project = $2 and session = $3 and run = $4 order by n`,
     [a.machine, a.project, a.session, a.run],
   );
-  return Number(r.n);
+  return rows.map((r) => Number(r.n));
 }
+
+const lastTurn = async (db: Db, a: any) => (await storedTurns(db, a, "turns.last")).at(-1) ?? -1;
 
 async function draftTurn(db: Db, a: any) {
   for (const k of ["machine", "project", "session", "run"])
@@ -226,5 +229,6 @@ async function draftTurn(db: Db, a: any) {
 export const turnsOps = {
   "turns.append": appendTurns,
   "turns.last": lastTurn,
+  "turns.stored": (db: Db, a: any) => storedTurns(db, a),
   "turns.draft": draftTurn,
 };

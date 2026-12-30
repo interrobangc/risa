@@ -30,6 +30,8 @@ export type SessionRecord = {
   started?: string;
   /** When its start wrote this record: a launch may have begun minutes before (`started`). */
   opened?: string;
+  /** When the dispatcher sent out its launch, before `started`: the brake on the load reads it (dispatch's machine-load.ts). */
+  launchingAt?: string;
   /** On a session the dispatcher keeps open: `started` of the last run a tick saw really up. An open leaves it alone. */
   lastUp?: string;
   command?: string;

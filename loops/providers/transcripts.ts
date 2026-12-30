@@ -63,6 +63,8 @@ export type TurnFiles = {
   draft(dir: string, name: string): string;
   aside(dir: string, name: string, stamp: string): string;
   asideSession(base: string): string | null;
+  /** The session and the stamp of a file set aside by a release that named it otherwise; null for any other. */
+  oldAside(base: string): { session: string; stamp: string } | null;
 };
 
 /** One log file: SESSION the log of the session it belongs to, itself or, for a subagent's, its parent's. */

@@ -12,6 +12,7 @@ import {
   codexAsideSession,
   codexChatFile,
   codexDraftFile,
+  codexOldAside,
   codexTurnsFile,
   codexTurnsSession,
 } from "./files.ts";
@@ -77,6 +78,7 @@ export const wrote: Written = {
     draft: codexDraftFile,
     aside: codexAsideFile,
     asideSession: codexAsideSession,
+    oldAside: codexOldAside,
   },
   turns: (file, { log = (line: string) => console.error(line), ...opts } = {}) =>
     linesAfter(file, opts, (line, where) => {
