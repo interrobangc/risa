@@ -148,7 +148,9 @@ export function finishEnv(root: string, extra: Record<string, string> = {}) {
     RISA_LOAD_GATE: "",
     RISA_MAX_PRDS: "",
     RISA_CLOCK_FILE: "",
-    RISA_FINISH_IDLE_MIN: "",
+    RISA_FINISH_IDLE_MIN: "0",
+    // Any event is old enough; no window at all is taken for its default.
+    RISA_LAND_IDLE_MIN: "0.0001",
     RISA_KEEP_SESSIONS: "off",
     RISA_PROCESS_FILE: join(root, "processes"),
     RISA_USAGE_WATCH: "off",
@@ -219,12 +221,9 @@ async function stubIn(root: string, topic: string, env: Env, cmd: string[], onFi
   return until(() => existsSync(ready) && Number(readFileSync(ready, "utf8")), 30_000);
 }
 
-/** Before the last event of idleHeartbeat's. */
-const longAgo = () => new Date(Date.now() - 30 * 60_000).toISOString();
-
-/** A heartbeat for PID of prd-TOPIC whose last event was 20 minutes ago, no call running. */
+/** A heartbeat for PID of prd-TOPIC, no call running: idle by finishEnv's window, its last event since it was opened (RISA-5882). */
 function idleHeartbeat(root: string, topic: string, pid: number) {
-  const at = new Date(Date.now() - 20 * 60_000).toISOString();
+  const at = new Date().toISOString();
   const dir = join(root, "repo/.loops/.heartbeat", `prd-${topic}`);
   mkdirSync(dir, { recursive: true });
   const times = { firstAt: at, lastStart: at, lastEnd: at, stoppedAt: at };
@@ -234,17 +233,14 @@ function idleHeartbeat(root: string, topic: string, pid: number) {
   );
 }
 
-/** Session prd-TOPIC, the stub started by session.sh, which records it: for a case that ends it. Idle 20 minutes. */
+/** Session prd-TOPIC, the stub started by session.sh, which records it: for a case that ends it. Idle. */
 export async function startSession(root: string, topic: string, env: Env, onFinished: OnFinished) {
   const script = join(root, "repo/loops/sessions/session.sh");
   const pid = await stubIn(root, topic, env, ["bash", script, `prd-${topic}`, "--", "x"], onFinished);
-  // Opened before it fell idle, as nothing heard before that is its own (RISA-5882).
-  const file = join(env.RISA_SESSIONS_DIR, `prd-${topic}.json`);
-  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), opened: longAgo() }));
   idleHeartbeat(root, topic, pid);
 }
 
-/** Session prd-TOPIC, the stub alone with the record session.sh would write: for a case that only reads it. Idle 20 minutes. */
+/** Session prd-TOPIC, the stub alone with the record session.sh would write: for a case that only reads it. Idle. */
 export async function recordSession(root: string, topic: string, env: Env, onFinished: OnFinished) {
   const started = new Date().toISOString();
   const pid = await stubIn(root, topic, env, [env.RISA_CLAUDE_BIN], onFinished);
@@ -252,7 +248,7 @@ export async function recordSession(root: string, topic: string, env: Env, onFin
   const dir = join(root, "repo/.loops", topic);
   writeFileSync(
     join(env.RISA_SESSIONS_DIR, `prd-${topic}.json`),
-    JSON.stringify({ pid, kind: "prd", topic, started, dir, opened: longAgo() }),
+    JSON.stringify({ pid, kind: "prd", topic, started, dir }),
   );
   idleHeartbeat(root, topic, pid);
 }

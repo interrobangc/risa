@@ -73,10 +73,13 @@ describe("the hold on a worktree that is removed (RISA-5882)", () => {
     writeRecord(sessions, "prd-t", { rotating: "true" });
     // The removal finds the mark and gives way.
     expect(lookIn(sessions, { folder, began: rm, first: true })).toEqual({ why: "prd-t is being rotated" });
-    expect(removalBars(sessions, "prd-t", folder)).toBeNull();
+    expect(removalBars(sessions, "prd-t", folder, "prd-t")).toBeNull();
+    // Marked or not, any other start of the name is told: the rotation may be giving up on this very hold.
+    for (const rotates of [undefined, "prd-u"])
+      expect(removalBars(sessions, "prd-t", folder, rotates)).toContain(`(pid ${rm})`);
     // A mark too old for the removal to go by.
     writeRecord(sessions, "prd-t", { rotating: "true", rotatingAt: new Date(0).toISOString() });
-    expect(removalBars(sessions, "prd-t", folder)).toContain(`(pid ${rm})`);
+    expect(removalBars(sessions, "prd-t", folder, "prd-t")).toContain(`(pid ${rm})`);
   });
 });
 
@@ -131,10 +134,13 @@ describe("what stands in a worktree held for its removal", () => {
     });
     vi.stubEnv("RISA_CLAUDE_BIN", stub);
     const was = { headless: true, bgId: row.id, pid: 999_999, started: back.started, dir: folder };
-    writeRecord(sessions, "prd-t", was);
-    expect(lookIn(sessions, { folder, began: rm, known: [], sure: true })).toEqual({
-      why: `prd-t has another session since (pid ${back.pid})`,
-    });
+    // Whoever ended it meanwhile recorded that, or nobody did.
+    for (const ended of [undefined, new Date().toISOString()]) {
+      writeRecord(sessions, "prd-t", { ...was, ended });
+      expect(lookIn(sessions, { folder, began: rm, known: [], sure: true })).toEqual({
+        why: `prd-t has another session since (pid ${back.pid})`,
+      });
+    }
   });
 
   it("keeps it for the one judged where a prompt has opened it again since, its process the same", () => {

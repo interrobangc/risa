@@ -131,6 +131,7 @@ export const SESSION_ENV = [
   "RISA_CONTEXT_LINK",
   INBOX_MARK,
   "RISA_NO_HAND_OVER",
+  "RISA_ROTATES",
   SWAP_SEEN,
 ] as const;
 

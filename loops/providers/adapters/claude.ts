@@ -653,6 +653,7 @@ export const adapter: Adapter = {
     {
       pass,
       held,
+      fresh,
       probe = processProbe,
       read = (r: RunnerRecord, opts?: { since?: number }) => rowState(r, opts?.since, pass),
     } = {},
@@ -660,7 +661,7 @@ export const adapter: Adapter = {
     if (held) {
       const kept = { state: "live" as const, pid: record.pid as number };
       if (!record.bgId) return kept;
-      let first = read(record);
+      let first = read(record, fresh ? { since: Date.now() } : undefined);
       // A kept row of another process, ended since: the row is no word of this one (RISA-5647).
       if (inRound() && first.state === "live" && first.pid !== record.pid) {
         const listed = probe(first.pid);

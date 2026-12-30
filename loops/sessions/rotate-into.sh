@@ -311,6 +311,8 @@ fi
 # old session's mail waits and `asks --watch` by its exact pid (RISA-4347).
 node "$bin/sessions/rotate-facts.ts" after-end "$name" "$old" "$([[ -n $wrapped ]] && echo 10 || echo 0)" || true
 
+# The old session has ended: its fresh one is started past any removal's hold since (removal-hold.ts, RISA-5882).
+export RISA_ROTATES=$name
 cd "$dir"
 # With an inbox store, a --brief is kept there too until the fresh session has it
 # (store/brief-home.ts, from this checkout's config: exit 2 is no store, the brief stays

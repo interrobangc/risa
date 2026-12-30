@@ -140,19 +140,22 @@ describe("a claude whose folder can't be read", () => {
       mkdirSync(beats, { recursive: true });
       const beat = { pid: A, firstAt: at(60), lastEnd: at(50) };
       writeFileSync(join(beats, "a.json"), JSON.stringify(beat));
-      const startedMs = Date.parse(at(60));
+      let startedMs = 0;
       const live = {
         probe: () => ({ state: "running", proc: { startedMs } }),
         daemon: () => ({ state: "live", pid: A, startedMs }),
       };
       const fields = { kind: "prd", topic: "sample", pid: A, started: at(60), headless, bgId: "ab12cd34" };
-      const opened = (/** @type {string} */ time) => {
-        const text = JSON.stringify({ ...fields, opened: time });
+      const opened = (/** @type {string} */ time, started = at(60)) => {
+        startedMs = Date.parse(started);
+        const text = JSON.stringify({ ...fields, started, opened: time });
         writeFileSync(join(decide.sessions, "prd-sample.json"), text);
         return decide(() => new Map(), undefined, undefined, live);
       };
       expect(opened(at(1))).toMatchObject({ kind: "wait" });
       expect(opened(at(55))).toMatchObject({ kind: "act" });
+      // Adopted by hand under a pid that came round again: only its process is new.
+      expect(opened(at(55), at(1))).toMatchObject({ kind: "wait" });
     },
   );
 

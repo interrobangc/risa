@@ -11,7 +11,7 @@
 import { mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { START_ROUNDING_MS, processOf } from "../shared/processes.ts";
-import { liveState, rotatingNow } from "./liveness.ts";
+import { isHosted, liveState, rotatingNow } from "./liveness.ts";
 import {
   liveDirRefusal,
   processIdOf,
@@ -94,12 +94,15 @@ export function holdFolder(
 }
 
 /**
- * removalOf for NAME's start in DIR, whose claim is held. A rotation marks its record, finds no removal, and only
+ * removalOf for NAME's start in DIR, whose claim is held; ROTATES: the name of the session the caller's rotation has
+ * ended (RISA_ROTATES, rotate-into.sh), whose fresh one this is. A rotation marks its record, finds no removal, and only
  * then ends its session: a removal that holds the worktree since then finds the mark, or this claim, and gives way,
  * however long it takes. So its fresh session goes on past that hold, and is never lost to it (RISA-5882).
  */
-export const removalBars = (sessions: string, name: string, dir: string): string | null =>
-  rotatingNow(sessions, name, readRecord(sessions, name)) ? null : removalOf(sessions, dir);
+export const removalBars = (sessions: string, name: string, dir: string, rotates?: string): string | null =>
+  rotates === name && rotatingNow(sessions, name, readRecord(sessions, name))
+    ? null
+    : removalOf(sessions, dir);
 
 /**
  * A session as its caller judged it: its very process (record.ts processIdOf), the pid it runs under, which its
@@ -170,7 +173,7 @@ export function lookIn(
     // Its record just written, it may not be in its service's list yet: that is no death.
     if (!spared && !record.ended && record.pid !== own && openedMs(record) > since)
       return { why: `${name} has just started (pid ${record.pid})` };
-    const now = liveState(record);
+    const now = liveState(endedSince(record, since) ? { ...record, ended: undefined } : record);
     if (now.state === "dead") continue;
     if (now.state === "unknown") {
       if (sure) return { why: `whether ${name} is live can't be told (${now.cause})` };
@@ -187,6 +190,9 @@ export function lookIn(
 }
 
 const msOf = (time: string | undefined) => Date.parse(time ?? "") || 0;
+
+/** Whether RECORD's session, one its program's service runs, was ended since SINCE, by anyone: a service that didn't list it then was asked for no stop, and may bring it back. */
+const endedSince = (record: SessionRecord, since: number) => isHosted(record) && msOf(record.ended) > since;
 
 /**
  * Records in SESSIONS the ends of the judged ENDED, each `<name>:<process>`, once their removal's last look found none

@@ -106,6 +106,8 @@ export type StateOpts = {
   pass?: number;
   /** The record's own process runs and is the session's: asked is only whether the service still has the session. */
   held?: boolean;
+  /** With HELD: the service is asked anew, no kept read of it taken. */
+  fresh?: boolean;
   /** Stands in for a look at a process. */
   probe?: (pid: number) => ProcessState;
   /** Stands in for one read of the service (tests); SINCE asks for a read made since then. */

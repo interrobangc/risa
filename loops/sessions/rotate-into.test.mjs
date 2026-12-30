@@ -142,6 +142,7 @@ exit "$code"`;
   /** A session.sh that keeps what it is handed (its arguments, folders), and fails with STUB_BG=fail. */
   const HANDED = `printf '%s\\n' "$@" >"$STUB_STATE/session-args"
 printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
+printf '%s' "\${RISA_ROTATES:-}" >"$STUB_STATE/rotates"
 [[ \${STUB_BG:-} != fail ]] || { echo "the launch failed" >&2; exit 1; }
 `;
   /** The fresh start HANDED was handed (its flags into the record: sessions.test.mjs). */
@@ -220,6 +221,8 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
         expect(r.stdout).toContain("(run-through)");
         await s.done;
         expect(handed()).toEqual(startOf(["--auto"]));
+        // What takes its start past a removal's hold since (removal-hold.test.mjs, RISA-5882).
+        expect(stateFile("rotates")).toBe("prd-w");
       } finally {
         git(wt, "checkout", "--", "plans/w-plan.md");
       }

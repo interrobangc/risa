@@ -26,7 +26,7 @@ case \${1:-} in
     cat "$STUB_STATE/rows.json"
     exit "\${AGENTS_EXIT:-0}"
     ;;
-  stop) echo "$*" >> "$STUB_STATE/stops"; [[ -z \${STOP_KILLS:-} ]] || kill -KILL "$STOP_KILLS"; exit "\${STOP_EXIT:-0}" ;;
+  stop) echo "$*" >> "$STUB_STATE/stops"; [[ -z \${STOP_KILLS:-} ]] || kill -KILL "$STOP_KILLS"; [[ -z \${STOP_MOVES:-} ]] || echo "$STOP_MOVES" > "$STUB_STATE/rows.json"; exit "\${STOP_EXIT:-0}" ;;
 esac
 if [[ -n \${STUB_END:-} ]]; then
   until [[ -e $STUB_STATE/go ]]; do sleep 0.02; done
@@ -537,11 +537,15 @@ wait $!
     // Its job runs as another process by now, the one judged still there beside it.
     rows([{ ...row, pid: start("sleep", ["300"]).pid }]);
     expect([(await end(judged)).status, existsSync(join(state, "stops"))]).toEqual([3, false]);
+    // Or it is moved there as the first stop fails.
+    rows([row]);
+    const moved = JSON.stringify([{ ...row, pid: start("sleep", ["300"]).pid }]);
+    const first = await end(judged, { STOP_EXIT: "1", STOP_MOVES: moved });
+    const stops = () => readFileSync(join(state, "stops"), "utf8").trim().split("\n").length;
+    expect([first.status, stops(), alive(s.pid)], first.out).toEqual([3, 1, true]);
     rows([row]);
     const r = await end(judged, { STOP_EXIT: "1", STOP_KILLS: String(s.pid) });
-    expect([r.status, readFileSync(join(state, "stops"), "utf8").trim().split("\n").length], r.out).toEqual([
-      3, 1,
-    ]);
+    expect([r.status, stops()], r.out).toEqual([3, 2]);
     // Dropped by its service, which may list it again.
     rows([]);
     expect((await end(judged)).status).toBe(0);

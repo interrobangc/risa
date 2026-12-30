@@ -52,7 +52,7 @@ import { isLive, liveState } from "./liveness.ts";
 import type { LiveState } from "./liveness.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
-import type { RunnerRecord, Stopped } from "../providers/door.ts";
+import type { RunnerRecord, RunnerState, Stopped } from "../providers/door.ts";
 import { companionOf, launchOf } from "./launch-facts.ts";
 import { keepInboxJob } from "./ended-jobs.ts";
 import { dropRun, processIdOf, reserveRun } from "./chat-run.ts";
@@ -308,12 +308,20 @@ function steadyLook(name: string, only?: string): { seen: SessionRecord | null; 
 }
 
 type Judged = { pid: number; startedMs: number };
-/** Refuses where JUDGED, the process NAME's session was found idle as, is gone: what its job runs as by now was judged by nobody. */
-function stillRuns(name: string, judged: Judged) {
+/**
+ * Whether an account's service lists NAME's job, LISTED its answer just now, as JUDGED, the process it was found idle
+ * as. Refuses where the job runs as another or that one is gone: what runs by now was judged by nobody.
+ */
+function stillJudged(name: string, listed: RunnerState, judged: Judged): boolean {
+  if (listed.state === "unknown") throw new Refusal(`whether ${name} runs can't be told (${listed.cause})`);
   const p = processProbe(judged.pid);
   if (p.state === "unknown") throw new Refusal(`whether ${name} runs can't be told (${p.cause})`);
   if (p.state === "gone" || p.proc.startedMs - judged.startedMs > START_ROUNDING_MS)
     throw new Taken(`${name}'s process ${judged.pid} went before its stop`);
+  if (listed.state === "gone") return false;
+  if (listed.listed !== undefined && listed.listed !== judged.pid)
+    throw new Taken(`${name}'s job runs as pid ${listed.listed} by now, not ${judged.pid}`);
+  return true;
 }
 
 /** How long a signalled process has to go, before a kill and after it. */
@@ -329,12 +337,17 @@ function stopHosted(name: string, record: SessionRecord & RunnerRecord, judged?:
   const r = stopAnywhere(
     record,
     (rec) => {
-      if (judged) stillRuns(name, judged);
+      if (!judged) return ask(program, rec);
+      // Not this account's job, so not its to stop.
+      if (!stillJudged(name, program.state(rec, { held: true, fresh: true }), judged))
+        return { ok: false, said: "its account lists no such job" };
       return ask(program, rec);
     },
     stopDirs(record.configDir, accountDirs(), defaultHome()),
   );
   if (r.ok) return;
+  // No signal to one only judged idle: its service may run the session on elsewhere by now.
+  if (judged) throw new Refusal(`couldn't stop ${name}: ${r.said}; it was left as it is`);
   // A husk (RISA-3458): the daemon has dropped the session, its pid kept by a child it left.
   const husk = runsStill(name, record, `${r.said}; `);
   let runs = husk;
