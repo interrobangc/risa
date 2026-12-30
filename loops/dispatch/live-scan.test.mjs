@@ -1,6 +1,6 @@
 // The providers' oursIn and cwdsOf on a stub lsof, and what finish and tidy keep when it can't read a
 // claude's folder (RISA-4588). Nothing here reads a real session.
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { processCwds, worktreeFacts } from "../commands/tidy-sources-work.ts";
@@ -204,19 +204,21 @@ describe("a claude whose folder can't be read", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(decide(none, 20_000)?.kind).toBe("act");
     stubGit("status", "exec sleep 60");
-    // The worktrees' list before it takes a second and a half: that much less is left.
-    stubGit("worktree", "sleep 1.5");
+    // The worktrees' list before it takes all but half a second. Only that list moves the clock, so a loaded
+    // machine's slower git calls use up none of the time (RISA-5997).
+    const listed = join(testTempDir("live-scan-listed"), "listed");
+    stubGit("worktree", `: >'${listed}'`);
+    const start = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => start + (existsSync(listed) ? 59_500 : 0));
     /** @type {unknown} */
     let failed;
     try {
-      decide(none, 4_000);
+      decide(none, 60_000);
     } catch (e) {
       failed = e;
     }
     expect(failed).toBeInstanceOf(GitUnread);
-    const given = Number(/git status in .* gave no answer in ([\d.]+) s/.exec(String(failed))?.[1]);
-    expect(given).toBeGreaterThan(0);
-    expect(given).toBeLessThanOrEqual(2.5);
+    expect(String(failed)).toMatch(/git status in .* gave no answer in 0\.5 s/);
     expect(() => decide(none, 0)).toThrow(GitUnread);
   });
 
