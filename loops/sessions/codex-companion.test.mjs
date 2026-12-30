@@ -3,7 +3,14 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ON_HUB, createMessage, listMessages, markDelivered, sessionMailbox } from "../messaging/messages.ts";
+import {
+  ON_HUB,
+  createMessage,
+  listMessages,
+  markDelivered,
+  markShown,
+  sessionMailbox,
+} from "../messaging/messages.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -105,6 +112,30 @@ describe("a Codex session's mail", CASE, () => {
     s.writeRecord();
     await wait(() => s.sent("turn/start").length === 2, "the mail's turn");
     expect(s.texts("turn/start")[1]).toContain(SECRET);
+  });
+
+  it("claimed by a driver that was killed before it was shown is handed over by the next; one shown is not (RISA-6043)", async () => {
+    const main = testTempDir("cm-");
+    const box = sessionMailbox(main, NAME);
+    const mail = (text) =>
+      createMessage(box, {
+        from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
+        to: "risa",
+        text,
+        session: NAME,
+      });
+    const [cut, read] = [mail(SECRET), mail("an older word")];
+    const before = Date.now() - 60_000;
+    expect(markDelivered(box, [cut.id], before)).toHaveLength(1);
+    markShown(box, [read.id], { session: NAME, started: "2026-12-15T00:00:00Z" }, before);
+    const s = startSession({ cues: ENDS, main });
+    await s.idle();
+    s.cue([]);
+    s.writeRecord();
+    await wait(() => shown(s.message(cut.id)), "the message shown");
+    const given = [...s.texts("turn/start"), ...s.texts("turn/steer")];
+    expect(given.filter((t) => t.includes(SECRET))).toHaveLength(1);
+    expect(s.logged("mail of a dead driver given back")).toMatchObject([{ messages: [cut.id] }]);
   });
 
   it("stays for the next session when the record names another pid past the slack: this one ends", async () => {

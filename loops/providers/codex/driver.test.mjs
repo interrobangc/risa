@@ -406,6 +406,17 @@ describe("codex-driver draft", CASE, () => {
     await wait(() => !existsSync(d.draft));
   });
 
+  it("drops the draft a killed driver left, of a reply that never ends", async () => {
+    const d = draftDriver();
+    await d.running();
+    await d.ask({ op: "input", text: "go" });
+    await wait(() => readDraft(d.draft)?.text === "on it");
+    process.kill(d.child.pid, "SIGKILL");
+    await d.exit();
+    d.again();
+    await wait(() => !existsSync(d.draft));
+  });
+
   it("keeps running, the turn written, when the draft file cannot be written", async () => {
     const d = draftDriver();
     mkdirSync(d.draft);

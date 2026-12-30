@@ -15,14 +15,20 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMessage, sessionMailbox } from "../messaging/messages.ts";
+import { publishTurns } from "../messaging/turn-publish.ts";
+import { connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { endCodexRuns } from "../test-support/codex-runs.ts";
+import { endCodexRuns, runningIn } from "../test-support/codex-runs.ts";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { secs } from "../test-support/scaled-secs.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { activityRows } from "./activity.ts";
+import { presenceFacts } from "./presence-facts.ts";
 
 const compileCache = useCompileCache();
 
@@ -70,11 +76,11 @@ function repo(dir, name) {
     if (existsSync(join(FIXTURE_CONFIG, "..", f))) copyFileSync(join(FIXTURE_CONFIG, "..", f), join(dir, f));
 }
 
-const session = (args) =>
+const session = (args, more = {}) =>
   runShort("bash", [join(tool, "loops/sessions/session.sh"), NAME, "--headless", "--cli", "codex", ...args], {
     cwd: project,
     encoding: "utf8",
-    env: { ...env, RISA_HEADLESS_WAIT: String(WAIT) },
+    env: { ...env, RISA_HEADLESS_WAIT: String(WAIT), ...more },
     limit: LIMIT,
   });
 const launch = () => session(["--", "--model", "gpt-test", "a prompt"]);
@@ -290,5 +296,184 @@ describe("session.sh --headless --cli codex --resume", () => {
     expect(sent("thread/resume").map((m) => m.params.threadId)).toEqual([THREAD]);
     expect(record().pid).toBe(driverState().pid);
     expect(record().pid).not.toBe(process.pid);
+  });
+});
+
+describe("a Codex session's conversation on the hub (RISA-6043)", () => {
+  let hub, db;
+  beforeAll(async () => {
+    hub = await freshHub(join(root, "hub"));
+    db = await connect(hub.url);
+  }, scaledWait(60_000));
+  afterAll(async () => {
+    await db?.end();
+    await hub?.drop();
+  });
+
+  /** Codex's word that THREADID holds the texts SAID, [role, text] each, in a turn that then ends. */
+  const talk = (threadId, ...said) => ({
+    on: "turn/start",
+    send: [
+      ...said.map(([role, text], i) => ({
+        method: "item/completed",
+        params: {
+          threadId,
+          turnId: "turn-1",
+          item:
+            role === "user"
+              ? { type: "userMessage", id: `u${i}`, content: [{ type: "text", text }] }
+              : { type: "agentMessage", id: `a${i}`, text },
+        },
+      })),
+      { method: "turn/completed", params: { threadId, turn: { id: "turn-1", status: "completed" } } },
+    ],
+  });
+
+  // A tender's scans, as commands/state-tender.ts makes them: `restart` is a new one, which remembers nothing.
+  function tender(name) {
+    let cursors = new Map();
+    const rows = () => activityRows(sessions, { jobs: { main: project } });
+    return {
+      restart: () => void (cursors = new Map()),
+      async scan() {
+        const out = await publishTurns({
+          scanned: [[name, rows()]],
+          dirs: new Map([[name, sessions]]),
+          // Every file is from before the rows.
+          at: Date.now() + 60_000,
+          machine: "galley",
+          cursors,
+          call: (op, args) => OPS[op](db, args),
+          log: () => {},
+        });
+        expect(out.failed).toBe(0);
+      },
+      /** The session's row in the console's list. */
+      listed: () =>
+        presenceFacts(rows(), name, { machine: "galley", store: name, sessions: [] }).map(({ fact }) => [
+          fact.session,
+          fact.run,
+          fact.presence,
+        ]),
+      turns: async () =>
+        (
+          await db.query(
+            "select run, role, text from fleet_read.session_turns where project = $1 and session = $2 order by seq",
+            [name, NAME],
+          )
+        ).map((r) => [r.run, r.role, r.text]),
+    };
+  }
+  const settled = async (n) => {
+    await vi.waitFor(() => expect(sent("turn/start").length).toBeGreaterThanOrEqual(n), {
+      timeout: WAIT * 1000,
+      interval: 50,
+    });
+    expect(await until("idle")).toBe("idle");
+  };
+
+  it.each([
+    ["stopped for a restart", "SIGTERM"],
+    ["killed", "SIGKILL"],
+  ])("goes on in the same one after its driver was %s, its mail there once", async (_how, signal) => {
+    const t = tender(`cellar-${signal}`);
+    cue([talk(THREAD, ["user", "a prompt"], ["assistant", "Racked."], ["assistant", "Topped."])]);
+    launched();
+    await settled(1);
+    await t.scan();
+    const before = [
+      [THREAD, "user", "a prompt"],
+      [THREAD, "assistant", "Racked."],
+      [THREAD, "assistant", "Topped."],
+    ];
+    expect([await t.turns(), t.listed()]).toEqual([before, [[NAME, THREAD, "idle"]]]);
+
+    const { pid } = record();
+    process.kill(-pid, signal);
+    await vi.waitFor(() => expect(runningIn([pid])).toEqual([]), { timeout: WAIT * 1000, interval: 50 });
+    await endRun(pid);
+    createMessage(sessionMailbox(project, NAME), {
+      from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
+      to: "risa",
+      text: "the lander is waiting",
+      session: NAME,
+    });
+    // The machine is back before the session is, with a tender of its own.
+    t.restart();
+    await t.scan();
+    await t.scan();
+    expect([await t.turns(), t.listed()]).toEqual([before, []]);
+
+    cue([talk(THREAD, ["user", "carry on"], ["assistant", "Corked."])]);
+    const r = resume("carry on");
+    expect(r.status, r.stderr).toBe(0);
+    await vi.waitFor(
+      () => expect(sent("turn/start").at(-1).params.input[0].text).toContain("the lander is waiting"),
+      { timeout: WAIT * 1000, interval: 50 },
+    );
+    // Whole, in order: the prompt's turn, then the mail's, which Codex answers in the same words.
+    const mailed = (text) => (text.includes("the lander is waiting") ? "mail" : text);
+    const answered = [
+      [THREAD, "user", "carry on"],
+      [THREAD, "assistant", "Corked."],
+    ];
+    await vi.waitFor(
+      async () => {
+        await t.scan();
+        expect((await t.turns()).map(([run, role, text]) => [run, role, mailed(text)])).toEqual([
+          ...before,
+          ...answered,
+          [THREAD, "user", "mail"],
+          ...answered,
+        ]);
+      },
+      { timeout: WAIT * 1000, interval: 200 },
+    );
+    // The mail's own turn runs on.
+    expect(t.listed()).toEqual([[NAME, THREAD, "working"]]);
+    const given = [...sent("turn/start"), ...sent("turn/steer")].map((m) => m.params.input[0].text);
+    expect(given.filter((text) => text.includes("the lander is waiting"))).toHaveLength(1);
+  });
+
+  it("handed over to a fresh session keeps what was said before, beside the new thread's", async () => {
+    const t = tender("cellar-fresh");
+    cue([talk(THREAD, ["user", "a prompt"], ["assistant", "Racked."])]);
+    launched();
+    await settled(1);
+    await t.scan();
+    await endRun(record().pid);
+
+    cue([talk("thread-next", ["user", "a brief"], ["assistant", "Read."])]);
+    const r = session(["--", "--model", "gpt-test", "a brief"], { FAKE_THREAD_ID: "thread-next" });
+    expect(r.status, r.stderr).toBe(0);
+    await settled(2);
+    await t.scan();
+    expect(await t.turns()).toEqual([
+      [THREAD, "user", "a prompt"],
+      [THREAD, "assistant", "Racked."],
+      ["thread-next", "user", "a brief"],
+      ["thread-next", "assistant", "Read."],
+    ]);
+    expect(t.listed()).toEqual([[NAME, "thread-next", "idle"]]);
+  });
+
+  it.each([
+    ["its turns not yet sent", false],
+    ["its turns sent and their file gone", true],
+  ])("is numbered on though the state its driver left is broken, %s", async (_how, isSent) => {
+    const t = tender(`cellar-broken-${isSent}`);
+    cue([talk(THREAD, ["user", "a prompt"], ["assistant", "Racked."])]);
+    launched();
+    await settled(1);
+    await endRun(record().pid);
+    if (isSent) await t.scan();
+    expect(existsSync(headlessFile("turns.jsonl"))).toBe(!isSent);
+    writeFileSync(headlessFile("state.json"), "{");
+    cue([talk(THREAD, ["user", "carry on"])]);
+    const r = resume("carry on");
+    expect(r.status, r.stderr).toBe(0);
+    await settled(2);
+    await t.scan();
+    expect((await t.turns()).map(([, , text]) => text)).toEqual(["a prompt", "Racked.", "carry on"]);
   });
 });

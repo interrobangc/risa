@@ -23,6 +23,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **The coordinator no longer narrates in its own chat:** unless the user writes to it there, it gives no commentary and no summary, and sends the backlog session what the user would want to know (RISA-6018)
 - **What a hung git fetch had started is killed with it,** also where git itself had gone at its stop (RISA-6026, RISA-6031, RISA-6032)
 - **A store whose remote was emptied says when its old copy is read still** (RISA-6033)
+- **A Codex session keeps its conversation through a restart:** once its driver was stopped or killed, all that was said afterwards on the same thread was missing from the console, until there was as much of it as before. A message it had been about to read when it was killed reaches it after all, and a half-written reply goes. A project does nothing (RISA-6043)
 
 ### Changes a project may need to act on
 

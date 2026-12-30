@@ -287,6 +287,20 @@ function find({ name, files, table }: LeftLaunch): LaunchFound {
 }
 
 /**
+ * Whether the state FILE a former driver left can be read. A thread gone on with keeps it, as it holds its turns'
+ * numbers: numbered from 0 again, the hub would take each for a turn it has (RISA-6043). One that is broken goes, and
+ * the driver numbers on from the turns file (turns.ts nextN).
+ */
+function readable(file: string): boolean {
+  try {
+    readDriverState(file);
+    return true;
+  } catch {
+    return false; // fallback: that file, as above
+  }
+}
+
+/**
  * SPEC written to SPECFILE, the driver started from it detached in its own process group (its
  * output appended to the spec's log), until its state file names the thread. A driver that names
  * none in RISA_HEADLESS_WAIT, or ends first, is refused, its process tree signalled.
@@ -300,8 +314,7 @@ function startDriver(
   mkdirSync(dirname(specFile), { recursive: true });
   mkdirSync(dirname(spec.log), { recursive: true });
   writeFileSync(specFile, `${JSON.stringify(spec, null, 2)}\n`);
-  // No state of a former driver.
-  rmSync(spec.state, { force: true });
+  if (!spec.threadId || !readable(spec.state)) rmSync(spec.state, { force: true });
   // Nor a socket a killed driver left behind.
   rmSync(spec.socket, { force: true });
   const fd = openSync(spec.log, "a");
@@ -330,7 +343,9 @@ function startDriver(
   };
   const deadline = waitDeadline();
   for (;;) {
-    const s = readDriverState(spec.state);
+    const read = readDriverState(spec.state);
+    // A former driver's says nothing of this one.
+    const s = read?.pid === pid ? read : null;
     if (s?.status === "ended")
       throw new Refusal(`${name} didn't start headless: codex ended: ${s.error ?? "no error"}${stopped()}`);
     if (s?.threadId && (s.status === "idle" || s.status === "running")) {
