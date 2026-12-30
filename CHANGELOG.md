@@ -32,7 +32,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A Codex finding is never filed twice because the backlog couldn't be read:** its thread stays open and the next call tries again (RISA-5800)
 - **A landing's routine waits go to the coordinator, not the user:** a check or Codex's review out a second time, and a third round of Codex's findings, in `risa:landing` (RISA-5779)
 - **`risa backlog unblock` names each wait** on a project no fleet digest names, not the prefix alone (RISA-5932), and **`risa report file` says why** a reopened item went to the inbox instead of its topic (RISA-5892)
-- **A finish no longer removes a worktree under a session that has just opened there:** `risa rm` holds the start of the worktree's session until it ends, and keeps the worktree, exit 3, where one is starting, has just started or was started again; the dispatcher's finish then looks again at its next tick, and ends only the very session it found idle. A project does nothing (RISA-5882)
+- **A finish no longer removes a worktree under a session that has just opened there:** `risa rm` holds the worktree until it ends: a session that would start in it, whatever its name, or be rotated there is refused. Where one is starting, being rotated or has just started, the worktree is kept, exit 3, a cross-repo topic's sides too; the dispatcher's finish then looks again at its next tick, and ends only the very process it found idle. A project does nothing (RISA-5882)
 
 ## v0.60.0
 

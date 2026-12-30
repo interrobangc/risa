@@ -5,12 +5,12 @@ import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { processCwds, worktreeFacts } from "../commands/tidy-sources-work.ts";
 import { finishDecision } from "./finish.ts";
-import { applyFinish } from "./finish-act.ts";
 import { GitUnread, gatherFinish } from "./finish-facts.ts";
 import { JournalDown } from "../landing/door.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { cwdsOf } from "../shared/processes.ts";
+import { heartbeatDirOf, writeRecord } from "../sessions/door.ts";
 import { oursIn } from "../providers/door.ts";
 
 afterEach(() => {
@@ -81,7 +81,7 @@ describe("a claude whose folder can't be read", () => {
     git("commit", "-q", "--allow-empty", "-m", "chore: init");
     mkdirSync(join(main, ".loops/.sessions"), { recursive: true });
     git("worktree", "add", "-q", "-b", "prd/sample", join(main, ".loops/sample"));
-    return (cwds, limit, journal = /** @type {any} */ ({ list: () => [] })) =>
+    const decide = (cwds, limit, journal = /** @type {any} */ ({ list: () => [] }), live = {}) =>
       finishDecision({
         ...gatherFinish("sample", {
           limit,
@@ -97,12 +97,36 @@ describe("a claude whose folder can't be read", () => {
           table: claudes(process.pid),
           journal,
           cwds,
+          live,
         }),
         landed: true,
         slicesLeft: [],
         itemsLeft: [],
       });
+    return Object.assign(decide, { sessions: join(main, ".loops/.sessions") });
   }
+
+  it("never judges a session its service restarted by what the process before it left (RISA-5882)", () => {
+    const decide = landed();
+    const long = new Date(Date.now() - 3_600_000).toISOString();
+    const fields = { headless: true, bgId: "ab12cd34", launchId: "job", started: long };
+    writeRecord(decide.sessions, "prd-sample", { kind: "prd", topic: "sample", pid: A, ...fields });
+    const beats = join(heartbeatDirOf(decide.sessions), "prd-sample");
+    mkdirSync(beats, { recursive: true });
+    const beat = (/** @type {number} */ pid) =>
+      writeFileSync(join(beats, `${pid}.json`), JSON.stringify({ pid, firstAt: long, lastEnd: long }));
+    beat(A);
+    const startedMs = Date.now() - 1_000;
+    const live = {
+      probe: (/** @type {number} */ pid) =>
+        pid === A ? { state: "gone" } : { state: "running", proc: { pid, startedMs } },
+      daemon: () => ({ state: "live", pid: process.pid, startedMs }),
+    };
+    const now = () => decide(() => new Map([[process.pid, "/elsewhere"]]), undefined, undefined, live);
+    expect(now()).toMatchObject({ kind: "wait", why: expect.stringContaining("was restarted") });
+    beat(process.pid);
+    expect(now()).toMatchObject({ kind: "act", judged: [`prd-sample:job.${A}:${process.pid}`] });
+  });
 
   it("leaves finish removing nothing when lsof times out or omits it, and acts once it is read", () => {
     const decide = landed();
@@ -192,23 +216,6 @@ describe("a claude whose folder can't be read", () => {
       expect(() => decide(() => new Map([[process.pid, "/elsewhere"]]))).toThrow(GitUnread);
     },
   );
-
-  it("gives up on a finish whose session's end hangs, removing nothing (RISA-5585)", () => {
-    const main = realpathSync(testTempDir("live-scan-act"));
-    const root = realpathSync(testTempDir("live-scan-bash"));
-    const calls = join(root, "calls");
-    writeFileSync(join(root, "bash"), `#!/bin/sh\necho "$1" >>'${calls}'\nexec sleep 60\n`);
-    chmodSync(join(root, "bash"), 0o755);
-    vi.stubEnv("RISA_DISPATCH_RUN_SECS", "2");
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const env = { ...process.env, PATH: `${root}${delimiter}${process.env.PATH}`, RISA_ASKS_DIR: main };
-    const act = /** @type {const} */ ({ kind: "act", topic: "t", end: ["prd-t"], rm: true, why: "landed" });
-    const did = applyFinish(act, { main, env });
-    expect(did).toMatchObject({ ok: false, ended: [], report: expect.stringContaining("timed out") });
-    expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([
-      expect.stringContaining("end-session.sh"),
-    ]);
-  });
 
   it("keeps every worktree tidy would remove", () => {
     const main = realpathSync(testTempDir("live-scan-tidy"));

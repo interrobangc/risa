@@ -373,8 +373,8 @@ describe("end-session.sh", () => {
     const after = readRecord(sessions, "prd-own");
     expect([after?.selfEnded, after?.idleEnd, after?.bye]).toEqual([undefined, undefined, undefined]);
     const stop = [join(main, "loops/sessions/headless.ts"), "stop", "prd-own", was];
-    const judged = await end(["prd-own", "--judged", was, String(gone.pid)]);
-    expect([judged.status, stopped()], "3, no failed end (RISA-5882)").toEqual([3, false]);
+    expect([await start(process.execPath, [...stop, String(gone.pid)]).done, stopped()]).toEqual([3, false]);
+    expect([(await end(["prd-own", "--judged", was, `${gone.pid}`])).status, stopped()]).toEqual([3, false]);
     expect([await start(process.execPath, [...stop, String(s.pid)]).done, stopped()]).toEqual([0, true]);
   });
 

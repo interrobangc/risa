@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { processOf } from "../shared/processes.ts";
 import { claimSlot, readClaims, slicePath } from "../scheduling/slice-claims.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, stopGroupsUnder } from "../test-support/test-temp.mjs";
@@ -222,6 +223,21 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
       } finally {
         git(wt, "checkout", "--", "plans/w-plan.md");
       }
+    });
+
+    it("ends nothing in a worktree that is being removed, and leaves no mark (RISA-5882)", async () => {
+      const { s, pid } = await seededPrd();
+      const hold = join(sessions, "w.removing");
+      const started = new Date(processOf(process.pid)?.startedMs ?? 0).toISOString();
+      writeFileSync(hold, JSON.stringify({ pid: process.pid, started, dir: realpathSync(wt) }));
+      const r = rotateInto(pid);
+      rmSync(hold);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/worktree w is being removed .*nothing was ended/);
+      expect(record("prd-w").rotating).toBeUndefined();
+      expect(() => process.kill(pid, 0)).not.toThrow();
+      process.kill(pid, "SIGTERM");
+      await s.done;
     });
 
     it("starts on the model named, over the one the old session was asked for; one nothing runs ends nothing", async () => {

@@ -1,7 +1,7 @@
 // `pnpm prd rm` and the sessions of the worktree it removes, against
 // test-support/rotate-fixture.mjs's throwaway repo.
 // Tests ./rm.sh
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -190,49 +190,117 @@ echo "rm $?" >> "$STUB_STATE/log"
 });
 
 // RISA-5882: a finish removed a topic's worktree while a session that had just started worked in it.
-describe("rm holds the start of the worktree's session", () => {
-  /** A merged hotfix's worktree, with its session's record and start claim by path. */
+describe("rm holds the worktree it removes", () => {
+  /** A merged hotfix's worktree, with its session's record and start claim, and its own hold, by path. */
   const made = (/** @type {string} */ topic) => {
     const name = `hotfix-${topic}`;
     git(main, "worktree", "add", "-q", "-b", `hotfix/${topic}`, join(loops, name), "dev");
     mkdirSync(sessions, { recursive: true });
     const at = (/** @type {string} */ end) => join(sessions, `${name}.${end}`);
-    return { name, dir: join(loops, name), claim: at("pending"), record: at("json") };
+    return { name, dir: join(loops, name), claim: at("pending"), record: at("json"), hold: at("removing") };
   };
+  const rmArgs = (/** @type {string[]} */ args) => [join(main, "loops/commands/rm.sh"), ...args];
   const rm = (/** @type {string[]} */ args, extra = {}) =>
-    runGroup("bash", [join(main, "loops/commands/rm.sh"), ...args], {
-      ...{ cwd: main, encoding: "utf8", env: { ...env, ...extra } },
-    });
+    runGroup("bash", rmArgs(args), { cwd: main, encoding: "utf8", env: { ...env, ...extra } });
   /** A process that runs, as a claim or a record names it; OLD: from well before the rm. */
   const running = (old = false) => ({
     pid: Number(spawnGroup("sleep", ["600"], { stdio: "ignore" }).pid),
     started: new Date(Date.now() - (old ? 30_000 : 0)).toISOString(),
   });
-  const pidIn = (/** @type {string} */ text) => JSON.parse(text.split("\n")[0]).pid;
-
-  it("by its own pid while the worktree goes, its caller's hold taken over and given back", () => {
-    const t = made("held");
-    const close = running();
-    writeFileSync(t.claim, JSON.stringify(close));
-    // Asked as the branch goes: git runs the main checkout's hooks then.
-    const seen = join(root, "claim-seen");
-    const hook = join(main, ".git/hooks/reference-transaction");
-    mkdirSync(join(main, ".git/hooks"), { recursive: true });
-    writeFileSync(hook, `#!/bin/sh\ncat "${t.claim}" >> "${seen}" 2>/dev/null || true\n`, { mode: 0o755 });
-    const r = rm([t.name, `--held-by=${close.pid}`]);
-    rmSync(hook);
-    expect(r.status, r.stderr).toBe(0);
-    expect(pidIn(readFileSync(seen, "utf8"))).not.toBe(close.pid);
-    expect([existsSync(t.dir), pidIn(readFileSync(t.claim, "utf8"))]).toEqual([false, close.pid]);
+  /** An executable of LINES, by its folder and path. */
+  const script = (/** @type {string} */ name, /** @type {string} */ lines) => {
+    const dir = testTempDir("rm-hold-");
+    writeFileSync(join(dir, name), `#!/bin/sh\n${lines}\n`, { mode: 0o755 });
+    return { dir, path: join(dir, name) };
+  };
+  /** The environment that has git run LINES as it reads a worktree's status. */
+  const atStatus = (/** @type {string} */ lines) => ({
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "core.fsmonitor",
+    GIT_CONFIG_VALUE_0: script("fsmonitor", `${lines}\nexit 1`).path,
   });
 
-  it("keeps the worktree beside one on its way up, --force too, and lets go of nothing of its", () => {
+  it("by its own process from its checks on, killed or not, and lets go at its end", async () => {
+    const t = made("held");
+    const seen = join(root, "hold-seen");
+    const go = join(root, "hold-go");
+    const wait = `cat "${t.hold}" > "${seen}"; while [ ! -e "${go}" ]; do sleep 0.1; done`;
+    const child = spawnGroup("bash", rmArgs([t.name]), {
+      ...{ cwd: main, stdio: "ignore", env: { ...env, ...atStatus(wait) } },
+    });
+    const ended = new Promise((done) => child.on("exit", done));
+    await vi.waitFor(() => expect(readFileSync(seen, "utf8")).toContain("\n"), scaledWait(30_000));
+    expect(JSON.parse(readFileSync(seen, "utf8")).pid).toBe(child.pid);
+    writeFileSync(go, "");
+    expect(await ended).toBe(0);
+    expect([existsSync(t.dir), existsSync(t.hold)]).toEqual([false, false]);
+  });
+
+  it("keeps it beside a start of any name in it, --force too, and lets go of nothing of that one's", () => {
     const t = made("starting");
     const start = running();
-    writeFileSync(t.claim, JSON.stringify(start));
+    const claim = join(sessions, "side-tides.pending");
+    writeFileSync(claim, JSON.stringify({ ...start, dir: realpathSync(t.dir) }));
     const r = rm([t.name, "--force"]);
-    expect([r.status, existsSync(t.dir), pidIn(readFileSync(t.claim, "utf8"))]).toEqual([3, true, start.pid]);
-    expect(r.stderr).toContain(`(pid ${start.pid}); nothing was removed`);
+    expect([r.status, existsSync(t.dir), existsSync(claim), existsSync(t.hold)]).toEqual([
+      3,
+      true,
+      true,
+      false,
+    ]);
+    expect(r.stderr).toContain(`side-tides is starting (pid ${start.pid}); nothing was removed`);
+    rmSync(claim);
+  });
+
+  it("keeps it for a session whose start, begun long before, wrote its record as rm checked", () => {
+    const t = made("published");
+    const s = running(true);
+    const text = JSON.stringify({ kind: "hotfix", dir: t.dir, ...s, opened: "NOW" });
+    const now = "$(date -u +%Y-%m-%dT%H:%M:%SZ)";
+    const r = rm([t.name], atStatus(`echo '${text}' | sed "s/NOW/${now}/" > "${t.record}"`));
+    expect([r.status, existsSync(t.dir)], r.stderr).toEqual([3, true]);
+    expect(r.stderr).toContain(`${t.name} has just started (pid ${s.pid})`);
+  });
+
+  it("keeps it for a session that is back after the checks took it for gone", () => {
+    const t = made("back");
+    const s = running(true);
+    const gone = { kind: "hotfix", dir: t.dir, started: s.started };
+    writeFileSync(t.record, JSON.stringify({ ...gone, pid: 999_999 }));
+    // rm lists the listeners left in the folder after its checks, before the folder goes.
+    const { dir } = script(
+      "lsof",
+      `echo '${JSON.stringify({ ...gone, pid: s.pid })}' > "${t.record}"; exit 1`,
+    );
+    const r = rm([t.name], { PATH: `${dir}:${env.PATH}` });
+    expect([r.status, existsSync(t.dir), existsSync(t.hold)], r.stderr).toEqual([3, true, false]);
+    expect(JSON.parse(readFileSync(t.record, "utf8")).removing).toBeUndefined();
+  });
+
+  it("goes with its caller's close, and not once that no longer holds the session's start", () => {
+    const t = made("close");
+    const close = running();
+    writeFileSync(t.record, JSON.stringify({ kind: "hotfix", dir: t.dir, ...running() }));
+    expect(rm([t.name, `--held-by=${close.pid}`]).status).toBe(3);
+    writeFileSync(t.claim, JSON.stringify(close));
+    const r = rm([t.name, `--held-by=${close.pid}`]);
+    expect([r.status, existsSync(t.dir), existsSync(t.claim)], r.stderr).toEqual([0, false, true]);
+  });
+
+  it("gives up where the end of the one judged hangs, removing nothing (RISA-5585)", () => {
+    const t = made("hangs");
+    const s = running(true);
+    const fields = { headless: "true", bgId: "ab12cd34", launchId: "job" };
+    writeFileSync(t.record, JSON.stringify({ kind: "hotfix", dir: t.dir, ...fields, ...s }));
+    const row = JSON.stringify([{ id: fields.bgId, pid: s.pid, kind: "background" }]);
+    const stub = script(
+      "claude-stub",
+      `[ "$1" != agents ] || echo '${row}'\n[ "$1" != stop ] || exec sleep 600`,
+    );
+    const at = { RISA_CLAUDE_BIN: stub.path, RISA_DISPATCH_RUN_SECS: "5" };
+    const r = rm([t.name, `--judged=${t.name}:job.${s.pid}:${s.pid}`], at);
+    expect([r.status, existsSync(t.dir), existsSync(t.hold)], r.stderr).toEqual([1, true, false]);
+    expect(r.stderr).toContain(`couldn't end ${t.name}; nothing was removed`);
   });
 
   it("ends the very process its caller judged idle, and keeps the worktree of any other, changed or not", () => {
@@ -241,29 +309,13 @@ describe("rm holds the start of the worktree's session", () => {
     writeFileSync(t.record, JSON.stringify({ kind: "hotfix", dir: t.dir, ...other }));
     writeFileSync(join(t.dir, "wip.txt"), "a takeover's edit\n");
     const judged = (/** @type {{ pid: number }} */ s) => `--judged=${t.name}:${s.pid}.${s.pid}:${s.pid}`;
-    for (const arg of [judged(was), `--judged=${t.name}`]) {
-      const r = rm([t.name, arg]);
-      expect([r.status, existsSync(t.dir), existsSync(t.claim)], r.stderr).toEqual([3, true, false]);
-      expect(r.stderr).toContain(`${t.name} has another session since (pid ${other.pid})`);
-    }
+    const forced = rm([t.name, judged(was), "--force"]);
+    expect([forced.status, existsSync(t.dir), existsSync(t.hold)], forced.stderr).toEqual([3, true, false]);
+    expect(forced.stderr).toContain(`${t.name} has another session since (pid ${other.pid})`);
     // Its own refusals come before the session's end.
     const dirty = rm([t.name, judged(other)]);
-    expect([dirty.status, existsSync(t.claim)], dirty.stderr).toEqual([1, false]);
+    expect([dirty.status, existsSync(t.hold)], dirty.stderr).toEqual([1, false]);
     expect(() => process.kill(other.pid, 0)).not.toThrow();
-  });
-
-  it("holds and ends a slice's in the pinned records folder, where there is one", () => {
-    git(main, "worktree", "add", "-q", "-b", "slice/w/31", join(loops, "w-31"), "dev");
-    const pinned = join(root, "pinned-records");
-    mkdirSync(pinned, { recursive: true });
-    const claim = join(pinned, "slice-w-31.pending");
-    writeFileSync(claim, JSON.stringify(running()));
-    const at = { RISA_SESSIONS_DIR: pinned };
-    const r = rm(["w-31"], at);
-    expect([r.status, existsSync(join(loops, "w-31"))]).toEqual([3, true]);
-    expect(r.stderr).toContain("slice-w-31 is starting");
-    rmSync(claim);
-    expect([rm(["w-31"], at).status, existsSync(claim)]).toEqual([0, false]);
   });
 });
 
@@ -337,6 +389,26 @@ printf '%s\\n' "$*" >> "$STOP_CALLS"
     expect(r.status).toBe(0);
     expect(r.stops).toEqual([]);
     expect(JSON.parse(readFileSync(join(sessions, "slice-w-9.json"), "utf8")).ended).toBeTruthy();
+  });
+
+  it("holds the worktree and ends the session in the pinned records folder, where there is one (RISA-5882)", () => {
+    slice(10);
+    const pinned = testTempDir("rm-pinned-");
+    const [claim, record] = [join(pinned, "slice-w-10.pending"), join(pinned, "slice-w-10.json")];
+    const rec = { kind: "slice", headless: "true", ...liveRec() };
+    // With no folder, as a release before this one writes it.
+    writeFileSync(claim, JSON.stringify({ pid: rec.pid, started: rec.started }));
+    const at = { RISA_SESSIONS_DIR: pinned };
+    expect([rm(10, at).status, existsSync(join(loops, "w-10"))]).toEqual([3, true]);
+    rmSync(claim);
+    writeFileSync(record, JSON.stringify(rec));
+    const r = rm(10, at);
+    expect([r.status, r.stops, existsSync(join(loops, "w-10"))], r.stderr).toEqual([
+      0,
+      ["stop ab12cd34"],
+      false,
+    ]);
+    expect(JSON.parse(readFileSync(record, "utf8")).ended).toBeTruthy();
   });
 
   it("when the stop fails, ends the record's own process itself and removes the worktree (RISA-3458)", () => {

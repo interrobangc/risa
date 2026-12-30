@@ -29,8 +29,9 @@ export type { SessionRecord } from "./record.ts";
 export { keepOpening, openingIn } from "./hotfix-opening.ts";
 export { ROTATING_GRACE_MS, liveState, passProbe, recordLive, rotatingNow, wrappedAs } from "./liveness.ts";
 export type { LiveState } from "./liveness.ts";
-export { holdStart, letGoStart, pendingPid, readPending, startHolder, startingNames } from "./start-claim.ts";
-export type { Judged } from "./start-claim.ts";
+export { pendingPid, readPending, startHolder, startingNames } from "./start-claim.ts";
+export { holdFolder, lookIn } from "./removal-hold.ts";
+export type { Judged, Look } from "./removal-hold.ts";
 export { sessionFacts } from "./session-facts.ts";
 export type { Seat, SessionFacts } from "./session-facts.ts";
 export {

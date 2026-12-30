@@ -90,8 +90,8 @@ export type FinishFacts = {
   itemsBlocked?: string[];
   /** those of them triaged (RISA-4392): follow-ups awaiting rehome, read as the blocked ones are; left out: none */
   itemsTriaged?: string[];
-  /** the recorded live ones; runs: the process each is, `<process>:<pid>` (finish-facts.ts runsAs) */
-  sessions?: { name: string; pid: number; runs: string; heartbeats: Heartbeat[] }[];
+  /** the recorded live ones; runs: the process each is, `<process>:<pid>`; moved: its program's service restarted it under a pid its record doesn't have yet */
+  sessions?: { name: string; pid: number; runs: string; moved?: boolean; heartbeats: Heartbeat[] }[];
   /** live claude pids in the worktree no record names */
   unrecorded?: number[];
   /** live claude pids no record of the topic names, whose folder couldn't be read: they may work in the worktree */
@@ -232,7 +232,9 @@ function waitsOf(facts: FinishFacts): string[] {
     );
   for (const s of facts.sessions ?? []) {
     const hb = s.heartbeats ?? [];
-    if (!hb.length) continue; // a report reason (keptBy)
+    if (!hb.length && s.moved)
+      waits.push(`${s.name} was restarted (pid ${s.pid}) and hasn't been heard from since`);
+    if (!hb.length) continue; // else a report reason (keptBy)
     const { call, idle, minutes } = idleOf(hb, now, idleMs);
     if (call) waits.push(`${s.name} is running a call (${call.tool ?? "a tool"})`);
     else if (!idle) waits.push(`${s.name}'s last event was ${minutes} min ago`);

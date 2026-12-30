@@ -5,11 +5,20 @@
 // own prefixes), listed in a temp machine config.
 // Tests ./rm.sh (the rm command).
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
+import { spawnGroup } from "../test-support/test-temp.mjs";
 import { markerPath, writeMarker } from "../landing/cross.ts";
 import { git, plan, MERGED, root, main, loops, run, useRotateRepo } from "../test-support/rotate-fixture.mjs";
 
@@ -132,6 +141,26 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     const at = (line) => r.stdout.indexOf(line);
     expect(at(`Removed ${HOME}-t1-1 `)).toBeLessThan(at(`Removed ${HOME}-t1 `));
     expect(at(`Removed ${HOME}-t1 `)).toBeLessThan(at("Removed t1 "));
+  });
+
+  it("keeps both repos' for a session starting in a side's slice, as no failure, and ends none before (RISA-5882)", () => {
+    homeTopic("t9");
+    const s = sideTopic("t9", { merged: true });
+    const { pid } = spawnGroup("sleep", ["600"], { stdio: "ignore" });
+    const [theirs, ours] = [join(sideLoops, ".sessions"), join(loops, ".sessions")];
+    for (const d of [theirs, ours]) mkdirSync(d, { recursive: true });
+    const claim = join(theirs, "side-tides.pending");
+    const start = { pid, started: new Date().toISOString(), dir: realpathSync(s.slice) };
+    writeFileSync(claim, JSON.stringify(start));
+    const idle = { pid, started: new Date(Date.now() - 30_000).toISOString(), dir: join(loops, "t9") };
+    writeFileSync(join(ours, "prd-t9.json"), JSON.stringify({ kind: "prd", topic: "t9", ...idle }));
+    const r = rmSides(["t9", `--judged=prd-t9:${pid}.${pid}:${pid}`]);
+    expect(r.status, r.stderr).toBe(3);
+    expect(r.stderr).toContain("side-tides is starting");
+    for (const p of [s.slice, s.wt, s.marker, join(loops, "t9")]) expect(existsSync(p), p).toBe(true);
+    expect(() => process.kill(Number(pid), 0)).not.toThrow();
+    for (const d of [theirs, ours]) expect(readdirSync(d).filter((x) => x.endsWith(".removing"))).toEqual([]);
+    for (const p of [claim, join(ours, "prd-t9.json")]) rmSync(p);
   });
 
   it("refuses an unmerged side before anything in either repo is removed", () => {

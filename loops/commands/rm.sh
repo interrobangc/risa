@@ -96,11 +96,12 @@
 # Several names (RISA-4360) are removed one after another, each by its own run with the
 # same flags, past any one's refusal: non-zero when any was refused.
 #
-# No session of the worktree's name starts while it goes (RISA-5882): this rm holds that start by its own pid, from
-# its checks to its end, in the records folder a start claims in (RISA_SESSIONS_DIR, where set). One that is starting,
-# or came up since rm began, keeps the worktree: exit 3, nothing removed, --force too.
-# Two callers judge the session first. --held-by=<pid>: that process, which waits for this rm, holds the start itself
-# (rotate.sh's close); this rm takes the hold over, so it lasts as long as the removal does, and gives it back.
+# No session starts in the worktree while it goes (RISA-5882): this rm holds the folder by its own pid, from its
+# checks to its end, in the records folder a start claims in (RISA_SESSIONS_DIR, where set; sessions/removal-hold.ts),
+# and each side's in its own project's before anything ends. A session that is starting there, is being rotated, or
+# came up since rm began keeps the worktree: exit 3, --force too. Looked for again just before the folder goes.
+# --held-by=<pid>: that process, which waits for this rm, closes the session and holds its start (rotate.sh's close).
+# --from=<pid>: the home's rm, which held this side and hands it over.
 # --judged=<session>[:<process>:<pid>], one a session: the finish of a landed topic (dispatch/finish-act.ts) names each
 # session it found idle, or found none of. This rm ends them once every check has passed, that very process alone;
 # one that isn't it any more keeps the worktree, as above.
@@ -120,7 +121,7 @@ source "$(dirname "$0")/stack-lib.sh"
 source "$(dirname "$0")/../sessions/end-own.sh"
 
 name=${1:?name}; shift
-force="" keep="" registry=1 replan="" held_by="" judged=() judges=""
+force="" keep="" registry=1 replan="" held_by="" from="" judged=() judges=""
 for a in "$@"; do
   case $a in
     --force) force=1 ;;
@@ -128,6 +129,7 @@ for a in "$@"; do
     --keep-branch) keep=1 ;;
     --no-registry) registry="" ;;
     --held-by=*) held_by=${a#*=} ;;
+    --from=*) from=${a#*=} ;;
     --judged=*) judges=1 judged+=("${a#*=}") ;;
     *) echo "unknown option $a" >&2; exit 1 ;;
   esac
@@ -167,24 +169,34 @@ stop_worktree_listeners() {
   done <<<"$found"
 }
 
-# The starts the checks held for this rm, let go at its end, whatever it is. One a killed rm left is dead with it,
-# and the next start takes it over.
+# The worktrees the checks held for this rm, by their holds' files (sessions/removal-hold.ts), let go at its end,
+# whatever it is. One a killed rm left is dead with it, and the next removal takes it over.
 held=()
 let_go() {
-  local h
+  local h line
   for h in ${held[@]+"${held[@]}"}; do
-    # A slice's went with the steps after its removal (rm-steps.ts --start-held).
-    [[ ! -e $records/$h.pending ]] || session_record release "$h" $$ ${held_by:+--to "$held_by"} || true
+    # A side's may be its own rm's by now. One that runs is nobody else's to take, so none comes between the two.
+    { IFS= read -r line <"$h"; } 2>/dev/null || continue
+    [[ $line != "{\"pid\":$$,"* ]] || rm -f "$h"
   done
 }
 trap let_go EXIT
 # end_judged NAME:PROCESS:PID → ends that session, judged idle by rm's caller; another process's by now keeps the
-# worktree, and so does one that can't be ended, which fails rm.
+# worktree, and so does one that can't be ended, or not within the dispatcher's limit for one command (RISA-5585), which fails rm.
 end_judged() {
-  local who process pid rc=0
+  local who process pid ending watch p rc=0
   IFS=: read -r who process pid <<<"$1"
-  RISA_SESSIONS_DIR=$records bash "$loops_lib_dir/sessions/end-session.sh" "$who" --judged "$process" "$pid" || rc=$?
-  ((rc != 3)) || { echo "rm: $who was started again since it was judged idle; nothing was removed" >&2; exit 3; }
+  RISA_SESSIONS_DIR=$records bash "$loops_lib_dir/sessions/end-session.sh" "$who" --judged "$process" "$pid" &
+  ending=$!
+  (
+    /bin/sleep "${RISA_DISPATCH_RUN_SECS:-120}"
+    for p in $(pid_tree "$ending"); do kill -KILL "$p" || true; done
+  ) </dev/null >/dev/null 2>&1 &
+  watch=$!
+  wait "$ending" || rc=$?
+  for p in $(pid_tree "$watch"); do kill "$p" 2>/dev/null || true; done
+  wait "$watch" 2>/dev/null || true
+  ((rc != 3)) || { echo "rm: $who was started again since it was judged idle; nothing was removed" >&2; exit "$kept_code"; }
   ((rc == 0)) || die "rm: couldn't end $who; nothing was removed"
   echo "rm: ended $who, judged idle"
 }
@@ -199,12 +211,13 @@ planning=""
 [[ $(config_get inbox.planning 2>/dev/null || true) != true ]] || planning=1
 gone="" branch="" record="" detached_plan="" slice_merged=false end_self="" real_dir="" cost_topic=""
 topic="" home_topic="" mark="" config_to="" config_unset="" config_said="" left="" checked="" slice_record=""
+kept_code="" look="" up=()
 sides=() ends=() mark_done="" flags="" held_free="" tail_kind="" tail_act="" tail_n=0 replan_tail="" parked="" clear_hot="" landing_tree=""
 backlog_at="" hub=${RISA_RM_HUB:-}
 checks_rc=0
 { facts=$(node "$loops_lib_dir/commands/rm-checks.ts" --main "$main" --loops "$loops" --dir "$dir" --name "$name" \
   --project "$project_name" --trunk "$trunk" --sessions "$records" --hold $$ \
-  ${held_by:+--held-by "$held_by"} ${judges:+--judged "${judged[*]}"} \
+  ${held_by:+--held-by "$held_by"} ${from:+--from "$from"} ${judges:+--judged "${judged[*]}"} \
   --prefixes "$prd_prefix $slice_prefix $plan_prefix $hotfix_prefix" \
   ${force:+--force 1} ${keep:+--keep 1} ${registry:+--registry 1} ${replan:+--replan 1} ${planning:+--planning 1} \
   3>&1 >&4 4>&-); } 4>&1 || checks_rc=$?
@@ -215,6 +228,9 @@ while IFS= read -r fact; do
     slice_record=*) slice_record=${fact#*=} ;;
     held=*) held+=("${fact#*=}") ;;
     end=*) ends+=("${fact#*=}") ;;
+    up=*) up+=("${fact#*=}") ;;
+    look=*) look=1 ;;
+    kept_code=*) kept_code=${fact#*=} ;;
     gone=*) gone=1 ;;
     branch=*) branch=${fact#*=} ;;
     record=*) record=${fact#*=} ;;
@@ -305,7 +321,12 @@ fi
 # here, the home's worktree kept.
 side_rm() {
   (cd "$1" && env -u RISA_MAIN -u TRUNK -u RISA_SESSIONS_DIR RISA_CONFIG="$3" RISA_CONFIG_FOUND="$3" RISA_CROSS_HOME="$dir" RISA_RM_HUB="$hub" \
-    bash "$loops_lib_dir/commands/rm.sh" "$2" --no-registry ${force:+--force})
+    bash "$loops_lib_dir/commands/rm.sh" "$2" --no-registry --from=$$ ${force:+--force})
+}
+# side_failed RC DIR → ends this rm on a side's: kept for a session is no failure, here either.
+side_failed() {
+  (($1 != kept_code)) || { echo "rm: side $side's $2 is kept for its session ($side_main); $name stays" >&2; exit "$kept_code"; }
+  die "rm: couldn't remove side $side's $2 ($side_main); $name stays"
 }
 for entry in ${sides[@]+"${sides[@]}"}; do
   IFS=$'\t' read -r side side_main s_topic s_worktree side_config <<<"$entry"
@@ -314,10 +335,10 @@ for entry in ${sides[@]+"${sides[@]}"}; do
   # reads it takes none of the names.
   while IFS= read -r d <&9; do
     [[ -n $d ]] || continue
-    side_rm "$side_main" "$d" "$side_config" || die "rm: couldn't remove side $side's $d ($side_main); $name stays"
+    side_rm "$side_main" "$d" "$side_config" || side_failed $? "$d"
   done 9<<<"$side_dirs"
   if [[ -d $s_worktree ]]; then
-    side_rm "$side_main" "$s_topic" "$side_config" || die "rm: couldn't remove side $side's $s_topic ($side_main); $name stays"
+    side_rm "$side_main" "$s_topic" "$side_config" || side_failed $? "$s_topic"
   else
     echo "Side $side: $s_topic is already gone; skipped"
   fi
@@ -367,6 +388,15 @@ elif [[ -n $config_unset ]]; then
   unset RISA_CONFIG RISA_CONFIG_FOUND
 fi
 slot=()
+if [[ -n $look ]]; then
+  # A session its program's service brought back asked nobody: looked for once more, just before the folder goes.
+  look_rc=0
+  node "$loops_lib_dir/commands/rm-checks.ts" look "$records" "$dir" $$ "$held_by" "$record $slice_record" "${up[*]-}" "$judges" || look_rc=$?
+  if ((look_rc != 0)); then
+    [[ -z $mark ]] || session_record set "$record" removing= || true
+    exit "$look_rc"
+  fi
+fi
 if [[ -z $gone ]]; then
   # Git can delete the folder and then fail on its admin folder (`.git/worktrees/<name>`:
   # Directory not empty, a stray write into it, RISA-1958): with the folder gone, a prune
@@ -415,7 +445,7 @@ case $record in prd-* | plan-*) steps+=(--stop-for "$record") ;; esac
 fated=""
 if [[ $branch == "$slice_prefix"* ]]; then
   steps+=(--stop-from "${real_dir:-$dir}" --slice-end "$branch" --merged "$slice_merged")
-  steps+=(--slice-record "$slice_record" --sessions "$records" --start-held "$$")
+  steps+=(--slice-record "$slice_record" --sessions "$records")
   steps+=(--fate 1 "${fate[@]}")
   fated=1
 fi

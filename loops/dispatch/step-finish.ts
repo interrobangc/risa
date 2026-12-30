@@ -140,7 +140,7 @@ export function readOrWait<T extends Candidate | null>(
 
 /** What finishing C does, as one value; null: it is no act. */
 const actOf = (c: Candidate | null) =>
-  c?.decision?.kind === "act" ? JSON.stringify([c.topic, c.name, c.decision.end]) : null;
+  c?.decision?.kind === "act" ? JSON.stringify([c.topic, c.name, c.decision.judged]) : null;
 
 /**
  * PICKED as AGAIN finds it now, if what is to be done is still the same, else null, said. The tick's reads may be

@@ -88,7 +88,7 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
   steps.push({
     step: "claim",
     run: async () => {
-      const { claimPending } = await import("./start-claim.ts");
+      const { claimPending, releasePending } = await import("./start-claim.ts");
       const { defaultDir } = await import("./record.ts");
       const pid = Number(p);
       if (!Number.isInteger(pid) || pid <= 0) return { code: 2, out: `bad pid ${p}` };
@@ -103,13 +103,20 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
           Date.now(),
           alone as "start" | "rotation" | undefined,
           begunWord === undefined ? undefined : Number(begunWord),
+          undefined,
+          undefined,
+          process.cwd(),
         );
         if ("held" in got)
           return {
             code: 3,
             out: alone ? (got.why ?? `${name} is already starting (pid ${got.held})`) : String(got.held),
           };
-        return { code: 0 };
+        // Asked with the claim held, which that removal looks for (removal-hold.ts).
+        const { removalOf } = await import("./removal-hold.ts");
+        const going = removalOf(defaultDir(), process.cwd());
+        if (going) releasePending(defaultDir(), name, pid);
+        return going ? { code: alone ? 3 : 1, out: going } : { code: 0 };
       } catch (e) {
         // The claim's words go to session.sh's own refusal line, not to stderr.
         return { code: 1, out: message(e) };

@@ -243,7 +243,12 @@ if [[ -n $waiter ]] && ! alive "$waiter"; then
   echo "$why" >&2
   exit 0
 fi
-if [[ -n $rec_found ]]; then sessions set "$name" rotating=true; else sessions set "$name" kind=prd topic="$topic" rotating=true; fi
+# Marked, then asked whether its worktree is being removed: that looks for the mark.
+going="" code=0 fields=(rotating=true)
+[[ -n $rec_found ]] || fields=(kind=prd topic="$topic" rotating=true)
+going=$(sessions set "$name" "${fields[@]}" --in "$dir" 2>&1) || code=$?
+((code == 0 || code == 4)) || die "$going"
+((code == 4)) || { [[ -z $going ]] || echo "$going" >&2; going=""; }
 refused=""
 case $kind in
   prd) what="the resume prompt" ;;
@@ -266,6 +271,8 @@ ends_nothing() {
     node "$bin/sessions/rotate-facts.ts" chat-reopen "$name" "$rec_process" || true
   die "rotate-into: $1; nothing was ended"
 }
+# A worktree on its way out takes no fresh session (removal-hold.ts, RISA-5882).
+[[ -z $going ]] || ends_nothing "$going"
 code=0
 [[ ! -d ${RISA_SESSIONS_DIR%/*}/.chat/$name ]] ||
   node "$bin/sessions/rotate-facts.ts" chat-close "$name" "$rec_process" || code=$?

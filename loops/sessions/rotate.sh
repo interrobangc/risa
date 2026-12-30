@@ -161,7 +161,7 @@ end_session() {
   fi
   end_own_pid "$1" "$2"
 }
-# hold_ending → holds $name for a close until this script ends, by the start claim (sessions.ts claim; its rm has it meanwhile, --held-by), so no
+# hold_ending → holds $name for a close until this script ends, by the start claim (sessions.ts claim; its rm is told, --held-by), so no
 # start and no other rotation's fresh session takes the name while its rm runs, which drops the record by that
 # name; then sets ending to the background session's record the close is to end, "" for any other, or for one
 # found by the calling shell alone. Refuses when the name is held, or its record is no longer the session at

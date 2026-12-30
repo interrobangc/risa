@@ -144,6 +144,15 @@ describe("finishDecision", () => {
     expect(recent.why).toMatch(/last event was 5 min ago/);
   });
 
+  it("waits on a session its service restarted, not heard from since, and reports none (RISA-5882)", () => {
+    const s = { name: "prd-t", pid: 12, runs: "job.11:12", heartbeats: [] };
+    expect(finishDecision(facts({ sessions: [{ ...s, moved: true }] }))).toMatchObject({
+      kind: "wait",
+      why: expect.stringContaining("prd-t was restarted (pid 12)"),
+    });
+    expect(finishDecision(facts({ sessions: [s] }))?.kind).toBe("report");
+  });
+
   it("waits on a landing journal", () => {
     const d = finishDecision(facts({ journal: { branch: "prd/t", step: "merge" } }));
     expect(d.kind).toBe("wait");

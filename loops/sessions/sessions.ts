@@ -47,7 +47,10 @@
 //                                             session a newer one replaced);
 //                                             --release <pid> (after it) then drops
 //                                             the start claim PID holds (session.sh's
-//                                             record and release in one step)
+//                                             record and release in one step);
+//                                             after the fields, --in <dir>: exit 4, the
+//                                             fields written, where DIR's worktree is being
+//                                             removed, in words on stderr
 //   node sessions.ts get <name> [<key>]      the record as JSON, or with KEY that
 //                                             field's value (an empty line when
 //                                             unset; a hotfix's `by`) (exit 1: none;
@@ -96,9 +99,7 @@
 //                                             `rotation`: the rotation's own start);
 //                                             --ending: a close's, of the session at
 //                                             that pid, which never holds it (rotate.sh)
-//   node sessions.ts release <name> <pid> [--to <pid>]
-//                                             drops the claim while PID holds it; --to: gives it back to
-//                                             the live process that handed it over (start-claim.ts letGoStart)
+//   node sessions.ts release <name> <pid>    drops the claim while PID holds it
 //   node sessions.ts pending <name>          the pid of a live wrapper still starting
 //                                             NAME (exit 1: none)
 // The claude name is basename($RISA_CLAUDE_BIN), default claude (host.ts).
@@ -125,7 +126,8 @@ import {
   writeRecord,
 } from "./record.ts";
 import { callerRecord, endTarget, namedTarget } from "./record-target.ts";
-import { claimPending, letGoStart, pendingPid, releasePending } from "./start-claim.ts";
+import { removalOf } from "./removal-hold.ts";
+import { claimPending, pendingPid, releasePending } from "./start-claim.ts";
 
 if (isMain(import.meta.url)) {
   const [cmd, ...args] = process.argv.slice(2);
@@ -152,10 +154,17 @@ if (isMain(import.meta.url)) {
           if (!Number.isInteger(claimPid) || claimPid <= 0) fail("set: --release <pid>", 2);
           rest.splice(0, 2);
         }
-        if (!writeRecord(dir, name, parseFields(rest), { ifPid })) {
+        let within;
+        if (rest.at(-2) === "--in") [, within] = rest.splice(-2);
+        // The write that ends a start is when its session came up (removal-hold.ts).
+        const opened = claimPid === undefined ? {} : { opened: new Date().toISOString() };
+        if (!writeRecord(dir, name, { ...parseFields(rest), ...opened }, { ifPid })) {
           const pid = readRecord(dir, name)?.pid;
           fail(`set: ${name}'s record is pid ${pid ?? "none"}, not ${ifPid}; left as it is`, 3);
         }
+        // Asked once it is written: the removal looks for a rotation's mark (removal-hold.ts, RISA-5882).
+        const going = within ? removalOf(dir, within) : null;
+        if (going) fail(going, 4);
         // The start claim goes once the record is written, never before (session.sh, RISA-3588);
         // a claim that won't go is one line and the wrapper's EXIT trap's to retry, never the
         // record's failure.
@@ -281,13 +290,6 @@ if (isMain(import.meta.url)) {
         const [name, p, ...flags] = args;
         const pid = Number(p);
         if (!name || !Number.isInteger(pid) || pid <= 0) fail(`usage: sessions.ts ${cmd} <name> <pid>`, 2);
-        if (cmd === "release") {
-          const [flag, to] = flags;
-          if (flags.length && (flag !== "--to" || !/^\d+$/.test(to ?? "") || flags.length > 2))
-            fail("usage: sessions.ts release <name> <pid> [--to <pid>]", 2);
-          letGoStart(dir, name, pid, to ? Number(to) : undefined);
-          break;
-        }
         let alone: "start" | "rotation" | undefined;
         let begun: number | undefined;
         let ending: number | undefined;
@@ -300,9 +302,12 @@ if (isMain(import.meta.url)) {
           else if (flag === "--ending" && /^\d+$/.test(value ?? "")) ending = Number(value);
           else fail(claimUsage, 2);
         }
-        const c = claimPending(dir, name, pid, processOf, Date.now(), alone, begun, ending);
-        if ("held" in c)
-          fail(alone ? (c.why ?? `${name} is already starting (pid ${c.held})`) : String(c.held), 3);
+        if (cmd === "release") releasePending(dir, name, pid);
+        else {
+          const c = claimPending(dir, name, pid, processOf, Date.now(), alone, begun, ending);
+          if ("held" in c)
+            fail(alone ? (c.why ?? `${name} is already starting (pid ${c.held})`) : String(c.held), 3);
+        }
         break;
       }
       case "pending": {

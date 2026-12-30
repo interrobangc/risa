@@ -20,8 +20,6 @@
 //   Node for a slice, which has nothing between its steps and that; not when its session is live
 //   (10: rm.sh ends it, then runs rm-fate.ts itself). A branch git won't delete ends with 11; a
 //   step before it that threw, with 20: the fate is still rm.sh's to ask.
-//   Then the start of the slice's session, held for rm by its pid (--start-held PID; RISA-5882), is let go in this
-//   Node too; ended any other way, rm.sh does it.
 //
 // Each module is loaded only when its step runs. Exits 0, or 10, 11, 12 or 20 as above.
 //
@@ -135,9 +133,6 @@ export async function runSteps(
   } catch (e) {
     err(fateFailed(e));
     return 11;
-  } finally {
-    const { "slice-record": record, "start-held": rm, sessions } = steps;
-    if (record && rm) (await import("../sessions/door.ts")).letGoStart(sessions, record, Number(rm));
   }
 }
 

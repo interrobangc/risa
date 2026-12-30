@@ -215,10 +215,10 @@ function workFacts(
   };
 }
 
-/** Which process RECORD's live session is, for the act to end that one alone: `<process>:<pid>`, the pid the one its program's service may have moved it to. */
-function runsAs(record: SessionRecord, live: Parameters<typeof liveState>[1]): string {
+/** The pid RECORD's live session runs under: another than the record's where its program's service moved it. */
+function pidNow(record: SessionRecord, live: Parameters<typeof liveState>[1]): number {
   const now = liveState(record, live);
-  return `${processIdOf(record)}:${now.state === "live" ? now.pid : record.pid}`;
+  return now.state === "live" ? now.pid : Number(record.pid);
 }
 
 /** The topic's live sessions with their heartbeats, and the live claudes in DIR, its worktree, no record of it names. */
@@ -237,15 +237,19 @@ function sessionsIn(
   );
   const live = recorded.filter(({ record }) => recordLive(record as any, { ...opts.live, now }));
   const heartbeatDir = heartbeatDirOf(sessionsDir);
-  const sessions = live.map(({ name, record }) => ({
-    name,
-    pid: Number(record?.pid),
-    runs: runsAs(record as SessionRecord, { ...opts.live, now }),
-    heartbeats: readHeartbeats(heartbeatDir, (_, pid) => pid === record?.pid, {
-      sessions: (s) => s === name,
-    }),
-  }));
-  const pids = new Set(sessions.map((s) => s.pid));
+  const sessions = live.map(({ name, record }) => {
+    const pid = pidNow(record, { ...opts.live, now });
+    return {
+      name,
+      pid,
+      // Which process it is, for the act to end that one alone.
+      runs: `${processIdOf(record)}:${pid}`,
+      moved: pid !== record?.pid,
+      // Its own: what the process before it left says nothing of this one.
+      heartbeats: readHeartbeats(heartbeatDir, (_, p) => p === pid, { sessions: (s) => s === name }),
+    };
+  });
+  const pids = new Set(live.flatMap(({ record }, i) => [Number(record?.pid), sessions[i]?.pid]));
   const scan = dir
     ? oursIn(dir, { table: opts.table ?? processTable(), env, read: opts.cwds })
     : { live: [], unread: [] };

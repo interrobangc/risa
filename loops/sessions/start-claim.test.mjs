@@ -2,18 +2,10 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { processOf } from "../shared/processes.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { isLive } from "./liveness.ts";
-import { processIdOf, writeRecord } from "./record.ts";
-import {
-  claimPending as claim,
-  holdStart,
-  letGoStart,
-  pendingPid,
-  readPending,
-  releasePending,
-} from "./start-claim.ts";
+import { writeRecord } from "./record.ts";
+import { claimPending as claim, pendingPid, readPending, releasePending } from "./start-claim.ts";
 
 describe("the start claim (RISA-1961)", () => {
   const now = Date.parse("2026-12-03T19:10:00Z");
@@ -131,71 +123,5 @@ describe("the start claim (RISA-1961)", () => {
       writeFileSync(join(dir, "coordinator.pending"), JSON.stringify({ pid: 100, started }));
       expect(pendingPid(dir, "coordinator", ps, now)).toBe(100);
     }
-  });
-});
-
-describe("a start held for the removal of its worktree (RISA-5882)", () => {
-  /** A process that runs, as a record names it, up since before this file's own process where OLD. */
-  const up = (old = false) => {
-    const { pid } = spawnGroup("sleep", ["600"], { stdio: "ignore" });
-    const started = new Date(Date.now() - (old ? 50_000 : 0)).toISOString();
-    return { pid: Number(pid), started };
-  };
-  const judgedAs = (/** @type {{ pid: number, started: string }} */ r) => ({
-    process: processIdOf(r),
-    pid: r.pid,
-  });
-  /** A holder that began just now, as an rm does: a record from before it is no late start to it. */
-  const holder = () => Number(spawnGroup("sleep", ["600"], { stdio: "ignore" }).pid);
-
-  it("is held beside the session that was judged, and refused, let go, where another took its name, however old", () => {
-    const dir = testTempDir("sessions-hold-");
-    const [was, other] = [up(true), up(true)];
-    const rm = holder();
-    writeRecord(dir, "prd-t", was);
-    expect(holdStart(dir, "prd-t", rm, { judged: judgedAs(was) })).toEqual({ live: true });
-    expect(pendingPid(dir, "prd-t")).toBe(rm);
-    letGoStart(dir, "prd-t", rm);
-    writeRecord(dir, "prd-t", other);
-    for (const judged of [judgedAs(was), null]) {
-      const got = holdStart(dir, "prd-t", rm, { judged });
-      expect(got).toEqual({ why: `prd-t has another session since (pid ${other.pid})` });
-      expect(readPending(dir, "prd-t")).toBeNull();
-    }
-    // Judged under a pid its program's service has moved it from.
-    const moved = { ...judgedAs(other), pid: was.pid };
-    expect(holdStart(dir, "prd-t", rm, { judged: moved })).toHaveProperty("why");
-  });
-
-  it("is refused while the judged one is being rotated, and beside one that came up as the holder began", () => {
-    const dir = testTempDir("sessions-hold-");
-    const was = up(true);
-    const rm = holder();
-    writeRecord(dir, "prd-t", { ...was, rotating: "true", rotatingAt: new Date().toISOString() });
-    expect(holdStart(dir, "prd-t", rm, { judged: judgedAs(was) })).toEqual({ why: "prd-t is being rotated" });
-    writeRecord(dir, "prd-u", up());
-    expect(holdStart(dir, "prd-u", rm)).toHaveProperty("why");
-    expect([readPending(dir, "prd-t"), readPending(dir, "prd-u")]).toEqual([null, null]);
-  });
-
-  it("is handed over by the caller that holds it, no other's, and given back to it while it runs", () => {
-    const dir = testTempDir("sessions-hold-");
-    const [close, rm, stranger] = [holder(), holder(), holder()];
-    expect(claim(dir, "prd-t", close)).toEqual({ ok: true });
-    expect(holdStart(dir, "prd-t", rm)).toHaveProperty("why");
-    expect(holdStart(dir, "prd-t", rm, { from: stranger })).toHaveProperty("why");
-    expect(holdStart(dir, "prd-t", rm, { from: close })).toEqual({ live: false });
-    expect(pendingPid(dir, "prd-t")).toBe(rm);
-    // Its caller's own release takes nothing from it.
-    expect(releasePending(dir, "prd-t", close)).toBe(false);
-    letGoStart(dir, "prd-t", rm, close);
-    expect(pendingPid(dir, "prd-t")).toBe(close);
-    expect(holdStart(dir, "prd-t", rm, { from: close })).toEqual({ live: false });
-    process.kill(close, "SIGKILL");
-    const until = Date.now() + 10_000;
-    while (processOf(close) && Date.now() < until)
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-    letGoStart(dir, "prd-t", rm, close);
-    expect(readPending(dir, "prd-t")).toBeNull();
   });
 });

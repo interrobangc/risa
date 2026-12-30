@@ -14,8 +14,8 @@ import { createWhole } from "../shared/create-whole.ts";
 import { processOf, processProbe } from "../shared/processes.ts";
 import type { Proc, ProcessState } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
-import { isLive, liveState, recordLive, rotatingNow } from "./liveness.ts";
-import { liveDirRefusal, processIdOf, readRecord, readRecordStrict, sessionIdOf } from "./record.ts";
+import { isLive, recordLive, rotatingNow } from "./liveness.ts";
+import { liveDirRefusal, readRecord, sessionIdOf } from "./record.ts";
 
 /**
  * The start claim (RISA-1961): `<name>.pending` beside the record, {pid, started}, written by
@@ -29,23 +29,25 @@ const pendingFileOf = (dir: string, name: string) => {
   return join(dir, `${name}.pending`);
 };
 
-type Claim = { pid: number; started: string };
+/** dir: the folder the session opens in, or the one held for its removal (removal-hold.ts). */
+export type Claim = { pid: number; started: string; dir?: string };
 
-/** NAME's claim file in one read: whether it is there, and the claim it holds, null for none that can be read. */
-function claimFile(dir: string, name: string): { there: boolean; claim: Claim | null } {
+/** The claim file F in one read: whether it is there, and the claim it holds, null for none that can be read. */
+export function claimFile(f: string): { there: boolean; claim: Claim | null } {
   try {
-    const c = JSON.parse(readFileSync(pendingFileOf(dir, name), "utf8"));
+    const c = JSON.parse(readFileSync(f, "utf8"));
     return { there: true, claim: Number.isInteger(c?.pid) && typeof c?.started === "string" ? c : null };
   } catch (e) {
     const err = e as NodeJS.ErrnoException | undefined;
     if (err?.code === "ENOENT") return { there: false, claim: null };
-    console.error(`sessions: reading ${name}'s start claim failed: ${err?.message}`);
+    console.error(`sessions: reading the claim ${f} failed: ${err?.message}`);
     return { there: true, claim: null };
   }
 }
 
 /** NAME's claim as written, or null. */
-export const readPending = (dir: string, name: string): Claim | null => claimFile(dir, name).claim;
+export const readPending = (dir: string, name: string): Claim | null =>
+  claimFile(pendingFileOf(dir, name)).claim;
 
 /** The pid of a live wrapper still starting NAME (its claim's pid, started when the claim says), or null. */
 export function pendingPid(
@@ -88,6 +90,7 @@ export function startHolder(
  * ENDING is the session a close holds the name to end (rotate.sh): it is no start that got through first,
  * however lately it began.
  * STATEOF tells a holder that is gone from one ps couldn't read: only the first's claim is taken over.
+ * AT is the folder the session opens in, for a removal of that folder to find the start by.
  */
 export function claimPending(
   dir: string,
@@ -99,13 +102,14 @@ export function claimPending(
   begun: number | undefined = undefined,
   ending: number | undefined = undefined,
   stateOf: (pid: number, now: number) => ProcessState = processProbe,
+  at: string | undefined = undefined,
 ): { ok: true } | { held: number; why?: string } {
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
   mkdirSync(dir, { recursive: true });
   const own = begun === undefined ? procOf(pid, now) : null;
   const startedMs = begun ?? (own ? own.startedMs : now);
-  const got = takeClaim(dir, name, pid, startedMs, { procOf, stateOf }, now);
+  const got = takeClaim(pendingFileOf(dir, name), { pid, startedMs, dir: at }, { procOf, stateOf }, now);
   if ("held" in got) return got;
   const why = alone ? startHolder(dir, name, { rotation: alone === "rotation", pid }) : null;
   if (why) {
@@ -157,40 +161,45 @@ function dropStaleGuard(guard: string, text: string, pid: number): void {
   }
 }
 
+/** Whether C's process runs, or can't be told: a read that failed says nothing of it, so it is asked about once more (RISA-5723). */
+export function claimRuns(
+  c: Claim,
+  now = Date.now(),
+  procOf: (pid: number, now: number) => Proc | null = processOf,
+  stateOf: (pid: number, now: number) => ProcessState = processProbe,
+): boolean {
+  if (isLive(c, procOf(c.pid, now), now)) return true;
+  const p = stateOf(c.pid, now);
+  return p.state === "unknown" || (p.state === "running" && isLive(c, p.proc, now));
+}
+
 /**
- * Takes NAME's claim file for PID (claimPending's): {ok: true}, or {held: pid} for another live
- * wrapper's. FROM: the live process that hands its own claim over to PID, or null.
+ * Takes the claim file F for PID: {ok: true}, or {held: pid} for another live process's.
+ * FROM: the live process that hands its own claim over to PID; with none of its there, held: 0.
  */
-function takeClaim(
-  dir: string,
-  name: string,
-  pid: number,
-  startedMs: number,
+export function takeClaim(
+  f: string,
+  { pid, startedMs, dir }: { pid: number; startedMs: number; dir?: string },
   {
-    procOf,
-    stateOf,
+    procOf = processOf,
+    stateOf = processProbe,
   }: {
-    procOf: (pid: number, now: number) => Proc | null;
-    stateOf: (pid: number, now: number) => ProcessState;
-  },
-  now: number,
+    procOf?: (pid: number, now: number) => Proc | null;
+    stateOf?: (pid: number, now: number) => ProcessState;
+  } = {},
+  now = Date.now(),
   from: number | null = null,
 ): { ok: true } | { held: number } {
-  const f = pendingFileOf(dir, name);
-  const body = `${JSON.stringify({ pid, started: new Date(startedMs).toISOString() })}\n`;
+  const body = `${JSON.stringify({ pid, started: new Date(startedMs).toISOString(), dir })}\n`;
   // A dead claim is replaced only under a guard (`<name>.pending.takeover`, made atomically):
   // of two wrappers that both found it dead, the guard's holder re-reads and replaces it, and
   // the other waits and reads the new claim, so neither deletes a claim the other just wrote.
   const guard = `${f}.takeover`;
-  // One that procOf doesn't find is asked about once more: a read that failed says nothing of it (RISA-5723).
-  const mayRun = (c: Claim) => {
-    if (isLive(c, procOf(c.pid, now), now)) return true;
-    const p = stateOf(c.pid, now);
-    return p.state === "unknown" || (p.state === "running" && isLive(c, p.proc, now));
-  };
+  const mayRun = (c: Claim) => claimRuns(c, now, procOf, stateOf);
   const holderOf = (c: Claim | null) => (c && mayRun(c) ? c.pid : null);
-  const holderNow = () => holderOf(readPending(dir, name));
+  const holderNow = () => holderOf(claimFile(f).claim);
   for (let tries = 0; tries < 100; tries++) {
+    if (from !== null && ![from, pid].includes(holderNow() ?? 0)) return { held: holderNow() ?? 0 };
     try {
       createWhole(f, body);
       return { ok: true };
@@ -209,7 +218,7 @@ function takeClaim(
     }
     if (guarded) {
       try {
-        const { there, claim } = claimFile(dir, name);
+        const { there, claim } = claimFile(f);
         // Let go since: another may make the file at any moment, so only the exclusive create above takes it.
         if (!there) continue;
         const again = holderOf(claim);
@@ -236,71 +245,7 @@ function takeClaim(
   }
   const other = holderNow();
   if (other !== null && other !== pid) return { held: other };
-  throw new Error(`couldn't take ${name}'s start claim: ${guard} stays held`);
-}
-
-/** How far before a process began, as ps tells it, a session may have begun: ps gives the start to the second, rounded late, and a record's may be cut to the second. */
-const START_ROUNDING_MS = 2_000;
-
-/** A session as its caller judged it: its very process (record.ts processIdOf), and the pid it runs under, which its program's service may have moved. */
-export type Judged = { process: string; pid: number };
-
-/** Why NAME's session isn't the one JUDGED (null: none was live), or whether it is up. */
-function stillJudged(dir: string, name: string, judged: Judged | null): { why: string } | { live: boolean } {
-  let record: ReturnType<typeof readRecordStrict>;
-  try {
-    record = readRecordStrict(dir, name);
-  } catch (e) {
-    return { why: `${name}'s record can't be read (${e instanceof Error ? e.message : String(e)})` };
-  }
-  if (rotatingNow(dir, name, record)) return { why: `${name} is being rotated` };
-  const now = liveState(record);
-  if (now.state === "dead") return { live: false };
-  if (now.state === "unknown") return { why: `whether ${name} is live can't be told (${now.cause})` };
-  return record && judged && processIdOf(record) === judged.process && now.pid === judged.pid
-    ? { live: true }
-    : { why: `${name} has another session since (pid ${now.pid})` };
-}
-
-/**
- * NAME's start held by PID, the process that removes its worktree, so that no session opens there till PID lets go
- * (letGoStart) or ends (RISA-5882): whether the session JUDGED is up, or why it isn't held.
- *
- * - A session on its way up refuses it, and one that came up since PID began, or as it did.
- * - JUDGED: NAME's session as the caller found it, null for none. Any other live one refuses then, however long it
- *   has been up, and so does a rotation, whose fresh session is to come. Left out: one that is up is no bar.
- * - OWN: the pid of the session that asked for the removal itself, no bar however lately it began.
- * - FROM: PID's caller, which holds the start itself and hands it over; what may be up is its to judge.
- */
-export function holdStart(
-  dir: string,
-  name: string,
-  pid: number,
-  { from, judged, own: self }: { from?: number; judged?: Judged | null; own?: number } = {},
-): { why: string } | { live: boolean } {
-  const now = Date.now();
-  // A claim is good while its holder's start is known: one written without it would be taken for a dead one's.
-  const own = processOf(pid, now);
-  if (!own) return { why: `${name}'s start can't be held: when process ${pid} began can't be read` };
-  const begun = own.startedMs - START_ROUNDING_MS;
-  const got = from
-    ? takeClaim(dir, name, pid, own.startedMs, { procOf: processOf, stateOf: processProbe }, now, from)
-    : claimPending(dir, name, pid, processOf, now, undefined, begun, self ?? judged?.pid);
-  if ("held" in got)
-    return { why: `${name} is starting, has just started, or is being removed (pid ${got.held})` };
-  if (judged === undefined) return { live: false };
-  const is = stillJudged(dir, name, judged);
-  if ("why" in is) letGoStart(dir, name, pid, from);
-  return is;
-}
-
-/** Lets go of NAME's start, which PID held (holdStart): back to TO, who handed it over, while that runs. */
-export function letGoStart(dir: string, name: string, pid: number, to?: number): void {
-  const now = Date.now();
-  const back = to ? processOf(to, now) : null;
-  if (to && back && readPending(dir, name)?.pid === pid)
-    takeClaim(dir, name, to, back.startedMs, { procOf: processOf, stateOf: processProbe }, now, pid);
-  else releasePending(dir, name, pid);
+  throw new Error(`couldn't take the claim ${f}: ${guard} stays held`);
 }
 
 /** Drops NAME's claim while PID holds it; true when it did. */
