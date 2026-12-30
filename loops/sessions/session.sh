@@ -710,7 +710,7 @@ fi
 # the session's. In the foreground, so claude keeps the terminal and its input.
 # It also leaves the pid in PIDFILE, so the end is recorded only against it.
 pidfile=$(mktemp "${TMPDIR:-/tmp}/risa-session.XXXXXX")
-trap 'rc=$?; [[ -s $pidfile ]] || start_stopped $rc; rm -f "$pidfile"; release_claim "$wrapper_pid"' EXIT
+trap 'rc=$?; [[ -s $pidfile || ! -e $pidfile ]] || start_stopped $rc; rm -f "$pidfile"; release_claim "$wrapper_pid"' EXIT
 # The record's write is bounded and traced too (bounded, start_step: exported for the
 # child, and taken back off before claude gets its environment). The record written,
 # the start claim goes (its wrapper's pid, RISA_CLAIM_PID), then the exec.
@@ -726,7 +726,11 @@ RISA_CLAIM_PID=$wrapper_pid drop_brief=$drop_brief start_name=$start_name start_
   "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$builder_field" "$cli_field" "$interactive_field" "$model_by_field" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
-if [[ -z $pid ]]; then
+if [[ -z $pid && ! -e $pidfile ]]; then
+  # Made before the start and gone since (a temp folder's cleanup, days into a session): no sign it never ran, so
+  # its opening words stay (RISA-5893).
+  echo "session.sh: $name's pid file is gone, so its end isn't recorded" >&2
+elif [[ -z $pid ]]; then
   echo "session.sh: $name never started; its record is left as it is" >&2
   opening_back
 else

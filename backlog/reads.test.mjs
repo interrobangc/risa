@@ -15,6 +15,7 @@ import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { put, queueDir } from "./storage/queue.ts";
 import { toRows } from "./storage/rows.ts";
 import {
+  hubStatuses,
   newInboxLines,
   onHub,
   openTopics,
@@ -186,6 +187,14 @@ describe("readBacklog", () => {
     // The topics come without the items, in one read (RISA-5323).
     expect(openTopics(config, main, { env: there, hub })).toEqual(OPEN);
     expect(reads).toEqual([["backlog.read", 0, 4]]);
+    // Another project's reader, by its name alone (RISA-5754): the archived ones too.
+    const all = readBacklog(config, main, { archived: true, env: there });
+    const known = [...all.items(), ...all.archivedItems()].map(
+      (i) => /** @type {[number, string]} */ ([Number(i.id.split("-")[1]), i.status]),
+    );
+    const statuses = hubStatuses("sample", [...known.map(([n]) => n), 999], { env: there });
+    expect(statuses).toEqual(new Map(known));
+    expect(hubStatuses("elsewhere", [1], { env: there })).toBeNull();
     // A loop's own connection: the same answer, in one call.
     const held = await connect(url);
     onTestFinished(() => held.end());

@@ -17,7 +17,13 @@ const OPTIONS = [AS_CARDED, "Build it without the added parts", "Steer: what to 
 async function answered(
   /** @type {string | null} */ session,
   /** @type {string} */ reply,
-  { card = true, accepts = /** @type {string | null} */ ("taster"), on = true, said = "" } = {},
+  {
+    card = true,
+    accepts = /** @type {string | null} */ ("taster"),
+    on = true,
+    said = "",
+    settled = false,
+  } = {},
 ) {
   const env = awayEnv(testTempDir("away-answer-"), session, accepts, on);
   const dir = env.RISA_ASKS_DIR;
@@ -28,7 +34,8 @@ async function answered(
     options: OPTIONS,
     card,
   });
-  const r = await runAsync(process.execPath, [ASK, "answer", id, reply, ...(said ? ["--said", said] : [])], {
+  const flags = [...(said ? ["--said", said] : []), ...(settled ? ["--settled"] : [])];
+  const r = await runAsync(process.execPath, [ASK, "answer", id, reply, ...flags], {
     env: { ...process.env, ...env },
   });
   return { status: r.status, stderr: r.stderr, ask: getAsk(dir, id) };
@@ -54,6 +61,14 @@ describe("risa answer on a card in away mode", () => {
     expect(tried.map((t) => [t.status, t.ask?.answeredAt])).toEqual(tried.map(() => [1, null]));
     // Said in one line, no trace.
     for (const { stderr } of tried) expect(stderr.trim().split("\n")).toHaveLength(1);
+  });
+
+  it("refuses the named session's settle, and files no acceptance for it (RISA-5823)", async () => {
+    const { status, stderr, ask } = await answered("taster", "1", { settled: true });
+    expect(status).toBe(1);
+    expect(stderr).toContain("it can't be settled");
+    expect(ask).toMatchObject({ answeredAt: null });
+    expect(ask).not.toHaveProperty("acceptedBy");
   });
 
   it("takes the user's own from no session, and any session's with their words while it is off", async () => {

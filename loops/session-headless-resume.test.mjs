@@ -182,6 +182,29 @@ describe("the words a hotfix is opened with (RISA-4768)", () => {
   });
 });
 
+describe("a hotfix in a terminal whose pid file is gone when it ends (RISA-5893)", () => {
+  it("ran: its opening words stay, and its missing end is said", () => {
+    const cwd = join(project, ".loops/hotfix-lamp");
+    for (const a of [
+      ["commit", "-q", "--allow-empty", "-m", "init"],
+      ["worktree", "add", "-q", "-b", "hotfix/lamp", cwd],
+    ])
+      expect(
+        runShort("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a]).status,
+      ).toBe(0);
+    const tmp = join(state, "tmp");
+    mkdirSync(tmp);
+    const bin = join(state, "claude-stub");
+    // The session's own temp folder is another.
+    writeFileSync(bin, `#!/bin/sh\nrm -f "${tmp}"/risa-session.*\n`, { mode: 0o755 });
+    const more = { RISA_HOTFIX_OPENING: "The lamp alone", RISA_CLAUDE_BIN: bin, TMPDIR: tmp };
+    const r = session(["hotfix-lamp", "--kind", "hotfix", "--", "fix"], { cwd, more });
+    expect(r.stderr).toContain("pid file is gone");
+    expect(r.stderr).not.toContain("never started");
+    expect(openingIn(cwd)).toBe("The lamp alone");
+  });
+});
+
 describe("reopenedAtOf", () => {
   it("still counts a command with --continue as reopened at its start", () => {
     const rec = { command: "claude --continue --remote-control plan-T hi", started: STARTED };

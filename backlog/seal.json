@@ -24,6 +24,7 @@
     "fileReport",
     "heldText",
     "heldTopics",
+    "hubStatuses",
     "isBacklogMessage",
     "isBacklogSubject",
     "isCheckpoint",
