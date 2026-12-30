@@ -20,7 +20,8 @@
 //             aren't managed (its orchestrator restarts a slice; a side's job fails). Hand-opened sessions, and backlog and inbox
 //             sessions (KEPT_KINDS), are never ended: one report names them. Nothing opens a claude while limited (no helper, keep-alive,
 //             session request, rotation or `claude -p` probe: a probe would spend on extra
-//             usage and succeed, so it can't show the limit has reset); resuming goes by the
+//             usage and succeed, so it can't show the limit has reset; the state tender's
+//             `claude -p /usage` (commands/provider-usage-scan.ts) does run: it calls no model); resuming goes by the
 //             reading's reset time. With a usable backup account (`backup`: account-choice.ts
 //             usableTarget), a window at the stop line under 100% is draining, not limited:
 //             the automatic swap moves the work; a stall or overage still limits, and

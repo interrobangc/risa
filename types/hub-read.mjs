@@ -65,5 +65,7 @@ export function createReader(query) {
     couriers: () => rows("couriers", "v.machine"),
     run_turns: (filter) => rows("run_turns", "v.seq", filter?.project),
     run_logs: (filter) => rows("run_logs", "v.conversation", filter?.project),
+    provider_usage: () => rows("provider_usage", "v.machine, v.provider, v.account, v.name"),
+    provider_usage_history: () => rows("provider_usage_history", "v.seq"),
   };
 }
