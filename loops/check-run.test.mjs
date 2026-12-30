@@ -162,12 +162,12 @@ describe("check-run.sh failure fields", () => {
     // No one summary adds up, and no step named a file: what a full check of two tiers prints.
     writeFileSync(
       printed,
-      " FAIL  |unit| a.test.ts > waits\nError: Test timed out in 5000ms.\n\n Test Files  1 failed | 9 passed (10)\n" +
-        " FAIL  |tooling| b.test.ts > adds\nAssertionError: expected 1 to be 2\n\n Test Files  1 failed | 4 passed (5)\n",
+      " FAIL  |unit| loops/a.test.mjs > waits\nError: Test timed out in 5000ms.\n\n Test Files  1 failed | 9 passed (10)\n" +
+        " FAIL  |tooling| loops/b.test.mjs > adds\nAssertionError: expected 1 to be 2\n\n Test Files  1 failed | 4 passed (5)\n",
     );
     expect(run("full", "wave", `cat "${printed}"; exit 1`).status).toBe(1);
     expect(parseLog(readFileSync(logFile, "utf8")).runs.at(-1)).toMatchObject({
-      ...{ mode: "full", exit: 1, failedFiles: ["a.test.ts", "b.test.ts"] },
+      ...{ mode: "full", exit: 1, failedFiles: ["loops/a.test.mjs", "loops/b.test.mjs"] },
       ...{ loadStart: expect.any(Number), loadEnd: expect.any(Number) },
     });
   });

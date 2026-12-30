@@ -44,6 +44,7 @@ async function bugTopic(backlog: RunCli): Promise<string[]> {
       ? ["--prd", BUG_TOPIC, "--status", "triaged"]
       : [];
   } catch {
+    // fallback: rows that can't be read name no topic, so the item waits for triage
     return [];
   }
 }
