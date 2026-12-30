@@ -159,14 +159,15 @@ describe("test-db.mjs, the testDb hook", () => {
     expect(await main(["up"], unread.deps)).toBe(1);
     expect([unread.calls, unread.err[0]]).toEqual([[], expect.stringContaining("couldn't read")]);
     for (const [priority, told] of /** @type {const} */ ([
-      [4, true],
-      [NaN, true],
-      [20, false],
+      [4, "at macOS's background priority"],
+      [NaN, "couldn't read"],
+      [20, null],
     ])) {
       const r = rig({ up: true, priorities: { 4242: priority } });
       postmasterAt(r);
       expect(await main(["status"], r.deps)).toBe(0);
-      expect(r.out.join("\n").includes("starved")).toBe(told);
+      const starved = r.out.filter((l) => l.includes("starved"));
+      expect(starved).toEqual(told ? [expect.stringContaining(told)] : []);
     }
   });
 
