@@ -12,17 +12,23 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "./config/config.ts";
 import { gitMissingPath } from "./shared/is-main.mjs";
+
+/** Where a project's config may be, from the repo's root. */
+export const PROJECT_CONFIGS = [CONFIG_NAME, `${CONFIG_DIR}/${CONFIG_FILE}`];
 
 /** A package file's text at the base and the head (null: absent or unreadable). */
 type Versions = { base: string | null; head: string | null };
 
+/** A prompt's words, by path: a RegExp source (isPromptText). */
+export const PROMPT_TEXT =
+  "(?:loops/roles/words/[^/]+|loops/[^/]+/words|loops/roles/persona|release/words)\\.md";
 /**
  * Whether a changed file is a prompt's words (RISA-2659): Markdown that sessions start
  * from and tests read, where a mistyped mark stops every session of its kind from opening.
  */
-export const isPromptText = (file: string) =>
-  /^(loops\/roles\/words\/[^/]+|loops\/[^/]+\/words|loops\/roles\/persona|release\/words)\.md$/.test(file);
+export const isPromptText = (file: string) => new RegExp(`^${PROMPT_TEXT}$`).test(file);
 /**
  * Whether a changed file is Markdown that is no code: any but a prompt's words.
  */
@@ -232,3 +238,29 @@ export const pinMoveFiles = (packages: Map<string, Versions>) =>
       )
       .map(([file]) => file),
   );
+
+/** FILE's TEXT with what pins Risa there blanked, its `scripts` and all else kept; null for no JSON object. */
+function withoutPin(file: string, text: string | null): string | null {
+  const parsed = objectOf(text);
+  if (parsed === null) return null;
+  if (!PACKAGE_JSON.test(file)) return JSON.stringify({ ...parsed, risaVersion: "" });
+  for (const field of DEPENDENCY_FIELDS) {
+    const deps = parsed[field] as Record<string, unknown> | undefined;
+    if (typeof deps?.[RISA] === "string") deps[RISA] = "";
+  }
+  return JSON.stringify(parsed);
+}
+
+/**
+ * The files among `packages` that move the Risa pin and change nothing else (RISA-5872): pinMoveFiles, less a
+ * package.json whose scripts, or a config whose other keys, change beside it.
+ */
+export function pinOnlyFiles(packages: Map<string, Versions>): Set<string> {
+  const moves = pinMoveFiles(packages);
+  return new Set(
+    [...moves].filter((file) => {
+      const { base, head } = packages.get(file)!;
+      return PNPM_LOCK.test(file) || withoutPin(file, base) === withoutPin(file, head);
+    }),
+  );
+}

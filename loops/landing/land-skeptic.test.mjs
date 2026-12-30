@@ -264,6 +264,19 @@ describe("codeGo: a wave of Markdown and the durations table, with no code revie
   });
 });
 
+// Markdown agents act on is reviewed as code is (RISA-5872).
+describe("codeGo: a change of a skill", () => {
+  it("needs a review of its own, and one after the review too", () => {
+    const { repo, store, commit, code } = setup();
+    mkdirSync(join(repo, "skills"));
+    const first = commit("skills/a.md", "a step");
+    expect(codeGo(store, TOPIC, first, "dev", repo).ok).toBe(false);
+    code(first);
+    expect(codeGo(store, TOPIC, commit("notes.md", "a note"), "dev", repo).ok).toBe(true);
+    expect(codeGo(store, TOPIC, commit("skills/a.md", "another"), "dev", repo).ok).toBe(false);
+  });
+});
+
 // A standing topic keeps every review it had: the landed ones are told stale at once (RISA-5958).
 describe("codeGo: a standing topic's landed reviews", () => {
   const DOCS = "\\.md$";

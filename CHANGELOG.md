@@ -4,10 +4,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
-### Changes a project may need to act on
-
-- **`fixes-urgent` starts with one item waiting, in its own lane, and the dispatcher no longer opens a hotfix for a lone urgent item.** Items that arrive while its builder still builds join that run and land with it. The shipped guides say what a hotfix is for: real breakage (lanes stalled, data at risk, the trunk or a release broken) or the user's word "hotfix". What the user wants very soon with nothing broken goes to `fixes-urgent`. `risa backlog prd add fixes-urgent` now makes a standing topic, as the other fix topics are; a project whose row isn't standing sets `flags+=standing`. A project that wrote either rule in its own preferences or docs takes it out (RISA-6003)
-
 ### Other changes
 
 - **A send says when it can't tell who leads:** its line reads `lead: not known: <why>` where the store or the hub couldn't be read, no longer `none yet`; and a console's message for the backlog or the coordinator then goes over the hub, where it was filed on a machine whose session might never see it. A project does nothing (RISA-5465, RISA-5447)
@@ -15,6 +11,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A message to a topic named like a researcher's old name reaches the topic's orchestrator,** and the refusal of such an old name no longer takes it for the researcher's (RISA-5761, RISA-5762)
 - **A project whose store name isn't only small letters, digits and single hyphens has a backlog note of its own:** two such names could share one. The main backlog session's prompt names it. A project does nothing (RISA-5843)
 - **A change of a shared backlog chat is told once where the lead moves to another machine midway** (RISA-5844)
+- **What a change is decides which reviews its landing waits for,** a topic's and a hotfix's alike: ordinary docs and a move of the Risa pin alone have none; prompts, skills, role docs (the files the config's `roles` names too), and docs and tooling that propose no CI tier have the code review and no Codex; the rest has both. A pin bump no longer waits for a review, and a Markdown-only change of a prompt, a skill or a role doc now needs a code review, where it had none. A `--local` landing asks for what it did. A project does nothing (RISA-5872)
+
+### Changes a project may need to act on
+
+- **`fixes-urgent` starts with one item waiting, in its own lane, and the dispatcher no longer opens a hotfix for a lone urgent item.** Items that arrive while its builder still builds join that run and land with it. The shipped guides say what a hotfix is for: real breakage (lanes stalled, data at risk, the trunk or a release broken) or the user's word "hotfix". What the user wants very soon with nothing broken goes to `fixes-urgent`. `risa backlog prd add fixes-urgent` now makes a standing topic, as the other fix topics are; a project whose row isn't standing sets `flags+=standing`. A project that wrote either rule in its own preferences or docs takes it out (RISA-6003)
 
 ## v0.61.0
 

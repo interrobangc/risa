@@ -23,7 +23,7 @@
 // The facts (each optional unless named):
 //   now (ms, needed); row: the topic's row ({ lander }), null when it couldn't be read;
 //   judgment: paths.judgment prefixes; codexOut: the Codex mark is set (out of credits);
-//   markdownOnly: the wave's diff is Markdown only; mergeHalfDone: a merge stands half done in
+//   markdownOnly: the wave's diff is ordinary docs only (landing's ordinaryDocs); mergeHalfDone: a merge stands half done in
 //   the topic's worktree; jobs: { [id]: { state, exit, outcome, cause, why } };
 //   agents: { [id]: { state: "live" | "ended" } } (wakes, review agents; an id not there is live);
 //   topicHead: the topic branch's head and origin's, read while a retry's push check is due

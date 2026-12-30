@@ -143,7 +143,7 @@ describe.concurrent("land.sh on the PR path", () => {
   // for Codex inside the landing (RISA-3763).
   it("still refuses a code PR without a clean verdict", async (context) => {
     const { expect, git, branch, landWith } = setup(context);
-    branch({ "docs/x.md": "d", "loops/t.mjs": "x" });
+    branch({ "docs/x.md": "d", "web/t.ts": "x" });
     const r = await landWith(reviewedClean(git("rev-parse", "dev")), "--force", "--by-user");
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/Codex's verdict on PR #7 isn't clean/);
@@ -541,7 +541,7 @@ describe.concurrent("land.sh's doc budget", () => {
     budgetHook(c);
     const { r, calls } = await landBudget(c, 12);
     c.expect(r.status, r.stdout + r.stderr).toBe(0);
-    c.expect(r.stdout).toContain("no Codex verdict needed");
+    c.expect(r.stdout).toContain("no review needed");
     c.expect(r.stdout).toContain("It would push");
     c.expect(calls).toEqual(["dev prd/throwaway-x"]);
   });

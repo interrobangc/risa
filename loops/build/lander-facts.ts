@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds } from "../config/config.ts";
-import { codexOut } from "../landing/door.ts";
+import { codexOut, ordinaryDocs } from "../landing/door.ts";
 import { configOf, jobFact, namedJobIds } from "./lander-deps.ts";
 import type { Deps, RunOut } from "./lander-deps.ts";
 import { readBack } from "./lander-store.ts";
@@ -153,12 +153,14 @@ export async function gatherFacts(wave: Record<string, any>, deps: Deps, { back 
   }
   const changed = git(["diff", "--name-only", `${branches.trunk}...${base}`], topicDir);
   const list = changed ? changed.split("\n").filter(Boolean) : [];
+  // A prompt, a skill or a role doc is Markdown and owed a code review (landing's rule, RISA-5872).
+  const ordinary = new RegExp(ordinaryDocs(configOf(deps)));
   const facts: Record<string, any> = {
     now: deps.now(),
     row: readRow(deps, topic),
     judgment: judgmentOf(deps),
     codexOut: codexOut(deps.mainDir),
-    markdownOnly: list.length > 0 && list.every((f) => f.endsWith(".md")),
+    markdownOnly: list.length > 0 && list.every((f) => ordinary.test(f)),
     mergeHalfDone: mergeHalfDone(deps, topicDir),
     jobs,
     agents,

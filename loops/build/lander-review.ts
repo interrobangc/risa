@@ -316,7 +316,7 @@ export function codeGoFact(topic: string, deps: any): { ok: boolean; line: strin
     if (!tip) return null;
     const own = deps.trunk ?? kinds.trunk;
     const trunk = sha(`refs/remotes/origin/${own}`) ? `origin/${own}` : own;
-    const r = codeGo(skepticDir(deps.mainDir, deps.env), topic, tip, trunk, deps.mainDir);
+    const r = codeGo(skepticDir(deps.mainDir, deps.env), topic, tip, trunk, deps.mainDir, config);
     return { ok: r.ok, line: r.line, tip };
   } catch (e) {
     deps.log(`lander review: the code review for ${topic} couldn't be read: ${(e as Error).message}`);

@@ -91,7 +91,7 @@ export type CheckFacts = DriftFacts & {
 /** The merged result's typecheck, by its exit: passed (null), a refusal, or `sync` where one fixes it. */
 export async function typecheckMerge(
   l: Tip,
-  f: Pick<CheckFacts, "typecheck" | "keepPlace" | "hasWorktree" | "docsOnly" | "tail">,
+  f: Pick<CheckFacts, "typecheck" | "keepPlace" | "hasWorktree" | "noneOwed" | "tail">,
   sha: string,
   lint: boolean,
 ): Promise<PhaseResult | null> {

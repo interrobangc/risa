@@ -31,7 +31,7 @@ function facts(over = {}) {
     asked,
     state: structuredClone(FRESH),
     hasWorktree: () => true,
-    docsOnly: () => false,
+    ...{ docsOnly: () => false, noneOwed: () => false },
     tail: () => "code",
     keepPlace: noted("keep", ""),
     refs: () => "d1 t1",

@@ -7,7 +7,7 @@ import { copyFixture, removeTemp, tempDir } from "../loops/test-support/test-tem
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { gitInit, refIn, remoteUrls, withOldGit } from "../loops/test-support/git-init.mjs";
+import { gitInit, hasRef, refIn, remoteUrls, withOldGit } from "../loops/test-support/git-init.mjs";
 import { REFUSED } from "./candidate.mjs";
 import { EXIT, main } from "./ci.mjs";
 import { applyFindings } from "./filing.mjs";
@@ -68,6 +68,7 @@ const commit = (/** @type {string} */ subject, /** @type {string} */ file) => {
 };
 // Read from the bare repository's files, with no git started (RISA-3698).
 const onOrigin = (/** @type {string} */ ref) => refIn(join(root, "origin.git"), `refs/heads/${ref}`);
+const isOnOrigin = (/** @type {string} */ ref) => hasRef(join(root, "origin.git"), `refs/heads/${ref}`);
 
 /** What GitHub does: refuses a moved head, else makes a merge commit on staging. */
 function ghMerge(/** @type {string[]} */ args) {
@@ -302,14 +303,14 @@ describe("promote merges", () => {
     git(["fetch", "-q", "origin", "staging"]);
     expect(git(["rev-parse", `${staging}^{tree}`])).toBe(git(["rev-parse", `${tip}^{tree}`]));
     expect(git(["rev-list", "--parents", "-n", "1", staging]).split(" ")).toHaveLength(3);
-    expect(onOrigin(BRANCH)).toBe("");
-    expect(onOrigin(CI_REF)).toBe("");
+    expect(isOnOrigin(BRANCH)).toBe(false);
+    expect(isOnOrigin(CI_REF)).toBe(false);
   });
 
   it("a flake with nothing on the brake list", async () => {
     addRun(1, baseVerdict(flakeOf(false)));
     expect(await promote()).toBe(0);
-    expect(onOrigin(BRANCH)).toBe("");
+    expect(isOnOrigin(BRANCH)).toBe(false);
   });
 
   it("files a passing flake's test, and a second promotion of it notes that item", async () => {
@@ -337,7 +338,7 @@ describe("promote merges", () => {
     addRun(1, baseVerdict());
     world.mergeAnswerLost = true;
     expect(await promote()).toBe(0);
-    expect(onOrigin(BRANCH)).toBe("");
+    expect(isOnOrigin(BRANCH)).toBe(false);
   });
 
   it("a candidate with no ci ref left", async () => {
@@ -486,7 +487,7 @@ describe("a time verdict and --accept-time (RISA-2888)", () => {
       expect(await promote()).toBe(0);
       const merge = ghCalls.find((c) => c[1] === "merge") ?? [];
       expect(merge[merge.indexOf("--match-head-commit") + 1]).toBe(tip);
-      expect(onOrigin(BRANCH)).toBe("");
+      expect(isOnOrigin(BRANCH)).toBe(false);
     });
   });
 
