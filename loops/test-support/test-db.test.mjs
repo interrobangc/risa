@@ -2,9 +2,10 @@
 // initdb and pg_ctl, in a temp data folder. Never this checkout's config, never a real
 // database.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { dbName, hubDbName, hubDbPid, localTestPgUrl, main, worktreeName } from "./test-db.mjs";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { dbName, hubDbName, hubDbPid, localTestPgUrl, main, pgClient, worktreeName } from "./test-db.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 import { childEnv } from "./test-env.mjs";
 
@@ -154,14 +155,18 @@ describe("test-db.mjs, the testDb hook", () => {
     expect(await main(["up"], from.deps)).toBe(1);
     expect(from.calls).toEqual([]);
     expect(from.err[0]).toContain("background priority");
+    const unread = rig({ priorities: { [process.pid]: NaN } });
+    expect(await main(["up"], unread.deps)).toBe(1);
+    expect([unread.calls, unread.err[0]]).toEqual([[], expect.stringContaining("couldn't read")]);
     for (const [priority, told] of /** @type {const} */ ([
       [4, true],
+      [NaN, true],
       [20, false],
     ])) {
       const r = rig({ up: true, priorities: { 4242: priority } });
       postmasterAt(r);
       expect(await main(["status"], r.deps)).toBe(0);
-      expect(r.out.join("\n").includes("background priority")).toBe(told);
+      expect(r.out.join("\n").includes("starved")).toBe(told);
     }
   });
 
@@ -326,6 +331,21 @@ describe("localTestPgUrl, for the Vitest global setup", () => {
 });
 
 describe("localTestPgUrl on a server that runs and doesn't answer (RISA-5886)", () => {
+  it("a query is given up when the server took the connection and then says nothing", async () => {
+    // To the client's first words: signed in, and ready for a query. Then nothing.
+    const ready = Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49]);
+    const mute = createServer((socket) => {
+      socket.on("error", () => {});
+      socket.once("data", () => socket.write(ready));
+    });
+    await new Promise((done) => mute.listen(0, "127.0.0.1", () => done(null)));
+    onTestFinished(() => void mute.close());
+    const { port } = /** @type {import("node:net").AddressInfo} */ (mute.address());
+    const c = await pgClient(`postgres://u@127.0.0.1:${port}/none`, 60, 0.3);
+    await expect(c.query("select 1")).rejects.toMatchObject({ code: "QUERY_TIMEOUT" });
+    await c.end();
+  });
+
   const urlOf = (/** @type {ReturnType<typeof rig>} */ r) =>
     localTestPgUrl({
       env: r.deps.env,

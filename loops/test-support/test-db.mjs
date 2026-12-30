@@ -117,14 +117,18 @@ export function findPgBin(binDir, env) {
   return [...path, ...binCandidates()].find(has) ?? null;
 }
 
+/** How long a query may take: a server that took the connection may still stop answering, and the driver would wait for ever. */
+const QUERY_SECS = 20;
+
 /**
  * A client on URL with the `postgres` package (a dev dependency): query(text, params)
- * gives the rows; end() closes it. A connect waits SECS seconds.
+ * gives the rows; end() closes it. A connect waits SECS seconds, a query QUERYSECS.
  * @param {string} url
  * @param {number} [secs]
+ * @param {number} [querySecs]
  * @returns {Promise<Client>}
  */
-export async function pgClient(url, secs = 3) {
+export async function pgClient(url, secs = 3, querySecs = QUERY_SECS) {
   /** @type {any} */
   let postgres;
   try {
@@ -134,7 +138,20 @@ export async function pgClient(url, secs = 3) {
   }
   const sql = postgres(url, { max: 1, connect_timeout: secs, onnotice: () => {}, idle_timeout: 0 });
   return {
-    query: (text, params = []) => sql.unsafe(text, params),
+    query: (text, params = []) => {
+      /** @type {NodeJS.Timeout | undefined} */
+      let timer;
+      const late = new Promise((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              Object.assign(new Error(`no answer to a query in ${querySecs} s`), { code: "QUERY_TIMEOUT" }),
+            ),
+          querySecs * 1000,
+        );
+      });
+      return Promise.race([sql.unsafe(text, params), late]).finally(() => clearTimeout(timer));
+    },
     end: () => sql.end({ timeout: 1 }),
   };
 }
@@ -147,7 +164,7 @@ export async function pgClient(url, secs = 3) {
  *   bin: () => string | null,
  *   run: (cmd: string, args: string[], env?: Record<string, string>) => { status: number, out: string },
  *   alive: (pid: number) => boolean,
- *   priority: (pid: number) => number | null,
+ *   priority: (pid: number) => number | null, // null: this system hands none on; NaN: unread
  *   root: string,
  *   print: (line: string) => void,
  *   warn: (line: string) => void,
@@ -208,9 +225,11 @@ async function running(/** @type {Deps} */ deps, /** @type {number} */ port) {
 
 /** macOS's priority for background work: a process at it, or under, started there and stays there. */
 const BACKGROUND = 4;
-const inBackground = (/** @type {Deps} */ deps, /** @type {number | null} */ pid) => {
+/** What keeps PID's priority from being good for a server: it is that one, or can't be read; "" with nothing. */
+const poorPriority = (/** @type {Deps} */ deps, /** @type {number | null} */ pid) => {
   const priority = pid === null ? null : deps.priority(pid);
-  return priority !== null && priority <= BACKGROUND;
+  if (Number.isNaN(priority)) return "at a priority that ps couldn't read, maybe macOS's background one";
+  return priority !== null && priority <= BACKGROUND ? "at macOS's background priority" : "";
 };
 
 /** Its databases with PREFIX (the worktree ones, risa_test_…, by default), sorted. */
@@ -285,9 +304,10 @@ async function startServer(deps) {
   if (await running(deps, port)) return "already running";
   const bin = deps.bin();
   if (!bin) throw new Error(noPostgresLine(binDir));
-  if (inBackground(deps, process.pid))
+  const poor = poorPriority(deps, process.pid);
+  if (poor)
     throw new Error(
-      "the test Postgres isn't started from here: this process runs at macOS's background priority, which the server would keep, starved on a busy machine; run risa test-db up in a terminal",
+      `the test Postgres isn't started from here: this process runs ${poor}, which the server would keep, starved on a busy machine; run risa test-db up in a terminal`,
     );
   const data = join(dir, "data");
   const locale = serverLocale(deps);
@@ -354,9 +374,10 @@ export async function main(argv, deps) {
             if (!onlySlow(e, dir, deps.alive)) throw e;
             deps.print(`${at}, but it didn't answer in time: ${/** @type {Error} */ (e).message}`);
           }
-          if (inBackground(deps, postmaster(dir)))
+          const poor = poorPriority(deps, postmaster(dir));
+          if (poor)
             deps.print(
-              "  at macOS's background priority, starved on a busy machine: with no test running, risa test-db down, then risa test-db up in a terminal",
+              `  ${poor}, starved on a busy machine: with no test running, risa test-db down, then risa test-db up in a terminal`,
             );
           return 0;
         }
@@ -486,11 +507,11 @@ function pidAlive(/** @type {number} */ pid) {
   }
 }
 
-/** PID's priority as macOS's ps gives it; null elsewhere, where a start hands none on, or unread. */
+/** PID's priority as macOS's ps gives it, NaN when it doesn't; null elsewhere, where a start hands none on. */
 function macPriority(/** @type {number} */ pid) {
   if (process.platform !== "darwin") return null;
   const r = spawnSync("/bin/ps", ["-o", "pri=", "-p", String(pid)], { encoding: "utf8" });
-  return r.status === 0 && r.stdout.trim() ? Number.parseInt(r.stdout, 10) : null;
+  return r.status === 0 ? Number.parseInt(r.stdout, 10) : NaN;
 }
 
 /** @returns {Deps} */
