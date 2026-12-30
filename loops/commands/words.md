@@ -129,7 +129,7 @@ None.
 {{/fragment}}
 
 {{fragment ledger}}
-## The ledger (the user's stated preferences)
+## The ledger (the user's stated preferences still in force, newest first)
 
 {{#given}}
 {{> json}}
@@ -176,6 +176,10 @@ the charters, to {{chars}} characters each
 
 {{fragment cut-texts}}
 the previous brief and the ranks and ledger texts, to {{chars}} characters each
+{{/fragment}}
+
+{{fragment cut-ledger}}
+the ledger, to its newest entries: {{left}} older ones still in force are left out
 {{/fragment}}
 
 The tail of a prompt cut at the size cap, `max` the cap in bytes: it ends the prompt.

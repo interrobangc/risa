@@ -183,6 +183,24 @@ describe("briefPrompt", () => {
     expect(prompt).toContain(`the item lists of orchard, to their first ${PROMPT_ITEMS} titles`);
   });
 
+  it("gives a long ledger's newest entries still in force, whole, and says how many it left out (RISA-5884)", () => {
+    const at = "2026-12-01T09:00:00.000Z";
+    const prefs = Array.from({ length: 400 }, (_, i) => ({
+      ...{ id: `p${i + 1}`, text: `Order ${i + 1}: ${"flour ".repeat(100)}end`, scope: "all", at },
+      droppedAt: i === 398 ? at : null,
+    }));
+    const ledgerText = JSON.stringify({ v: 1, seq: 400, prefs });
+    const long = briefPrompt({ digests, ledgerText, now: NOW });
+    expect(Buffer.byteLength(long)).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
+    const given = [...long.matchAll(/"text":"Order (\d+): (?:flour )+end"/g)].map((m) => Number(m[1]));
+    expect(given.slice(0, 2)).toEqual([400, 398]);
+    expect(given.length).toBeGreaterThan(20);
+    expect(long).not.toContain("Order 399:");
+    expect(long).toContain(`${399 - given.length} older ones still in force are left out`);
+    // It no longer costs the projects their item lists.
+    expect(long).toContain("Sweep shelf 40");
+  });
+
   it("past the cap, drops the item lists first, saying so", () => {
     const many = Object.fromEntries(
       Array.from({ length: 30 }, (_, i) => [`farm${i}`, digest(`farm${i}`, { items: 40 })]),

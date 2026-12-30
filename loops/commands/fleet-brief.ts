@@ -23,7 +23,7 @@ import { machineName } from "../config/machine-name.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { askTextOf } from "../fleet/door.ts";
 import type { Digest } from "../fleet/door.ts";
-import { LEDGER_FILE, probeAllowed } from "../scheduling/door.ts";
+import { LEDGER_FILE, RecordError, parseLedger, probeAllowed } from "../scheduling/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { span } from "../shared/span.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
@@ -44,6 +44,9 @@ export const PROMPT_ITEMS = 40;
 
 /** The prompt's size cap. */
 export const PROMPT_MAX_BYTES = 100 * 1024;
+
+/** The ledger's share of it: the newest entries that fit in this many characters. */
+export const LEDGER_MAX_CHARS = 24_000;
 
 /** A digest older than this is stale (the fleet view's line). */
 const STALE_MS = 45 * 60_000;
@@ -192,6 +195,33 @@ const cutText = (t: string | null, n: number | null) =>
   t === null || n === null || t.length <= n ? t : part("cut-text", { text: t.slice(0, n) });
 
 /**
+ * The ledger for the prompt: the entries still in force, newest first, whole ones up to MAX characters, and how many
+ * older ones were left out. The file lists the oldest first, so cutting its text kept only those (RISA-5884). A text
+ * that is no ledger is given as it is, cut.
+ */
+function ledgerFor(text: string | null, max: number): { json: string | null; left: number } {
+  if (text === null) return { json: null, left: 0 };
+  let live;
+  try {
+    live = parseLedger(text)
+      .prefs.filter((p) => !p.droppedAt)
+      .reverse();
+  } catch (e) {
+    if (!(e instanceof RecordError)) throw e;
+    return { json: cutText(text, max), left: 0 };
+  }
+  const rows: string[] = [];
+  let used = 0;
+  for (const { id, scope, at, text: words } of live) {
+    const row = JSON.stringify({ id, scope, at, text: words });
+    if (rows.length && used + row.length > max) break;
+    used += row.length;
+    rows.push(row);
+  }
+  return { json: `{"prefs":[${rows.join(",\n")}]}`, left: live.length - rows.length };
+}
+
+/**
  * The writer's prompt. Pure. Each project's item list is cut to its first 40 titles; past
  * the size cap the item lists go first, then the charters, the previous brief and the
  * records are shortened, and last the whole is cut; a closing note names what was cut.
@@ -247,7 +277,8 @@ export function briefPrompt({
     const record = (name: string, text: string | null) =>
       part(name, { json: text?.trimEnd() ?? "" }, text === null ? [] : ["given"]);
     parts.push(record("ranks", cutText(ranksText, lim.text)), "");
-    parts.push(record("ledger", cutText(ledgerText, lim.text)), "");
+    const ledger = ledgerFor(ledgerText, Math.min(lim.text ?? LEDGER_MAX_CHARS, LEDGER_MAX_CHARS));
+    parts.push(record("ledger", ledger.json), "");
     const prev = cutText(previous, lim.text);
     parts.push(part("previous", { previous: prev?.trimEnd() ?? "" }, prev === null ? [] : ["given"]), "");
     const listCut = names.filter((n) => (digests[n].items?.list?.length ?? 0) > PROMPT_ITEMS);
@@ -255,6 +286,7 @@ export function briefPrompt({
       ...(lim.items !== null && listCut.length
         ? [part("cut-items", { projects: listCut.join(", "), max: PROMPT_ITEMS })]
         : []),
+      ...(ledger.left ? [part("cut-ledger", { left: ledger.left })] : []),
       ...cut,
     ];
     if (notes.length) parts.push(part("cut", { rows: rowsOf(notes) }), "");
