@@ -34,6 +34,7 @@ import {
   sessionsDirFor,
   sessionsDirOf,
   sliceIdle,
+  leadOf as areaLeadOf,
 } from "../sessions/door.ts";
 import type { HoldersWatch, SessionRecord } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
@@ -315,7 +316,12 @@ export function sendFacts(
       return !was || was.role === "researcher" ? now : null;
     },
     defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
-    closedLead: (project, name) => areaOf(name) !== null && !leadsOpen(project, env, { hub, log })(name),
+    closedLead: (project, name, at) => {
+      const area = areaOf(name);
+      if (area === null) return false;
+      const lead = areaLeadOf(project, area, { env: env as NodeJS.ProcessEnv, hub, log });
+      return !lead || (at !== null && Date.parse(lead.openedAt) > Date.parse(at));
+    },
     chatOf: (session) => {
       if (session !== "coordinator" && areaOf(session) === null) return null;
       const shared = sharedOf(main, env);

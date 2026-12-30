@@ -58,7 +58,7 @@ describe("a reply", () => {
         reply(
           { id, text: "Proofed", session: "tender", ...c.opts },
           { dir: c.who.dir, folder: null },
-          factsOf({ closedLead: (_project, name) => closed && name === "lead-tides" }),
+          factsOf({ closedLead: (_project, name, at) => closed && !!at && name === "lead-tides" }),
         );
       await expect(answer(true)).rejects.toThrow(/no open lead/);
       expect([c.sent(), c.open()]).toEqual([[], [id]]);

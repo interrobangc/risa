@@ -3,7 +3,6 @@
 import { readFileSync } from "node:fs";
 import {
   askerOf,
-  askerText,
   DEFAULT_MAX_BACKLOG_SESSIONS,
   readRequests,
   requestDecision,
@@ -69,10 +68,13 @@ type Decision = ReturnType<typeof requestDecision>;
 function decided({ p, g, env }: Facts, opening: string[], door: Pick<Door, "sessionState">): Decision {
   const now = g.facts.now;
   // A kept session opened moments ago counts until it is up.
+  const requests = readRequests(p.requests);
+  // Not one whose request the start watch put back: that open came to nothing, and holds no name against its own retry.
+  const again = new Set(requests.filter((r) => r.state === "pending" && r.retried).map((r) => r.session));
   const justOpened = Object.entries(readState(p.state).keepAlive ?? {})
     .filter(([, e]) => typeof e.openedAt === "number" && now - e.openedAt < START_GRACE_MS)
-    .map(([kind]) => kind);
-  const requests = readRequests(p.requests);
+    .map(([kind]) => kind)
+    .filter((kind) => !again.has(kind));
   const decide = (ended: string | null) =>
     requestDecision({
       requests,
@@ -150,9 +152,13 @@ export function actOnRequest(d: Exclude<Decision, { action: "none" }>, now: numb
   const left = !opened && isLead(request) ? door.dropLead(request) : null;
   if (left !== null)
     why = `${why}; its row may still be on the hub (${left}): close it with \`${toolCmd.prd} session close ${request.session}\``;
+  // The coordinator reads no board notice: its refused request is told to its mailbox too (RISA-2230).
+  const untold = !opened && askerOf(request) ? "refused" : served && request.askedAt ? "opened" : undefined;
   const outcome: Outcome & { state: "opened" | "refused" } = {
     state: opened ? "opened" : "refused",
     ...(opened && !served ? {} : { why }),
+    ...(unserved === null ? {} : { closed: true }),
+    ...(untold ? { untold } : {}),
     confirmed: served,
     now,
   };
@@ -160,13 +166,11 @@ export function actOnRequest(d: Exclude<Decision, { action: "none" }>, now: numb
   say(
     `session request ${request.id}: ${served ? `served (${why})` : opened ? `opened ${request.session}` : `refused (${why})`}`,
   );
-  // The coordinator reads no board notice: its refused request is told to its mailbox too (RISA-2230).
-  if (!opened && askerOf(request)) door.tell(request, askerText(request, { outcome: "refused", why }), say);
-  else if (served && request.askedAt) door.tell(request, askerText(request, { outcome: "opened" }), say);
+  if (untold) door.tell(request, { outcome: untold, why }, say);
   try {
     door.notice(requestNotice(request, { opened, why }), now);
   } catch (e) {
-    noteUnsent(request.id, { ...outcome, noticeFailed: wordsOf(e) }, door, say);
+    noteUnsent(request.id, { ...outcome, untold: undefined, noticeFailed: wordsOf(e) }, door, say);
   }
   return true;
 }

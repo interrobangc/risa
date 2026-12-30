@@ -403,6 +403,21 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
     return takeStep(watchStep, facts, {}).result;
   };
 
+  it("tells what an earlier tick was cut off from telling, and once", () => {
+    const { p, env, box } = project("cutoff");
+    const now = Date.now();
+    const r = createRequest(p.requests, { name: "tides", from: "coordinator", now: now - 4 * MIN });
+    settleRequest(p.requests, r.id, { state: "failed", why: "twice", untold: "failed", now });
+    // The send refused: kept as untold.
+    step(p, { ...env, RISA_CONFIG: join(root, "none.json") }, { now });
+    expect(box()).toEqual([]);
+    step(p, env, { now: now + MIN });
+    step(p, env, { now: now + 2 * MIN });
+    expect(box()).toHaveLength(1);
+    const stored = JSON.parse(readFileSync(join(p.requests, `${r.id}.json`), "utf8"));
+    expect([stored.untold, stored.tellFailed]).toEqual([undefined, undefined]);
+  });
+
   it("tells a failed request of the coordinator's once, with its why and the retry", () => {
     const { p, env, box } = project("failed");
     const now = Date.now();

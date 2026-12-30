@@ -99,7 +99,7 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
       noted("mail", text, ...(to ? [to] : []));
       if (answers.mail) throw new Error(answers.mail);
     },
-    tell: (request, text) => (noted("tell", request.id, text), true),
+    tell: (request, what) => (noted("tell", request.id, what), true),
     notice(text) {
       noted("notice", text);
       if (answers.notice) throw new Error(answers.notice);

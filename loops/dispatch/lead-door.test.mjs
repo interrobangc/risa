@@ -82,10 +82,13 @@ describe("the keep-alive's opening of a lead", () => {
     expect(readRequest(dir, r.id)?.confirmedAt).toBeTruthy();
   });
 
-  it("isn't taken once its request failed, or it was closed since it was read", () => {
+  it("isn't taken once its request failed", () => {
     const failed = opened("locks");
     applyWatch(dir, [{ action: "fail", request: failed, why: "twice" }], NOW);
     expect(door().takeLead(/** @type {any} */ (row("locks")), NOW)).toContain("failed");
+  });
+
+  it("isn't taken once it was closed since it was read", () => {
     opened("buoys");
     const read = /** @type {any} */ (row("buoys"));
     closeLead(HARBOUR, "buoys", { env: made.env });

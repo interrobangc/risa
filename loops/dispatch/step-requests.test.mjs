@@ -54,7 +54,7 @@ describe("a session request", () => {
       act({ ...given, askedAt }).calls.filter(([name]) => name === "tell");
     const refused = told({ answers: { unopened: "the name is taken" } });
     expect(refused).toHaveLength(1);
-    expect(String(refused[0])).toContain("the name is taken");
+    expect(refused[0]?.[2]).toEqual({ outcome: "refused", why: "the name is taken" });
     expect(told({ action: "serve" })).toHaveLength(1);
     expect(told({})).toEqual([]);
   });
@@ -99,6 +99,9 @@ describe("a session request", () => {
         return /** @type {any} */ (calls.find(([name]) => name === "settleRequest"))[2].state;
       };
       expect([served("r1"), served("r1", true), served("r0")]).toEqual(["opened", "refused", "refused"]);
+      // Up though its lead was closed: no late start of a refused one, which the watch would put its row for again.
+      const { calls } = act({ own, action: "serve", answers: { othersLead: true } });
+      expect(calls.find(([name]) => name === "settleRequest")?.[2]).toMatchObject({ closed: true });
     });
   });
 

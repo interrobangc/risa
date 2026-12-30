@@ -190,6 +190,8 @@ export type WatchDecision = {
   why: string;
   /** Confirmed, and over already: it started, and isn't up now. */
   ended?: true;
+  /** What its asker is to be told of it (the step's). */
+  untold?: SessionRequest["untold"];
 };
 
 /**
@@ -313,12 +315,12 @@ export function applyWatch(dir: string, decisions: WatchDecision[], now: number 
     )
       continue;
     if (d.action === "confirm")
-      writeRequest(dir, file, { ...current, confirmedAt: new Date(now).toISOString() });
+      writeRequest(dir, file, { ...current, confirmedAt: new Date(now).toISOString(), untold: d.untold });
     else if (d.action === "retry") {
       // Its old stamp goes too: pending again, the reopen stamps it afresh (RISA-3790).
       const { doneAt: _done, why: _why, openingAt: _opening, ...rest } = current;
       writeRequest(dir, file, { ...rest, state: "pending", retried: 1 });
-    } else settleRequest(dir, d.request.id, { state: "failed", why: d.why, now });
+    } else settleRequest(dir, d.request.id, { state: "failed", why: d.why, untold: d.untold, now });
     done.push(d);
   }
   return done;
@@ -339,13 +341,20 @@ function applyWatchHub(hub: Hub, dir: string, decisions: WatchDecision[], now: n
           secondOf(current.openingAt) !== secondOf(d.request.openingAt)
         )
           return null;
-        if (d.action === "confirm") return { ...current, confirmedAt: new Date(now).toISOString() };
+        if (d.action === "confirm")
+          return { ...current, confirmedAt: new Date(now).toISOString(), untold: d.untold };
         if (d.action === "retry") {
           const { doneAt: _done, why: _why, openingAt: _opening, ...rest } = current;
           return { ...rest, state: "pending", retried: 1 };
         }
         failed = true;
-        return { ...current, state: "failed", why: d.why, doneAt: new Date(now).toISOString() };
+        return {
+          ...current,
+          state: "failed",
+          why: d.why,
+          untold: d.untold,
+          doneAt: new Date(now).toISOString(),
+        };
       });
     } catch (e) {
       // A row gone, or another machine's (never this watch's to settle), is left as it is.
@@ -366,12 +375,16 @@ export function settleRequest(
     state,
     why,
     noticeFailed,
+    untold,
+    closed,
     confirmed = false,
     now = Date.now(),
   }: {
     state: "opened" | "refused" | "failed" | "cancelled";
     why?: string;
     noticeFailed?: string;
+    untold?: SessionRequest["untold"];
+    closed?: true;
     /** opened and confirmed at once: served by its session already live (RISA-4453) */
     confirmed?: boolean;
     now?: number;
@@ -382,6 +395,8 @@ export function settleRequest(
     state,
     ...(why ? { why } : {}),
     ...(noticeFailed ? { noticeFailed } : {}),
+    ...(untold ? { untold } : {}),
+    ...(closed ? { closed } : {}),
     ...(confirmed ? { confirmedAt: new Date(now).toISOString() } : {}),
     doneAt: new Date(now).toISOString(),
   });

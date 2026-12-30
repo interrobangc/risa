@@ -103,6 +103,10 @@ export type SessionRequest = {
   confirmedAt?: string;
   tellFailed?: string;
   liveToldAt?: string;
+  /** The outcome its asker has still to be told of: written with the outcome, taken away once the message is sent. */
+  untold?: "opened" | "ended" | "refused" | "failed" | "up";
+  /** Refused as the lead it asked for was closed: its session, up still, is no start that came late. */
+  closed?: true;
   /** the machine that filed it (a hub-backed project's only) */
   machine?: string;
 };
@@ -546,7 +550,11 @@ export function takeOver(dir: string, id: string, now: number): string | null {
 }
 
 /** Adds FIELDS to a request's file, atomically, leaving its state alone. */
-export function markRequest(dir: string, id: string, fields: { tellFailed?: string; liveToldAt?: string }) {
+export function markRequest(
+  dir: string,
+  id: string,
+  fields: Partial<Pick<SessionRequest, "tellFailed" | "liveToldAt" | "untold">>,
+) {
   const hub = hubOf(dir);
   if (hub) return changeRow(hub, dir, id, (current) => ({ ...current, ...fields })) as SessionRequest;
   const file = join(dir, `${id}.json`);

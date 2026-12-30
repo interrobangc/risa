@@ -62,8 +62,11 @@ export type SendFacts = Naming & {
   renamed: (main: string, project: string, name: string) => string | null;
   /** The session a send of TEXT to this own project goes to when it names none; null: the project's mailbox. */
   defaultTo: (text: string) => string | null;
-  /** Whether NAME is a lead's of PROJECT and that lead isn't open; throws when that can't be read. */
-  closedLead: (project: string, name: string) => boolean;
+  /**
+   * Whether NAME is a lead's of PROJECT and no such lead is open; one opened after AT, the time of the message a reply
+   * answers, is another. Throws when that can't be read.
+   */
+  closedLead: (project: string, name: string, at: string | null) => boolean;
   /**
    * The project whose backlog session is this own project's too, for a message SESSION sends; null: it has its own, or
    * SESSION's mail to it may go by the coordinator. Its own old chat, while that closes, isn't written to either: it may
@@ -106,6 +109,8 @@ export type SendArgs = SendOpts & {
   /** The address in PROJECT. */
   to?: string | null;
   inReplyTo?: string | null;
+  /** When the message a reply answers was sent. */
+  askedAt?: string | null;
   /** The machine TO wrote from, for a reply; null: not known. This machine's records say nothing of another's session. */
   toMachine?: string | null;
   /** TO is resolved, and refused when nothing answers to it; else only its form is checked. */
@@ -165,6 +170,7 @@ function sendWork(
     session = null,
     to = null,
     inReplyTo = null,
+    askedAt = null,
     toMachine = null,
     resolve = false,
     storeId = null,
@@ -191,7 +197,7 @@ function sendWork(
   // A reply, or a name in a project with no checkout here, is resolved nowhere, but a closed lead is known by the hub: its
   // mail would wait for a later lead of the area.
   if (to != null && (!resolve || route.kind === "store"))
-    refuseClosedLead(to, (name) => facts.closedLead(project, name));
+    refuseClosedLead(to, (name) => facts.closedLead(project, name, askedAt));
   let warning: string | null = null;
   if (resolve && to != null && route.kind === "local") {
     const address = facts.address(route.main, project);

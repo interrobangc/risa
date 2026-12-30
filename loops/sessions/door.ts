@@ -25,6 +25,7 @@ export {
   writeRecord,
 } from "./record.ts";
 export type { SessionRecord } from "./record.ts";
+export type { RequestOutcome } from "./request-text.ts";
 export { keepOpening, openingIn } from "./hotfix-opening.ts";
 export {
   ROTATING_GRACE_MS,
