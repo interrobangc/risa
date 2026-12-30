@@ -1,14 +1,30 @@
-// The courier's own process, stopped and killed in a take, on a real Postgres (one freshHub for the file).
+// The courier's own process, stopped and killed in a take, on a real Postgres (one freshHub for the file), and the
+// longest request its socket takes.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { png } from "../messaging/console-fixture.ts";
 import { askCourier } from "../messaging/door.ts";
+import { MAX_CONSOLE_TEXT } from "../messaging/hub-console.ts";
+import { MAX_PICTURE_BYTES } from "../messaging/hub-pictures.ts";
 import * as chat from "../sessions/chat-run.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { db, hub, machine, soon, stateOf, useCourierHub } from "../test-support/courier-fixture.ts";
 
 useCourierHub();
+
+it("takes a request with four pictures of the largest size at its socket, and cuts off a longer line", async () => {
+  const m = await machine();
+  await m.start();
+  const largest = [1, 2, 3, 4].map((n) => png(`loaf ${n}`, MAX_PICTURE_BYTES));
+  const id = await m.sendPictures(largest, { text: "\u0001".repeat(MAX_CONSOLE_TEXT) });
+  const kept = "select octet_length(data) as size from console_pictures where message = $1";
+  expect(await db.query(kept, [id])).toEqual(Array(4).fill({ size: MAX_PICTURE_BYTES }));
+  const long = { ask: "lookup", id: "x".repeat(13 * 1024 * 1024) };
+  await expect(askCourier(/** @type {any} */ (long), { timeoutMs: 20_000, env: m.env })).rejects.toThrow();
+  expect((await askCourier({ ask: "lookup", id }, { timeoutMs: 20_000, env: m.env })).state).toBe("queued");
+});
 
 describe.runIf(process.env.RISA_TEST_PG_URL)("risa courier project", () => {
   it("switches one project on and off and says whether that changed anything; a name nobody knows stays off", async () => {

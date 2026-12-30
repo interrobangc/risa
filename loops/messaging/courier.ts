@@ -10,6 +10,8 @@
 // the session's run file before the call and settled after it, so one cut off anywhere (a crash, the hub lost) is
 // asked about later by its token, and what it claimed is told as unanswered: never given again. A message found to
 // have a bad signature is noted there too, before the hub is asked to reject it.
+// A message's pictures are fetched before it may be taken, by a third loop (courier-pictures.ts), and named in its text;
+// old ones are removed here each hour, with the hub or without.
 // It keeps nothing of its own: started again, it reads all this from the run files and the hub.
 import { createHash, randomUUID } from "node:crypto";
 import { isSessionName } from "../shared/session-name.ts";
@@ -18,6 +20,7 @@ import { HubDown, HubOld, connect as connectHub } from "../store/hub-db.ts";
 import type { Db } from "../store/hub-db.ts";
 import { verifyConsoleEnvelope } from "./console-envelope.ts";
 import { beatRun, courierPass } from "./courier-pass.ts";
+import { startPictures, withPictures } from "./courier-pictures.ts";
 import type { RunHere, SeenRun, Waiting } from "./courier-pass.ts";
 import { listenCourier } from "./courier-socket.ts";
 import type { CourierRequest, HandAnswer, HandAsk } from "./courier-socket.ts";
@@ -27,12 +30,14 @@ import { hubLink } from "./hub-link.ts";
 import { runTurnsOps } from "./hub-run-turns.ts";
 import type { PostResult } from "./inbox-sweep.ts";
 import { readConsoleKey } from "./messages.ts";
+import { dropStalePictures } from "./picture-files.ts";
 import { startPublisher } from "./run-publish.ts";
 import type { LogHere, RunRef, StopHere } from "./run-publish.ts";
 
 const PASS_MS = 5_000;
 const EXPIRE_MS = 60_000;
 const BEAT_MS = 20_000;
+const CLEAN_MS = 3_600_000;
 /** A take that isn't on the hub this long after it began never will be: its own limit there is long past. */
 const NEVER_MADE_MS = 60_000;
 
@@ -143,6 +148,7 @@ export async function runCourier(
   let waiting: Waiting = {};
   let expiredAt = -Infinity;
   let beatAt = -Infinity;
+  let cleanedAt = -Infinity;
   let told = "";
   /** Says LINE unless it was the last thing said: a fault that lasts is one line. */
   const say = (line: string) => {
@@ -214,7 +220,10 @@ export async function runCourier(
     if (holder !== null && holder !== facts.machine) return no(`${holder} runs its topic`);
     const begun = await facts.beginTake(id);
     if (begun !== "ok") return no(begun);
-    const who = { project, name, machine: facts.machine, run: launch, conversation, token, room };
+    // As they are now: a pass forgets those of a message once it is claimed.
+    const held = pictures.settled();
+    const ready = [...held.keys()];
+    const who = { project, name, machine: facts.machine, run: launch, conversation, token, room, ready };
     let answer: TakeAnswer;
     try {
       answer = await call("console.take", who);
@@ -246,7 +255,8 @@ export async function runCourier(
       id,
       good.map((m) => m.id),
     );
-    return { messages: good.map((m) => ({ id: m.id, text: m.text })), word: key ? "user" : "claim" };
+    const messages = good.map((m) => ({ id: m.id, text: withPictures(m, held.get(m.id)) }));
+    return { messages, word: key ? "user" : "claim" };
   }
 
   async function answer({ ask, ...a }: CourierRequest & Record<string, any>): Promise<unknown> {
@@ -254,7 +264,10 @@ export async function runCourier(
       taking.add(a.token);
       return take(a as HandAsk).finally(() => taking.delete(a.token));
     }
-    if (ask === "send") return call("console.send", a.envelope);
+    if (ask === "send")
+      return a.pictures === undefined
+        ? call("console.send", a.envelope)
+        : pictures.send({ ...a.envelope, data: a.pictures });
     if (ask === "cancel") return call("console.cancel", a);
     if (ask === "lookup") return call("console.lookup", a);
     throw new Error(`this courier has no "${ask}"`);
@@ -369,7 +382,12 @@ export async function runCourier(
       if (faults.length) throw new Error(faults.join("; "));
     });
     for (const run of runs) if (on.includes(run.project)) await part(() => bind(run));
-    const step = courierPass(waiting, { now: Date.now(), runs, queued: rows });
+    const ready = [...pictures.settled().keys()];
+    const step = courierPass(waiting, { now: Date.now(), runs, queued: rows, ready });
+    pictures.want(
+      step.pictured,
+      rows.map((r) => r.id),
+    );
     waiting = step.waiting;
     for (const { run, up } of step.flags) await part(async () => facts.flag(run, up));
     await Promise.all(step.wakes.map(wake));
@@ -398,12 +416,25 @@ export async function runCourier(
     passMs,
     ...(now ? { now } : {}),
   });
+  const pictures = startPictures({ env, signal, log, connect, call: hubCall, nudge });
+  /** Removes the old pictures here. */
+  function clean() {
+    if (Date.now() - cleanedAt < CLEAN_MS) return;
+    cleanedAt = Date.now();
+    try {
+      const gone = dropStalePictures(env);
+      if (gone) log(`removed ${gone} old picture folders or half-written files`);
+    } catch (e) {
+      log(`the old pictures couldn't be removed: ${why(e)}`);
+    }
+  }
   const door = await listenCourier(answer, { env, log });
   log(`started, pid ${process.pid}, release ${releaseOf() ?? "unknown"}, as ${facts.machine}`);
   // A connection that isn't there yet is not waited for.
   signal.addEventListener("abort", () => void (link.db() ?? link.close()));
   while (!signal.aborted) {
     let restMs = passMs;
+    clean();
     try {
       await pass(await link.open(listen));
       if (!failed) say("serving");
@@ -415,6 +446,7 @@ export async function runCourier(
     await rest(restMs);
   }
   await door.close();
+  await pictures.stop();
   await publisher.done;
   await link.close();
   log(`stopped, pid ${process.pid}`);

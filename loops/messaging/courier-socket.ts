@@ -9,8 +9,8 @@ import { machineHome } from "../config/machine.ts";
 import { SOCKET_PATH_MAX } from "../shared/socket-path.ts";
 
 export const COURIER_V = 1;
-/** The longest line taken: a message's text, escaped, and its fields. */
-const MAX_LINE = 256 * 1024;
+/** The longest line taken: a message's text, escaped, its fields, and four pictures of the largest size in base64. */
+const MAX_LINE = 12 * 1024 * 1024;
 /** How long a connection may stay without a whole line. */
 const LINE_MS = 5_000;
 
@@ -37,7 +37,8 @@ export type HandAnswer =
   { messages: { id: string; text: string }[]; word: "user" | "claim" } | { refused: string };
 export type CourierRequest =
   | ({ ask: "take" } & HandAsk)
-  | { ask: "send"; envelope: unknown }
+  /** PICTURES: the base64 of each the envelope names, in its order. */
+  | { ask: "send"; envelope: unknown; pictures?: unknown }
   | { ask: "cancel"; id: unknown; project: unknown; sentAt: unknown }
   | { ask: "lookup"; id: unknown };
 
@@ -53,8 +54,10 @@ function firstLine(conn: Socket, take: (line: string) => void) {
   let text = "";
   conn.setEncoding("utf8");
   const read = (chunk: string) => {
+    // Only what just came is looked through: a line with pictures comes in many pieces.
+    const at = chunk.indexOf("\n");
+    const end = at < 0 ? -1 : text.length + at;
     text += chunk;
-    const end = text.indexOf("\n");
     if (end < 0) {
       if (text.length > MAX_LINE) conn.destroy(new Error("the line is too long"));
       return;
