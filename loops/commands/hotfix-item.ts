@@ -268,13 +268,11 @@ export function readItem(
   if (["ready", "landed", "staging", "live", "dropped"].includes(status))
     die(`hotfix: ${itemId} is done (${status}): nothing to fix`);
   if (status === "in-progress") {
-    const claims = claimsIn(notes);
-    const other = claims.find((c) => c.name !== name && isDir(`${h.loops}/hotfix-${c.name}`))?.name;
-    if (other)
+    const last = claimsIn(notes).at(-1);
+    if (last && last.name !== name && isDir(`${h.loops}/hotfix-${last.name}`))
       die(
-        `hotfix: ${itemId} is claimed by hotfix-${other}, whose worktree (${h.loops}/hotfix-${other}) still lives`,
+        `hotfix: ${itemId} is claimed by hotfix-${last.name}, whose worktree (${h.loops}/hotfix-${last.name}) still lives`,
       );
-    const last = claims.at(-1);
     claimed = last?.name === name && last.machine === machineName(env);
   }
   return { itemId, title, notes, claimed };
