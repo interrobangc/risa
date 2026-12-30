@@ -27,15 +27,7 @@ import { HubOld, isoOrNull, migrationFiles, schemaOf } from "../store/hub-db.ts"
 import type { Db, Tx } from "../store/hub-db.ts";
 import { envelopeId, envelopeTime, parseEnvelope } from "./console-envelope.ts";
 import type { ConsoleEnvelope } from "./console-envelope.ts";
-import {
-  PICTURE_ROOM,
-  countStrays,
-  dropPictures,
-  picturesRefusal,
-  putPictures,
-  readPicture,
-  samePictures,
-} from "./hub-pictures.ts";
+import * as pics from "./hub-pictures.ts";
 import type { Picture } from "./hub-pictures.ts";
 
 /** The number of the newest migration needed here, found by name (it is renumbered at landing). */
@@ -62,7 +54,7 @@ const costOf = (m: { id: string; text: string; pictures: Picture[] | null }) =>
   m.text.length +
   m.id.length +
   ",\n".length +
-  (m.pictures?.length ?? 0) * PICTURE_ROOM;
+  (m.pictures?.length ?? 0) * pics.PICTURE_ROOM;
 
 /** A live session as its machine's courier tells it. */
 export type CourierRun = {
@@ -129,12 +121,15 @@ async function notify(t: Tx, rows: { project: string }[]) {
     await t.query("select pg_notify('console', $1)", [project]);
 }
 
+/** Whom row R is for: one with pictures says it apart, as a courier of an older release must not take it. */
+const toOf = (r: any): string | null => r.picture_recipient ?? r.recipient;
+
 const standing = (r: any): Standing => ({
   state: r.state,
   id: r.id,
   reason: r.reason,
   project: r.project,
-  to: r.recipient,
+  to: toOf(r),
   queuedAt: isoOrNull(r.queued_at),
   endedAt: isoOrNull(r.ended_at),
   claimedAt: isoOrNull(r.claimed_at),
@@ -186,7 +181,7 @@ async function refusal(t: Tx, e: ConsoleEnvelope, data: unknown): Promise<string
     return `too long: ${e.text.length} characters, and a message takes at most ${MAX_CONSOLE_TEXT}`;
   const runs = await beatRuns(t, { project: e.project, name: e.to });
   if (runs.length && runs.every((r) => !r.chat)) return noChatWords(runs[0].program);
-  return picturesRefusal(t, e.pictures ?? [], data);
+  return pics.picturesRefusal(t, e.pictures ?? [], data);
 }
 
 /** Whether row R is of envelope E: a cancel's row, made with no envelope, is of any of its project's. */
@@ -195,10 +190,10 @@ const sameEnvelope = (r: any, e: ConsoleEnvelope) =>
   (r.sig === null ||
     (r.version === e.version &&
       r.path === e.path &&
-      r.recipient === e.to &&
+      toOf(r) === e.to &&
       r.text === e.text &&
       new Date(r.sent_at).toISOString() === e.sentAt &&
-      samePictures(r.pictures, e.pictures) &&
+      pics.samePictures(r.pictures, e.pictures) &&
       r.sig === e.sig));
 
 const conflict = (id: string): Standing => ({ state: "conflict", id, reason: "another message has this id" });
@@ -214,16 +209,18 @@ async function send(db: Db, a: any): Promise<Standing> {
       return sameEnvelope(r, e) ? standing(r) : conflict(e.id);
     }
     const why = await refusal(t, e, a.data);
-    const sent = [e.id, e.version, e.path, e.project, e.to, e.text, e.sentAt, e.sig];
+    const pictures = e.pictures ? JSON.stringify(e.pictures) : null;
+    const sent = [e.id, e.version, e.path, e.project, pictures ? null : e.to, e.text, e.sentAt, e.sig];
     // A second attempt at the same moment waits here for the first to commit, then reads its row.
     const [made] = await t.query(
-      `insert into console_mail (id, version, path, project, recipient, text, sent_at, sig, state, reason, ended_at, pictures)
+      `insert into console_mail (id, version, path, project, recipient, text, sent_at, sig, state, reason, ended_at,
+         pictures, picture_recipient)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text, case when $10::text is not null then now() end,
-         $11::text::jsonb)
+         $11::text::jsonb, $12)
        on conflict (id) do nothing returning *`,
-      [...sent, why ? "refused" : "queued", why, e.pictures ? JSON.stringify(e.pictures) : null],
+      [...sent, why ? "refused" : "queued", why, pictures, pictures ? e.to : null],
     );
-    if (made && !why && e.pictures) await putPictures(t, e.id, a.data);
+    if (made && !why && e.pictures) await pics.putPictures(t, e.id, a.data);
     if (made) await notify(t, [made]);
     const r = made ?? (await rowOf(t, e.id));
     return sameEnvelope(r, e) ? standing(r) : conflict(e.id);
@@ -253,7 +250,7 @@ async function cancel(db: Db, a: any): Promise<Standing> {
        where id = $1 and project = $2 and state = 'queued' returning *`,
       [id, a.project],
     );
-    if (ended) await dropPictures(t);
+    if (ended) await pics.dropPictures(t);
     if (ended) await notify(t, [ended]);
     const r = ended ?? (await rowOf(t, id));
     if (!r) return { state: "unknown", id, reason: await offTime(t, sentAt) };
@@ -299,7 +296,7 @@ const signedOf = (r: any): ConsoleEnvelope => ({
   path: r.path,
   project: r.project,
   id: r.id,
-  to: r.recipient,
+  to: toOf(r) ?? "",
   text: r.text,
   sentAt: new Date(r.sent_at).toISOString(),
   ...(r.pictures ? { pictures: r.pictures } : {}),
@@ -324,7 +321,7 @@ async function take(db: Db, a: TakeAsk): Promise<TakeAnswer> {
     // A second taker waits for these rows, then finds them claimed and passes them over.
     const rows = await t.query(
       `select id, text, pictures from console_mail
-       where project = $1 and recipient = $2 and state = 'queued'
+       where project = $1 and coalesce(picture_recipient, recipient) = $2 and state = 'queued'
          and sent_at > now() - make_interval(hours => $3)
        order by queued_at, id limit $4 for update`,
       [a.project, a.name, WAIT_HOURS, TAKE_ROWS],
@@ -337,7 +334,7 @@ async function take(db: Db, a: TakeAsk): Promise<TakeAnswer> {
        where id in (select jsonb_array_elements_text($1::text::jsonb)) returning *`,
       [JSON.stringify(ids), a.machine, a.name, a.run, a.conversation, a.token],
     );
-    await dropPictures(t);
+    await pics.dropPictures(t);
     await notify(t, claimed);
     const byId = new Map(claimed.map((r) => [r.id, r]));
     return {
@@ -411,13 +408,13 @@ async function refuse(db: Db, a: any): Promise<boolean> {
   return db.tx(async (t) => {
     const r = await rowOf(t, a.id, "for update");
     if (r?.state !== "queued") return false;
-    const elsewhere = await beatRuns(t, { project: r.project, name: r.recipient }, a.machine);
+    const elsewhere = await beatRuns(t, { project: r.project, name: toOf(r) ?? "" }, a.machine);
     if (elsewhere.some((run) => run.chat)) return false;
     await t.query("update console_mail set state = 'refused', reason = $2, ended_at = now() where id = $1", [
       a.id,
       a.reason,
     ]);
-    await dropPictures(t);
+    await pics.dropPictures(t);
     await notify(t, [r]);
     return true;
   });
@@ -433,7 +430,7 @@ async function expire(db: Db): Promise<number> {
     );
     await t.query("delete from console_mail where sent_at < now() - make_interval(days => $1)", [KEPT_DAYS]);
     // Those of a message an older release ended too, which leaves its pictures.
-    await dropPictures(t);
+    await pics.dropPictures(t);
     await notify(t, rows);
     return rows.length;
   });
@@ -460,7 +457,7 @@ async function queued(db: Db, a: any): Promise<Queued> {
     [asked],
   );
   const rows = await db.query(
-    `select id, project, recipient, queued_at, pictures from console_mail
+    `select id, project, recipient, picture_recipient, queued_at, pictures from console_mail
      where state = 'queued' and sent_at > now() - make_interval(hours => $2)
        and project in (select jsonb_array_elements_text($1::text::jsonb)) order by queued_at, id`,
     [asked, WAIT_HOURS],
@@ -471,7 +468,7 @@ async function queued(db: Db, a: any): Promise<Queued> {
     rows: rows.map((r) => ({
       id: r.id,
       project: r.project,
-      to: r.recipient,
+      to: toOf(r) ?? "",
       queuedAt: new Date(r.queued_at).toISOString(),
       pictures: r.pictures ?? [],
     })),
@@ -506,7 +503,7 @@ async function switchTo(db: Db, a: any): Promise<Switched> {
            where project = $1 and state = 'queued' returning project`,
           [a.project, OFF_WORDS],
         );
-    if (ended.length) await dropPictures(t);
+    if (ended.length) await pics.dropPictures(t);
     // A hub between the two migrations has no run_logs yet.
     const [{ there }] = await t.query("select to_regclass('run_logs') is not null as there");
     if (!on && there) {
@@ -590,9 +587,9 @@ export const consoleOps = {
   "console.refuse": refuse,
   "console.expire": expire,
   "console.queued": queued,
-  "console.picture": onHub(readPicture),
-  "console.strays": onHub(countStrays),
-  "console.sweep": onHub(dropPictures),
+  "console.picture": onHub(pics.readPicture),
+  "console.strays": onHub(pics.countStrays),
+  "console.sweep": onHub(pics.dropPictures),
   "console.switch": switchTo,
   "console.switched": switched,
   "courier.beat": beat,

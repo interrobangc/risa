@@ -1,5 +1,14 @@
 // The pictures saved on a machine (picture-files.ts), in a temp home: what is saved, and what goes when.
-import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -34,7 +43,7 @@ describe("a saved picture", () => {
     const path = h.save();
     expect(readFileSync(path)).toEqual(LOAF);
     expect([statSync(path).mode & 0o777, statSync(dirname(path)).mode & 0o777]).toEqual([0o600, 0o700]);
-    expect(existsSync(`${path}.part`)).toBe(false);
+    expect(readdirSync(dirname(path))).toEqual(["1.png"]);
     expect(() => savePicture("m2", 0, PICTURE, png("a bun"), h.env)).toThrow();
     expect(existsSync(join(h.root, hashOf("m2").slice(0, 16)))).toBe(false);
   });
@@ -65,7 +74,7 @@ describe("what is stale", () => {
   it("is a half-written file after an hour, and then the folder it leaves empty", () => {
     const h = home();
     const dir = dirname(h.save());
-    const [old, fresh] = [join(dir, "2.png.part"), join(dir, "3.png.part")];
+    const [old, fresh] = [join(dir, "2.png.0a1b.part"), join(dir, "3.png.0a1b.part")];
     for (const p of [old, fresh]) writeFileSync(p, "x");
     h.age(old, 2 * HOUR);
     expect(dropStalePictures(h.env)).toBe(1);
@@ -73,13 +82,30 @@ describe("what is stale", () => {
 
     const alone = join(h.root, "0123456789abcdef");
     mkdirSync(alone);
-    writeFileSync(join(alone, "1.png.part"), "x");
-    h.age(join(alone, "1.png.part"), 2 * HOUR);
+    writeFileSync(join(alone, "1.png.0a1b.part"), "x");
+    h.age(join(alone, "1.png.0a1b.part"), 2 * HOUR);
     expect(dropStalePictures(h.env)).toBe(1);
     expect(dropStalePictures(h.env)).toBe(0);
     h.age(alone, 2 * HOUR);
     expect(dropStalePictures(h.env)).toBe(1);
     expect(existsSync(alone)).toBe(false);
+  });
+
+  it("is only what was judged: a picture saved while the clean-up runs stays", () => {
+    const h = home();
+    const dir = dirname(h.save());
+    const half = join(dir, "1.png.0a1b.part");
+    rmSync(join(dir, "1.png"));
+    h.age(dir, 2 * HOUR);
+    // As it lists the empty folder: the picture comes before it is removed.
+    let saved = "";
+    const now = { valueOf: () => (saved ||= h.save()) && Date.now() };
+    dropStalePictures(h.env, /** @type {any} */ (now));
+    expect(existsSync(saved)).toBe(true);
+    writeFileSync(half, "x");
+    h.age(half, 2 * HOUR);
+    expect(dropStalePictures(h.env)).toBe(1);
+    expect(existsSync(saved)).toBe(true);
   });
 
   it("is never a file that isn't of its making, nor the folder it is in", () => {

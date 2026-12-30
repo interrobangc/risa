@@ -5,10 +5,14 @@ import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { png } from "../messaging/console-fixture.ts";
+import { MAX_CONSOLE_ID } from "../messaging/console-send.ts";
+import { courierSocket } from "../messaging/door.ts";
+import { MAX_CONSOLE_TEXT } from "../messaging/hub-console.ts";
 import { hashOf } from "../messaging/hub-pictures.ts";
 import { picturesDir, savePicture } from "../messaging/picture-files.ts";
-import { HubDown } from "../store/hub-db.ts";
-import { call, db, machine, soon, stateOf, useCourierHub } from "../test-support/courier-fixture.ts";
+import { ANSWER_MS, take } from "../sessions/chat-take.ts";
+import { HubDown, connect } from "../store/hub-db.ts";
+import { call, db, hub, machine, soon, stateOf, useCourierHub } from "../test-support/courier-fixture.ts";
 import { lineWith } from "../test-support/line-with.ts";
 
 useCourierHub();
@@ -76,6 +80,74 @@ describe("a message with pictures", () => {
     expect([filesIn(first), second]).toEqual([[LOAF], "later"]);
   });
 
+  it("keeps a picture whose calls the hub cuts off time and again, and gives it once they go through", async () => {
+    const m = await machine();
+    const scout = await m.session();
+    let cuts = 0;
+    await m.start({
+      seam: async (on, op, args) => {
+        // The first piece comes, the next is cut off.
+        if (op === "console.picture" && args.from > 0 && cuts++ < 3) throw new HubDown("the line is slow");
+        return call(on, op, args);
+      },
+    });
+    const large = png("a loaf", 600 * 1024);
+    await m.sendPictures([large], { text: "look" });
+    await soon(scout.flag).toBe(true);
+    const [text] = await scout.take();
+    expect(filesIn(text)).toEqual([large]);
+    expect(cuts).toBeGreaterThan(3);
+  });
+
+  it("is taken whole by a session's hook when it is the largest there can be", async () => {
+    const m = await machine();
+    const scout = await m.session();
+    await m.start();
+    const id = `${m.project}-`.padEnd(MAX_CONSOLE_ID, "x").slice(0, MAX_CONSOLE_ID);
+    const text = "x".repeat(MAX_CONSOLE_TEXT);
+    await m.sendPictures([LOAF, BUN, LOAF, BUN], { id, text });
+    await soon(scout.flag).toBe(true);
+    const given = await take(scout.run, String(scout.file().conversation), m.env, "token-largest");
+    expect(given?.text).toContain(text);
+    expect(filesIn(String(given?.text))).toEqual([LOAF, BUN, LOAF, BUN]);
+  });
+
+  it.runIf(process.env.RISA_TEST_PG_URL)(
+    "being fetched holds up no take: that is another connection's, and answers within a hook's time",
+    async () => {
+      const m = await machine();
+      const [scout, cook] = [await m.session("scout"), await m.session("cook")];
+      const holder = await connect(hub.url);
+      const LOCK = "select pg_advisory_xact_lock(hashtext($1))";
+      /** @type {() => void} */
+      let go = () => {};
+      const released = new Promise((done) => (go = () => done(null)));
+      const held = holder.tx(async (t) => {
+        await t.query(LOCK, [m.project]);
+        await released;
+      });
+      const { called } = await m.start({
+        connectTo: () => connect(hub.url),
+        seam: async (on, op, args) => {
+          // Its connection waits in the database, as one with a slow answer does.
+          if (op === "console.picture") await on.query(LOCK, [m.project]);
+          return call(on, op, args);
+        },
+      });
+      await soon(() => existsSync(courierSocket(m.env))).toBe(true);
+      await m.sendPictures([LOAF]);
+      await soon(() => called).toContain("console.picture");
+      await m.send("for the cook", { to: "cook" });
+      await soon(cook.flag).toBe(true);
+      expect(await cook.take({}, ANSWER_MS)).toEqual(["for the cook"]);
+      expect(scout.flag()).toBe(false);
+      go();
+      await held;
+      await holder.end();
+      await soon(scout.flag).toBe(true);
+    },
+  );
+
   it("is given once by a courier started after another stopped between the fetch and the take", async () => {
     const m = await machine();
     const scout = await m.session();
@@ -119,19 +191,6 @@ describe("a lost picture", () => {
     writeFileSync(picturesDir(m.env), "not a folder");
     expect(await given(m, async () => {})).toEqual(BOTH_LOST);
     expect(lines).toEqual(lineWith("picture 1", "is lost"));
-  });
-
-  it("is one whose call the hub cuts off time and again, so that the message goes on", async () => {
-    const m = await machine();
-    await m.start({
-      seam: async (on, op, args) => {
-        if (op === "console.picture" && args.n === 0) throw new HubDown("the line is slow");
-        return call(on, op, args);
-      },
-    });
-    const [text, first, second] = await given(m, async () => {});
-    expect([text, [first]]).toEqual(["look", lineWith("Picture 1", "lost")]);
-    expect(filesIn(second)).toEqual([BUN]);
   });
 });
 

@@ -8,9 +8,7 @@ import { lineWith } from "../test-support/line-with.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { envelope, pictured, png, switchedProject, takeAsk } from "./console-fixture.ts";
-import { MAX_CONSOLE_ID } from "./console-send.ts";
-import { MAX_CONSOLE_TEXT } from "./hub-console.ts";
-import { MAX_PICTURE_BYTES, MAX_WAITING_BYTES } from "./hub-pictures.ts";
+import { MAX_PICTURE_BYTES, MAX_WAITING_BYTES, PICTURES_SINCE } from "./hub-pictures.ts";
 
 /** @type {any} */
 let db;
@@ -29,8 +27,6 @@ afterAll(async () => {
   removeTemp(dir);
 });
 
-/** The room a session's hook asks a take with (loops/sessions/chat-take.ts). */
-const HOOK_ROOM = 9_500;
 const call = (/** @type {string} */ op, /** @type {any} */ args) => OPS[op](db, args);
 /** @typedef {ReturnType<typeof pictured>} Pictured */
 const send = ({ e, data }, over = {}) => call("console.send", { ...e, data, ...over });
@@ -47,7 +43,10 @@ describe("a message with pictures", () => {
     expect((await send(m)).state).toBe("queued");
     expect((await send(m)).state).toBe("queued");
     expect(await kept(m.e.id)).toEqual([0, 1]);
-    expect(Buffer.from(await call("console.picture", { id: m.e.id, n: 1 }), "base64")).toEqual(files[1]);
+    const { data, size } = await call("console.picture", { id: m.e.id, n: 1 });
+    expect([Buffer.from(data, "base64"), size]).toEqual([files[1], files[1].length]);
+    const rest = await call("console.picture", { id: m.e.id, n: 1, from: 8 });
+    expect(Buffer.from(rest.data, "base64")).toEqual(files[1].subarray(8));
     expect(await call("console.picture", { id: m.e.id, n: 2 })).toBeNull();
     const { rows } = await call("console.queued", { projects: [project] });
     expect(rows).toMatchObject([{ id: m.e.id, pictures: m.e.pictures }]);
@@ -62,6 +61,7 @@ describe("a message with pictures", () => {
     ["a file of another type", [png(), Buffer.from("%PDF-1.7")], {}, ["picture 2", "image/png"]],
     ["another file than was signed", [png()], { data: [png("a bun").toString("base64")] }, ["signed"]],
     ["fewer files than were signed", [png(), png()], { data: [png().toString("base64")] }, ["1", "2"]],
+    ["a list in a file's place", [png()], { data: [[png().toString("base64")]] }, ["base64"]],
     ["none of its files", [png()], { data: undefined }, ["0", "1"]],
   ])("is refused for %s, which leaves none on the hub", async (_, files, over, why) => {
     const project = await switchedProject(db);
@@ -70,6 +70,33 @@ describe("a message with pictures", () => {
     expect([state, [reason]]).toEqual(["refused", lineWith(...why)]);
     expect(await kept(m.e.id)).toEqual([]);
   });
+
+  it.each([
+    [
+      "project mill",
+      "insert into records (kind, key, record, at) values ('digest', 'mill', $1::text::jsonb, now())",
+      "update records set record = $1::text::jsonb where key = 'mill'",
+    ],
+    [
+      "machine pantry",
+      "insert into machine_facts values ('pantry', 'tender', 'tender', $1::text::jsonb, now(), now() + interval '1 hour')",
+      "update machine_facts set fact = $1::text::jsonb where machine = 'pantry'",
+    ],
+  ])(
+    "is refused while %s runs a release whose dump copies pictures; a text isn't",
+    async (who, add, move) => {
+      const project = await switchedProject(db);
+      const on = (/** @type {string} */ release) => [JSON.stringify({ release })];
+      await db.query(add, on("0.63.1"));
+      const m = pictured([png()], { project });
+      const { state, reason } = await send(m);
+      const text = await call("console.send", envelope({ project }));
+      await db.query(move, on(PICTURES_SINCE));
+      expect([state, [reason]]).toEqual(["refused", lineWith(who, "0.63.1", PICTURES_SINCE)]);
+      expect([await kept(m.e.id), text.state]).toEqual([[], "queued"]);
+      expect((await send(pictured([png()], { project }))).state).toBe("queued");
+    },
+  );
 
   it.each([
     ["image/jpeg", "ffd8ffe0"],
@@ -138,15 +165,6 @@ describe("the hub's copy", () => {
 });
 
 describe("console.take", () => {
-  it("gives the largest message there can be to a hook", async () => {
-    const project = await switchedProject(db);
-    const id = `${project}-`.padEnd(MAX_CONSOLE_ID, "x").slice(0, MAX_CONSOLE_ID);
-    const m = pictured([png(), png(), png(), png()], { project, id, text: "x".repeat(MAX_CONSOLE_TEXT) });
-    expect((await send(m)).state).toBe("queued");
-    const got = await call("console.take", takeAsk(project, { ready: [id], room: HOOK_ROOM }));
-    expect(got.messages).toEqual([m.e]);
-  });
-
   it("stops at the first message whose pictures aren't ready, and gives it once they are", async () => {
     const project = await switchedProject(db);
     const [first, last] = [envelope({ project }), envelope({ project })];

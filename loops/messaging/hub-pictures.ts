@@ -2,12 +2,14 @@
 // console_pictures, which holds each one only while its message is queued. hub-console.ts calls these in its own
 // transactions and serves the operations.
 //
-// - console.picture({ id, n }): the picture at place N of message ID as base64, or null: it isn't there.
+// - console.picture({ id, n, from }): the picture at place N of message ID from the byte FROM on, a piece of it, or null:
+//   it isn't there. In pieces, so that no call on a slow line runs into its limit.
 // - console.strays(): how many pictures have no waiting message.
 // - console.sweep(): drops those, and answers how many.
 //
 // The table is unlogged, so a crash of the database empties it: a picture that isn't there is lost, never waited for.
 import { createHash } from "node:crypto";
+import { versionBelow } from "../store/hub-db.ts";
 import type { Tx } from "../store/hub-db.ts";
 
 export type Bytes = ReturnType<typeof Buffer.from>;
@@ -16,6 +18,10 @@ export type Bytes = ReturnType<typeof Buffer.from>;
 export const MAX_PICTURES = 4;
 export const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
 export const MAX_WAITING_BYTES = 100 * 1024 * 1024;
+/** The first release whose dump of the hub leaves the pictures out. */
+export const PICTURES_SINCE = "0.64.0";
+/** The most bytes of a picture one call gives. */
+const PIECE_BYTES = 256 * 1024;
 /**
  * The most characters the line of one picture may take, which the courier adds to its message's text. The largest
  * message, with four, must still fit the 9,500 of a hook's take: else it would hold up all behind it.
@@ -53,17 +59,35 @@ export function pictureFault({ type, sha256 }: Picture, bytes: Bytes): string | 
 }
 
 /**
+ * Who could still dump the hub by a release that copies the pictures too, or null: a project by the release it pins
+ * (its digest), a machine by its state tender's.
+ */
+async function olderRelease(t: Tx): Promise<string | null> {
+  const rows = await t.query(
+    `select 'project ' || key as who, record->>'release' as release from records where kind = 'digest'
+     union all
+     select 'machine ' || machine, fact->>'release' from machine_facts where kind = 'tender' and expires_at > now()
+     order by who`,
+  );
+  const old = rows.find((r) => r.release && versionBelow(r.release, PICTURES_SINCE));
+  return old ? `${old.who} is on release ${old.release}` : null;
+}
+
+/**
  * Why a message with PICTURES can't be taken with DATA, the base64 of each in their order, or null. Within the limit on
  * all that waits, the sends with pictures are judged one after another until T ends.
  */
 export async function picturesRefusal(t: Tx, pictures: Picture[], data: unknown): Promise<string | null> {
   const given: unknown[] = Array.isArray(data) ? data : [];
+  if (!given.every((d) => typeof d === "string")) return "its pictures aren't base64 texts";
   if (given.length !== pictures.length)
     return `${given.length} pictures came with a message signed with ${pictures.length}`;
   if (!pictures.length) return null;
+  const old = await olderRelease(t);
+  if (old) return `no pictures can be sent before all run release ${PICTURES_SINCE}: ${old}`;
   let size = 0;
   for (const [n, picture] of pictures.entries()) {
-    const bytes = Buffer.from(String(given[n]), "base64");
+    const bytes = Buffer.from(given[n] as string, "base64");
     const fault = pictureFault(picture, bytes);
     if (fault) return `picture ${n + 1} ${fault}`;
     size += bytes.length;
@@ -99,10 +123,14 @@ export const dropPictures = async (t: Tx): Promise<number> =>
 export const countStrays = async (t: Tx): Promise<number> =>
   (await t.query(`select count(*)::int as n ${STRAY}`))[0].n;
 
-export async function readPicture(t: Tx, a: any): Promise<string | null> {
+/** A piece of a picture: its base64, and the SIZE of the whole in bytes. */
+export type Piece = { data: string; size: number };
+
+export async function readPicture(t: Tx, a: any): Promise<Piece | null> {
   const [r] = await t.query(
-    "select encode(data, 'base64') as data from console_pictures where message = $1 and n = $2",
-    [a.id, a.n],
+    `select encode(substring(data from $3::int + 1 for $4::int), 'base64') as data, octet_length(data) as size
+     from console_pictures where message = $1 and n = $2`,
+    [a.id, a.n, a.from ?? 0, PIECE_BYTES],
   );
-  return r ? r.data.replaceAll("\n", "") : null;
+  return r ? { data: r.data.replaceAll("\n", ""), size: r.size } : null;
 }

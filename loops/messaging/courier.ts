@@ -264,10 +264,11 @@ export async function runCourier(
       taking.add(a.token);
       return take(a as HandAsk).finally(() => taking.delete(a.token));
     }
-    if (ask === "send")
-      return a.pictures === undefined
-        ? call("console.send", a.envelope)
-        : pictures.send({ ...a.envelope, data: a.pictures });
+    if (ask === "send") {
+      // The bytes are the request's `pictures` alone, and never on the connection the takes use.
+      const message = { ...a.envelope, data: a.pictures };
+      return a.pictures === undefined ? call("console.send", message) : pictures.send(message);
+    }
     if (ask === "cancel") return call("console.cancel", a);
     if (ask === "lookup") return call("console.lookup", a);
     throw new Error(`this courier has no "${ask}"`);

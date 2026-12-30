@@ -21,7 +21,8 @@ it("takes a request with four pictures of the largest size at its socket, and cu
   const id = await m.sendPictures(largest, { text: "\u0001".repeat(MAX_CONSOLE_TEXT) });
   const kept = "select octet_length(data) as size from console_pictures where message = $1";
   expect(await db.query(kept, [id])).toEqual(Array(4).fill({ size: MAX_PICTURE_BYTES }));
-  const long = { ask: "lookup", id: "x".repeat(13 * 1024 * 1024) };
+  // A good request but for its length, in bytes: its characters alone are under the limit.
+  const long = { ask: "lookup", id, more: "é".repeat(6.5 * 1024 * 1024) };
   await expect(askCourier(/** @type {any} */ (long), { timeoutMs: 20_000, env: m.env })).rejects.toThrow();
   expect((await askCourier({ ask: "lookup", id }, { timeoutMs: 20_000, env: m.env })).state).toBe("queued");
 });

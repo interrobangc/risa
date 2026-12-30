@@ -50,7 +50,7 @@ function home(/** @type {string} */ url) {
   const save = (/** @type {string} */ id) =>
     savePicture(id, 0, { type: "image/png", sha256: hashOf(LOAF) }, LOAF, env);
   const [old, young] = [save("old"), save("young")];
-  const half = join(dirname(young), "2.png.part");
+  const half = join(dirname(young), "2.png.0a1b.part");
   writeFileSync(half, "x");
   const age = (/** @type {string} */ path, /** @type {number} */ ms) =>
     utimesSync(path, new Date(Date.now() - ms), new Date(Date.now() - ms));
@@ -71,6 +71,9 @@ it(
       await db.query("update console_mail set state = 'claimed' where id = $1", [sent[1].e.id]);
       return sent.map((m) => m.e);
     });
+    // Fetched already, a day ago.
+    const here = savePicture(waits.id, 0, waits.pictures[0], LOAF, env);
+    utimesSync(here, new Date(Date.now() - 24 * HOUR), new Date(Date.now() - 24 * HOUR));
     const { safe, kept } = tidy({ pictures: collectPictures({ env }) });
     expect(kept).toEqual([]);
     expect(safe.map((f) => f.kind).sort()).toEqual(["picture", "picture", "picture-strays"]);
@@ -82,7 +85,7 @@ it(
     ).toEqual([old, half].sort());
 
     expect(act(safe, dir, [], env)).toBe(0);
-    expect([old, half, young].map((p) => existsSync(p))).toEqual([false, false, true]);
+    expect([old, half, young, here].map((p) => existsSync(p))).toEqual([false, false, true, true]);
     await onHub(async (db) => {
       const left = await db.query("select message from console_pictures");
       expect(left.map((/** @type {any} */ r) => r.message)).toEqual([waits.id]);

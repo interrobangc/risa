@@ -46,6 +46,12 @@ describe("the console's version 2 envelope", () => {
   });
 });
 
+it("signs version 2 as its first senders do", () => {
+  const e = envelope();
+  const parts = [2, "courier", e.project, e.id, e.to, e.text, e.sentAt];
+  expect(e.sig).toBe(createHmac("sha256", KEY).update(JSON.stringify(parts)).digest("hex"));
+});
+
 describe("the envelope of a message with pictures, version 3", () => {
   const files = [png("a loaf"), png("a bun")];
 

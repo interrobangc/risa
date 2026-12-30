@@ -9,7 +9,7 @@ import { machineHome } from "../config/machine.ts";
 import { SOCKET_PATH_MAX } from "../shared/socket-path.ts";
 
 export const COURIER_V = 1;
-/** The longest line taken: a message's text, escaped, its fields, and four pictures of the largest size in base64. */
+/** The longest line taken, in bytes: a message's text, escaped, its fields, and four pictures of the largest size in base64. */
 const MAX_LINE = 12 * 1024 * 1024;
 /** How long a connection may stay without a whole line. */
 const LINE_MS = 5_000;
@@ -52,16 +52,20 @@ type Socket = ReturnType<typeof createConnection>;
 /** The first line of CONN's text, to TAKE; the rest is ignored. */
 function firstLine(conn: Socket, take: (line: string) => void) {
   let text = "";
+  let size = 0;
   conn.setEncoding("utf8");
   const read = (chunk: string) => {
     // Only what just came is looked through: a line with pictures comes in many pieces.
     const at = chunk.indexOf("\n");
     const end = at < 0 ? -1 : text.length + at;
     text += chunk;
-    if (end < 0) {
-      if (text.length > MAX_LINE) conn.destroy(new Error("the line is too long"));
+    size += Buffer.byteLength(at < 0 ? chunk : chunk.slice(0, at));
+    if (size > MAX_LINE) {
+      conn.off("data", read);
+      conn.destroy(new Error("the line is too long"));
       return;
     }
+    if (end < 0) return;
     conn.off("data", read);
     conn.resume();
     take(text.slice(0, end));

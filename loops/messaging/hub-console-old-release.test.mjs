@@ -7,7 +7,7 @@ import { unpackRelease } from "../test-support/last-release.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { appendAsk, envelope, said } from "./console-fixture.ts";
+import { appendAsk, envelope, pictured, png, said, takeAsk } from "./console-fixture.ts";
 import { consoleOps } from "./hub-console.ts";
 import { runTurnsOps } from "./hub-run-turns.ts";
 
@@ -72,4 +72,49 @@ it(`${TAG} files, takes and reads its messages and turns on a hub with phone cha
   expect(rows.map((q) => q.id)).toEqual([phone.id]);
   const [turns] = await here((now) => now.query("select count(*)::int as n from run_turns"));
   expect(turns.n).toBe(1);
+});
+
+const TAKE = `
+const [{ connect }, { OPS }] = await Promise.all([
+  import(process.argv[1] + "/loops/store/hub-db.ts"), import(process.argv[1] + "/loops/store/hub-ops.ts")]);
+const db = await connect(process.argv[2]);
+const { rows } = await OPS["console.queued"](db, { projects: ["bakery"] });
+const got = await OPS["console.take"](db, JSON.parse(process.argv[3]));
+await db.end();
+console.log(JSON.stringify({ queued: rows.map((r) => [r.id, r.to]), given: got.messages.map((m) => m.id) }));
+`;
+
+it("a courier of v0.63.1, which knows no pictures, never takes a message with some, and gives those after it", async () => {
+  const old = unpackRelease("v0.63.1");
+  onTestFinished(() => removeTemp(old));
+  const files = ["-c", 'git -C "$1" archive "$2" db | tar -x -C "$3"', "unpack", REPO, "v0.63.1", old];
+  expect(runGroup("bash", files, { encoding: "utf8" }).status).toBe(0);
+  runGroup("ln", ["-s", join(REPO, "node_modules"), join(old, "node_modules")], { encoding: "utf8" });
+  const hub = await freshHub(testTempDir("old-release-pictures"));
+  onTestFinished(hub.drop);
+  const { e, data } = pictured([png()], { project: "bakery" });
+  const later = envelope();
+  const before = await connect(hub.url);
+  await consoleOps["console.switch"](before, { project: "bakery" });
+  await consoleOps["console.send"](before, { ...e, data });
+  await consoleOps["console.send"](before, later);
+  await before.end();
+  const ask = JSON.stringify(takeAsk("bakery"));
+  const r = runGroup(process.execPath, ["--input-type=module", "-e", TAKE, old, hub.url, ask], {
+    encoding: "utf8",
+    env: childEnv({ PATH: process.env.PATH, RISA_CONFIG: process.env.RISA_CONFIG }),
+  });
+  expect(r.status, r.stderr).toBe(0);
+  expect(JSON.parse(r.stdout)).toEqual({
+    queued: [
+      [e.id, null],
+      [later.id, "scout"],
+    ],
+    given: [later.id],
+  });
+  const db = await connect(hub.url);
+  const { messages } = await consoleOps["console.take"](db, takeAsk("bakery", { ready: [e.id] }));
+  const [row] = await db.query("select recipient from fleet_read.console_mail where id = $1", [e.id]);
+  await db.end();
+  expect([messages, row.recipient]).toEqual([[e], "scout"]);
 });

@@ -3,20 +3,18 @@
 // short a time for its mail to fetch one meanwhile. It has a hub connection of its own, on which a send with pictures
 // goes too: neither may hold up a take.
 //
+// The hub's failures are waited out, as the picture is still there; it comes in pieces, so a slow line gets it too.
 // A picture is lost where the hub has it no more, its bytes aren't the signed ones, or it can't be saved: its message
 // then goes on and says so. What is settled is kept in memory alone: a courier started again fetches again what waits.
-import { HubDown, HubOld } from "../store/hub-db.ts";
+import { HubDown } from "../store/hub-db.ts";
 import type { Db, connect as connectHub } from "../store/hub-db.ts";
 import type { ConsoleEnvelope } from "./console-envelope.ts";
 import type { CourierOp } from "./courier.ts";
 import type { QueuedRow, Standing } from "./hub-console.ts";
 import { RETRY_MS, hubLink } from "./hub-link.ts";
 import { PICTURE_ROOM, samePictures } from "./hub-pictures.ts";
-import type { Picture } from "./hub-pictures.ts";
+import type { Bytes, Picture, Piece } from "./hub-pictures.ts";
 import { savePicture } from "./picture-files.ts";
-
-/** How often a picture's call is cut off before it counts as lost: a slow line must not hold its message for good. */
-const MAX_CUTS = 3;
 
 /** A message's pictures as they were fetched, and where each is; null: lost. */
 export type Settled = { pictures: Picture[]; paths: (string | null)[] };
@@ -85,6 +83,8 @@ export function startPictures({
     if (!link.db()) void link.close();
   });
 
+  /** The hub's fault last said: one that lasts is one line. */
+  let told = "";
   /** The connection being opened: the loop and a send share it. */
   let opening: Promise<Db> | null = null;
   const open = () => (opening ??= link.open().finally(() => (opening = null)));
@@ -94,30 +94,45 @@ export function startPictures({
     return null;
   };
 
-  /** The base64 of ROW's picture N, or null: it is lost. Throws where the hub can't be reached, or is too old. */
-  async function fetch(row: QueuedRow, n: number): Promise<string | null> {
-    for (let cuts = 1; ; cuts++) {
-      const hub = await open();
+  /** ROW's picture N as the hub has it, or null: it is lost. Throws only at the stop. */
+  async function fetch(row: QueuedRow, n: number): Promise<Bytes | null> {
+    const pieces: Bytes[] = [];
+    for (let from = 0; ;) {
+      let piece: Piece | null;
+      let isAsked = false;
       try {
-        const data: string | null = await hubCall(hub, "console.picture", { id: row.id, n });
-        link.served();
-        return data;
+        const hub = await open();
+        isAsked = true;
+        piece = await hubCall(hub, "console.picture", { id: row.id, n, from });
       } catch (e) {
-        if (signal.aborted || e instanceof HubOld) throw e;
-        if (!(e instanceof HubDown)) return lost(row, n, e);
+        if (signal.aborted) throw e;
         const wait = await link.lost(e);
-        if (cuts === MAX_CUTS) return lost(row, n, e);
+        // The hub answered, with a fault of the call's own: the same one would fail again.
+        if (wait === null && isAsked) return lost(row, n, e);
+        const line = `the pictures that wait can't be fetched: ${why(e)}`;
+        if (line !== told) log(line);
+        told = line;
         await rest(wait ?? RETRY_MS);
+        continue;
       }
+      link.served();
+      told = "";
+      if (!piece) return null;
+      const got = Buffer.from(piece.data, "base64");
+      pieces.push(got);
+      from += got.length;
+      // An empty one ends it too: its hash then tells that it isn't whole.
+      if (from >= piece.size || !got.length) return Buffer.concat(pieces);
+      if (signal.aborted) throw new HubDown("the courier is stopping");
     }
   }
 
   /** Where ROW's picture N is now, or null: it is lost. */
   async function settle(row: QueuedRow, n: number): Promise<string | null> {
-    const data = await fetch(row, n);
-    if (data === null) return null;
+    const bytes = await fetch(row, n);
+    if (!bytes) return null;
     try {
-      const path = savePicture(row.id, n, row.pictures[n] as Picture, Buffer.from(data, "base64"), env);
+      const path = savePicture(row.id, n, row.pictures[n] as Picture, bytes, env);
       if (`\n${lineOf(n, path)}`.length <= PICTURE_ROOM) return path;
       throw new Error(`its path is too long to be told: ${path}`);
     } catch (e) {
@@ -125,8 +140,6 @@ export function startPictures({
     }
   }
 
-  /** The fault last said: one that lasts is one line. */
-  let told = "";
   async function run() {
     while (!signal.aborted) {
       const row = wanted.find((r) => !settled.has(r.id));
@@ -138,15 +151,12 @@ export function startPictures({
       try {
         for (let n = 0; n < row.pictures.length && !signal.aborted; n++) paths.push(await settle(row, n));
       } catch (e) {
-        if (signal.aborted) return;
-        const line = `the pictures that wait can't be fetched: ${why(e)}`;
-        if (line !== told) log(line);
-        told = line;
-        await rest((await link.lost(e)) ?? RETRY_MS);
+        // The stop: what is left is fetched again by the next courier.
+        if (!signal.aborted) log(`the pictures of message ${row.id} weren't fetched: ${why(e)}`);
+        await rest(RETRY_MS);
         continue;
       }
       if (signal.aborted) return;
-      told = "";
       settled.set(row.id, { pictures: row.pictures, paths });
       nudge();
     }
