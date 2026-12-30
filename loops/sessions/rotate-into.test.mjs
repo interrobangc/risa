@@ -756,7 +756,31 @@ echo "$*" >"$SLICE_STATE/prompt-args"
         expect(existsSync(told) ? readFileSync(told, "utf8") : "").toBe(
           interactive === undefined ? `unmarked ${name}\n` : "",
         );
+        // Its start writes it in the fresh record, so no session comes out unmarked with nobody to tell (RISA-5756).
+        expect(args.includes("--came-unmarked")).toBe(interactive === undefined);
       });
+
+      it.each([
+        ["goes on, the main backlog session told", false],
+        ["ends with a mark given since", true],
+      ])(
+        "one nobody was told came out unmarked: a next hand-over's %s (RISA-5756)",
+        async (_what, interactive) => {
+          const name = "researcher-tides";
+          const at = "2026-12-30T09:00:00Z";
+          const fields = { kind: "backlog", model: "sonnet", remote: name, role: "researcher" };
+          const { s, pid } = await seeded(name, { ...fields, interactive, cameUnmarked: at }, main);
+          const r = runLine(`cd ${main} && ${scripts("sessions/rotate-into.sh")} ${name} ${pid}`, {
+            STUB_NAME: name,
+          });
+          await s.done;
+          expect(r.status, r.stderr).toBe(0);
+          const args = handed();
+          const i = args.indexOf("--came-unmarked");
+          expect(i < 0 ? null : args[i + 1]).toBe(interactive ? null : at);
+          expect(existsSync(join(state, "told"))).toBe(!interactive);
+        },
+      );
 
       it("keeps a mark given while the old session was still ending (RISA-5749)", async () => {
         const name = "researcher-tides";

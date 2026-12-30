@@ -121,7 +121,7 @@ export type SharedDoor = {
   digest: () => boolean;
   /** What the project's published digest says, and the main project; asked on a term's first tick alone. */
   published: () => SharedState;
-  send: (message: { project: string; to: string; text: string; storeId: string }) => void;
+  send: (message: { project: string; to: string; text: string; storeId: string; anyMachine: true }) => void;
 };
 
 /**
@@ -146,13 +146,14 @@ export function tellShared(
   const change = shared && sharedChange(last, shared, now);
   if (!change) return false;
   const { on, main, at } = change;
-  // Noted first: a retry sends under the same ids.
+  // Noted first: a retry sends under the same ids, and so does the next lead, which takes `at` from the digest.
   door.update((s) => void (s.shared = { on: last?.on ?? false, main, telling: { on, at }, ...of }));
   if (!door.digest()) return false;
   const words = sharedWords({ on, project, main });
   const id = `shared-${on ? "on" : "off"}-${at}`;
-  door.send({ project, to: COORDINATOR_KIND, text: words.coordinator, storeId: `${id}-coordinator` });
-  door.send({ project: main, to: "backlog", text: words.backlog, storeId: `${id}-backlog` });
+  const again = (reader: string) => ({ storeId: `${id}-${reader}`, anyMachine: true as const });
+  door.send({ project, to: COORDINATOR_KIND, text: words.coordinator, ...again("coordinator") });
+  door.send({ project: main, to: "backlog", text: words.backlog, ...again("backlog") });
   door.update((s) => void (s.shared = { on, main, ...of }));
   // The digest without the change to tell: where it isn't written now, the next one says it.
   door.digest();

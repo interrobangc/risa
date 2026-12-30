@@ -75,7 +75,7 @@ export function readsOf(facts: {
       reads: [away, ["asks", "--short"], ...relay, ...standing, ["prompt", "backlog", "--guide"]],
       // It replies before it looks anything up (RISA-5876): these are a helper's, so it only names them, and finds out
       // nothing first (which notes there are, or whose).
-      closing: `For a helper, which gives you the points: \`${toolCmd.prd} ${jobs.join(" ")}\` (a running job is never started again). Where your prompt names projects that share this chat, also your notes, where \`${toolCmd.prd} research list\` names them: \`backlog-notes\` now, \`backlog-notes-<project>\` before you act for one of them (\`${toolCmd.prd} research show <note>\`).`,
+      closing: `For a helper, which gives you the points: \`${toolCmd.prd} ${jobs.join(" ")}\` (a running job is never started again). Where your prompt names projects that share this chat, also your notes, where \`${toolCmd.prd} research list\` names them: \`backlog-notes\` now, \`backlog-notes-<project>\` (or the name your prompt gives) before you act for one of them (\`${toolCmd.prd} research show <note>\`).`,
     };
   }
   if (kind === "hotfix") return { reads: [away, messages, jobs, ["doc", "hotfix"], ...standing] };

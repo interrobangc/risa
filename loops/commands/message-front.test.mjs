@@ -386,23 +386,23 @@ describe("the CLI", () => {
     expect(existsSync(join(root, "sender-box"))).toBe(false);
   });
 
-  it("a send to a project with no checkout here is one envelope for it, the line naming no lead with no lease in use", async () => {
+  it("a send to a project with no checkout here is one envelope for it, the line saying the lead isn't known while the hub is away", async () => {
     const r = await send(sender, "faraway", "tell me when the fix ships");
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("queued to faraway");
-    expect(r.stdout).toContain("(lead: none yet)");
+    expect(r.stdout).toContain("(lead: not known: ");
     expect(queuedWith("tell me when the fix ships")).toMatchObject([
       { to: "faraway", from: { project: "sender", machine: "mac-a" } },
     ]);
   });
 
-  it("a peer with a checkout here but no backlog session here gets an envelope, no lead yet", async () => {
+  it("a peer with a checkout here but no backlog session here gets an envelope, its lead not known", async () => {
     const r = await send(sender, "idle", "is this read anywhere");
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("queued to idle");
-    expect(r.stdout).toContain("(lead: none yet)");
+    expect(r.stdout).toContain("(lead: not known: ");
     expect(queuedWith("is this read anywhere")).toMatchObject([{ to: "idle" }]);
   });
 

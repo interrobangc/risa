@@ -69,6 +69,7 @@ export const FACT_FIELDS = [
   "kind",
   "role",
   "interactive",
+  "cameUnmarked",
   "managed",
   "headless",
   "pid",

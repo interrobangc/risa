@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { processOf } from "../shared/processes.ts";
+import { HubDown } from "../store/hub-db.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub, setClaims } from "../test-support/test-hub.ts";
@@ -305,7 +306,34 @@ describe("a console's facts", () => {
       "prd-bran": { topic: "bran", live: false, idle: true },
       "prd-spelt": { topic: "spelt", live: false, idle: false },
     });
-    expect([facts.self(), facts.lead()]).toEqual([{ project: "bakery", machine: "alpha" }, null]);
+    expect([facts.self(), facts.lead()]).toEqual([{ project: "bakery", machine: "alpha" }, { lead: null }]);
+  });
+
+  it("say a lead that can't be read isn't known, a send's too, and nobody's where no hub is set (RISA-5465)", async () => {
+    const down = () => {
+      throw new HubDown("nothing listens");
+    };
+    const lost = { lead: null, unread: expect.stringMatching(/\S/) };
+    const log = () => {};
+    // Kept by this machine as its own from here on, which is no answer once the hub is away.
+    await claimOn("alpha");
+    expect(sendFacts(main, { env, log }).reader("bakery", "prd-oats")).toEqual({ holder: "alpha" });
+    expect(consoleFacts(main, { env, hub: down, log }).lead()).toEqual(lost);
+    const facts = sendFacts(main, { env, hub: down, log });
+    for (const to of [null, "prd-oats"]) {
+      expect(facts.reader("bakery", to), String(to)).toEqual(lost);
+      expect(await facts.reader("bakery", to, async () => down()), String(to)).toEqual(lost);
+    }
+    // A hub from before there were leases.
+    const old = async (/** @type {string} */ op) => (op === "leads.list" ? { ready: false } : { claims: [] });
+    expect(await facts.reader("bakery", null, old)).toEqual(lost);
+    const hubless = { ...env, RISA_HUB_URL: "" };
+    expect(consoleFacts(main, { env: hubless, log }).lead()).toEqual({ lead: null });
+    for (const to of [null, "prd-oats"]) {
+      const none = sendFacts(main, { env: hubless, log });
+      expect(none.reader("bakery", to)).toEqual({ lead: null });
+      expect(await none.reader("bakery", to, async () => down())).toEqual({ lead: null });
+    }
   });
 });
 

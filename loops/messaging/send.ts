@@ -77,19 +77,24 @@ export type SendFacts = Naming & {
   chatOf: (session: string) => string | null;
   /**
    * Who reads a row for SESSION (null: none named) of PROJECT, for the send's line: the machine whose claim
-   * holds its topic, else the project's lead (null: nobody yet, or it can't be told). Never throws. HERE: the
+   * holds its topic, else the project's lead. Never throws. HERE: the
    * send's hub call when it runs in this process (sendResultHere), so naming the reader starts no child
    * (RISA-4461); the answer may then be a promise.
    */
   reader: (project: string, session: string | null, here?: HubCall) => Reader | Promise<Reader>;
 };
 
-/** Who reads a sent row: its topic's holder, else the project's lead (null: none yet). */
-export type Reader = { holder: string } | { lead: string | null };
+/** Who leads a project: null: nobody yet; UNREAD: why that can't be told, in one line. */
+export type Leader = { lead: string | null; unread?: string };
+
+/** Who reads a sent row: its topic's holder, else the project's lead. */
+export type Reader = { holder: string } | Leader;
 
 /** READER in a send's line. */
 export const readerWords = (r: Reader): string =>
-  "holder" in r ? `holder: ${r.holder}` : `lead: ${r.lead ?? "none yet"}`;
+  "holder" in r
+    ? `holder: ${r.holder}`
+    : `lead: ${r.lead ?? (r.unread === undefined ? "none yet" : `not known: ${r.unread}`)}`;
 
 /** Who reads a message, in words for its line: once it is on the hub, and while it waits in the outbox. */
 type Where = { sent: string; queued: string };
@@ -118,6 +123,8 @@ export type SendArgs = SendOpts & {
   resolve?: boolean;
   /** The sender's own id for it: sent again under it, it is the same message (localId). */
   storeId?: string | null;
+  /** STOREID is the same on whichever machine sends it, as one a next lead sends again: its row's id names no machine. */
+  anyMachine?: boolean;
   env?: Env;
 };
 
@@ -175,6 +182,7 @@ function sendWork(
     toMachine = null,
     resolve = false,
     storeId = null,
+    anyMachine = false,
     env = process.env,
     ...hubOpts
   }: SendArgs,
@@ -191,13 +199,25 @@ function sendWork(
   // sent on by itself, as the row would reach any machine's session of the new name.
   const recorded = route.kind === "local" && (toMachine === null || toMachine === routes.machine);
   const goesBy = to != null && recorded ? facts.renamed(route.main, project, to) : null;
-  if (goesBy)
-    throw new MessageError(
-      `not sent: no session ${to} is up here, and ${goesBy} is, which had that name if it is the same researcher: write to it with \`${toolCmd.prd} message ${project} --to ${goesBy} "<text>"\``,
-    );
+  // A topic of that name is what a bare address means (resolveTo); topics that can't be read leave the refusal.
+  // Read once, for the refusal below and for resolveTo.
+  let there: AddressFacts | null = null;
+  const addressIn = (main: string): AddressFacts => {
+    if (there) return there;
+    const read = facts.address(main, project);
+    let known: ReadonlySet<string> | null = null;
+    return (there = { ...read, topics: () => (known ??= read.topics()) });
+  };
+  if (goesBy && route.kind === "local") {
+    const named = resolve ? topicNamed(to!, addressIn(route.main)) : { is: false };
+    if (!named.is)
+      throw new MessageError(
+        `not sent: no session ${to} is up here${named.unread ? `, and whether a topic is called that can't be read (${named.unread})` : ""}. If it was the researcher now called ${goesBy}, which is up, write to that: \`${toolCmd.prd} message ${project} --to ${goesBy} "<text>"\`. If it was an extra backlog session, it has ended and nothing reads its mail`,
+      );
+  }
   let warning: string | null = null;
   if (resolve && to != null && route.kind === "local") {
-    const address = facts.address(route.main, project);
+    const address = addressIn(route.main);
     try {
       to = resolveTo(to, address, facts);
     } catch (e) {
@@ -224,7 +244,7 @@ function sendWork(
       );
   }
   const message = {
-    id: localId({ project: routes.self, machine: routes.machine }, storeId, now),
+    id: localId({ project: routes.self, machine: anyMachine ? "any" : routes.machine }, storeId, now),
     from,
     to: project,
     text,
@@ -247,6 +267,19 @@ function sendWork(
   };
   const reader = facts.reader(project, addressed, inProcess ? sendHub : undefined);
   return isThen(reader) ? reader.then(go) : go(reader);
+}
+
+/** Whether NAME is a topic of the project ADDRESS is of; UNREAD: why its topics can't be read. */
+function topicNamed(
+  name: string,
+  { topics }: Pick<AddressFacts, "topics">,
+): { is: boolean; unread?: string } {
+  try {
+    return { is: topics().has(name) };
+  } catch (e) {
+    // fallback: the send is refused, saying so, and names the session it may be for
+    return { is: false, unread: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 /** The refusal of a send to an ended slice (RISA-3016), whose message, KEPT in its mailbox, it reads once it restarts. */

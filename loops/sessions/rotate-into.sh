@@ -423,7 +423,11 @@ if [[ $kind == backlog ]]; then
   if [[ $name != backlog ]]; then
     mark=$(node "$bin/sessions/sessions.ts" get "$name" interactive) || mark=$rec_interactive
     [[ $mark != true ]] || interactive=1
-    [[ -n $mark ]] || came_unmarked=1
+    if [[ $mark != true && $role != lead ]]; then
+      # An earlier hand-over's that nobody was told of yet goes on under its own time (RISA-5756).
+      came_unmarked=$(node "$bin/sessions/sessions.ts" get "$name" cameUnmarked) || came_unmarked=$rec_cameUnmarked
+      [[ -n $mark || -n $came_unmarked ]] || came_unmarked=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    fi
   fi
   # The prompt names the captain (sessions/prompt-facts.ts personaFor); none drawn, no line.
   [[ $name != backlog || $remote == backlog ]] || export RISA_CAPTAIN=$remote
@@ -450,7 +454,7 @@ if [[ $kind == backlog ]]; then
   unset RISA_CAPTAIN
   start_args "${remote:-$name}"
   args+=("$prompt")
-  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${interactive:+--interactive} ${managed:+--managed} ${model_by:+--model-by "$model_by"} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
+  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${interactive:+--interactive} ${came_unmarked:+--came-unmarked "$came_unmarked"} ${managed:+--managed} ${model_by:+--model-by "$model_by"} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
 fi
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.

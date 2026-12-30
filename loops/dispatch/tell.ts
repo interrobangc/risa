@@ -13,11 +13,17 @@ export type Tell = (text: string, to?: string, storeId?: string) => void;
 
 /**
  * A SEND by the dispatcher under P.main's config: MESSAGE's project, words and address, and its own id where it
- * may be sent again.
+ * may be sent again (ANYMACHINE: by another machine's dispatcher too).
  */
 export const dispatcherSend =
   (p: Pick<ReturnType<typeof pathsOf>, "main">, env: NodeJS.ProcessEnv, send: Handed["send"]) =>
-  (message: { project?: string; text: string; to?: string; storeId?: string }): void => {
+  (message: {
+    project?: string;
+    text: string;
+    to?: string;
+    storeId?: string;
+    anyMachine?: boolean;
+  }): void => {
     const file = env.RISA_CONFIG || configIn(p.main);
     if (!file) throw new Error(`no project config in ${p.main}`);
     // The dispatcher's own send: never the coordinator's or a job's (send's backlog-folder routing).
