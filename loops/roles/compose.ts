@@ -88,6 +88,12 @@ export type Prompt = { text: string; sections: string[]; notes: string[] };
 
 const SHARED = new URL("./words/shared.md", import.meta.url);
 
+/** The rules every agent the user directs works by, for a prompt that is no role's (a side job's). */
+export const userRules = (): string =>
+  ["push-back", "skim"]
+    .map((name) => fragmentText(name, wordsAt(SHARED), { values: new Map(), on: new Set() }))
+    .join("\n");
+
 /** One prompt being put together: its values, the sections that are on, and those it chose. */
 export class Composer {
   readonly facts: CommonFacts;

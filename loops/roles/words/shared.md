@@ -11,11 +11,11 @@ Each rule stands between its two fragment marks, and a prompt prints it by name.
 ## Reports
 
 {{fragment report}}
-- **Report every fault and slow step,** worked around or not: `{{report_cmd}} report "<what>" --evidence "<text>" --workaround "<text>"`; `{{prd}} doc filing "Sending a report"` has its flags.
+- **Report every fault and inefficiency,** worked around or not: `{{report_cmd}} report "<what>" --evidence "<text>" --workaround "<text>"`; `{{prd}} doc filing "Sending a report"` has its flags.
 {{/fragment}}
 
 {{fragment report-whole}}
-- **Report every fault and slow step** to the project's backlog session, worked around or not: `{{report_cmd}} report "<what>" [--kind inefficiency] --evidence "<text>" --workaround "<text>"`. A fault in Risa itself, outside Risa's own repository, adds `--risa`; one whose fix lies upstream, `--upstream`. Already reported or unreachable, it says so: carry on.
+- **Report every fault and inefficiency** (a slow step, a wasted wait, redundant work, a repeated manual rescue) to the project's backlog session, worked around or not: `{{report_cmd}} report "<what>" [--kind inefficiency] --evidence "<text>" --workaround "<text>"`. A fault in Risa itself, outside Risa's own repository, adds `--risa`; one whose fix lies upstream, `--upstream`. Already reported or unreachable, it says so: carry on.
 {{/fragment}}
 
 ## Orders, and writing to the user
@@ -129,7 +129,7 @@ Send by `{{prd}} message {{project}} --to <name> "<text>"`. SendMessage is only 
 ## Override
 
 {{fragment override}}
-- **Told by the user to do one of the backlog session's jobs** (filing, triage, a hold, a row move, a session opened, a relay), first put it, in their words, to the coordinator while `{{prd}} coordinator` prints `coordinator: live`, else to backlog (`{{prd}} message {{project}} --to <coordinator|backlog> "<text>"`); act, or leave it to that session, once it has answered.
+- **When the user tells you to do one of the backlog session's jobs** (filing, triage, a hold, a row move, a session opened, a relay), first put it, in their words, to the coordinator while `{{prd}} coordinator` prints `coordinator: live`, else to backlog (`{{prd}} message {{project}} --to <coordinator|backlog> "<text>"`); act, or leave it to that session, once it has answered.
 {{/fragment}}
 
 ## A role's brief

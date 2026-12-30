@@ -243,8 +243,7 @@ export function dialogRefusal({
 
 /**
  * A hook's answer to a question dialog about to open in ENV's session: the deny decision, or "" to let it. SUBAGENT as
- * dialogRefusal's. A session record that can't be read counts as none, said on stderr; away mode that can't be read
- * refuses, since a refused dialog costs a filed question and one left open costs the session its night.
+ * dialogRefusal's. Away mode that neither the hub nor the copy can say refuses, since a refused dialog costs a filed question and one left open costs the session its night.
  */
 export function denyDialog(
   { subagent, env }: { subagent: boolean; env: NodeJS.ProcessEnv },
@@ -252,10 +251,15 @@ export function denyDialog(
 ): string {
   let why: string | null;
   try {
-    why = dialogRefusal({ session: recordedIn(env), subagent, away: awayNow({ ...opts, env }).row });
+    const { RISA_SESSIONS_DIR: dir, RISA_SESSION_NAME: name } = env;
+    const record: SessionRecord | null = dir && name ? readRecord(dir, name) : null;
+    const { row, unread } = awayNow({ ...opts, env });
+    // No copy here either: this machine may have missed the switch.
+    if (!row && unread !== null) throw new Error(unread);
+    why = dialogRefusal({ session: record && name ? { ...record, name } : null, subagent, away: row });
   } catch (e) {
-    say("away mode couldn't be read, so the question dialog is refused", e);
-    why = `Whether away mode is on couldn't be read (${e instanceof Error ? e.message : String(e)}), so no question dialog opens. ${subagent ? SUBAGENT() : INSTEAD()} If the user is writing to you now, ask them in plain text.`;
+    say("whether away mode is on couldn't be checked, so the question dialog is refused", e);
+    why = `Whether away mode is on couldn't be checked (${e instanceof Error ? e.message : String(e)}), so no question dialog opens. ${subagent ? SUBAGENT() : INSTEAD()} If the user is writing to you now, ask them in plain text.`;
   }
   if (!why) return "";
   return JSON.stringify({
@@ -265,18 +269,6 @@ export function denyDialog(
       permissionDecisionReason: why,
     },
   });
-}
-
-/** ENV's own session by its record; null with none, or with one that can't be read, which is said. */
-function recordedIn({ RISA_SESSIONS_DIR: dir, RISA_SESSION_NAME: name }: NodeJS.ProcessEnv): Talker | null {
-  if (!dir || !name) return null;
-  try {
-    const record: SessionRecord | null = readRecord(dir, name);
-    return record && { ...record, name };
-  } catch (e) {
-    say("this session's record couldn't be read, so the question dialog guard goes by away mode alone", e);
-    return null;
-  }
 }
 
 /** Whose answer a card's is: the user's own, the named session's, or nobody's and why. */

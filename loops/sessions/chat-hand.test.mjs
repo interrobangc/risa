@@ -311,7 +311,7 @@ describe("the guard on question dialogs", () => {
     });
     expect(r.status).toBe(0);
     const { hookSpecificOutput: out, systemMessage = "" } = JSON.parse(r.stdout || "{}");
-    if (fault) expect(systemMessage).toContain("guard failed");
+    if (fault) expect(systemMessage).toContain("refused a call");
     const denied = out?.permissionDecision === "deny";
     if (denied) expect(out.permissionDecisionReason).toContain("ask");
     // A refused one is never open.
@@ -339,11 +339,13 @@ describe("the guard on question dialogs", () => {
       dialog("backlog", { name: "backlog", input: { agent_id: "ab12" } }),
     ];
     expect(await Promise.all(refused)).toEqual([true, true, true]);
-    const let_ = [dialog("backlog", { name: "backlog", away: off }), dialog(null)];
+    const let_ = [dialog("backlog", { name: "backlog", away: off }), dialog(null, { away: off })];
     expect(await Promise.all(let_)).toEqual([false, false]);
   });
 
-  it("lets the dialog open, saying so, when it fails itself", async () => {
-    expect(await dialog("plan", { away: "{", fault: true })).toBe(false);
+  it("refuses the user's own chat, saying so, with the hub down and no copy that can be read", async () => {
+    const backlog = { name: "backlog", fault: true };
+    const refused = [dialog("backlog", backlog), dialog("backlog", { ...backlog, away: "{" })];
+    expect(await Promise.all(refused)).toEqual([true, true]);
   });
 });

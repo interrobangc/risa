@@ -182,16 +182,11 @@ it("the guard refuses a dialog when neither the hub nor the copy can say whether
     throw new Error("the oven is out");
   };
   const asked = () => denyDialog({ subagent: false, env: {} }, { hub: down, dir });
-  expect(asked()).toBe(""); // no copy: this machine never saw it turned on
+  // No copy: this machine may have missed the switch.
+  expect(JSON.parse(asked()).hookSpecificOutput.permissionDecision).toBe("deny");
   writeFileSync(join(dir, AWAY_COPY), "{");
   expect(JSON.parse(asked()).hookSpecificOutput.permissionDecision).toBe("deny");
-});
-
-it("the guard goes by away mode alone when the session's record can't be read", () => {
-  const dir = testTempDir("away-record-");
-  writeFileSync(join(dir, "plan-tarts.json"), "{");
-  const env = { RISA_SESSIONS_DIR: dir, RISA_SESSION_NAME: "plan-tarts" };
-  const asked = (/** @type {any} */ row) =>
-    denyDialog({ subagent: false, env }, { hub: () => [{ key: "fleet", record: row }], dir });
-  expect(JSON.parse(asked(on(T0))).hookSpecificOutput.permissionDecision).toBe("deny");
+  expect(denyDialog({ subagent: false, env: {} }, { hub: () => [], dir: testTempDir("away-never-") })).toBe(
+    "",
+  );
 });
