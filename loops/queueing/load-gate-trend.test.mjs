@@ -170,7 +170,19 @@ describe("the load's ceiling", () => {
     );
     expect(r.waited).toBe(90);
     expect(r.end).toMatch(/^unread /);
-    expect(r.out).toMatch(/told: check the load couldn't be read .*last read, .* 90, over 60/);
+    expect(r.out).toMatch(/told: check the load couldn't be read .*last read, .* 90 \(the most is 60\)/);
+  });
+
+  it("waits once with a limit of 0, in the ceiling's turn alone", () => {
+    const r = held(
+      () => "90",
+      () => "95",
+      { start: over, env: { RISA_LOAD_WAIT: "0" } },
+    );
+    expect(r.waited).toBe(0);
+    expect(r.gated).toBe("trend");
+    expect(r.out.match(/told:/g)).toHaveLength(1);
+    expect(r.out).not.toContain("over 30");
   });
 
   it("says so when no turn can be taken, and starts", () => {
@@ -184,6 +196,7 @@ describe("the load's ceiling", () => {
     );
     expect(r.waited).toBe(15);
     expect(r.err).toContain("no turn could be taken");
+    expect(r.err.match(/no place could be kept/g)).toHaveLength(1);
   });
 });
 

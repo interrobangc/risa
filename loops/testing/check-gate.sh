@@ -56,7 +56,7 @@ check_gate() {
   local load_before=0
   load_waited=0 load_gated="" load_end="" load_wait_on=""
   check_gate_ceiling "$start"
-  if [[ $lane == ceiling ]] || ((load_waited > 0)); then
+  if [[ $lane == ceiling || -n $load_wait_on ]]; then
     check_gate_record
     return 0
   fi
@@ -94,7 +94,7 @@ check_gate_ceiling() {
   load_before=$before
   load_ceiling_wait "the check's tests" "${RISA_LOAD_WAIT:-600}" "$1"
   load_before=0
-  ((load_waited > 0)) || load_gated=$gated load_end=$end
+  [[ -n $load_wait_on ]] || load_gated=$gated load_end=$end
   [[ -z $on ]] || load_wait_on=$on
   load_waited=$((before + load_waited))
   [[ -n $load_gave_up ]] || return 0

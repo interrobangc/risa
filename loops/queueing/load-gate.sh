@@ -143,7 +143,7 @@ load_gate_wait() {
 LOAD_TURN=30
 load_gave_up=""
 load_ceiling_wait() {
-  local what=$1 max=$2 poll=${RISA_LOAD_POLL:-15} state most _l _t _c t0 now said last="" load_one="" load_five="" turns="" place=""
+  local what=$1 max=$2 poll=${RISA_LOAD_POLL:-15} state most _l _t _c t0 now said last="" load_one="" load_five="" turns="" place="" unplaced=""
   load_waited=0 load_gated="" load_end="" load_end_say="" load_wait_on="" load_gave_up=""
   [[ ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]] || return 0
   read -r state _l _t _c most <<< "$3"
@@ -171,7 +171,7 @@ load_ceiling_wait() {
         load_gave_up="the 5-minute load was $load_five, over $most, after ${load_waited}s"
         load_end_read busy "$load_five" 0
       else
-        load_gave_up="the load couldn't be read after ${load_waited}s; last read, the 5-minute one was $last, over $most"
+        load_gave_up="the load couldn't be read after ${load_waited}s; last read, the 5-minute one was $last (the most is $most)"
         load_end_read unread "" 0
       fi
       echo "Gave up waiting for the load: $load_gave_up: starting $what anyway. $load_end_say"
@@ -202,10 +202,12 @@ load_turns() {
 # load_place NOW: load_ceiling_wait's place among this machine's waiters, a file named for the second its wait
 # began ($turns/$place), written anew at each poll: "<now> <when its limit passes>". One not written for
 # LOAD_PLACE_OLD seconds is a killed waiter's, and counts no more. Moved into place, so never read half written.
+# One that can't be written is said once: younger waiters may go before this one.
 LOAD_PLACE_OLD=120
 load_place() {
-  mkdir -p "$turns" 2> /dev/null && echo "$1 $((t0 + max))" 2> /dev/null > "$turns/.$place" &&
-    mv -f "$turns/.$place" "$turns/$place" 2> /dev/null || true
+  { mkdir -p "$turns" && echo "$1 $((t0 + max))" > "$turns/.$place" && mv -f "$turns/.$place" "$turns/$place"; } 2> /dev/null && return 0
+  [[ -n $unplaced ]] || echo "load gate: no place could be kept in $turns: later starts may go first" >&2
+  unplaced=1
 }
 
 # load_turn NOW WHY: whether load_ceiling_wait may start at NOW (epoch seconds): once in each LOAD_TURN

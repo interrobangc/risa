@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -285,6 +286,29 @@ exec '${process.execPath}' "$@"
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
       await s?.stop();
+      quiet();
+      fresh("t-1");
+    }
+  });
+
+  it("a slice start let go over the ceiling at its limit waits no second time, and is reported once", async () => {
+    setLoad("9000 8000 7000\n");
+    const told = join(root, "told");
+    // The report's own module, in this copy: what it is asked to tell.
+    writeFileSync(
+      join(main, "loops/commands/report.ts"),
+      `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(told)}, process.argv[2] + "\\n");\n`,
+    );
+    try {
+      const r = await run("commands/new.sh", ["slice", "t", "1"], {
+        RISA_SLICE_LOAD_WAIT: "60",
+        RISA_SLICE_WAIT: "1",
+      });
+      expect(r.status, r.out).toBe(0);
+      expect(r.out.match(/waiting up to/g), r.out).toHaveLength(1);
+      expect(readFileSync(told, "utf8").trim().split("\n")).toHaveLength(1);
+      expect(existsSync(join(loops, "t-1"))).toBe(true);
+    } finally {
       quiet();
       fresh("t-1");
     }

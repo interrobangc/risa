@@ -16,8 +16,8 @@ export {
 } from "./check-times.ts";
 export type { FailureCounts, FailureKind, Run, Signal } from "./check-times.ts";
 export { checkedCommit } from "./checked-commit.ts";
-export { checkWeight, heavyRefusal } from "./heavy-command.ts";
-export { projectAt } from "./heavy-project.ts";
+export { checkWeight } from "./heavy-command.ts";
+export { projectAt, shellRefusal } from "./heavy-project.ts";
 export { LEASE_KINDS } from "./lease-kinds.ts";
 export { TABLE_FILE, readTableFiles } from "./test-table.ts";
 export { usualCheck, usualOfLast } from "./usual-time.ts";

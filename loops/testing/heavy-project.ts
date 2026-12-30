@@ -2,8 +2,8 @@
 // scripts, its files and the checks its config names.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { configPath, loadConfig } from "../config/config.ts";
-import type { Project } from "./heavy-command.ts";
+import { configPath, loadConfig, toolCmd } from "../config/config.ts";
+import { heavyRefusal, type Project } from "./heavy-command.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -44,4 +44,19 @@ export function projectAt(env: Env, cwd: string, who: string): Project {
     console.error(`${who}: ${path} can't be read, so the project's own checks aren't known: ${words(e)}`);
     return { scriptOf, isFile, whole: [] };
   }
+}
+
+/**
+ * Why a session's shell in CWD may not run COMMAND itself, or "" (heavyRefusal), for the hooks on its calls: the
+ * context watch's and a headless slice's. WHO says what can't be read. With leases off nothing is refused.
+ */
+export function shellRefusal(command: string, cwd: string, env: Env, who: string): string {
+  if (env.RISA_LEASES === "off") return "";
+  let name = "risa";
+  try {
+    name = toolCmd.prd;
+  } catch {
+    // fallback: a project with no config has the command by its own name; a broken one projectAt says
+  }
+  return heavyRefusal(command, projectAt(env, cwd, who), name);
 }
