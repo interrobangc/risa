@@ -6,6 +6,7 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readLoadGate } from "./queueing/door.ts";
+import { noted } from "./shared/noted-run.ts";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
@@ -68,6 +69,29 @@ describe("risa lease run", SLOW, () => {
     const cores = Number(/^cores=(\d+)$/m.exec(seen)?.[1]);
     expect(cores).toBeGreaterThanOrEqual(1);
     expect(cores).toBeLessThanOrEqual(availableParallelism());
+    expect(checkLeases(root)).toEqual([]);
+  });
+
+  it("gives a killed command's exit as its number, its lease let go", () => {
+    const root = testTempDir("lease-run-");
+    const r = runGroup("bash", [RUN_SH, "run", "--", "bash", "-c", "kill -KILL $$"], { env: envFor(root) });
+    expect([r.status, checkLeases(root)]).toEqual([137, []]);
+  });
+
+  it("--in-group ends what its command left, by the signal it died on, and no other worker of its caller's", () => {
+    const root = testTempDir("lease-run-");
+    const [ours, theirs] = [join(root, "ours"), join(root, "theirs")];
+    const cmd = noted([
+      "bash",
+      "-c",
+      `sleep 600 & echo $! > "${ours}"; (sleep 0.3; kill -QUIT $$) & exec sleep 60`,
+    ]);
+    const quoted = [RUN_SH, "run", "--in-group", "--", ...cmd].map((w) => `'${w.replaceAll("'", "'\\''")}'`);
+    const script = `sleep 601 & w=$!; bash ${quoted.join(" ")}; echo "rc=$?"; kill -0 $w && echo kept > "${theirs}"; kill $w`;
+    const r = runGroup("bash", ["-c", script], { env: envFor(root), encoding: "utf8" });
+    expect(r.stdout, r.stderr).toContain("rc=131");
+    expect(readFileSync(theirs, "utf8")).toBe("kept\n");
+    expect(running(Number(readFileSync(ours, "utf8")))).toBe(false);
     expect(checkLeases(root)).toEqual([]);
   });
 

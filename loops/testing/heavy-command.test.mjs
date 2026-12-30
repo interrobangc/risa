@@ -21,7 +21,7 @@ const scriptOf = (name, dir) => {
   return SCRIPTS[name] ?? null;
 };
 const isFile = (/** @type {string} */ path) => /\.\w+$/.test(path) && path !== "gone.test.ts";
-const project = { scriptOf, isFile, whole: ["pnpm whole"] };
+const project = { scriptOf, isFile, whole: ["pnpm whole", "node a.mjs && node b.mjs"] };
 const heavy = (/** @type {string} */ text) => checkWeight(["bash", "-c", text], project) === "heavy";
 
 describe("a heavy command", () => {
@@ -71,6 +71,12 @@ describe("a heavy command", () => {
     // What a tool or a filter takes for more than one file.
     "pnpm exec eslint ci loops/a.mjs",
     "pnpm exec vitest run test.mjs",
+    "cd loops/usage && ../../node_modules/.bin/vitest run --root ../.. page.test.mjs",
+    "pnpm exec vitest run ./page.test.mjs",
+    "pnpm -w eslint .",
+    "pnpm -w vitest run",
+    "pnpm --filter web lint",
+    "node a.mjs && node b.mjs",
     "pnpm exec vitest run gone.test.ts",
     // Another package, however npm is told.
     "npm run --workspace web build",
@@ -103,14 +109,14 @@ it.each([
 describe("any other", () => {
   it.each([
     "pnpm exec vitest run --maxWorkers 2 loops/a.test.mjs ci/b.test.ts:12",
-    'pnpm exec vitest run a.test.ts -t "gives back; the lamp"',
+    'pnpm exec vitest run src/a.test.ts -t "gives back; the lamp"',
     "pnpm test apps/web/a.test.tsx",
     "pnpm lint:files src/a.ts src/b.ts",
     "pnpm exec eslint src/a.ts > /tmp/out.txt",
     "pnpm exec prettier --check --ignore-unknown docs/a.md .github/ci.yml src/a.ts",
     "pnpm exec eslint --config eslint.config.js --no-warn-ignored src/a.ts",
     "cd apps/web && pnpm docs",
-    "cd apps/web && pnpm exec vitest run a.test.ts",
+    "cd apps/web && pnpm exec vitest run src/a.test.ts",
     "pnpm --filter @lamps/web test src/a.test.ts",
     "pnpm docs:budget",
     "pnpm dev",
@@ -127,7 +133,7 @@ describe("any other", () => {
     "risa --no-pin check-and-land lamp -m 'feat: a lamp'",
     "pnpm typegen && risa lease run -- pnpm lint",
   ])("starts at once: %s", (text) => {
-    expect(heavy(text)).toBe(false);
+    expect(["heavy", "mixed"]).not.toContain(checkWeight(["bash", "-c", text], project));
   });
 
   it("is read past quotes, escapes and redirections", () => {

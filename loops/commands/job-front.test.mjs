@@ -113,6 +113,10 @@ describe("a heavy command (RISA-5772)", () => {
     const { vitest, more } = stand();
     mkdirSync(join(dir, "apps/web"), { recursive: true });
     writeFileSync(join(dir, "apps/web/a.test.ts"), "");
+    // The lease of the caller, this process.
+    const slot = join(dir, "leases", "check", "1");
+    mkdirSync(slot, { recursive: true });
+    writeFileSync(join(slot, "name"), `worktree=lamp\ncheck=pnpm check\npid=${process.pid}\nstarted=1\n`);
     for (const [words, set] of /** @type {[string[], object][]} */ ([
       [["run", "apps/web/a.test.ts"], more],
       [["run", "apps/web"], { ...more, RISA_LEASES: "off" }],
@@ -120,16 +124,17 @@ describe("a heavy command (RISA-5772)", () => {
       [["run", "apps/web"], { ...more, RISA_LEASE_HELD: `check 1 ${process.pid}` }],
     ])) {
       const r = front(["run", "--", vitest, ...words], set);
-      expect([r.status, r.stderr.includes("waits its turn"), /^check=/m.test(r.stdout)]).toEqual([3, false, false]); // prettier-ignore
+      expect([r.status, r.stderr.includes("waits its turn"), /^check=.*vitest/m.test(r.stdout)]).toEqual([3, false, false]); // prettier-ignore
     }
   });
 
-  it("takes its own under another kind's lease, or under one whose holder is gone", () => {
+  it("takes its own under another kind's lease, or under one gone or given back", () => {
     const { vitest, more } = stand();
     const gone = runGroup("true", [], {}).pid;
     for (const set of [
       { RISA_LEASE_HELD: `browser 1 ${process.pid}` },
       { RISA_LEASE_RUN: String(gone), RISA_FREE_CORES: "2" },
+      { RISA_LEASE_HELD: `check 1 ${process.pid}` },
     ])
       expect(front(["run", "--", vitest, "run", "apps/web"], { ...more, ...set }).stdout).toMatch(/^check=/m);
   });
@@ -177,10 +182,12 @@ describe("a heavy command (RISA-5772)", () => {
     expect(readRecords(dir)[0]).toMatchObject({ state: "failed", signal: "SIGKILL" });
     writeFileSync(vitest, "#!/bin/bash\nkill -PIPE $$\n");
     front(["run", "--", vitest, "run", "apps/api"], more);
+    writeFileSync(vitest, "#!/bin/bash\n(sleep 0.3; kill -QUIT $$) &\nexec sleep 60\n");
+    front(["run", "--", vitest, "run", "apps/db"], more);
     writeFileSync(vitest, "#!/bin/bash\nexit 137\n");
     front(["run", "--", vitest, "run", "apps/lib"], more);
     const ends = readRecords(dir).map((r) => [r.signal, r.exit]);
-    expect(ends).toEqual(expect.arrayContaining([["SIGPIPE", null], ["SIGKILL", null], [null, 137]])); // prettier-ignore
+    expect(ends).toEqual(expect.arrayContaining([["SIGPIPE", null], ["SIGQUIT", null], ["SIGKILL", null], [null, 137]])); // prettier-ignore
     const pid = join(dir, "stubborn");
     writeFileSync(
       vitest,

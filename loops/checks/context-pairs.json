@@ -49,7 +49,7 @@
     "commands -> messaging": 18,
     "commands -> planning": 23,
     "commands -> providers": 12,
-    "commands -> queueing": 5,
+    "commands -> queueing": 6,
     "commands -> review": 11,
     "commands -> roles": 21,
     "commands -> scheduling": 24,

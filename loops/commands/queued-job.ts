@@ -7,9 +7,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configPath, loadConfig } from "../config/config.ts";
 import { JobRefusal } from "../jobs/door.ts";
-import { processLive } from "../shared/live.ts";
+import { listLeases } from "../queueing/door.ts";
+import { mainOrHere } from "../shared/checkout.ts";
 import { noted } from "../shared/noted-run.ts";
-import { type HeavyProject, checkWeight } from "../testing/door.ts";
+import { type HeavyProject, LEASE_KINDS, checkWeight } from "../testing/door.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -62,10 +63,12 @@ export function leaveLease(env: Env): void {
   for (const name of HELD) delete env[name];
 }
 
-/** Whether ENV's caller runs under a check lease whose holder still lives. */
-function underLease(env: Env): boolean {
+/** Whether ENV's caller, in CWD, runs under a check lease its holder still has: one given back mid-run covers nothing. */
+function underLease(env: Env, cwd: string): boolean {
   const pid = /^check \d+ (\d+)$/.exec(env.RISA_LEASE_HELD ?? "")?.[1] ?? env.RISA_LEASE_RUN;
-  return Boolean(pid && /^\d+$/.test(pid) && processLive(Number(pid)));
+  if (!pid) return false;
+  const held = listLeases({ main: mainOrHere(cwd) }, { kinds: LEASE_KINDS, only: ["check"], env });
+  return held.some((l) => l.role === "holder" && l.alive && l.pid === Number(pid));
 }
 
 /**
@@ -75,7 +78,7 @@ function underLease(env: Env): boolean {
  * that mixes heavy commands with one that takes its own lease is refused: that one would wait on ours.
  */
 export function queued(cmd: string[], run: string[], env: Env, cwd: string): string[] | null {
-  if (env.RISA_LEASES === "off" || underLease(env)) return null;
+  if (env.RISA_LEASES === "off" || underLease(env, cwd)) return null;
   const weight = checkWeight(cmd, projectAt(env, cwd));
   const label = cmd.join(" ").replace(/\s+/g, " ").slice(0, 120);
   if (weight === "mixed")

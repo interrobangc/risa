@@ -17,8 +17,8 @@
 # Exits with the command's code (143 on TERM, 130 on INT, 75 when no lease came).
 #
 # --in-group (RISA-5772, a job's): the command stays in the caller's process group, so the KILL that
-# ends a stopped job's group reaches it too; at its end what it left running in that group is ended
-# before the lease is let go. One run through shared/noted-run.ts that died on a signal ends this script
+# ends a stopped job's group reaches it too; at its end what it left running in that group, orphaned, is
+# ended before the lease is let go. One run through shared/noted-run.ts that died on a signal ends this script
 # by the same one, so the job's record says so.
 #
 # Under another lease run still going (RISA_LEASE_RUN, its pid) a run takes no second lease, which
@@ -68,17 +68,18 @@ lease_run_gone() {
 lease_run_child=""
 lease_run_in_group="" # 1 with --in-group
 lease_run_signal=""   # the file naming the signal the command died on
-# lease_run_group → the processes of this script's group that are not its own: neither it, nor above it,
-# nor under it but for the command.
+lease_run_before=""   # what was orphaned in this script's group before the command began
+# lease_run_group → the processes the command left behind in this script's group: those with no parent
+# there any more. One whose parent still lives is that parent's, as another worker of the shell that ran us.
 lease_run_group() {
-  ps -A -o pid= -o ppid= -o pgid= -o stat= 2>/dev/null | awk -v self="$$" -v cmd="$lease_run_child" '
+  ps -A -o pid= -o ppid= -o pgid= -o stat= 2>/dev/null | awk -v self="$$" -v before=" ${lease_run_before//$'\n'/ } " '
     { up[$1] = $2; group[$1] = $3; if ($4 ~ /^Z/) dead[$1] = 1 }
     END {
       for (p = self; p in up && p > 1; p = up[p]) mine[p] = 1
       for (p in up) {
         if (group[p] != group[self] || p in mine || p in dead) continue
-        for (q = p; q in up && q > 1 && q != self && q != cmd; q = up[q]);
-        if (q != self) print p
+        for (q = p; group[up[q]] == group[self] && !(q in mine); q = up[q]);
+        if (!(q in mine) && !index(before, " " p " ")) print p
       }
     }'
 }
@@ -105,7 +106,8 @@ lease_run_stop() {
 
 lease_run_main() {
   set -euo pipefail
-  local cmd=${1:-help} wait="" label="" expect="" rc died=""
+  local cmd=${1:-help} wait="" label="" expect="" rc died="" arg
+  local -a noted=()
   (($#)) && shift
   case $cmd in
     run) ;;
@@ -148,6 +150,7 @@ lease_run_main() {
   if [[ -n $lease_run_in_group ]]; then
     lease_run_signal=$(mktemp "${TMPDIR:-/tmp}/lease-signal.XXXXXX")
     export RISA_LEASE_SIGNAL=$lease_run_signal
+    lease_run_before=$(lease_run_group)
   else
     set -m # the command gets a process group of its own
   fi
@@ -164,7 +167,12 @@ lease_run_main() {
     lease_release
     rm -f "$lease_run_signal"
     trap - EXIT TERM INT
-    kill -s "$died" $$
+    # By noted-run.ts, given before the command's `--`: Bash ignores some signals itself.
+    for arg in "$@"; do
+      [[ $arg != -- ]] || break
+      noted+=("$arg")
+    done
+    exec "${noted[@]}" --as "$died"
   fi
   exit "$rc"
 }

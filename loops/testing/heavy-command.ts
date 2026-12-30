@@ -92,13 +92,13 @@ type Ground = {
 };
 
 const DIRTY = /[*?$]/;
-/** A test file by its name alone, where nothing can be looked up: a bare `test.mjs` picks every test there is. */
+/** A file by its name alone, where nothing can be looked up. */
 const NAMED_TEST = /[\w-]\.\w[\w.-]*\.[cm]?[jt]sx?$/;
 
-/** Whether WORD names one file: it is there, and for a test run (whose words pick by any part of a path) is no bare ending. */
+/** Whether WORD names one file: it is there, and for a test run (whose words pick every path that has them, `page.test.ts` one in each folder) has its folder. */
 function isOneFile(word: string, { project, dirs }: Ground, tests: boolean): boolean {
   const path = word.replace(/:\d+$/, "");
-  if (DIRTY.test(path) || (tests && /^\.?(?:test|spec)\.\w+$/.test(path))) return false;
+  if (DIRTY.test(path) || (tests && !/[^./][^/]*\//.test(path))) return false;
   return dirs.some((dir) => (dir === null ? NAMED_TEST.test(path) : project.isFile(path, dir)));
 }
 
@@ -184,7 +184,7 @@ function packaged(npm: boolean, args: string[], { project, dirs }: Ground, depth
   const byName = () => (CHECK_NAME.test(name) ? (namesFiles(more, ground) ? "light" : "heavy") : null);
   return together(
     ground.dirs.map((dir) => {
-      if (dir === null) return byName();
+      if (dir === null) return weightOf(rest, ground, depth + 1) ?? byName();
       const body = project.scriptOf(name === "t" ? "test" : name, dir);
       // No such script: a tool of the project's, by its bare name (`pnpm vitest run x`).
       if (body === null) return weightOf(rest, ground, depth + 1);
@@ -236,6 +236,7 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
  * with it), so each is read from every folder one may have left it in.
  */
 function weigh(text: string, ground: Ground, depth: number): Weight {
+  if (ground.project.whole.some((w) => w.trim() === text.trim())) return "heavy";
   const dirs = [...ground.dirs];
   return together(
     commandsOf(text).map((words) => {
