@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # risa lease run: run a stress or load script under a check lease (RISA-1485).
 #
-#   lease-run.sh run [--quiet] [--in-group] [--expect S] [--wait S] [--label L] -- cmd…
+#   lease-run.sh run [--quiet] [--in-group] [--borrow] [--expect S] [--wait S] [--label L] -- cmd…
 #
 # A flake hunt's 40 busy loops on 16 cores once took check leases from about a
 # minute to ten across every lane. So a load test takes a check lease first (it
@@ -21,6 +21,9 @@
 # is the one child of the job's wrapper that does, RISA_JOB_GROUP), what the command left running in it is
 # ended before the lease is let go; in any other group only the command's own tree is. One run through
 # shared/noted-run.ts that died on a signal ends this script by the same one, so the job's record says so.
+#
+# --borrow (RISA-5817): the caller holds a check lease that outlasts the command, so none is taken, and the
+# caller's free cores stand; all else is as above, what the command left running ended too.
 #
 # --quiet (RISA-4065): a timing run gets a quiet machine of its own. Before its
 # take it marks itself a quiet run: while the 1-minute load is within
@@ -104,7 +107,7 @@ lease_run_stop() {
 
 lease_run_main() {
   set -euo pipefail
-  local cmd=${1:-help} wait="" label="" expect="" rc died="" arg
+  local cmd=${1:-help} wait="" label="" expect="" borrow="" rc died="" arg
   local -a noted=()
   (($#)) && shift
   case $cmd in
@@ -119,11 +122,13 @@ lease_run_main() {
       --expect) expect=${2:?--expect S}; shift 2 ;;
       --quiet) lease_quiet=1; shift ;;
       --in-group) lease_run_in_group=1; shift ;;
+      --borrow) borrow=1; shift ;;
       --) shift; break ;;
       *) die "lease run: unknown argument $1 (the command goes after --)" ;;
     esac
   done
   (($#)) || die "lease run: give a command after --"
+  [[ -z $borrow || -z $lease_quiet ]] || die "lease run: --borrow takes no lease, so it can't be --quiet"
   [[ -z $wait || $wait =~ ^[0-9]+$ ]] || die "lease run: --wait takes whole seconds"
   [[ -z $expect || $expect =~ ^[0-9]+$ ]] || die "lease run: --expect takes whole seconds"
   lease_run_job=${RISA_JOB_GROUP:-}
@@ -136,14 +141,16 @@ lease_run_main() {
   if [[ -n $lease_quiet ]]; then label=${label:-quiet: $*}; else label=${label:-load: $*}; fi
   # Its answer has the free cores too and, for a quiet run, comes once the machine is quiet
   # or its wait is over, with the load.
-  lease_take check "$label" "$wait" || exit
+  [[ -n $borrow ]] || lease_take check "$label" "$wait" || exit
   unset RISA_LEASE_PRIORITY RISA_LEASE_EXPECT # the command's own leases take no priority, nor its time
   if [[ -n $lease_quiet ]]; then
     export RISA_QUIET_LOAD=$lease_quiet_load RISA_QUIET=$lease_quiet_ok
     export RISA_LEASE_QUIET_RUN=$$ # the command's own takes pass the hold
   fi
-  export RISA_FREE_CORES=$lease_cores RISA_LEASE_RUN=$$
-  echo "Running under a check lease with RISA_FREE_CORES=$RISA_FREE_CORES: start no more workers than that." >&2
+  if [[ -z $borrow ]]; then
+    export RISA_FREE_CORES=$lease_cores RISA_LEASE_RUN=$$
+    echo "Running under a check lease with RISA_FREE_CORES=$RISA_FREE_CORES: start no more workers than that." >&2
+  fi
   if [[ -n $lease_run_in_group ]]; then
     lease_run_signal=$(mktemp "${TMPDIR:-/tmp}/lease-signal.XXXXXX")
     export RISA_LEASE_SIGNAL=$lease_run_signal
