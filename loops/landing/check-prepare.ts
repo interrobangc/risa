@@ -14,7 +14,7 @@ import type { CheckRun } from "./landing-report.ts";
 import { LANDING_BRANCH } from "./landing-ref.ts";
 import { appendEvent, readRunLog } from "./run-log.ts";
 import type { StaticBy } from "./static-by.ts";
-import { plainDocs } from "./tip-checks.ts";
+import { fullCheckPassed, plainDocs } from "./tip-checks.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
 
@@ -239,8 +239,13 @@ export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun 
     const tips = readRunLog(runLog)
       .filter((e) => e?.kind === "land-static" && e.branch === branch && e.base === base && e.cmd === cmd)
       .map((e) => String(e.tip));
-    const passedStatic = tips.includes(checked.tip);
-    if (passedStatic) a.out(`check-and-land: static check: ${checked.tip.slice(0, 7)} already passed it`);
+    const again = tips.includes(checked.tip);
+    // The whole check has the static one in it (RISA-6013): the builder's worktree holds its record.
+    const passedStatic = again || fullCheckPassed(a.home, a.dir, a.config, a.out);
+    if (passedStatic)
+      a.out(
+        `check-and-land: static check: ${checked.tip.slice(0, 7)} already passed ${again ? "it" : "a full check, which holds it"}`,
+      );
     const staticCheck = async () => {
       // What check-hook.sh's static_check hands the project's command.
       const changed = lib('own_changes "$PWD" "$1"', base);

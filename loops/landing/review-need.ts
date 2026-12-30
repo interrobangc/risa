@@ -1,7 +1,7 @@
 // Which reviews a change is owed before it lands, by what it is (RISA-5872, the user's pick of 2026-12-30):
 //
 //   none    ordinary docs and moves of the Risa pin alone
-//   code    the code review alone: Markdown that agents act on (a prompt, a skill, a role doc), and docs and
+//   code    the code review alone: Markdown that agents act on (a prompt, a skill, a role doc, AGENTS.md), and docs and
 //           tooling, a change that proposes no CI tier
 //   both    the code review and Codex's: the rest, and whatever git, the config or the check plan can't say
 //
@@ -23,12 +23,13 @@ const CHECK_PLAN = join(import.meta.dirname, "..", "check-plan.mjs");
 /** What the rule reads of a project's config. */
 export type Roles = { roles?: Record<string, { additions?: string; replacement?: string }> };
 
-/** The Markdown agents act on in any project, as a RegExp source on the whole path: Risa's own prompts and role docs, and folders of prompts, skills, agents or commands. */
+/** The Markdown agents act on in any project, as a RegExp source on the whole path: Risa's own prompts and role docs, folders of prompts, skills, agents or commands, and any AGENTS.md or CLAUDE.md (RISA-6002). */
 const ACTED_ON = [
   PROMPT_TEXT,
   "loops/docs/.+",
   "(?:.*/)?(?:prompts|skills)/.+",
   "(?:.*/)?\\.claude/(?:agents|commands)/.+",
+  "(?:.*/)?(?:AGENTS|CLAUDE)\\.md$",
 ];
 
 const literal = (path: string) => path.replace(/^\.\//, "").replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
@@ -83,11 +84,19 @@ export function codexOffBy(repo: string, base: string, tip: string): string {
     : "";
 }
 
-/** The command's line: what BASE...TIP in REPO is owed. Throws where git or the config can't say. */
+/** What a change is owed: no review, or what turns Codex's off ("" where both are owed). */
+export type Need = { none: boolean; off: string };
+
+/** What BASE...TIP in REPO is owed. Throws where git or the config can't say. */
+export function needOf(repo: string, base: string, tip: string): Need {
+  const none = nothingToReview(repo, base, tip);
+  return { none, off: none ? "" : codexOffBy(repo, base, tip) };
+}
+
+/** The command's line of needOf. */
 export function reviewNeed(repo: string, base: string, tip: string): string {
-  if (nothingToReview(repo, base, tip)) return "none";
-  const off = codexOffBy(repo, base, tip);
-  return off ? `code ${off}` : "both";
+  const { none, off } = needOf(repo, base, tip);
+  return none ? "none" : off ? `code ${off}` : "both";
 }
 
 if (isMain(import.meta.url)) {

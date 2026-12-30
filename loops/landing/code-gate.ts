@@ -79,7 +79,7 @@ export function codeGate(
 /**
  * No review of Codex's is coming (BECAUSE: out of credits under --no-review, or turned off for the PR's
  * type, RISA-4567) for a standing row's branch or a hotfix's: the code skeptic's review of the tip stands
- * in, as a topic wave's does; else the user's word (RISA-2329). Both are noted. ORDER as codeGate's: asked first.
+ * in, as a topic wave's does (its go names `reviewed`); else the user's word (RISA-2329). Both are noted. ORDER as codeGate's: asked first.
  */
 export function creditsGate(
   r: Review & { because: string; branch: string; noReview: boolean; order?: () => OnOrder },
@@ -94,7 +94,8 @@ export function creditsGate(
   }
   if (code === 0) {
     r.say(out);
-    return go(r, `${flag}${r.because}; ${out}`);
+    const on = go(r, `${flag}${r.because}; ${out}`);
+    return { ...on, values: { ...on.values, reviewed: "1" } };
   }
   if (code !== 1) return unreadable(code, out);
   if (r.byUser) {

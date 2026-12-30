@@ -93,7 +93,11 @@ describe("creditsGate", () => {
   });
 
   it("passes on the user's word, and never on a gate that couldn't be read", () => {
-    expect(added(creditsGate(review(NO, { ...out, byUser: true })))).toContain("--by-user");
+    const word = creditsGate(review(NO, { ...out, byUser: true }));
+    expect(added(word)).toContain("--by-user");
+    // Only a go of the review's own is read again before the merge (RISA-6011).
+    expect(word.values.reviewed).toBeUndefined();
+    expect(creditsGate(review(GO, { ...out, byUser: true })).values.reviewed).toBe("1");
     expect(creditsGate(review({ code: 2, out: "" }, { ...out, byUser: true })).outcome).toBe("refuse");
   });
 
