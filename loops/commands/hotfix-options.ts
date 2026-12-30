@@ -2,6 +2,7 @@
 import type { Env } from "./here.ts";
 import { refuse } from "./arms-base.ts";
 import { describe } from "../roles/door.ts";
+import { type HotfixFlag, hotfixFlag, hotfixFlagList } from "./hotfix-flags.ts";
 
 /** A bash exit (`die`, errexit): the code the command ends with. */
 export class Exit {
@@ -55,60 +56,44 @@ export type HotfixOptions = {
   item: string;
 };
 
+/** What a flag's value must be; ALWAYS: said of `<flag>=` with nothing after it too. */
+const NEEDS: Partial<Record<HotfixFlag, { what: string; always?: boolean }>> = {
+  "--model": { what: "a model name (e.g. opus)", always: true },
+  "--follows": { what: "a topic", always: true },
+  "--item": { what: "an item id" },
+};
+
 /** REST's options for the hotfix NAME, started with ENV, or its refusal. */
 export function hotfixOptions(name: string, rest: string[], env: Env): HotfixOptions {
-  let open = false;
   let fix = "";
-  let model = describe("hotfix", { when: "open" }).model.claude ?? "";
-  let modelGiven = false;
-  let by = "";
-  let item = "";
-  let follows = "";
-  let interactive = false;
-  let now = false;
-  const modelNeeds = "hotfix: --model needs a model name (e.g. opus)";
+  const bare = new Set<HotfixFlag>();
+  const values: Partial<Record<HotfixFlag, string>> = {};
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] ?? "";
-    const next = rest[i + 1] ?? "";
-    if (a === "--open") open = true;
-    else if (a === "--interactive") interactive = true;
-    else if (a === "--now") now = true;
-    else if (a === "--by") {
-      // The arm's two shifts: a last --by leaves none for the second, and errexit ends it.
-      if (i + 1 >= rest.length) throw new Exit(1);
-      by = next;
-      i++;
-    } else if (a.startsWith("--by=")) by = a.slice("--by=".length);
-    else if (a === "--item") {
-      if (next === "" || next.startsWith("-")) die("hotfix: --item needs an item id");
-      item = next;
-      i++;
-    } else if (a.startsWith("--item=")) item = a.slice("--item=".length);
-    else if (a === "--follows") {
-      if (next === "" || next.startsWith("-")) die("hotfix: --follows needs a topic");
-      follows = next;
-      i++;
-    } else if (a.startsWith("--follows=")) {
-      follows = a.slice("--follows=".length);
-      if (follows === "") die("hotfix: --follows needs a topic");
-    } else if (a === "--model") {
-      if (next === "" || next.startsWith("-")) die(modelNeeds);
-      model = next;
-      modelGiven = true;
-      i++;
-    } else if (a.startsWith("--model=")) {
-      model = a.slice("--model=".length);
-      if (model === "") die(modelNeeds);
-      modelGiven = true;
-    } else if (a.startsWith("-"))
-      die(
-        `hotfix: unknown option ${a} (--open, --interactive, --now, --model <m>, --by <who>, --item <id>, --follows <topic>)`,
-      );
-    else {
+    if (!a.startsWith("-")) {
       if (fix !== "") die("hotfix: give the fix as one quoted argument");
       fix = a;
+      continue;
     }
+    const read = hotfixFlag(a);
+    if (!read) die(`hotfix: unknown option ${a} (${hotfixFlagList()})`);
+    const { flag, valued, given } = read;
+    if (!valued) {
+      bare.add(flag);
+      continue;
+    }
+    // The arm's two shifts: a last --by leaves none for the second, and errexit ends it.
+    if (flag === "--by" && given === undefined && i + 1 >= rest.length) throw new Exit(1);
+    const value = given ?? rest[++i] ?? "";
+    const needs = NEEDS[flag];
+    if (needs && (given === undefined ? value === "" || value.startsWith("-") : value === "" && needs.always))
+      die(`hotfix: ${flag} needs ${needs.what}`);
+    values[flag] = value;
   }
+  const interactive = bare.has("--interactive");
+  const { "--by": by = "", "--item": item = "", "--follows": follows = "" } = values;
+  const modelGiven = values["--model"] !== undefined;
+  const model = values["--model"] ?? describe("hotfix", { when: "open" }).model.claude ?? "";
   // The name, before any worktree, branch or install (RISA-1654): one of the command's own
   // words (`hotfix list` once made .loops/hotfix-list) or a name commands/new.sh's worktree rule refuses.
   const badName = nameRefusal("hotfix", name);
@@ -121,5 +106,8 @@ export function hotfixOptions(name: string, rest: string[], env: Env): HotfixOpt
     die(
       "hotfix: --by user is a terminal's: on the user's word \"interactive\" pass --interactive; else no --by",
     );
-  return { open, fix, model, modelGiven, follows, by: interactive ? "user" : by, now, item };
+  return {
+    ...{ open: bare.has("--open"), now: bare.has("--now"), fix, model, modelGiven, follows, item },
+    by: interactive ? "user" : by,
+  };
 }
