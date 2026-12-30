@@ -51,6 +51,7 @@
     "digestStep",
     "digestsFromRows",
     "digestsNow",
+    "publishedDigest",
     "ensureCourier",
     "ensureTender",
     "execWord",
