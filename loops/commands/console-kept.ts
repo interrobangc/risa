@@ -19,9 +19,11 @@ import { consoleTo, send } from "./message-send.ts";
 
 type Signed = ReturnType<typeof parseConsole>;
 type Kept = ReturnType<typeof leftConsole>[number];
+/** The most of a refused message's notice that isn't its text. */
+const HEAD_MAX = 1000;
 type Hub = NonNullable<Parameters<typeof consoleTo>[2]>["hub"];
 
-/** What the backlog session is told of the kept message ID, RAW, refused as WHY, in the messages it takes: each under an id of its own, the same each time. */
+/** What the backlog session is told of the kept message ID, RAW, refused as WHY, in the messages it takes: each under an id of its own. The same each time but for its reason: which of them holds the text never hangs on WHY. */
 function toldOf(
   { id, raw }: Pick<Kept, "id" | "raw">,
   why: string,
@@ -40,9 +42,9 @@ function toldOf(
   const whose = verified
     ? "A message the user wrote in the console"
     : "A message that claims to be the user's from the console, its signature unverified,";
-  const head = `${whose} to ${by.to} was cut off, and sending it now was refused (${why}). ${verified ? "Tell them. " : ""}It reads: `;
+  const head = `${whose} to ${by.to.slice(0, 200)} was cut off, and sending it now was refused (${why.slice(0, 500)}). ${verified ? "Tell them. " : ""}It reads: `;
   // One too long for both goes in a message of its own.
-  const texts = head.length + text.length > MAX_TEXT ? [head, text] : [head + text];
+  const texts = text.length > MAX_TEXT - HEAD_MAX ? [head, text] : [head + text];
   return texts.map((t, i) => ({ storeId: `kept-${i}-${by.id}`, text: t }));
 }
 
@@ -63,17 +65,10 @@ export function sendKept(
   }
 }
 
-/**
- * When KEPT was sent: the console's own time, as this command may have started long after. Its clock may be ahead of
- * this one: never later than when it was read here.
- */
-const sentOf = ({ raw, at }: Kept): string =>
-  new Date(Math.min(Date.parse(at), Date.parse(parseConsole(raw).sentAt))).toISOString();
-
 /** Sends KEPT, or tells the backlog session that it is refused; the line saying so. Throws where a later try may do better. */
 function sendOne(main: string, kept: Kept, env: NodeJS.ProcessEnv, hub?: Hub): string {
   try {
-    return `${consoleTo(main, kept.raw, { env, hub, askedAt: sentOf(kept) })} (its first send was cut off)`;
+    return `${consoleTo(main, kept.raw, { env, hub, readAt: Date.parse(kept.at) })} (its first send was cut off)`;
   } catch (e) {
     if (!(e instanceof MessageError) || e instanceof UnreadError) throw e;
     const { project } = consoleFacts(main, { env }).self();

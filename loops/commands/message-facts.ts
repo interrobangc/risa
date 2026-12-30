@@ -385,7 +385,7 @@ export function sendFacts(
   };
 }
 
-/** The facts a console's send in MAIN takes; HUB, LOG and NOW are the claims'. ASKEDAT: when a message sent only now was first sent, so no lead opened since is taken for the one it was for; and as nobody waits for its answer, it throws where the hub can't say which machine runs a topic. */
+/** The facts a console's send in MAIN takes; HUB, LOG and NOW are the claims'. AGAIN: a message whose first send was cut off: nobody waits for its answer, so it throws where the hub can't say which machine runs a topic. */
 export function consoleFacts(
   main: string,
   {
@@ -393,8 +393,8 @@ export function consoleFacts(
     now = Date.now(),
     hub,
     log,
-    askedAt = null,
-  }: Partial<ClaimOpts> & { askedAt?: string | null } = {},
+    again = false,
+  }: Partial<ClaimOpts> & { again?: boolean } = {},
 ): ConsoleFacts {
   let known: Here | null = null;
   const here = () => (known ??= hereOf(env));
@@ -410,11 +410,11 @@ export function consoleFacts(
       return { topic: seat.topic || null, live: seat.live, idle };
     },
     claimed: (topic) => {
-      const live = askedAt !== null && leased(here(), { env, hub });
+      const live = again && leased(here(), { env, hub });
       return heldElsewhere(topic, here().self, here(), { env, hub, log, now, live });
     },
     lead: () => leadFor(here().self, here(), { env, hub, log }),
-    leadRequest: (name) => openRequest(here().self, name, askedAt, { env, hub, log }),
+    leadRequest: (name, at) => openRequest(here().self, name, at, { env, hub, log }),
   };
 }
 

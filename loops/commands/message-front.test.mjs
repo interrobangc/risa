@@ -843,6 +843,23 @@ describe("message --console to a session (console-direct)", () => {
     expect(kept.names()).toEqual([]);
   });
 
+  it("one refused for one reason, then for a shorter one, is told with its text under the same id", async () => {
+    const s = studio();
+    const kept = keptOf(s);
+    // Beside the first reason too long for one message, beside the second not. The hub keeps the first of an id.
+    const text = "x".repeat(1_720);
+    const told = async () => {
+      kept.left(JSON.stringify({ ...JSON.parse(signed("slice-alpha-2")), text }));
+      await kept.tick(claimedOn("mac-b", "studio", "beta"));
+      return s.outbox().map((m) => [m.id, m.text.includes(text)]);
+    };
+    const first = await told();
+    rmSync(join(s.main, ".loops", ".sessions", "prd-alpha.json"));
+    expect(await told()).toEqual(first);
+    expect(first.filter(([, whole]) => whole)).toHaveLength(1);
+    expect(kept.said[0]).not.toBe(kept.said[1]);
+  });
+
   it("one for a topic another machine runs waits for a hub that is down, then goes there", async () => {
     const s = studio();
     const kept = keptOf(s);
@@ -855,7 +872,7 @@ describe("message --console to a session (console-direct)", () => {
     expect(s.outbox()).toMatchObject([{ session: "plan-alpha", via: "console" }]);
   });
 
-  it("one sent before the lead open now was is refused, though it was only kept after", async () => {
+  it("one signed before the lead open now was is refused, by its first send and a later one, whenever it was read", async () => {
     const s = studio();
     const kept = keptOf(s);
     const lead = {
@@ -867,6 +884,8 @@ describe("message --console to a session (console-direct)", () => {
       if (op === "records.list") return [{ key: "studio/tides", record: lead }];
       throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
     };
+    expect((await s.run(signed("lead-tides"), hub)).stderr).toContain("no open lead");
+    expect(s.outbox()).toEqual([]);
     kept.left(signed("lead-tides"));
     await kept.tick(hub);
     expect(s.outbox()).toMatchObject([{ session: "backlog" }]);

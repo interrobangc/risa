@@ -18,8 +18,8 @@ export type ConsoleFacts = Naming & {
   claimed: (topic: string) => boolean;
   /** Who leads this project (fleet's lease): null: nobody, or no lease in use. Never throws. */
   lead: () => Leader;
-  /** The request of the open lead NAME; null: it is closed; undefined: NAME is no lead's. Throws when that can't be read. */
-  leadRequest: (name: string) => string | null | undefined;
+  /** The request of the open lead NAME; null: it is closed, or was opened after AT; undefined: NAME is no lead's. Throws when that can't be read. */
+  leadRequest: (name: string, at: string) => string | null | undefined;
 };
 
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
@@ -106,18 +106,20 @@ export function fileConsole(
  * the backlog's and the coordinator's are filed here where that session is live, this machine leads or nobody does, else
  * sent over the hub for the machine where it is live (deliver-here.ts). Returns the one line saying where it
  * went. One for an area's lead always goes over the hub, naming the open one: a closed lead may still be up here under
- * its name (RISA-5970). Throws a MessageError when refused, as one for a closed lead is.
+ * its name (RISA-5970). Throws a MessageError when refused, as one for a closed lead is, and for one opened since the
+ * console signed it. READAT: when a message sent again was first read here (else now), as a console's clock may be ahead.
  */
 export function consoleTo(
   raw: string,
-  { env = process.env, ...hubOpts }: HubOpts & { env?: Env },
+  { env = process.env, readAt, ...hubOpts }: HubOpts & { env?: Env; readAt?: number },
   facts: ConsoleFacts,
 ): string {
   const signed = parseConsole(raw);
-  const areaLead = openLeadOf(signed.to, facts.leadRequest);
+  const now = hubOpts.now ?? Date.now();
+  const asked = new Date(Math.min(Date.parse(signed.sentAt), readAt ?? now)).toISOString();
+  const areaLead = openLeadOf(signed.to, (name) => facts.leadRequest(name, asked));
   const target: ConsoleTarget = areaLead ? { kind: "queue" } : targetOf(signed.to, facts);
   if (target.kind === "refused") throw new MessageError(`not filed: ${target.why}`);
-  const now = hubOpts.now ?? Date.now();
   const { project, machine } = facts.self();
   /** A hub send to this project's session, under ID; READER is only named in the line. */
   const overHub = (id: string, reader: string | null): string => {
