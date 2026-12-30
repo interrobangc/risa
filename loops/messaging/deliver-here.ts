@@ -39,6 +39,9 @@ export type Row = {
 export const forSession = (m: Row | null | undefined): boolean =>
   typeof m?.session === "string" && m.session !== "" && m.session !== "backlog";
 
+/** Whether a session is live here, by its name: asked only of one whose mail goes by it. */
+export type Live = Pick<ReadonlySet<string>, "has">;
+
 /** What a machine knows of where a project's mail goes. */
 export type Where = {
   /** Whether this machine leads the project (true too where no lease is in use: all of it runs here). */
@@ -83,7 +86,7 @@ export function deliverHere({
   row: Row;
   machine: string | undefined;
   holder: string | null;
-  live: ReadonlySet<string>;
+  live: Live;
   lead: boolean;
 }): boolean {
   if (row.keep === true) return row.from?.machine === machine;
@@ -118,7 +121,7 @@ export function forOtherLead(row: Row, { leadOpen }: Pick<Where, "leadOpen">): b
   return open === null ? null : open !== false && open !== row.lead;
 }
 
-const NONE_LIVE: ReadonlySet<string> = new Set();
+const NONE_LIVE: Live = new Set();
 
 /**
  * Whether ROW goes to an area's lead, wherever that one is up. A wait's word is no such row: it is for the session here
@@ -132,7 +135,7 @@ export const isForLead = (row: Row, { leadHere }: Pick<Where, "leadHere">): bool
  * another than the lead it is for, the one it names, else the open one. It goes where that lead is, so a `keep` row
  * isn't its sender's machine's. null: which lead is open can't be told. A row for any other session is as it was.
  */
-function forLead(row: Row, live: ReadonlySet<string>, { leadOpen, leadHere }: Where) {
+function forLead(row: Row, live: Live, { leadOpen, leadHere }: Where) {
   if (!row.session || !isForLead(row, { leadHere })) return { row, live };
   const here = leadHere?.(row.session);
   const meant = row.lead || leadOpen?.(row.session);
@@ -143,12 +146,7 @@ function forLead(row: Row, live: ReadonlySet<string>, { leadOpen, leadHere }: Wh
 /** The decision for each of ROWS, in order: "copy" (taken here), "drop" (the lead's, uncopied) or "leave". */
 export function deliverSteps(
   rows: Row[],
-  {
-    live,
-    now,
-    machine,
-    where = ALONE,
-  }: { live: ReadonlySet<string>; now: number; machine?: string; where?: Where },
+  { live, now, machine, where = ALONE }: { live: Live; now: number; machine?: string; where?: Where },
 ): ("copy" | "leave" | "drop")[] {
   return rows.map((given) => {
     if (where.shared === null && given.session === "backlog") return "leave";

@@ -107,7 +107,7 @@ import {
   forSession,
   isForLead,
 } from "./deliver-here.ts";
-import type { Where } from "./deliver-here.ts";
+import type { Live, Where } from "./deliver-here.ts";
 import { OTHER_LEAD, OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf, watcherLive } from "./watch-lock.ts";
 
@@ -118,8 +118,12 @@ type HubCall = (op: string, args?: any) => any;
 type Via = (op: string, args: any) => any;
 type Out = (line: string) => void;
 
-/** The names of the sessions live on this machine by MAIN's records, at NOW (default: now). */
-export type LiveSessions = (main: string, now?: number) => Set<string>;
+/**
+ * The names of the sessions live on this machine by MAIN's records, at NOW (default: now). ANEW: these alone (null:
+ * all), each asked about now: a reader that looks on and on may answer from a while ago without it, and a session that
+ * lives on another machine since would lose the mail taken here on such an answer (RISA-6127).
+ */
+export type LiveSessions = (main: string, now?: number, anew?: string[] | null) => Set<string>;
 
 /** What a pickup and the watcher need to know that isn't messaging's, handed in by who runs them. */
 export type PickupFacts = {
@@ -263,7 +267,9 @@ function sortEntries(
   // A shared project's backlog rows are its coordinator's, from here to their mailbox.
   const entries = rows.map((m) => forReader(m, where));
   // The backlog's rows too: they are taken where a backlog session is live.
-  const here = entries.some((m) => m?.session) ? liveSessions(main, now) : new Set<string>();
+  let anew: Set<string> | null = null;
+  const names = () => [...new Set(entries.flatMap((m) => (m?.session ? [String(m.session)] : [])))];
+  const here: Live = { has: (name) => (anew ??= liveSessions(main, now, names())).has(name) };
   const steps = entryStep(entries, { live: here, now, where, machine });
   const delivered: object[] = [];
   const boxed: { id: string; box: string; verified: boolean }[] = [];

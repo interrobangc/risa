@@ -2,13 +2,13 @@
 // the reports the tender holds kept from the coordinator. Sessions are fictional.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMessage, ownMailbox } from "../messaging/messages.ts";
 import { putLead } from "../sessions/area-leads.ts";
 import { recordsHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { holdersWatch } from "../sessions/door.ts";
-import { leadHere, leadsOpen, pickupFacts, pickupFactsFor, sweep } from "./pickup-facts.ts";
+import { leadHere, leadsOpen, pickupFacts, pickupFactsFor, sweep, watcherFacts } from "./pickup-facts.ts";
 
 describe("the sweep", () => {
   it("leaves the coordinator a report the tender holds until its window ends", async () => {
@@ -83,6 +83,28 @@ describe("who runs, for a watcher that looks on and on (RISA-6127)", () => {
     const live = looks();
     for (let i = 0; i < 5; i++) expect(live()).toEqual(["prd-tarts"]);
     expect(asked).toBe(1);
+  });
+
+  it("asks anew about whom mail is for: one the service dropped, its pid running on, isn't live", () => {
+    const [bin, list] = [join(main, "claude"), join(main, "list.json")];
+    writeFileSync(bin, `#!/bin/sh\ncat '${list}'\n`, { mode: 0o755 });
+    const row = { id: "prd-tarts", kind: "background", pid: process.pid, startedAt: Date.parse(started) };
+    writeFileSync(list, JSON.stringify([row]));
+    vi.stubEnv("RISA_CLAUDE_BIN", bin);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { liveSessions } = watcherFacts();
+      expect([...liveSessions(main)]).toEqual(["prd-tarts"]);
+      writeFileSync(list, "[]");
+      // Past what the service's one answer serves by itself.
+      vi.setSystemTime(Date.now() + 5000);
+      expect([...liveSessions(main)]).toEqual(["prd-tarts"]);
+      expect([...liveSessions(main, undefined, ["prd-tarts"])]).toEqual([]);
+      expect([...liveSessions(main, undefined, null)]).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
   });
 
   it("finds a session that is new, or started again under its name, at the next look", () => {

@@ -203,7 +203,8 @@ export async function watch({
     const now = Date.now();
     if (now - sessionsAt < sessionsSec * 1000) return true;
     sessionsAt = now;
-    if (facts.liveSessions(main, now).size) return true;
+    // None by an answer that may be a while old: asked anew before the watcher ends on it.
+    if (facts.liveSessions(main, now).size || facts.liveSessions(main, now, null).size) return true;
     log(
       `the dispatcher's lock is gone or names a dead pid, and no session here is live: stopping, pid ${process.pid}`,
     );

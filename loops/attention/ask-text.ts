@@ -7,9 +7,12 @@ import { span } from "../shared/span.ts";
 import { awaitsAnswer, decidedForYou, inProject } from "./ask-record.ts";
 import type { Answerer, Ask, Owed } from "./ask-record.ts";
 
+/** TEXT with its white space collapsed. */
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
 /** One line of at most max characters (whitespace folded, an ellipsis when cut). */
 export function shorten(text: string, max: number = 100): string {
-  const one = text.replace(/\s+/g, " ").trim();
+  const one = oneLine(text);
   return one.length <= max ? one : headOf(one, max - 1).trimEnd() + "…";
 }
 
@@ -92,7 +95,7 @@ export function formatAsk(a: Ask, owed: Owed, now: number = Date.now()): string 
     lines[0] += `, blocks ${a.urgency}${a.reasons?.length ? ` (${a.reasons.join("; ")})` : ""}`;
   if (awaitsAnswer(a) && a.defaults) lines[0] += `, ${countdown(a, now)}`;
   if (owed(a))
-    lines[0] += `, late answer: "${(a.answer ?? "").replace(/\s+/g, " ").trim()}"${a.said && a.said !== a.answer ? ` (said: "${a.said.replace(/\s+/g, " ").trim()}")` : ""}`;
+    lines[0] += `, late answer: "${oneLine(a.answer ?? "")}"${a.said && a.said !== a.answer ? ` (said: "${oneLine(a.said)}")` : ""}`;
   for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
   (a.options ?? []).forEach((o: string, i: number) =>
     lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),

@@ -27,15 +27,16 @@ import { sharesNow } from "./shared-facts.ts";
 
 /**
  * The names of the sessions MAIN's records hold live on this machine (a record whose pid
- * runs, started when the record says).
+ * runs, started when the record says); NAMES: of these alone.
  */
 export const liveSessions = (
   main: string,
   now: number = Date.now(),
+  names?: string[] | null,
   state?: HoldersWatch["state"],
 ): Set<string> =>
   new Set(
-    sessionFacts(sessionsDirOf(main), { now, state, unended: true })
+    sessionFacts(sessionsDirOf(main), { now, state, ...(names ? { names } : { unended: true }) })
       .seats.filter((s) => s.live)
       .map((s) => s.name),
   );
@@ -162,10 +163,11 @@ export const pickupFacts: PickupFacts = {
   sweep,
 };
 
-/** pickupFacts for one that picks up on and on, a wait (RISA-5646) or the watcher (RISA-6127): its HOLDERS judge who is live. */
+/** pickupFacts for one that picks up on and on, a wait (RISA-5646) or the watcher (RISA-6127): its HOLDERS judge who is live, but where it is asked anew. */
 export const pickupFactsFor = (holders: HoldersWatch): PickupFacts => ({
   ...pickupFacts,
-  liveSessions: (main, now) => liveSessions(main, now, holders.state),
+  liveSessions: (main, now, anew) =>
+    liveSessions(main, now, anew, anew === undefined ? holders.state : undefined),
   sweep: (args) => sweep({ ...args, holders }),
 });
 

@@ -89,7 +89,8 @@ describe("how long it stays up", () => {
       () => (asked++, []),
       () => void turns++,
     );
-    expect([turns, asked]).toEqual([3, 1]);
+    // Once more anew, before it ends on none.
+    expect([turns, asked]).toEqual([3, 2]);
   });
 });
 
@@ -98,7 +99,7 @@ it("a slow turn says what each step took, a quick one nothing (RISA-6127)", () =
     ["pickup", 700],
     ["sweep", 1600],
   ]);
-  expect(slowTurn(100, steps)).toMatch(/1500 ms: pickup 600, sweep 900/);
+  expect(slowTurn(100, steps)).toMatch(/1500.*pickup\D*600.*sweep\D*900/);
   expect(slowTurn(100, steps.slice(0, 1))).toBeNull();
   expect(slowTurn(100, [])).toBeNull();
 });

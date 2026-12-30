@@ -198,6 +198,21 @@ describe("the pickup of a moved checkout", () => {
       expect(await mail("backlog")).toEqual([]);
     });
 
+    it("asks anew who is live, of those it is for alone, and not at all where a claim says (RISA-6127)", async () => {
+      const asked = /** @type {any[]} */ ([]);
+      const liveSessions = (/** @type {string} */ _m, /** @type {any} */ _n, /** @type {any} */ anew) => {
+        asked.push(anew);
+        return new Set(["backlog", "prd-tarts"]);
+      };
+      const mail = () => asked.filter((a) => a !== undefined);
+      await send(message("a claim's", { session: "prd-tarts" }));
+      await take({ where: { ...where(false), holderOf: () => "alpha" }, liveSessions });
+      expect([await untaken(), mail()]).toEqual([[], []]);
+      await send(message("a peer's", { session: "backlog" }));
+      await take({ where: where(false), liveSessions });
+      expect([await untaken(), mail()]).toEqual([[], [["backlog"]]]);
+    });
+
     it("keeps it on the hub however long no coordinator is live, a kept one too", async () => {
       await send(
         message("a peer's", { session: "backlog" }),
