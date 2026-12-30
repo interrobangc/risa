@@ -7,6 +7,7 @@ import {
   askerOf,
   askerText,
   isAsked,
+  isLead,
   readPending,
   readRequests,
   recordLive,
@@ -88,6 +89,10 @@ export function watchPlan(
 
 /** Tells of a request that failed: its asker's mailbox, and a notice for its requester. */
 function sayFailed({ request, why }: WatchDue, now: number, door: StepDoor, say: Say) {
+  if (isLead(request)) {
+    const left = door.dropLead(request);
+    if (left !== null) say(`  the lead's row may still be on the hub: ${left}`);
+  }
   if (askerOf(request)) door.tell(request, askerText(request, { outcome: "failed", why }), say);
   try {
     door.notice(requestNotice(request, { opened: false, failed: true, why }), now);
@@ -122,6 +127,9 @@ export function actOnWatch(
       continue;
     }
     say(`session watch ${r.id}: refused, but ${r.session} came up after all`);
+    // A lead's row was taken back with its refusal, and nothing would keep it.
+    const unkept = isLead(r) ? door.putLead(r, now) : null;
+    if (unkept !== null) say(`  ${r.session} is up with no open lead of its own: ${unkept}`);
     // Stamped even when the send fails (tellFailed says so): told once.
     door.markRequest(r.id, { liveToldAt: new Date(now).toISOString() });
     door.tell(r, askerText(r, { outcome: "up" }), say);

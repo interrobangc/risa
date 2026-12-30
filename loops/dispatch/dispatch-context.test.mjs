@@ -300,7 +300,7 @@ describe("a machine that isn't the lead (RISA-1084, fleet-reconciler)", () => {
     const gates = { project: AWAY, inbox: null };
     expect(decide({ ...backlog, gates })).toEqual([
       { type: "answered", session: "backlog", pid: 100, answer: "rotate", askId: "a1" },
-      { type: "gated", session: "backlog", why: AWAY },
+      { type: "gated", session: "backlog", pid: 100, why: AWAY },
     ]);
     // A topic's session is its own machine's: it rotates whoever leads.
     expect(types(decide({ ...prd, gates }))).toEqual(["answered", "rotate"]);
@@ -319,7 +319,12 @@ describe("a machine that isn't the lead (RISA-1084, fleet-reconciler)", () => {
 
   it("with only the inbox gate closed, holds the inbox session and rotates a PRD's", () => {
     const gates = { project: null, inbox: INBOX_AWAY };
-    expect(decide({ ...inbox, gates })[1]).toEqual({ type: "gated", session: "inbox", why: INBOX_AWAY });
+    expect(decide({ ...inbox, gates })[1]).toEqual({
+      type: "gated",
+      session: "inbox",
+      pid: 100,
+      why: INBOX_AWAY,
+    });
     expect(types(decide({ ...prd, gates }))).toEqual(["answered", "rotate"]);
     expect(rotationGate("inbox", gates)).toBe(INBOX_AWAY);
     expect(rotationGate("prd", gates)).toBeNull();
@@ -329,6 +334,28 @@ describe("a machine that isn't the lead (RISA-1084, fleet-reconciler)", () => {
     const gates = { project: AWAY, inbox: AWAY };
     expect(types(decide({ gates }))).toEqual(["nudge"]);
     expect(types(decide({ sizes: { "prd-x": delivered }, gates }))).toEqual(["ask"]);
+  });
+});
+
+describe("an area's lead (RISA-1427)", () => {
+  const lead = session({ name: "lead-tides", kind: "backlog", role: "lead", topic: "" });
+  const at = (/** @type {object} */ extra, size = 260_000) => ({
+    sessions: [lead],
+    sizes: { "lead-tides": { ...delivered, size, ...extra } },
+    leadLimit: 250_000,
+  });
+
+  it("is nudged past its own limit, then rotated with no question, with the brief it wrote", () => {
+    expect(decide(at({}, 240_000))).toEqual([]);
+    expect(types(decide(at({ nudgeAt: undefined, nudgeDeliveredAt: undefined })))).toEqual(["nudge"]);
+    const [rotated, ...rest] = decide(at({}));
+    expect([rotated, rest]).toMatchObject([{ type: "rotate-backlog", brief: false }, []]);
+    expect(decide({ ...at({}), briefs: { "lead-tides": NOW } })).toMatchObject([{ brief: true }]);
+  });
+
+  it("isn't rotated before its time is up, nor under a command of its own", () => {
+    expect(decide(at({ nudgeDeliveredAt: ago(WAIT - MIN) }))).toEqual([]);
+    expect(types(decide({ ...at({}), running: new Set(["lead-tides"]) }))).toEqual(["hold"]);
   });
 });
 

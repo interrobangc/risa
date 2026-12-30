@@ -24,6 +24,8 @@ export interface Handed {
   commandLineArgs(line: string): string | null;
   /** Whether the main backlog chat of the project with the store name MAIN is live, by the hub. Never throws. */
   mainChatLive(main: string, how: { env: NodeJS.ProcessEnv }): boolean;
+  /** The sessions live on any machine, by the hub, of the project with the store name STORE; null: unread. Never throws. */
+  sessionsLiveOnHub(store: string, how: { env: NodeJS.ProcessEnv }): Set<string> | null;
 }
 
 /** What a read of the backlog is handed. */

@@ -7,8 +7,10 @@ import { sweepInboxes } from "../messaging/door.ts";
 import type { PickupFacts, Where } from "../messaging/door.ts";
 import { claimsNow } from "../scheduling/door.ts";
 import {
+  areaOf,
   coordinatorLiveIn,
   inboxTargets,
+  openLeads,
   sessionFacts,
   sessionsDirFor,
   sessionsDirOf,
@@ -85,6 +87,21 @@ export const sweep = ({
   });
 
 /**
+ * Whether a session is an area's open lead in PROJECT, by name: the leads are read from the hub once, and only for a name
+ * that can be one's. Throws when they can't be read.
+ */
+export function leadsOpen(
+  project: string,
+  env: Record<string, string | undefined>,
+  opts: { hub?: (op: string, args?: any) => any; log?: (line: string) => void } = {},
+): (session: string) => boolean {
+  let open: Set<string> | null = null;
+  const read = () =>
+    new Set(openLeads(project, { ...opts, env: env as NodeJS.ProcessEnv }).map((l) => l.session));
+  return (session) => areaOf(session) !== null && (open ??= read()).has(session);
+}
+
+/**
  * Where PROJECT's mail goes, as this machine reads it now (messaging's Where): it leads when the lease
  * names it; a session's holder is the machine whose
  * running claim holds its topic, an orchestrator's or a planner's, the claims read once, when first asked.
@@ -98,6 +115,7 @@ export function whereOf(
 ): Omit<Where, "shared"> {
   const machine = machineName(env as NodeJS.ProcessEnv);
   const leads = leadsNow({ store, env, hub });
+  const isOpen = leadsOpen(project, env, { hub });
   let claims: { project: string; topic: string; machine: string; state: string }[] | null = null;
   return {
     lead: leads[project]?.machine === machine,
@@ -107,6 +125,14 @@ export function whereOf(
         project,
         session,
       ),
+    leadOpen(session) {
+      try {
+        return isOpen(session);
+      } catch {
+        // fallback: the leads can't be read; its mail is kept, and the hub that is down is said by the pickup
+        return null;
+      }
+    },
   };
 }
 

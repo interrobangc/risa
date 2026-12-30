@@ -3,7 +3,7 @@
 // and how one is settled or withdrawn. The dispatcher gathers the facts, its own among them (the start
 // grace, why the work switch holds everything), and acts; the requests are request-store.ts's.
 //
-// The limit (RISA_MAX_BACKLOG_SESSIONS, 4) counts every live backlog-kind session: recorded, rotating
+// The limit (RISA_MAX_BACKLOG_SESSIONS, 4) counts every live backlog-kind session but a lead: recorded, rotating
 // within the grace, opened by hand (a claude process under a backlog Remote Control name), or just opened
 // and not up yet. With the repo's work switch off a pending request is refused, saying so, and nothing
 // opens. A request whose session is up already (a live record or process of its name) is served by it:
@@ -14,7 +14,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { adapters } from "../providers/door.ts";
 import { CAPTAINS, CAPTAIN_SESSION, userFacing } from "./captain.ts";
-import { ROTATING_GRACE_MS, START_CONFIRM_MS } from "./liveness.ts";
+import { areaOf, isLead } from "./lead-name.ts";
+import { ROTATING_GRACE_MS, START_CONFIRM_MS, WATCH_LATE_MS } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { DEFAULT_MAX_BACKLOG_SESSIONS, RequestError } from "./request-error.ts";
 import { withRequestLock } from "./request-lock.ts";
@@ -34,7 +35,7 @@ export type RequestSession = {
 };
 
 /**
- * The session name behind a claude process's backlog, researcher or task Remote Control name, or
+ * The session name behind a claude process's backlog, researcher, lead or task Remote Control name, or
  * null. A captain's name (captain.ts) is the main session's: `backlog`.
  */
 export function backlogRemoteOf(args: string, env?: NodeJS.ProcessEnv) {
@@ -44,7 +45,7 @@ export function backlogRemoteOf(args: string, env?: NodeJS.ProcessEnv) {
   if (CAPTAINS.some((c) => new RegExp(`^(?:${MACHINE_TAG})?${c}(?=\\s|$)`).test(named)))
     return CAPTAIN_SESSION;
   const m = new RegExp(
-    `^(?:${PERSONA_TAG})?(?:${MACHINE_TAG})?(?:(backlog|researcher|task)(?: - |-)([a-z0-9]+(?:-[a-z0-9]+)*)|backlog)(?=\\s|$)`,
+    `^(?:${PERSONA_TAG})?(?:${MACHINE_TAG})?(?:(backlog|researcher|lead|task)(?: - |-)([a-z0-9]+(?:-[a-z0-9]+)*)|backlog)(?=\\s|$)`,
   ).exec(named);
   if (!m) return null;
   return m[1] && m[2] ? sessionNameOf(m[2], m[1]) : CAPTAIN_SESSION;
@@ -156,8 +157,9 @@ export function requestDecision({
     return { action: "serve", request, why: `served by the live \`${request.remote}\`` };
   if (held.has(request.session))
     return { action: "refuse", request, why: `\`${request.remote}\` is already live` };
-  const count = [...held.values()].reduce((a, b) => a + b, 0);
-  if (count >= max)
+  // A lead takes none of the places: each was opened on the user's word, to stay (RISA-1427).
+  const count = [...held].reduce((n, [name, holds]) => (areaOf(name) ? n : n + holds), 0);
+  if (count >= max && !isLead(request))
     return { action: "refuse", request, why: `${count} backlog sessions are live, the limit is ${max}` };
   return { action: "open", request, why: `${count} of ${max} backlog sessions live` };
 }
@@ -167,9 +169,6 @@ const secondOf = (at: string | undefined) => Math.floor(Date.parse(at ?? "") / 1
 
 /** How long a session's record must live to confirm its start (or end with exit 0 sooner). */
 export const CONFIRM_LIVED_MS = 60_000;
-
-/** Past this from openingAt a no-record miss is never reopened: the watch ran late. */
-export const WATCH_LATE_MS = 15 * 60_000;
 
 export type WatchRecord = { name: string; record: SessionRecord; live: boolean };
 

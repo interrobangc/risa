@@ -47,6 +47,11 @@ export type AddressFacts = {
   topics: () => ReadonlySet<string>;
   /** Whether another machine runs the session NAME; throws when that can't be read. */
   elsewhere: (name: string) => boolean;
+  /**
+   * Whether NAME is the session of an area's open lead (RISA-1427), which comes back on some machine however often it
+   * stops; throws when that can't be read. False for a name that is no lead's, nothing read.
+   */
+  openLead: (name: string) => boolean;
   /** The command that restarts NAME, a slice's session that has ended there, else null. */
   ended: (name: string) => string | null;
   /** Since when NAME, a live session that mail doesn't wake, sits idle, and what restarts it; else null. */
@@ -57,18 +62,19 @@ export type AddressFacts = {
  * The session an address TO names (RISA-2662, RISA-2667): `orchestrator:<topic>` is that topic's
  * orchestrator; backlog, coordinator and a live session's name stay; a bare topic is its
  * orchestrator; an orchestrator's or a planner's name of a topic stays (its mailbox is read once it
- * starts), and so does a name live on another machine (RISA-2727). Anything else is refused (a
+ * starts), and so does a name live on another machine (RISA-2727) and an open lead's, up or not (RISA-1427). Anything else is refused (a
  * MessageError naming the forms), never filed where no session reads. Topics or claims that can't
  * be read are named as such, never "no live session" or "no topic". An ended slice's name not live
  * elsewhere is refused by an EndedSliceError naming its restart command (RISA-3016).
  */
 export function resolveTo(
   to: string,
-  { live, topics, elsewhere, ended }: Omit<AddressFacts, "idle">,
+  { live, topics, elsewhere, openLead, ended }: Omit<AddressFacts, "idle">,
   naming: Naming,
 ): string {
   const name = orchestratorIn(to, naming);
   if (name === "backlog" || name === "coordinator" || live.has(name)) return name;
+  if (leadIsOpen(name, openLead)) return name;
   let registered: ReadonlySet<string> = new Set();
   let unread: unknown = null;
   try {
@@ -101,17 +107,32 @@ export function resolveTo(
   );
 }
 
+/** Whether NAME is an open lead's, by OPENLEAD; a MessageError when that can't be read, never "no live session". */
+function leadIsOpen(name: string, openLead: AddressFacts["openLead"]): boolean {
+  try {
+    return openLead(name);
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    throw new MessageError(
+      `not sent: ${name} isn't live here, and whether it is an open lead can't be read from the hub: ${why}`,
+    );
+  }
+}
+
 /**
  * What a send to NAME, a topic's session resolveTo let through though it isn't live here, warns of
  * (RISA-3289): that nothing reads it until that session starts, and which of the topic's is live.
+ * An open lead that is down is brought back by itself, and that is what is said of it.
  * Null for a live one, a role's, or one another machine runs; the claims unread: said as not live here.
  */
 export function notLiveWarning(
   name: string,
-  { live, elsewhere }: Pick<AddressFacts, "live" | "elsewhere">,
+  { live, elsewhere, openLead }: Pick<AddressFacts, "live" | "elsewhere" | "openLead">,
   naming: Pick<Naming, "topicOf">,
 ): string | null {
   if (name === "backlog" || name === "coordinator" || live.has(name)) return null;
+  if (leadIsOpen(name, openLead))
+    return `${name} isn't up here: it reads this once it is back, or on the machine where it is up`;
   try {
     if (elsewhere(name)) return null;
   } catch {

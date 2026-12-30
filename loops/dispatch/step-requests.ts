@@ -7,20 +7,24 @@ import {
   DEFAULT_MAX_BACKLOG_SESSIONS,
   readRequests,
   requestDecision,
+  isLead,
   isRequestError,
   requestNotice,
 } from "../sessions/door.ts";
+import { toolCmd } from "../config/config.ts";
 import { COORDINATOR_KIND, TENDER_KIND } from "../shared/dispatch-names.ts";
 import { processTable } from "../shared/processes.ts";
 import { staleProcesses } from "./facts.ts";
 import type { ProcessTable, gather } from "./facts.ts";
 import { START_GRACE_MS, workOffWhy } from "./keep-alive.ts";
 import { positive, readState } from "./state.ts";
+import type { LeadDoor } from "./lead-door.ts";
 import { stepDoor } from "./step-door.ts";
-import type { StepDoor } from "./step-door.ts";
+import type { StepDoor, WatchDue } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+type Request = WatchDue["request"];
 type GatherRecord = ReturnType<typeof gather>["records"][number];
 
 /**
@@ -40,7 +44,7 @@ export function processLines(env = process.env, processes: () => ProcessTable = 
 /** What this step reads and acts through (step-door.ts). */
 type Door = Pick<
   StepDoor,
-  "sessionState" | "stampRequest" | "openerOf" | "settleRequest" | "tell" | "notice"
+  "sessionState" | "stampRequest" | "openerOf" | "settleRequest" | "tell" | "notice" | keyof LeadDoor
 >;
 type Facts = Pick<StepFacts, "p" | "g" | "env">;
 type Outcome = Parameters<StepDoor["settleRequest"]>[1];
@@ -90,6 +94,17 @@ function decided({ p, g, env }: Facts, opening: string[], door: Pick<Door, "sess
   return decide(servedBy);
 }
 
+/** Why the lead R asks for isn't served by the live session of its name; null: it is, or R asks for no lead. */
+const notServed = (r: Request, door: Door): string | null =>
+  isLead(r) && !door.ownsLead(r)
+    ? `\`${r.remote}\` is still up and was closed, or was never opened as a lead: ask again once it has ended`
+    : null;
+
+/** Opens R's session by OPEN, a lead's row put first; null when it is up, else why not. */
+function openedBy(open: () => string | null, r: Request, now: number, door: Door): string | null {
+  return (isLead(r) ? door.putLead(r, now) : null) ?? open();
+}
+
 /**
  * Does D: opens, serves or refuses its request, with a notice either way; a refusal, and one asked of the
  * coordinator that is served, told to its asker's mailbox (one opened is, once the start watch confirms it). Returns whether it acted.
@@ -97,9 +112,10 @@ function decided({ p, g, env }: Facts, opening: string[], door: Pick<Door, "sess
 export function actOnRequest(d: Exclude<Decision, { action: "none" }>, now: number, door: Door, say: Say) {
   const { request } = d;
   // A request whose session is up already is served by it: opened and confirmed at once (RISA-4453).
-  const served = d.action === "serve";
+  const unserved = d.action === "serve" ? notServed(request, door) : null;
+  const served = d.action === "serve" && unserved === null;
   let opened = served;
-  let why = d.why;
+  let why = unserved ?? d.why;
   if (d.action === "open") {
     const open = door.openerOf(request);
     // Stamped first, so its session's start is told from any earlier one (session wait).
@@ -111,10 +127,14 @@ export function actOnRequest(d: Exclude<Decision, { action: "none" }>, now: numb
       say(`session request ${request.id}: skipped (${e.message})`);
       return false;
     }
-    const failed = open();
+    const failed = openedBy(open, request, now, door);
     opened = failed === null;
     if (failed !== null) why = failed;
   }
+  // A lead that didn't open is no open lead: the keep-alive would bring it up later, told of as refused.
+  const left = !opened && isLead(request) ? door.dropLead(request) : null;
+  if (left !== null)
+    why = `${why}; its row may still be on the hub (${left}): close it with \`${toolCmd.prd} session close ${request.session}\``;
   const outcome: Outcome & { state: "opened" | "refused" } = {
     state: opened ? "opened" : "refused",
     ...(opened && !served ? {} : { why }),

@@ -2,9 +2,11 @@
 // A session can't open one from its own shell, so it files a request and the dispatcher's next tick opens it.
 //
 //   session start                 what this session reads first (start-reading.ts)
-//   session request backlog|researcher|task <name> [--interactive] [--for <reason>] [--brief <file>] [--model <m>] [--now]
+//   session request backlog|researcher|lead|task <name> [--interactive] [--for <reason>] [--brief <file>] [--model <m>] [--now]
 //                                 a backlog-kind session's goes to the coordinator (hand-over.ts), which opens it:
 //                                 it is kept as `asked`, and a message brings the asker what came of it
+//                                 a lead's (<name>: its area) is checked first and its brief kept (lead-request.ts)
+//   session leads                 the open leads
 //   session open <rN>             opens an asked one: the coordinator's, or the user's own terminal's
 //   session requests [--json]     pending ones, then those settled in the last day
 //   session wait <rN> [--timeout s]   until the start watch confirms the request's
@@ -21,6 +23,7 @@ import { callerIdentity, sessionAbove } from "./caller-identity.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
 import { handOverTo, nowRefusal, toCoordinator } from "./hand-over.ts";
 import type { HandsOver, Send } from "./hand-over.ts";
+import { isLead } from "./lead-name.ts";
 import { recordLive } from "./liveness.ts";
 import { readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
@@ -46,6 +49,9 @@ import { briefProblem } from "./rotate-facts.ts";
 import { markSession, tellUnmarked } from "./session-mark.ts";
 import type { Report } from "./session-mark.ts";
 import { sessionStart } from "./start-reading.ts";
+
+/** What a lead's words need, which load the hub and the private store. */
+const leadRequests = () => import("./lead-request.ts");
 
 /** How often `session wait` reads the request and its session's record. */
 const WAIT_POLL_MS = 1000;
@@ -141,7 +147,8 @@ async function waitFor(dir: string, args: string[]) {
 
 /**
  * `risa session ARGV`; PLANS is asked for the plans' reader when a task is filed, SEND for the
- * send when the coordinator is told, REPORT for the report filed where there is no hub. Throws a RequestError on a bad call.
+ * send when the coordinator is told, REPORT for the report filed where there is no hub, TOPICS for the names of
+ * the project's topics when a lead is. Throws a RequestError on a bad call.
  */
 export async function sessionCommand(
   argv: string[],
@@ -149,10 +156,12 @@ export async function sessionCommand(
     plans,
     send,
     report,
+    topics,
   }: {
     plans: () => PlanReader | Promise<PlanReader>;
     send: () => Send | Promise<Send>;
     report: Report;
+    topics: () => string[];
   },
 ) {
   const main = process.env.RISA_MAIN || process.cwd();
@@ -166,6 +175,11 @@ export async function sessionCommand(
     process.exitCode = await sessionStart();
     return;
   }
+  if (cmd === "leads") {
+    if (rest.length) throw new RequestError(`usage: ${toolCmd.prd} session leads`);
+    console.log((await leadRequests()).listLeads({ main, env: process.env }));
+    return;
+  }
   if (cmd === "wait") {
     process.exitCode = await waitFor(dir, rest);
     return;
@@ -176,7 +190,9 @@ export async function sessionCommand(
     if (!id || !/^r\d+$/.test(id)) throw new RequestError(usage);
     if (opts.length && (opts.length !== 2 || opts[0] !== "--why" || !opts[1].trim()))
       throw new RequestError(usage);
-    cancelRequest(dir, id, opts.length ? oneLine(opts[1]) : undefined);
+    const r = cancelRequest(dir, id, opts.length ? oneLine(opts[1]) : undefined);
+    // One the start watch was to open again has its row on the hub already.
+    if (isLead(r)) (await leadRequests()).unopened(r, process.env);
     console.log(`${id} cancelled`);
     return;
   }
@@ -196,11 +212,18 @@ export async function sessionCommand(
   const to = handOverTo({ main, env: process.env });
   if (to?.live && now) throw new RequestError(nowRefusal("this session"));
   const byCoordinator = to && !now;
+  const from = byCoordinator ? to.session : sessionAbove(process.env.RISA_SESSIONS_DIR);
+  if (isLead(asked)) {
+    const { prepareLead } = await leadRequests();
+    prepareLead({ area: asked.name, brief: asked.brief, from }, { main, env: process.env, topics });
+    // Its brief is in its record now, which it reads first.
+    asked.brief = null;
+  }
   const filed = fileRequest(
     dir,
     {
       ...asked,
-      from: byCoordinator ? to.session : sessionAbove(process.env.RISA_SESSIONS_DIR),
+      from,
       asked: !!byCoordinator,
     },
     asked.role === "task" ? await plans() : undefined,
@@ -220,7 +243,7 @@ export async function sessionCommand(
 /** The words of `session request` after it, checked. */
 function requestOptions([kind, name, ...opts]: string[]) {
   if (kind !== "backlog" && !ROLES.includes(kind as any))
-    throw new RequestError(`only backlog, researcher and task sessions can be requested. ${USAGE}`);
+    throw new RequestError(`only backlog, researcher, lead and task sessions can be requested. ${USAGE}`);
   if (!name || name.startsWith("-")) throw new RequestError(USAGE);
   const given: Record<string, string> = {};
   let interactive = false;
@@ -254,9 +277,11 @@ function requestOptions([kind, name, ...opts]: string[]) {
 const unmarkedNote = (r: SessionRequest) =>
   r.role === "task"
     ? ""
-    : r.interactive
-      ? ", interactive"
-      : ", not interactive (its questions come through the main backlog session)";
+    : isLead(r)
+      ? ": once it is up, the user opens its chat to agree its charter"
+      : r.interactive
+        ? ", interactive"
+        : ", not interactive (its questions come through the main backlog session)";
 
 /** Asks the coordinator to open R, kept as asked: one message, which names it; one that can't be sent withdraws it. */
 function askCoordinator(dir: string, r: SessionRequest, to: HandsOver, main: string, send: Send) {

@@ -14,7 +14,8 @@
 // (readerOf), a `keep` one too: it is judged as any other row for the coordinator, wherever it was sent.
 //
 // A row nobody took in SESSION_KEEP_MS is dropped by the lead, when it is for a named session or is a `keep`
-// row; one for `backlog`, `coordinator` or no session is never dropped: it waits for its reader.
+// row; one for `backlog`, `coordinator` or no session is never dropped: it waits for its reader. Nor is one for the
+// open lead of an area (RISA-1427), which comes back.
 
 /** How long a session-addressed row no machine has taken is kept. */
 export const SESSION_KEEP_MS = 24 * 60 * 60_000;
@@ -40,6 +41,8 @@ export type Where = {
    * null: not known, so whose a row for `backlog` is isn't either, and it is left on the hub.
    */
   shared: boolean | null;
+  /** Whether SESSION is an area's open lead; null: it may be, the leads unread. Unset: no session is. */
+  leadOpen?: (session: string) => boolean | null;
 };
 
 /** One machine alone, or a reader with nothing to go on: it leads, and no claim names a holder. */
@@ -80,12 +83,21 @@ export function deliverHere({
   return live.has(session);
 }
 
-/** Whether the lead drops ROW, which nobody took: it is a named session's or a `keep` row, sent more than SESSION_KEEP_MS before NOW. */
-export function dropDue({ row, lead, now }: { row: Row; lead: boolean; now: number }): boolean {
+/**
+ * Whether the lead drops ROW, which nobody took: it is a named session's or a `keep` row, sent more than
+ * SESSION_KEEP_MS before NOW, and its session is no open lead of an area by LEADOPEN, nor one that can't be told.
+ */
+export function dropDue({
+  row,
+  lead,
+  now,
+  leadOpen = () => false,
+}: { row: Row; lead: boolean; now: number } & Pick<Where, "leadOpen">): boolean {
   if (!lead) return false;
   if (row.keep !== true && (!forSession(row) || STANDING.has(row.session ?? ""))) return false;
   const sent = Date.parse(row.sentAt ?? "");
-  return !Number.isNaN(sent) && now - sent > SESSION_KEEP_MS;
+  if (Number.isNaN(sent) || now - sent <= SESSION_KEEP_MS) return false;
+  return !row.session || leadOpen(row.session) === false;
 }
 
 /** The decision for each of ROWS, in order: "copy" (taken here), "drop" (the lead's, uncopied) or "leave". */
@@ -102,6 +114,6 @@ export function deliverSteps(
     if (where.shared === null && row.session === "backlog") return "leave";
     const holder = row.keep !== true && forSession(row) ? where.holderOf(row.session ?? "") : null;
     if (deliverHere({ row, machine, holder, live, lead: where.lead })) return "copy";
-    return dropDue({ row, lead: where.lead, now }) ? "drop" : "leave";
+    return dropDue({ row, lead: where.lead, now, leadOpen: where.leadOpen }) ? "drop" : "leave";
   });
 }

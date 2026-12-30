@@ -82,6 +82,17 @@ describe("dropDue", () => {
     ).toBe(true);
   });
 
+  it("keeps an open lead's row, and any while the leads are unread; a closed one's goes after a day (RISA-1427)", () => {
+    const row = { session: "lead-tides", sentAt: ago(48 * HOUR) };
+    const due = (/** @type {boolean | null} */ open) =>
+      dropDue({ row, lead: true, now: NOW, leadOpen: () => open });
+    expect([due(true), due(null), due(false)]).toEqual([false, false, true]);
+    const leadOpen = (/** @type {string} */ s) => s === "lead-tides";
+    const where = { lead: true, holderOf: () => null, shared: false, leadOpen };
+    const rows = [row, { ...row, session: "lead-old" }];
+    expect(deliverSteps(rows, { live: none, now: NOW, machine: "galley", where })).toEqual(["leave", "drop"]);
+  });
+
   it("never drops a backlog's, a coordinator's or an unaddressed row: it waits for its reader", () => {
     for (const row of [{ session: "backlog" }, { session: "coordinator" }, {}])
       expect(dropDue({ row: { ...row, sentAt: old }, lead: true, now: NOW })).toBe(false);

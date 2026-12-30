@@ -296,10 +296,11 @@ export function usage(n: Names): string {
                               hotfix, a planner): its messages or questions, its jobs, its role's doc and the
                               preferences, each under its command; what is too long to print, in a file it names;
                               a backlog session's jobs and notes it only names, for a helper
-    session request backlog|researcher|task <name> [--interactive] [--for triage|items|card|prd] [--brief <file>]
+    session request backlog|researcher|lead|task <name> [--interactive] [--for triage|items|card|prd] [--brief <file>]
                               [--model <m>] [--now]   ask for
                               another backlog-kind session, <role>-<name> (Remote Control "<role> - <name>"),
-                              plain (backlog) or in a role (a task needs its --brief, runs on sonnet); the outcome is a notice
+                              plain (backlog) or in a role (a task needs its --brief, runs on sonnet; a lead, which owns the
+                              area <name> until it is closed, needs one too); the outcome is a notice
                               --interactive: the user asked for it so, and it talks to them itself; --for: what an extra
                               backlog session is for, which it must say; a backlog session's request goes to the
                               coordinator, which opens it, and a message brings the outcome (--now: with none live,
@@ -308,6 +309,11 @@ export function usage(n: Names): string {
     session mark <session> --interactive | --unmark   an open researcher or extra backlog session talks to the
                               user itself from now on, or no longer: on the user's word alone, from the main
                               backlog session, the coordinator or their own terminal; kept over its hand-overs
+    session leads             the open leads: area, up here or not, and when its charter was last okayed
+    session charter --from <file> --okayed "<the user's words>"   a lead's own: saves its charter (the headings
+                              Owns, Decides alone, Brings to the user, Done when) and tells the coordinator and backlog
+    session close lead-<area> --by "<the user's words>"   end a lead for good, on the user's word alone: the main
+                              backlog session's or the coordinator's, or yours in a terminal, where --by isn't needed
     session requests [--json] the pending requests, and those settled in the last day
     session wait <rN> [--timeout s]   wait for a request's session: confirmed (exit 0) once it started,
                               refused or failed with why (1), waiting at the timeout (2)

@@ -5,11 +5,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { configIn } from "../config/config.ts";
+import { configIn, storeNameOf } from "../config/config.ts";
 import { shWord } from "../config/host.ts";
 import { GUIDE_SECTION } from "../config/names.ts";
 import { nameOf, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
+import { leadNotes } from "./area-leads.ts";
 import { PromptRefusal } from "./prompt-kinds.ts";
 import type { StandingKind } from "./prompt-kinds.ts";
 import { commonFacts, gathering, outputOf, personaFor, waitsFor } from "./prompt-facts.ts";
@@ -178,10 +179,11 @@ function hotfixRecord(name: string): { by: string | null; item: string | null } 
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /** A session's name, and what it takes after it. */
-function named(kind: "researcher" | "task" | "backlog", name: string | undefined): string {
+function named(kind: "researcher" | "lead" | "task" | "backlog", name: string | undefined): string {
   if (name && NAME.test(name)) return name;
   const usage = {
     task: "task <name> --brief <file>",
+    lead: "lead <area> [--brief <file>]",
     researcher: "researcher <name> [--interactive] [--brief <file>]",
     backlog: "backlog --name <name> [--interactive]",
   }[kind];
@@ -196,6 +198,24 @@ function researcherPrompt(all: string[], g: Gathering): Prompt {
   const brief = args.length > 1 ? briefAt(args[2]) : null;
   const persona = interactive ? personaFor("researcher", nameOf("researcher", name), g) : null;
   return prompt("researcher", { ...commonFacts(g), name, brief, persona, interactive, hub: hasHub(g.env) });
+}
+
+/** The lead of an area: its brief is a rotation's, as what it was asked for with is in its record. */
+function leadPrompt(args: string[], g: Gathering, given: StandingGiven): Prompt {
+  const area = named("lead", args[0]);
+  if (args.length > 1 && (args[1] !== "--brief" || args.length !== 3))
+    throw new PromptRefusal(
+      "lead <area> takes only --brief <file>: it reaches the user through the backlog session, so it has no --interactive",
+    );
+  const project = storeNameOf(g.project.config);
+  const { charter, record } = leadNotes(project, area);
+  return prompt("lead", {
+    ...commonFacts(g),
+    area,
+    brief: args.length > 1 ? briefAt(args[2]) : null,
+    notes: { charter, standing: record },
+    chat: given.chat(g.main, g.env) ?? project,
+  });
 }
 
 function taskPrompt(args: string[], g: Gathering): Prompt {
@@ -268,6 +288,8 @@ export async function standingPrompt(
       return prompt("tidy", commonFacts(g));
     case "researcher":
       return researcherPrompt(args, g);
+    case "lead":
+      return leadPrompt(args, g, given);
     case "task":
       return taskPrompt(args, g);
     case "hotfix":

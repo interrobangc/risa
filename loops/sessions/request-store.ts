@@ -1,9 +1,9 @@
 // The session requests as they are kept: one JSON file per request in the main checkout's .loops/.requests
 // (RISA_REQUESTS_DIR), or a row on the hub. What a tick does with one is request-decision.ts's.
 //
-// { id, kind, name, session (<role>-<name>, `backlog-<name>` with no role), remote (`<role> - <name>`), role (researcher or
-// task, absent for a plain backlog session: either role still runs as a backlog-kind session, so the cap, the
-// drain and tidy read it as one), model (sonnet for a task, else opus), brief (a task's is required),
+// { id, kind, name, session (<role>-<name>, `backlog-<name>` with no role), remote (`<role> - <name>`), role (researcher, lead or
+// task, absent for a plain backlog session: each role still runs as a backlog-kind session, so the
+// drain and tidy read it as one, and the cap all but a lead), model (sonnet for a task, else opus), brief (a task's is required),
 // interactive (true when the user asked for it so), for (what an extra backlog session is for), from,
 // requestedAt, askedAt, state (asked: waiting for the coordinator to open it; pending, opened, refused, failed: opened, but its session never started, or
 // cancelled: withdrawn by its requester), why, noticeFailed (why the requester's notice couldn't post),
@@ -52,14 +52,14 @@ import { ageOf, gone, withRequestLock } from "./request-lock.ts";
 export const REASONS = ["triage", "items", "card", "prd"] as const;
 
 /** The usage of `risa session`, which a refused request ends with too. */
-export const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|task <name> [--interactive] [--for ${REASONS.join("|")}] [--brief <file>] [--model <m>] [--now] | ${toolCmd.prd} session open <rN> | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>] | ${toolCmd.prd} session mark <session> --interactive|--unmark`;
+export const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|lead|task <name> [--interactive] [--for ${REASONS.join("|")}] [--brief <file>] [--model <m>] [--now] | ${toolCmd.prd} session open <rN> | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>] | ${toolCmd.prd} session mark <session> --interactive|--unmark | ${toolCmd.prd} session leads | ${toolCmd.prd} session charter --from <file> --okayed "<the user's words>" | ${toolCmd.prd} session close lead-<area> --by "<the user's words>"`;
 
 /** The model a session requested in ROLE (none: a plain backlog session) runs on unless --model names another. */
 export const requestModel = (role: string | null | undefined): string =>
   describe(role || "backlog", { when: "request" }).model.claude ?? "";
 
 /** The roles a backlog-kind session can be requested in; none is a plain backlog session. */
-export const ROLES = ["researcher", "task"] as const;
+export const ROLES = ["researcher", "lead", "task"] as const;
 
 /** How long a settled request stays listed. */
 export const KEEP_SETTLED_MS = 24 * 3600_000;
@@ -80,7 +80,7 @@ export type SessionRequest = {
   name: string;
   session: string;
   remote: string;
-  role?: "researcher" | "task";
+  role?: (typeof ROLES)[number];
   /** The user asked for it as interactive: it opens marked. */
   interactive?: true;
   /** What an extra backlog session is for (REASONS). */
@@ -335,6 +335,10 @@ export function checkAsked({
   if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
   if (role === "task" && interactive)
     throw new RequestError("a task never talks to the user: no --interactive");
+  if (role === "lead" && interactive)
+    throw new RequestError(
+      "a lead reaches the user through the backlog session, and answers them in its own chat all the same: no --interactive",
+    );
   if (reason && (role || !REASONS.includes(reason as any)))
     throw new RequestError(`--for says what an extra backlog session is for: ${REASONS.join(", ")}`);
 }
@@ -429,7 +433,7 @@ export function createRequest(
       name,
       session: sessionNameOf(name, role),
       remote: remoteNameOf(name, role),
-      ...(role ? { role: role as "researcher" | "task" } : {}),
+      ...(role ? { role: role as SessionRequest["role"] } : {}),
       model: model || requestModel(role),
       brief: stored,
       ...words,

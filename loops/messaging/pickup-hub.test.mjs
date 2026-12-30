@@ -340,6 +340,19 @@ describe("pickup on the hub, two machines of one project", () => {
     },
   );
 
+  it("keeps a row for an open lead that is down, and files it on whichever machine it comes back on (RISA-1427)", async () => {
+    const [lead, other] = [project("mac-a"), project("mac-c")];
+    const where = whereOn("mac-a");
+    const leadOpen = (/** @type {string} */ session) => session === "lead-tides";
+    const a = rowFor("lead-tides", 2 * SESSION_KEEP_MS);
+    await sync([a]);
+    expect((await lead.run(hub, { ...where["mac-a"], leadOpen })).dropped).toEqual([]);
+    expect(await untaken()).toEqual([a.id]);
+    other.live("lead-tides");
+    expect((await other.run(hub, where["mac-c"])).removed).toEqual([a.id]);
+    expect(boxOf(other, "lead-tides")).toEqual([a.id]);
+  });
+
   it("leaves a backlog row on the hub while no backlog is live, then files it on the first machine where one is", async () => {
     const [lead, other] = [project("mac-a"), project("mac-c")];
     const where = whereOn("mac-a");

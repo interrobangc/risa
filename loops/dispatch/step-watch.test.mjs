@@ -127,6 +127,22 @@ describe("the start watch's act", () => {
     expect(told.map(([, , text]) => / is up/.test(text))).toEqual([true, false, false]);
   });
 
+  it("takes back the row of a lead given up, keeps one opened again, and puts one that came up after all (RISA-1427)", () => {
+    const own = { role: "lead" };
+    const { calls } = act({
+      up: [request("r1", "lead-ebb", { ...own, from: "coordinator", state: "refused" })],
+      due: [
+        { action: "retry", request: request("r2", "lead-flow", own), why: "no session" },
+        { action: "fail", request: request("r3", "lead-neap", own), why: "twice" },
+      ],
+    });
+    const rows = calls.filter(([name]) => name === "putLead" || name === "dropLead");
+    expect(rows).toEqual([
+      ["putLead", "r1"],
+      ["dropLead", "r3"],
+    ]);
+  });
+
   it("notes a notice that failed on its request", () => {
     const { calls } = act({ up: [], due: [plan.due[2]] }, { answers: { notice: "no board" } });
     expect(calls.at(-1)).toEqual([

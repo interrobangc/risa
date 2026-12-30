@@ -23,13 +23,19 @@ export type ResumeFacts = DoorFacts & { mode: Pick<Mode, "dryRun"> };
  * DRAIN: what holds a resume. LANES: a test's: the claimed lanes whose sessions alone
  * are taken; every other mark and claim is left as it was. JOURNAL: the landing journals.
  */
-type Earlier = { drain: Drain; lanes?: string[]; journal?: Pick<Journal, "list"> };
+type Earlier = {
+  drain: Drain;
+  /** The sessions of the open leads of areas; null: not read. */
+  leads?: Set<string> | null;
+  lanes?: string[];
+  journal?: Pick<Journal, "list">;
+};
 /** What the resume decided, and the sessions the pick leaves to it. */
 export type Resumed = { decision: ResumeDecision; resuming: Set<string> };
 
 /** Nothing decided, SESSIONS left to the resume. */
 export const nothingResumed = (sessions: Iterable<string> = []): Resumed => ({
-  decision: { claim: [], clear: [], report: null, drop: [], acts: [], waits: [], reports: [] },
+  decision: { claim: [], clear: [], wake: [], report: null, drop: [], acts: [], waits: [], reports: [] },
   resuming: new Set(sessions),
 });
 
@@ -75,7 +81,7 @@ function landingsOf(
 /** What the decision is made from, for the sessions MINE takes. */
 function readResume(
   facts: DoorFacts,
-  { drain, journal }: Earlier,
+  { drain, journal, leads }: Earlier,
   { claimed, marks, mine }: { claimed: Record<string, Claim>; marks: Mark[]; mine: (s: string) => boolean },
   say: Say,
 ): Parameters<typeof resumeDecision>[0] {
@@ -113,6 +119,7 @@ function readResume(
     worktrees: g.facts.worktrees,
     rows: g.facts.rows,
     claimed,
+    leads,
     landing,
     journals,
     commands,
@@ -128,11 +135,16 @@ function readResume(
 /** Says what D's claims, drops and reports would do. */
 function sayWould(d: ResumeDecision, say: Say) {
   for (const c of d.claim) say(`resume: would claim ${c.session} (stalled on a limit; its reset has passed)`);
+  for (const session of d.wake) say(`resume: would tell ${session} its limit has reset`);
   for (const x of d.drop) say(`resume: would drop ${x.session} (${x.why})`);
   if (d.report) say(`resume: would report ${d.report.sessions.join(", ")} (opened by hand, never resumed)`);
   for (const r of d.reports)
     say(`resume: would report ${r.session} (a dead landing journal for ${r.journal.branch}: land --resume)`);
 }
+
+/** What a live lead is told once its limit has reset: nobody else writes to it. */
+const LEAD_CARRY_ON =
+  "The usage limit this session stopped on has reset. Carry on where you left off: your record note says what is under way.";
 
 /** Applies D's claims, drops, spent marks and reports through DOOR. */
 export function claimResumes(d: ResumeDecision, door: StepDoor, say: Say) {
@@ -166,6 +178,18 @@ export function claimResumes(d: ResumeDecision, door: StepDoor, say: Say) {
   }
   for (const x of d.drop) say(`resume: dropped ${x.session} (${x.why})`);
   for (const session of d.clear) clear(session);
+  for (const session of d.wake) {
+    try {
+      door.mail(LEAD_CARRY_ON, session);
+    } catch (e) {
+      say(
+        `resume: ${session} couldn't be told its limit has reset, a later tick tries again: ${messageOf(e)}`,
+      );
+      continue;
+    }
+    clear(session);
+    say(`resume: told ${session} its limit has reset`);
+  }
   if (d.report && report(d.report.text)) {
     for (const session of d.report.sessions) clear(session);
     say(`resume: reported ${d.report.sessions.join(", ")} (opened by hand, never resumed)`);

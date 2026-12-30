@@ -15,6 +15,8 @@
 //   - a mark on a session opened by hand is only reported (once: the mark is cleared after the
 //     report is filed); one on another managed session (a kept backlog or inbox session) is
 //     cleared, since the keep-alive brings those back;
+//   - a mark on an open lead of an area (RISA-1427) that is still live: the lead is told, as nobody else would write to
+//     it, and the mark cleared once it was;
 //   - each claim then: dropped when its worktree, managed record or topic is gone, or the session
 //     came back meanwhile (a record started after the stall); left alone while paused, draining,
 //     on hold, unread (git gives no answer on whether its topic landed), being rotated, with a landing marker (a journal for its branch, or a landing
@@ -26,7 +28,7 @@
 //     branch and start), so that journal is never reported again; a live journal only waits, and
 //     a new journal for the branch (another start) reports again.
 import { END_WAIT_MS, SWAP_ERROR, accountDrain, drainHolds } from "../scheduling/door.ts";
-import { ROTATING_GRACE_MS } from "../sessions/door.ts";
+import { ROTATING_GRACE_MS, areaOf } from "../sessions/door.ts";
 import { stallHolds, usageWord } from "../usage/door.ts";
 import { timeOf } from "../shared/time-of.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
@@ -78,6 +80,8 @@ export type ResumeAct =
 export type ResumeDecision = {
   claim: { session: string; claim: Claim }[];
   clear: string[];
+  /** The live leads to tell their limit has reset, each one's mark cleared once it was told. */
+  wake: string[];
   report: { sessions: string[]; text: string } | null;
   drop: { session: string; why: string }[];
   acts: ResumeAct[];
@@ -101,6 +105,8 @@ export type ResumeFacts = {
   /** The topics git gives no answer on, landed or not (RISA-5617), and why. */
   unread?: Record<string, string>;
   claimed?: Record<string, Claim>;
+  /** The sessions of the open leads of areas; null: not read, so a lead's mark waits. */
+  leads?: Set<string> | null;
   landing?: Set<string>;
   journals?: ResumeJournal[];
   commands?: Set<string> | null;
@@ -136,9 +142,12 @@ type Ready = { session: string; worktree: string; at: number; swap: boolean };
 function claimMarks(
   marks: ResumeMark[],
   claimed: Record<string, Claim>,
-  { records, trees, drainOf, now }: Known,
+  { records, trees, drainOf, now, leads }: Known & Pick<ResumeFacts, "leads">,
 ) {
-  const out: Pick<ResumeDecision, "claim" | "clear" | "report"> = { claim: [], clear: [], report: null };
+  const out: Pick<ResumeDecision, "claim" | "clear" | "wake" | "report"> = {
+    ...{ claim: [], clear: [], wake: [] },
+    report: null,
+  };
   const claims = { ...claimed };
   const hand: string[] = [];
   for (const m of [...marks].sort((a, b) => a.session.localeCompare(b.session))) {
@@ -159,7 +168,9 @@ function claimMarks(
       claims[m.session] = claim;
       out.claim.push({ session: m.session, claim });
     } else if (rec && !rec.managed) hand.push(m.session);
-    else out.clear.push(m.session);
+    else if (rec?.live && areaOf(m.session) !== null && (leads === null || leads?.has(m.session))) {
+      if (leads) out.wake.push(m.session);
+    } else out.clear.push(m.session);
   }
   if (hand.length)
     out.report = {
@@ -254,6 +265,7 @@ export function resumeDecision({
   rows = [],
   unread,
   claimed = {},
+  leads,
   landing = new Set(),
   journals = [],
   commands = new Set(),
@@ -279,7 +291,7 @@ export function resumeDecision({
     return ownDrains?.[own.id] ?? { state: "normal" as const, why: `no ${own.label} reading` };
   };
   const known: Known = { records, trees, drainOf, now };
-  const { claims, ...marked } = claimMarks(marks, claimed, known);
+  const { claims, ...marked } = claimMarks(marks, claimed, { ...known, leads });
   const out: ResumeDecision = { ...marked, drop: [], acts: [], waits: [], reports: [] };
   const ready: Ready[] = [];
   const facts = { ...known, rows, unread, paused, landing, journals, commands, endWaitMs };

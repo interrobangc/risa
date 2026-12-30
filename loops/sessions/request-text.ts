@@ -9,6 +9,7 @@ import { toolCmd } from "../config/config.ts";
 import { adapterFor, programOf } from "../providers/door.ts";
 import { AGENT_CLI_VAR } from "./agent-cli.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
+import { isLead } from "./lead-name.ts";
 import { programFor } from "./program-choice.ts";
 import { modelByWords, releaseMarks, scriptLoops } from "./release-script.ts";
 import { RequestsDown, readAllRequests, requestModel } from "./request-store.ts";
@@ -18,9 +19,9 @@ import type { SessionRequest } from "./request-store.ts";
 export const askerOf = (r: SessionRequest): string | null =>
   r.askedAt || r.from === COORDINATOR ? r.from : null;
 
-/** The command that files R again. */
+/** The command that files R again; a lead's brief is asked for, though its request holds none (lead-request.ts). */
 export const retryCommand = (r: SessionRequest) =>
-  `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.interactive ? " --interactive" : ""}${r.for ? ` --for ${r.for}` : ""}${r.brief ? " --brief <file>" : ""}${r.modelAsked || r.model !== requestModel(r.role) ? ` --model ${r.model}` : ""}`;
+  `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.interactive ? " --interactive" : ""}${r.for ? ` --for ${r.for}` : ""}${r.brief || isLead(r) ? " --brief <file>" : ""}${r.modelAsked || r.model !== requestModel(r.role) ? ` --model ${r.model}` : ""}`;
 
 /** What came of a request, for its asker. */
 export type RequestOutcome = "opened" | "ended" | "refused" | "failed" | "up";

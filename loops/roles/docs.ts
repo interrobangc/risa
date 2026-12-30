@@ -45,6 +45,8 @@ export const SKILLS = [
   ...["landing", "check", "handoff", "asking", "filing", "sessions", "release", "helpers"],
   // RISA-5736: what the prompts used to say of one moment.
   ...["wave", "takeover", "waits", "lanes", "desk", "planning"],
+  // RISA-1427: how an area's lead works.
+  "leading",
 ];
 
 /**

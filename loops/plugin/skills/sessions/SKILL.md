@@ -1,6 +1,6 @@
 ---
 name: sessions
-description: How to ask for another session, open one and hear how it went, and how to message one. Open it before you ask for a hotfix, a researcher, an extra backlog session or a task, before you open one, when one sends you a question, before you relay the user's words, and when a message can't be sent or goes to another project.
+description: How to ask for another session, open one and hear how it went, and how to message one. Open it before you ask for a hotfix, a researcher, an extra backlog session, a lead or a task, before you open or close one, when one sends you a question, before you relay the user's words, and when a message can't be sent or goes to another project.
 ---
 
 # Asking for and opening sessions
@@ -14,6 +14,7 @@ Commands are written `risa …`; where your prompt names the project's command o
 | An urgent code fix                        | **hotfix**                       | `hotfix-<name>`     |
 | Research the user asked for, read-only    | **researcher** (Opus)            | `researcher-<name>` |
 | Triage, items, a card or a PRD on its own | **backlog**, beside the main one | `backlog-<name>`    |
+| An area owned until it is done            | **lead** (Opus)                  | `lead-<area>`       |
 | A chore with known steps, no code change  | **task** (Sonnet)                | `task-<name>`       |
 
 **A hotfix is only for an urgent fix:** a lane or the fleet stalled, data at risk, the trunk or a release broken, or the user says "hotfix". Any other fix, one the user asks for too, is an item in the fix topic its urgency names and rides a normal wave (`risa:filing`, _Which fix topic_). Never offer or open a hotfix for an ask by default.
@@ -24,7 +25,7 @@ Whoever opens it first checks that none is open on the same work: `risa status`,
 
 ## Interactive or not
 
-**Only on the user's word "interactive"** do you pass `--interactive`: that session talks to the user itself. Never infer it from who asked, where they typed or how big the work is. Without it the session is unmarked: its questions and findings reach the user through the main backlog session. Tell the user which it is: "not interactive: its questions come through me". A task never is. When the user says it of a researcher or an extra backlog session already open, `risa session mark <session> --interactive` (`--unmark` takes it back) changes it and tells that session; only the main backlog session, the coordinator or the user's own terminal may run it.
+**Only on the user's word "interactive"** do you pass `--interactive`: that session talks to the user itself. Never infer it from who asked, where they typed or how big the work is. Without it the session is unmarked: its questions and findings reach the user through the main backlog session. Tell the user which it is: "not interactive: its questions come through me". A task or a lead never is. When the user says it of a researcher or an extra backlog session already open, `risa session mark <session> --interactive` (`--unmark` takes it back) changes it and tells that session; only the main backlog session, the coordinator or the user's own terminal may run it.
 
 ## Ask for it
 
@@ -33,6 +34,7 @@ Whoever opens it first checks that none is open on the same work: `risa status`,
    - `risa hotfix <name> --open [--interactive] [--item <id>] "<the fix>"`, on the default model (no `--model`), with the user's words quoted in the fix when it is their ask. Pass no `--by`.
    - `risa session request researcher <name> [--interactive] [--brief <file>]`
    - `risa session request backlog <name> --for triage|items|card|prd [--interactive] --brief <file>`: `--for` says what it is for; anything else is a researcher's.
+   - `risa session request lead <name> --brief <file>`: the name is its area (_A lead_, below)
    - `risa session request task <name> --brief <file>`
 3. **Never open a tab yourself.** With no coordinator live, the ask waits for the next one. Only on the user's "now" add `--now`, which opens it without one; it is refused while one is live.
 
@@ -52,6 +54,17 @@ Message a running one with `risa message <project> --to <its session> "<text>"`.
 - **A hotfix asked for** comes as its whole `risa hotfix … --open` line: run it as it stands, `--interactive` included, and never add that flag. Once `risa status --short` or `risa status` shows it live, or it failed, answer the message: `risa message --reply <id> "<it is up, or why not>"`.
 - **A hotfix you open on your own** is `--by coordinator`: it runs through, and is never interactive.
 - **A task of your own:** `risa session request task <name> --brief <file>`, then `risa session wait <rN> --timeout 300` in the background.
+
+## A lead
+
+It owns one area for the user until the area is done, and works through the coordinator. It comes back by itself after a crash, a restart or a usage limit.
+
+- **Open one only on the user's word.** Its brief quotes them under `## From the user` and names the research topic it starts from, if there is one; none is needed. The brief is kept in the area's record.
+- **Once it is up,** tell the user to open `lead - <area>` for one short talk, which makes its charter: until they okay that, it starts no work. The charter, and each change of it, comes to backlog and the coordinator as a message.
+- **For backlog:** a lead's questions and news are the user's to hear: bring them, naming the area, and send their answer back.
+- **For the coordinator:** the charter says what the lead may decide. Within it, do as the lead asks. Outside it, ask backlog first. A new topic still gets its card, and the lead's word is never the user's.
+- **To see them:** `risa session leads`.
+- **To end one for good,** only on the user's word: `risa session close lead-<area> --by "<their words>"`. `risa end` only restarts it.
 
 ## A task's question
 

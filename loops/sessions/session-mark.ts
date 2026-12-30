@@ -6,6 +6,7 @@ import { toolCmd } from "../config/config.ts";
 import { callerIdentity } from "./caller-identity.ts";
 import { CAPTAIN_SESSION, userFacing } from "./captain.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
+import { isLead } from "./lead-name.ts";
 import { hasHub, sendWithin } from "./hand-over.ts";
 import type { Send } from "./hand-over.ts";
 import { recordLive, rotatingNow } from "./liveness.ts";
@@ -25,6 +26,8 @@ function noMark(name: string, record: SessionRecord | null): string | null {
   if (!record) return `no session ${name} has a record here`;
   if (name === CAPTAIN_SESSION) return "the main backlog session always talks to the user";
   if (record.role === "task") return `${name} is a task, which never talks to the user`;
+  if (isLead(record))
+    return `${name} is a lead, which reaches the user through the backlog session, and answers them in its chat`;
   return record.kind === "backlog"
     ? null
     : `only a researcher or an extra backlog session is marked, not ${name} (${record.kind ?? "of no kind"})`;

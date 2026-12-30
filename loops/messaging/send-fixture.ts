@@ -37,6 +37,7 @@ export const NOBODY: AddressFacts = {
   live: new Set(),
   topics: () => new Set(),
   elsewhere: () => false,
+  openLead: () => false,
   ended: () => null,
   idle: () => null,
 };

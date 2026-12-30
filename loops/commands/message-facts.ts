@@ -40,7 +40,7 @@ import { sharedOf } from "./shared-facts.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
-import { heldHere } from "./pickup-facts.ts";
+import { heldHere, leadsOpen } from "./pickup-facts.ts";
 
 // What only a send or a wait asks for loads on its call: a listing of the mail (`messages`, `messages
 // --held`) is mostly the time its modules take to load (RISA-5323).
@@ -182,7 +182,11 @@ function leadFor(
  * command, else null; null too for one that takes posted mail (an `inboxSocket`, or a Codex
  * record: a live one is its driver's, offload-last-hop-4).
  */
-export function addressFacts(main: string, own: boolean, env: Env): Omit<AddressFacts, "elsewhere"> {
+export function addressFacts(
+  main: string,
+  own: boolean,
+  env: Env,
+): Omit<AddressFacts, "elsewhere" | "openLead"> {
   const sessions = own ? sessionsDirFor(main, env) : sessionsDirOf(main);
   const facts = sessionFacts(sessions);
   const live = new Set(facts.seats.filter((s) => s.live).map((s) => s.name));
@@ -292,6 +296,7 @@ export function sendFacts(
         const topic = topicInName(name, naming);
         return !!topic && heldElsewhere(topic, project, here(), { env, hub, log, now });
       },
+      openLead: leadsOpen(project, env, { hub, log }),
     }),
     renamed: (there, project, name) => {
       const own = topicOfName(name, "backlog");

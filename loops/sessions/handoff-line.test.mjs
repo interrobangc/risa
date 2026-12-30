@@ -19,6 +19,9 @@ describe("the hand-off line", () => {
     expect(handOffLine("inbox", "", "main", "work", { inbox: "cd /m && x rotate --self" })).toContain(
       "`cd /m && x rotate --self`",
     );
+    const lead = handOffLine("backlog", "", "main", "work", { lead: true });
+    expect(lead).toContain(`\`${p} rotate --self\``);
+    expect(lead).not.toBe(handOffLine("backlog", "", "main", "work"));
     expect(handOffLine("loop", "", "main", "work")).toBeNull();
   });
 });

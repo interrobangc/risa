@@ -18,6 +18,7 @@ import {
   CAPTAIN_SESSION,
   contextDirOf,
   endWaits,
+  areaOf,
   findLaunched,
   liveState,
   markRequest,
@@ -31,7 +32,7 @@ import {
   stampRequest,
   writeRecord,
 } from "../sessions/door.ts";
-import type { LiveState, watchDecision } from "../sessions/door.ts";
+import type { AreaLead, LiveState, watchDecision } from "../sessions/door.ts";
 import { Refusal, writeAccountState } from "../providers/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { lastLine as lastWords } from "../shared/last-line.ts";
@@ -43,6 +44,8 @@ import { clearStalled, markStalled } from "../usage/door.ts";
 import { HELPER_SESSION } from "./names.ts";
 import { HERE } from "./code-stamp.ts";
 import { launchBin } from "./launch-bin.ts";
+import { leadDoor, leadFields } from "./lead-door.ts";
+import type { LeadDoor } from "./lead-door.ts";
 import { launchHelper } from "./session-line.ts";
 import { accountStateAt } from "./drain-reading.ts";
 import { endSuperseded, noPushWhy, pushLineOf } from "./facts.ts";
@@ -77,7 +80,7 @@ export type Failed = { failed: string; exit: number | null; said: string };
 export type Outcome = { ok: boolean; said: string };
 
 /** Where one answers "why not", null is that it went well. */
-export interface StepDoor {
+export interface StepDoor extends LeadDoor {
   /**
    * Files a question. RECOMMEND is taken on silence; without one it waits for its answer. PINNED: filed by the
    * release launches run on, not this one.
@@ -143,8 +146,8 @@ export interface StepDoor {
   isUp(kind: string): boolean;
   /** The account state's time, read now. */
   accountAt(): ReturnType<typeof accountStateAt>;
-  /** Writes KIND's record for an opening: the dispatcher's, with nothing of an earlier run. */
-  recordKept(kind: string): void;
+  /** Writes KIND's record for an opening: the dispatcher's, with nothing of an earlier run; LEAD's, an area's, by its row. */
+  recordKept(kind: string, lead?: AreaLead | null): void;
   /** Opens kept session KIND in the background. */
   openKept(kind: string): Outcome;
   /** Ends a landed topic's sessions and removes its worktree, or files why not. */
@@ -330,9 +333,9 @@ type Sessions =
 /** The sessions it opens, wakes and ends, and a landed topic's end. */
 function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
   /** What a kept kind and a dead worktree's session are opened by alike. */
-  const open = (what: string) => {
+  const open = (what: string, ...how: string[]) => {
     const script = releaseScript(launchBin({ main: p.main, env }), "open-session.sh");
-    return outcomeOf(run("bash", [script, what], { cwd: p.main }));
+    return outcomeOf(run("bash", [script, what, ...how], { cwd: p.main }));
   };
   return {
     end: (s) => endSession(p, env, s),
@@ -355,9 +358,9 @@ function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
       return !!record && recordLive(record);
     },
     accountAt: () => accountStateAt(env),
-    recordKept: (kind) =>
+    recordKept: (kind, lead) =>
       void writeRecord(p.sessions, kind, {
-        kind,
+        ...(lead ? leadFields(lead, readRecord(p.sessions, kind)) : { kind }),
         managed: true,
         pid: undefined,
         started: undefined,
@@ -365,8 +368,9 @@ function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
         exit: undefined,
         rotating: undefined,
       }),
-    openKept: open,
-    reopen: open,
+    // A lead's, never the worktree that may have its name.
+    openKept: (kind) => (areaOf(kind) === null ? open(kind) : open(kind, "--main-checkout")),
+    reopen: (name) => open(name),
     supersede: (session, say) => endSuperseded(p, env, session, say, g.processes),
     writeRecord: (session, fields) => void writeRecord(p.sessions, session, fields),
     clearIdleEnd: (session, at) =>
@@ -489,6 +493,7 @@ export function stepDoor(facts: DoorFacts): StepDoor {
     ...rotationDoor(facts),
     ...sessionDoor(facts),
     ...requestDoor(facts),
+    ...leadDoor(env),
     hotfix: (h, now, say) => openHotfix(p, h, { bin: launchBin({ main: p.main, env }), tell, out: say, now }),
     tellOnce: (key, text, now, say) => tellOnce(p, key, text, { tell, out: say, now }),
     mail: (text, to) => tell(text, to),

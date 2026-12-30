@@ -13,19 +13,33 @@ type Asking = { env?: NodeJS.ProcessEnv; hub?: HubCall };
 /** How long the hub has to say it: a person waits on the answer. */
 const LIVE_CALL_MS = 10_000;
 
-/** Whether the main chat of the project whose store name is STORE is live now. Never throws. */
-export function mainChatLive(store: string, { env = process.env, hub }: Asking = {}): boolean {
+/**
+ * The sessions live now, on any machine, of the project whose store name is STORE; null when that can't be read, said
+ * on stderr. Never throws. One that ended or crashed stays in it for up to a minute.
+ */
+export function sessionsLiveOnHub(
+  store: string,
+  { env = process.env, hub }: Asking = {},
+): Set<string> | null {
   const call = hub ?? ((op, args) => hubCall(op, args, { env: hubEnv(env), timeoutMs: LIVE_CALL_MS }));
   try {
-    const { rows = [] } = call("facts.list", { kind: "presence" });
-    return rows.some(({ fact }: any) => fact?.store === store && fact.session === CAPTAIN_SESSION);
+    const { ready, rows } = call("facts.list", { kind: "presence" });
+    if (ready === false || !rows) throw new Error("the hub keeps no session list yet");
+    const ours = rows.filter(({ fact }: any) => fact?.store === store);
+    return new Set(ours.map(({ fact }: any) => String(fact.session)));
   } catch (e) {
-    // The hub is down or older: nobody there to relay, so the question is pushed instead.
     const why = e instanceof Error ? e.message : String(e);
-    console.error(`whether ${store}'s backlog chat is live can't be read, so it counts as away: ${why}`);
-    return false;
+    console.error(`which of ${store}'s sessions are live can't be read: ${why}`);
+    return null;
   }
 }
+
+/**
+ * Whether the main chat of the project whose store name is STORE is live now. Never throws. Unread counts as away:
+ * nobody there to relay, so the question is pushed instead.
+ */
+export const mainChatLive = (store: string, asking: Asking = {}): boolean =>
+  sessionsLiveOnHub(store, asking)?.has(CAPTAIN_SESSION) ?? false;
 
 /**
  * mainChatLive for the project of the asks folder DIR; null when it doesn't share the chat: its own records say. One

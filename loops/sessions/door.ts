@@ -26,9 +26,18 @@ export {
 } from "./record.ts";
 export type { SessionRecord } from "./record.ts";
 export { keepOpening, openingIn } from "./hotfix-opening.ts";
-export { ROTATING_GRACE_MS, liveState, passProbe, recordLive, rotatingNow, wrappedAs } from "./liveness.ts";
+export {
+  ROTATING_GRACE_MS,
+  WATCH_LATE_MS,
+  liveState,
+  passProbe,
+  recordLive,
+  rotatingNow,
+  wrappedAs,
+} from "./liveness.ts";
 export type { LiveState } from "./liveness.ts";
 export { pendingPid, readPending, startHolder, startingNames } from "./start-claim.ts";
+export { LEAD_ROLE, areaOf, isLead } from "./lead-name.ts";
 export { sessionFacts } from "./session-facts.ts";
 export type { Seat, SessionFacts } from "./session-facts.ts";
 export {
@@ -177,6 +186,15 @@ export const requestDecision = onCall(requestDecisionModule, "requestDecision");
 export const settleRequest = onCall(requestDecisionModule, "settleRequest");
 export const watchDecision = onCall(requestDecisionModule, "watchDecision");
 export const isAsked = onCall(requestDecisionModule, "isAsked");
+
+// The open leads of areas, which are on the hub.
+const areaLeadsModule = (): typeof import("./area-leads.ts") => require("./area-leads.ts");
+export const closeLead = onCall(areaLeadsModule, "closeLead");
+export const leadOf = onCall(areaLeadsModule, "leadOf");
+export const leadsProject = onCall(areaLeadsModule, "leadsProject");
+export const openLeads = onCall(areaLeadsModule, "openLeads");
+export const putLead = onCall(areaLeadsModule, "putLead");
+export type { AreaLead } from "./area-leads.ts";
 
 const requestTextModule = (): typeof import("./request-text.ts") => require("./request-text.ts");
 export const askerText = onCall(requestTextModule, "askerText");

@@ -4,6 +4,7 @@
 import { toolCmd } from "../config/config.ts";
 import { isRequestError, sessionCommand } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { prdRows } from "./card-facts.ts";
 
 /**
  * Reads a topic's plan through the project's config (planText: the store's current copy for a store
@@ -36,8 +37,11 @@ async function report(session: string, text: string): Promise<void> {
   createAsk(dir, { kind: "report", topic: "backlog", session, text });
 }
 
+/** The names of the project's topics, in its registry. */
+const topics = () => prdRows(process.env.RISA_MAIN || process.cwd()).map((row) => row.topic);
+
 if (isMain(import.meta.url)) {
-  sessionCommand(process.argv.slice(2), { plans, send, report }).catch((e) => {
+  sessionCommand(process.argv.slice(2), { plans, send, report, topics }).catch((e) => {
     console.error(`${toolCmd.prd}: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(isRequestError(e) ? 2 : 1);
   });
