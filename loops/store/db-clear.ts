@@ -17,7 +17,7 @@ import { OPS } from "./hub-ops.ts";
  * The first release that reads the fleet's records on the hub only, and no marker: the word `unreleased` until
  * `risa ship` stamps the version it ships into it (a clear refuses while it isn't a version).
  */
-export const FIRST_HUB_ONLY_RELEASE = "unreleased";
+export const FIRST_HUB_ONLY_RELEASE = "0.61.0";
 
 /** The marker older releases read: the kinds that are on the hub. */
 export const MARKER_FILE = "fleet-live.json";

@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.61.0
+
 ### Changes a project may need to act on
 
 - **A coordinator's hand-off is its own call:** the context watch gives it what to weigh from 250k of context, tells it at 325k to hand off at the next safe point, and holds it to no hard limit (it was 60k/90k/110k). A project with `roles.coordinator.context` in its config takes it out, or keeps its own `soft` and `urgent`; a `hard` there does nothing now (RISA-5877, RISA-4767)
