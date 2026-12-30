@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on`, each saying what a project does (a config key, a command, nothing); `risa ship` fills it from `git log <prev>..HEAD` before tagging (`loops/docs/ship.md`). A change to a generic role doc's `##` headings or its last section (`loops/docs/*.md`; a project's additions name them) gets a line here naming the doc and the heading, or `pnpm check` fails (`loops/docs-headings.mjs`).
+
+## Unreleased
+
 ### Other changes
 
 - **A send says when it can't tell who leads:** its line reads `lead: not known: <why>` where the store or the hub couldn't be read, no longer `none yet`; and a console's message for the backlog or the coordinator then goes over the hub, where it was filed on a machine whose session might never see it. A project does nothing (RISA-5465, RISA-5447)
