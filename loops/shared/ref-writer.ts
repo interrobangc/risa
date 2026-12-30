@@ -10,7 +10,7 @@ const ENDS_IN_S = 2;
  * The shell that runs its arguments in a process group of their own, and ends that whole group on a TERM: a stalled
  * transport would outlive git. No process is looked up, so no look can hang, fail or name another's (RISA-6031).
  *   - The group's leader is a shell that goes with git; but ended on the TERM, it stays until the KILL, git gone or
- *     not. While it is there the group's number is no other's, and what ignores the TERM is still in the group.
+ *     not, which it gives its group itself where the outer shell is gone by then. While it is there the group's number is no other's, and what ignores the TERM is still in the group.
  *   - What leaves the group on purpose (ssh's shared connection, git's detached maintenance) is left alone.
  *   - A group of its own can't read the terminal: a prompt there waits until the limit. CONT lets one so stopped end.
  *   - A Ctrl-C or a hang-up reaches this shell alone, so they end the group too.
@@ -39,7 +39,8 @@ set -m
   wait "$child"
   code=$?
   [ -n "$told" ] || exit "$code"
-  while :; do sleep 1; done
+  sleep ${ENDS_IN_S * 2}
+  kill -KILL -- "-$(exec sh -c 'echo $PPID')"
 ) <&0 &
 leader=$!
 set +m

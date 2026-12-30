@@ -1,8 +1,9 @@
 // Tests ./ref-writer.ts
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { describe, expect, it, vi } from "vitest";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { processOf } from "./processes.ts";
 import { endable, runEndable } from "./ref-writer.ts";
 
 const REF = "refs/remotes/origin/main";
@@ -18,15 +19,10 @@ const made = (/** @type {string} */ body) => {
   const pidFile = join(root, "pid");
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOCK: lock, PID_FILE: pidFile };
   const run = (/** @type {number} */ ms) => ({ r: runEndable(["fetch", "a b"], ms, env) });
-  return { lock, run, pid: () => Number(readFileSync(pidFile, "utf8")) };
+  return { lock, env, run, pid: () => Number(readFileSync(pidFile, "utf8")) };
 };
-const runs = (/** @type {number} */ pid) => {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false; // gone
-  }
-};
+/** A killed one that nobody has waited for yet runs no more. */
+const runs = (/** @type {number} */ pid) => processOf(pid) !== null;
 
 describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
   it("is git's own run, its words, input, output and exit untouched", () => {
@@ -66,5 +62,17 @@ describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
     expect(g.run(1_500).r.error).toMatchObject({ code: "ETIMEDOUT" });
     const below = Number(readFileSync(g.lock, "utf8"));
     expect(runs(below)).toBe(false);
+  });
+
+  it("ends its group by itself where the shell that would is killed too", async () => {
+    const g = made('trap "" TERM; touch "$LOCK"; while :; do sleep 0.05; done');
+    const [cmd, args] = endable(["fetch"]);
+    const outer = spawnGroup(cmd, args, { env: g.env, stdio: "ignore" });
+    await vi.waitFor(() => expect(existsSync(g.lock)).toBe(true), { timeout: 10_000 });
+    process.kill(Number(outer.pid), "SIGTERM");
+    await new Promise((done) => setTimeout(done, 500));
+    process.kill(Number(outer.pid), "SIGKILL");
+    expect(runs(g.pid())).toBe(true);
+    await vi.waitFor(() => expect(runs(g.pid())).toBe(false), { timeout: 15_000, interval: 100 });
   });
 });
