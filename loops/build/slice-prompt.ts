@@ -56,7 +56,7 @@ function planOf(g: Gathering, here: string, topic: string, branch: string): stri
 }
 
 /** Slice N's fields in PLAN. A landed fix, or a field that can't stand, refuses the prompt. */
-export function fieldsOf(plan: string, topic: string, n: number, config: Record<string, any>): SliceFields {
+function fieldsOf(plan: string, topic: string, n: number, config: Record<string, any>): SliceFields {
   const fields = sliceFields(plan, n);
   // A fix topic's landed slices move to its history (RISA-2546), and none is ever started again.
   if (isFixTopic(topic) && plan && !fields.found)
@@ -107,17 +107,29 @@ type SideNames = {
   sliceWorktree: (n: number) => string;
 };
 
-/** Where it works in the project REPO names, a side's worktree and branches; one that isn't here refuses. */
-async function placeIn(
-  repo: string,
-  { project, env }: Gathering,
+type Side = Exclude<Awaited<ReturnType<SliceSources["sideOf"]>>, { refusal: string }> & { repo: string };
+
+/**
+ * Slice N's fields in PLAN, and the side project they name. What makes no prompt refuses: fieldsOf's, and a side that
+ * isn't here. A start asks it of the plan it would go by, before it stops a session (slice-start.ts).
+ */
+export async function sectionOf(
+  plan: string,
   topic: string,
   n: number,
+  { config, env }: { config: Record<string, any>; env: Env },
   { sideOf }: SliceSources,
-): Promise<Place> {
-  const side = await sideOf(repo, { home: project.config.name, topic, env });
+): Promise<{ fields: SliceFields; side: Side | null }> {
+  const fields = fieldsOf(plan, topic, n, config);
+  const { repo } = fields;
+  if (!repo || repo === config.name) return { fields, side: null };
+  const side = await sideOf(repo, { home: config.name, topic, env });
   if ("refusal" in side) throw new PromptRefusal(side.refusal);
-  const { main, config, names } = side;
+  return { fields, side: { repo, ...side } };
+}
+
+/** Where slice N works in SIDE: its worktree and branches there. */
+function placeIn({ main, config, names }: Side, n: number): Place {
   return {
     main,
     config,
@@ -199,9 +211,8 @@ export async function slicePrompt(
   const here = checkoutHere(g.main);
   const home = placeHere(g, topic, n);
   const plan = planOf(g, here, topic, home.topicBranch);
-  const fields = fieldsOf(plan, topic, n, config);
-  const side = fields.repo && fields.repo !== config.name ? fields.repo : null;
-  const place = side ? await placeIn(side, g, topic, n, sources) : home;
+  const { fields, side } = await sectionOf(plan, topic, n, { config, env }, sources);
+  const place = side ? placeIn(side, n) : home;
 
   // A start that holds a slot already waited there (RISA-3527), or its predecessor hands it on (RISA-3646).
   if (continuing && !env.RISA_SLICE_SLOT_HELD)
@@ -246,7 +257,7 @@ export async function slicePrompt(
     scope: place.scope,
     fields: formatFields(fields).split("\n"),
     warnings: fields.warnings,
-    side: side ? { project: side, home: here } : null,
+    side: side ? { project: side.repo, home: here } : null,
     commitTail,
     brief: brief && brief.replace(/\n+$/, ""),
     redoBrief: !env.RISA_REDO_BRIEF_LED && existsSync(redoBrief) ? redoBrief : null,

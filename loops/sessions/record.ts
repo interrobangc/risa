@@ -133,10 +133,14 @@ export const sessionIdOf = (record: Record<string, any> | null | undefined): str
 
 /**
  * Whether RECORD is of a session started in MS's second or later and not ended, seen running or not: one just started
- * is in no list yet (RISA-4352). By whole seconds, as a program's record keeps ps's start, cut to the second.
+ * is in no list yet (RISA-4352). By whole seconds, as a program's record keeps ps's start, cut to the second. One
+ * whose record doesn't say when it started may be such a one.
  */
-export const startedSince = (record: Record<string, any> | null | undefined, ms: number): boolean =>
-  !!record && !record.ended && Date.parse(String(record.started ?? "")) >= Math.floor(ms / 1000) * 1000;
+export function startedSince(record: Record<string, any> | null | undefined, ms: number): boolean {
+  if (!record || record.ended) return false;
+  const at = Date.parse(String(record.started ?? ""));
+  return Number.isNaN(at) ? sessionIdOf(record) !== "" : at >= Math.floor(ms / 1000) * 1000;
+}
 
 /** The fields that give a record to its session's claude PID, live now: its pid and start, no end. */
 export const takenBy = (pid: number, startedMs = processOf(pid)?.startedMs ?? Date.now()) => ({

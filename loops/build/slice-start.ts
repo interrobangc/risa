@@ -15,17 +15,16 @@
 // waits (RISA-3527).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig, toolCmd } from "../config/config.ts";
+import { configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
-import { planFile, storedPlan } from "../planning/door.ts";
+import { planFileIn, storedPlan } from "../planning/door.ts";
 import { adapterFor } from "../providers/door.ts";
 import { nameOf } from "../roles/door.ts";
 import {
   programFor,
-  readRecord,
+  readRecordStrict,
   rotatingNow,
   sessionIdOf,
   startHeadless,
@@ -38,18 +37,22 @@ import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { handoffPath } from "./handoff.ts";
 import { Failure } from "./slice-git.ts";
 import { liveHeadless, stopSlice, Taken, where } from "./slice-live.ts";
-import { modelOf } from "./slice-model.ts";
-import { fieldsOf, type SliceSources } from "./slice-prompt.ts";
+import { modelOf, modelUnread } from "./slice-model.ts";
+import { sectionOf, type SliceSources } from "./slice-prompt.ts";
 import { dropStored, leadingBrief } from "./start-brief.ts";
 
 const PROMPT = fileURLToPath(new URL("../prompt.sh", import.meta.url));
 
-/** The headless slice's first prompt: the brief (when given), the slice prompt, the addendum. Pure. */
-export function headlessPrompt({ prompt, brief }: { prompt: string; brief?: string | null }) {
-  const addendum = fragmentText("headless", wordsAt(new URL("./words.md", import.meta.url)), {
-    values: new Map(),
+/** Build's fragment NAME, its VALUES filled in. */
+const words = (name: string, values: Record<string, string> = {}) =>
+  fragmentText(name, wordsAt(new URL("./words.md", import.meta.url)), {
+    values: new Map(Object.entries(values)),
     on: new Set(),
   });
+
+/** The headless slice's first prompt: the brief (when given), the slice prompt, the addendum. Pure. */
+export function headlessPrompt({ prompt, brief }: { prompt: string; brief?: string | null }) {
+  const addendum = words("headless");
   const parts = [];
   if (brief && brief.trim()) parts.push(brief.trim());
   parts.push(prompt.trim());
@@ -90,6 +93,8 @@ export type StartGiven = { account: AccountBeside; say: (line: string) => void }
 /** None: started, its line said. */
 export type StartOutcome = { held: string } | { failed: string } | null;
 
+const saidOf = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
+
 /** ACT's outcome: another's hold and a failure as values. */
 async function outcomeOf(act: () => Promise<void>): Promise<StartOutcome> {
   try {
@@ -118,17 +123,23 @@ export const restartSlice = (topic: string, n: string, by: number, given: StartG
         `ps doesn't say when this command (pid ${by}) began, so whether ${w.name} came up since isn't known: run it again`,
       );
     const refuseHeld = () => {
-      const record = readRecord(w.sessions, w.name);
+      let record: ReturnType<typeof readRecordStrict>;
+      try {
+        record = readRecordStrict(w.sessions, w.name);
+      } catch (e) {
+        throw new Held(`${w.name}'s record can't be read (${saidOf(e)}), so whose session it is isn't known`);
+      }
       if (rotatingNow(w.sessions, w.name, record) || startedSince(record, begun))
         throw new Held(
-          startHolder(w.sessions, w.name) ?? `${w.name} was just started, session ${sessionIdOf(record)}`,
+          startHolder(w.sessions, w.name) ??
+            `${w.name}'s session ${sessionIdOf(record)} was just started, or its record doesn't say when it was`,
         );
       return record;
     };
     refuseHeld();
     // Before the stop: a refused restart leaves the session it would have ended. The fetch takes seconds, and a
     // rotation may end in them: who holds the slice is asked again, and the stop is of that one session alone.
-    await refusePlan(w.worktree, topic, n, given);
+    await refusePlan(w, topic, n, given);
     const was = refuseHeld();
     try {
       if (was) stopSlice(w, was);
@@ -167,7 +178,7 @@ async function start(topic: string, n: string, options: StartOptions, given: Sta
 
 /** The start itself. LEFT.drop: why the store's brief is to go after it, or null. */
 async function launch(
-  w: ReturnType<typeof where>,
+  w: Where,
   topic: string,
   n: string,
   { continuing, brief: led, rotation, planRead }: StartOptions,
@@ -181,10 +192,10 @@ async function launch(
     if (holder) throw new Held(holder);
   };
   refuseHeld();
-  // A rotation has ended the old session: its successor starts all the same, and is told.
-  const stale = continuing && rotation ? await staleNote(w.worktree, topic, n, given) : null;
-  if (stale) console.error(`slice ${topic}-${n}: ${stale}`);
-  if (continuing && !rotation && !planRead) await refusePlan(w.worktree, topic, n, given);
+  // The old session has ended already (a rotation's, a rerun's, one that died): this starts all the same, and is told.
+  const plan =
+    continuing && !planRead ? await planGoingOn(w, topic, n, given) : { stale: null, unread: null };
+  if (plan.stale) console.error(`slice ${topic}-${n}: ${plan.stale}`);
   const brief = leadingBrief(w, topic, n, { given: led, continuing });
   if (!continuing) {
     rmSync(handoffPath(w.main, topic, n), { force: true });
@@ -192,14 +203,22 @@ async function launch(
     left.drop = "left there, a fresh start never reads it";
   }
   const prompt = headlessPrompt({
-    prompt: slicePromptText(w, topic, n, { continuing, rerun: brief.rerun, program: agent.cli }),
-    brief: [stale, brief.text].filter(Boolean).join("\n\n"),
+    prompt:
+      plan.unread === null
+        ? slicePromptText(w, topic, n, { continuing, rerun: brief.rerun, program: agent.cli })
+        : words("plan-unread", {
+            ...{ topic, n, worktree: w.worktree, why: plan.unread },
+            ...{ prd: toolCmd.prd, backlog: toolCmd.backlog },
+          }),
+    brief: [plan.stale, brief.text].filter(Boolean).join("\n\n"),
   });
   // The continuing prompt waits for a slice slot: a rotation's successor may be up by now.
   refuseHeld();
   const env = { ...process.env };
   // new.sh's, for this start alone.
   for (const k of ["RISA_SLICE_WAITED", "RISA_SLICE_SLOT_HELD", "RISA_SLICE_ITEMS"]) delete env[k];
+  const planned = () =>
+    plan.unread === null ? modelOf(w.main, w.worktree, topic, n) : modelUnread(w.main, topic, n);
   const went = startHeadless({
     name: w.name,
     kind: "slice",
@@ -207,7 +226,7 @@ async function launch(
     folder: w.worktree,
     sessions: w.sessions,
     program: agent.cli,
-    model: agent.cli !== DEFAULT_PROGRAM ? (agent.model ?? "") : modelOf(w.main, w.worktree, topic, n),
+    model: agent.cli !== DEFAULT_PROGRAM ? (agent.model ?? "") : planned(),
     prompt,
     beside: nameOf("prd", topic),
     account: given.account,
@@ -228,20 +247,24 @@ async function launch(
 /** Slice N can't go on by the saved plan: it has no such slice, or its prompt would refuse the section. */
 class Unusable extends Error {}
 
+type Where = ReturnType<typeof where>;
+
+/** The config slice N goes by: this project's, its plans where the slice's own checkout keeps them, as its prompt reads them there. */
+function configOf(w: Where) {
+  const { paths } = loadConfig({ path: configPath(process.env, w.worktree) }).config;
+  return { ...loadConfig().config, paths };
+}
+
 /** Throws where slice N's prompt could make nothing of PLAN, as the prompt itself comes only once the old session is stopped. */
-async function checkSection(plan: string | null, topic: string, n: string, given: StartGiven) {
-  const { config } = loadConfig();
-  let fields: ReturnType<typeof fieldsOf> | null;
+async function checkSection(plan: string | null, w: Where, topic: string, n: string, given: StartGiven) {
+  let found = false;
   try {
-    fields = plan === null ? null : fieldsOf(plan, topic, Number(n), config);
+    const at = { config: configOf(w), env: process.env };
+    if (plan !== null) found = (await sectionOf(plan, topic, Number(n), at, given)).fields.found;
   } catch (e) {
-    throw new Unusable(e instanceof Error ? e.message : String(e));
+    throw new Unusable(saidOf(e));
   }
-  if (!fields?.found) throw new Unusable(`the saved plan of ${topic} has no slice ${n} to go on with`);
-  if (!fields.repo || fields.repo === config.name) return;
-  const side = await given.sideOf(fields.repo, { home: config.name, topic, env: process.env });
-  if ("refusal" in side)
-    throw new Unusable(`slice ${n} of ${topic} can't be worked on here: ${side.refusal}`);
+  if (!found) throw new Unusable(`the saved plan of ${topic} has no slice ${n} to go on with`);
 }
 
 /**
@@ -251,51 +274,78 @@ async function checkSection(plan: string | null, topic: string, n: string, given
  * MEND: what then comes before going by it. Both null once it is brought up.
  */
 async function bringPlan(
-  worktree: string,
+  w: Where,
   topic: string,
   n: string,
   given: StartGiven,
 ): Promise<{ stored: boolean; why: string | null; mend: string | null }> {
   try {
-    const saved = storedPlan(loadConfig().config, topic, worktree);
+    const saved = storedPlan(configOf(w), topic, w.worktree);
     if (!saved) return { stored: false, why: null, mend: null };
-    await checkSection(saved.plan, topic, n, given);
+    await checkSection(saved.plan, w, topic, n, given);
     saved.take();
     return { stored: true, why: null, mend: null };
   } catch (e) {
-    const said = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
+    const said = saidOf(e);
     if (e instanceof Unusable) return { stored: true, why: said, mend: null };
-    const why = `the plan in ${worktree} may be older than the saved one, as it couldn't be brought up: ${said}`;
-    return { stored: true, why, mend: `${toolCmd.prd} backlog plans pull ${topic} --dir ${worktree}` };
+    const why = `the plan in ${w.worktree} may be older than the saved one, as it couldn't be brought up: ${said}`;
+    return { stored: true, why, mend: `${toolCmd.prd} backlog plans pull ${topic} --dir ${w.worktree}` };
   }
 }
 
+/** Slice N's copy of the plan, null with none. */
+function copyOf(w: Where, topic: string): string | null {
+  const file = planFileIn(w.worktree, topic, "plan");
+  return existsSync(file) ? readFileSync(file, "utf8") : null;
+}
+
 /** Throws where slice N would go on by an older plan, or by one its prompt could make nothing of. */
-async function refusePlan(worktree: string, topic: string, n: string, given: StartGiven) {
-  const brought = await bringPlan(worktree, topic, n, given);
+async function refusePlan(w: Where, topic: string, n: string, given: StartGiven) {
+  const brought = await bringPlan(w, topic, n, given);
   if (brought.why !== null)
     throw new Held(
       brought.mend
         ? `${brought.why}. Before going by it: ${brought.mend}, then start slice ${n} again`
         : brought.why,
     );
-  if (brought.stored) return;
-  const file = join(worktree, planFile(loadConfig().config, topic, "plan"));
-  if (!existsSync(file)) return;
+  const copy = brought.stored ? null : copyOf(w, topic);
+  if (copy === null) return;
   try {
-    await checkSection(readFileSync(file, "utf8"), topic, n, given);
+    await checkSection(copy, w, topic, n, given);
   } catch (e) {
-    throw new Held(e instanceof Error ? e.message : String(e));
+    throw new Held(saidOf(e));
   }
 }
 
-/** What the successor of a rotation is told first where its plan isn't the saved one: its old session has ended, so it starts all the same, by the copy there. */
-async function staleNote(worktree: string, topic: string, n: string, given: StartGiven) {
-  const brought = await bringPlan(worktree, topic, n, given);
-  if (brought.why === null) return null;
-  return brought.mend
-    ? `${brought.why}. Before going by it: ${brought.mend}`
-    : `${brought.why}. The older plan in ${worktree} is left as it was: ask your orchestrator whether slice ${n} still stands before you go on by it`;
+/**
+ * What a session that goes on with slice N is told of its plan, its old session gone. STALE: first, that its plan isn't
+ * the saved one: it goes by the copy there. UNREAD: why its prompt could make nothing of that copy either, so it is
+ * told to put the plan right in the prompt's place.
+ */
+async function planGoingOn(
+  w: Where,
+  topic: string,
+  n: string,
+  given: StartGiven,
+): Promise<{ stale: string | null; unread: string | null }> {
+  const { stored, why, mend } = await bringPlan(w, topic, n, given);
+  if (stored && why === null) return { stale: null, unread: null };
+  const copy = copyOf(w, topic);
+  let unread: string | null = null;
+  // With no copy the prompt goes by the saved plan, which it could make nothing of either.
+  if (copy === null) unread = mend === null ? why : null;
+  else
+    try {
+      await sectionOf(copy, topic, Number(n), { config: configOf(w), env: process.env }, given);
+    } catch (e) {
+      unread = saidOf(e);
+    }
+  if (why === null || copy === null)
+    return { stale: mend ? `${why}. Before going by it: ${mend}` : null, unread };
+  const next = mend
+    ? `Before going by it: ${mend}`
+    : `The older plan in ${w.worktree} is left as it was: ask your orchestrator whether slice ${n} still stands before you go on by it`;
+  return { stale: `${why}. ${next}`, unread };
 }
 
 /**
@@ -304,7 +354,7 @@ async function staleNote(worktree: string, topic: string, n: string, given: Star
  * end it (RISA-3695). RISA_REDO_BRIEF_LED: a rerun's brief this start leads with isn't named again.
  */
 function slicePromptText(
-  w: ReturnType<typeof where>,
+  w: Where,
   topic: string,
   n: string,
   { continuing, rerun, program }: { continuing: boolean; rerun: boolean; program: string },

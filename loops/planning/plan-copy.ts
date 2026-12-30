@@ -332,19 +332,27 @@ const behindAdvice = (topic: string, files: string): string =>
  * Writes TEXT, the KIND copy as Prettier formats it, over the worktree's copy; a copy
  * that was saved stays saved (its base records TEXT's blob beside the store's), so the
  * format makes no unsaved edit (RISA-1348). An unsaved copy stays unsaved. CONFIG has
- * paths.plans, DIR is the worktree.
+ * paths.plans, DIR is the worktree. False, nothing written: the copy is no longer BEFORE, the
+ * text that was formatted (a pull brought another meanwhile, RISA-5744).
  */
-export function reformat(config: Config, dir: string, topic: string, kind: PlanKind, text: string): void {
+export function reformat(
+  config: Config,
+  dir: string,
+  topic: string,
+  kind: PlanKind,
+  { before, text }: { before: string; text: string },
+): boolean {
   const path = localPath(config, dir, topic, kind);
-  const before = readLocal(path);
+  if (readLocal(path) !== before) return false;
   writeFileSync(path, text);
   const base = readBase(dir, topic);
-  if (!base || before === null) return;
+  if (!base) return true;
   const was = blob(before);
-  if (was !== (base[kind] ?? "-") && was !== base[`${kind}+`]) return;
+  if (was !== (base[kind] ?? "-") && was !== base[`${kind}+`]) return true;
   if (blob(text) === base[kind]) delete base[`${kind}+`];
   else base[`${kind}+`] = blob(text);
   writeBase(dir, topic, base);
+  return true;
 }
 
 /** Whether REF in DIR holds the topic's PRD or plan under paths.plans. */

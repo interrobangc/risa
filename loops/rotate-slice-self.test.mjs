@@ -222,7 +222,17 @@ describe("a restart beside a rotation (RISA-3511)", () => {
     const unsaid = launcher(["restart", "w", "2", "--begun-by", "99999999"]);
     expect(unsaid.status, unsaid.stdout + unsaid.stderr).toBe(3);
     expect(alive(pid)).toBe(true);
-    writeRec({ started: ago(1) });
+    // Nor by a record that doesn't say when it started, or that can't be read.
+    for (const started of [undefined, "a while ago"]) {
+      writeRec({ started });
+      expect(launcher(["restart", "w", "2"]).status, String(started)).toBe(3);
+    }
+    const whole = JSON.stringify({ ...readRec(), started: new Date(Date.now() - 5_000).toISOString() });
+    writeFileSync(join(sessions, `${NAME}.json`), whole.slice(0, -9));
+    expect(launcher(["restart", "w", "2"]).status).toBe(3);
+    expect(starts()).toEqual([]);
+    expect(alive(pid)).toBe(true);
+    writeFileSync(join(sessions, `${NAME}.json`), whole);
     const again = launcher(["restart", "w", "2"]);
     expect(again.status, again.stdout + again.stderr).toBe(0);
     expect(starts().map((c) => c[0])).toEqual(["stop", "--bg"]);
@@ -503,6 +513,9 @@ describe("rotate --self from a headless slice", () => {
       expect(w).toHaveLength(1);
       expect(w[0]).toMatch(/^slice-session: couldn't drop slice-w-2's brief in the private store \(/);
       expect(freshPrompt().startsWith("PROMPT slice w 2\n")).toBe(true);
+      // Up a while: a restart leaves alone one begun in its own second.
+      const up = { ...readRec(), started: new Date(Date.now() - 5_000).toISOString() };
+      writeFileSync(join(sessions, `${NAME}.json`), JSON.stringify(up));
       s = launcher(["restart", "w", "2"], down);
       expect(s.status, s.stdout + s.stderr).toBe(0);
       w = warnings(s.stderr);

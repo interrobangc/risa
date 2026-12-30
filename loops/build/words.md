@@ -47,6 +47,14 @@ What a slice agent without a tab gets after its prompt (slice-start.ts's `headle
 - Past your hard context limit, commit, write what is left to a file, then `risa rotate --self --brief <file>`: a fresh session goes on.
 {{/fragment}}
 
+What a slice that goes on is told in its prompt's place, where the plan in its worktree makes none (slice-start.ts's `launch`).
+
+{{fragment plan-unread}}
+You go on with slice {{n}} of {{topic}}, in {{worktree}}. Its prompt couldn't be made from the plan there: {{why}}
+
+Change no code yet. Put that section of the plan right first (the saved one: `{{backlog}} plans show {{topic}} plan`), or ask your orchestrator to. Then run `{{prd}} prompt slice {{topic}} {{n}} --continue` and go on by what it prints.
+{{/fragment}}
+
 The lander's wake (lander-wake.ts's `wakePrompt`). `brief` is the case's brief (the
 exception parts below); `slice` is on when the exception names one; `answered` when the
 user answered its ask, `answer` when that answer is there.

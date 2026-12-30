@@ -113,6 +113,26 @@ describe("the store's plan copies in a project's own format check", () => {
     expect(status(CONFIG, "t", wt).lines).toEqual(["unsaved: plan"]);
   });
 
+  it("never writes over a copy a pull brought while it formatted the one before, and formats that one (RISA-5744)", async () => {
+    const wt = slice("pulled");
+    const file = join(wt, PLANS, "t-plan.md");
+    const prettier = await import(join(PRETTIER, "index.mjs"));
+    const newer = `${UNFORMATTED}\n\n\nsaved since\n`;
+    let pulled = false;
+    const slow = {
+      ...prettier,
+      format: async (/** @type {string} */ text, /** @type {any} */ options) => {
+        const out = await prettier.format(text, options);
+        if (!pulled) writeFileSync(file, newer);
+        pulled = true;
+        return out;
+      },
+    };
+    expect(await formatPlanCopies(wt, PLANS, { prettier: slow })).toEqual(["work/plans/t-plan.md"]);
+    expect(readFileSync(file, "utf8")).toContain("saved since");
+    expect(readFileSync(file, "utf8")).not.toBe(newer);
+  });
+
   it("skips a copy the project's own ignore files skip", async () => {
     const wt = slice("ignored");
     writeFileSync(join(wt, ".prettierignore"), "/*\n!/work/\n/work/plans/\n");
