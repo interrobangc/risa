@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A Codex session keeps its conversation through a restart:** once its driver was stopped or killed, all that was said afterwards on the same thread was missing from the console, until there was as much of it as before. A message it had been about to read when it was killed reaches it after all, and a half-written reply goes. A project does nothing (RISA-6043)
+
 ## v0.62.0
 
 ### Other changes

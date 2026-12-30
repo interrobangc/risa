@@ -407,13 +407,15 @@ export async function publishTurns({
   const deps: Deps = { machine, cursors, refused, call, log };
   let sent = 0;
   let failed = 0;
-  /** WHAT run, its failure counted and logged as WHO's, which goes on: `turns of <project>/<session> (<file>)`. */
+  /** WHAT run, its failure counted and logged as WHO's, which goes on: `turns of <project>/<session> (<file>)`. Whether it went well. */
   const attempt = async (what: () => Promise<number>, who: string, verb = "not sent") => {
     try {
       sent += await what();
+      return true;
     } catch (e) {
       failed++;
       log(`${who} ${verb}, tried again next scan: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
     }
   };
   const turnsOf = (s: Source) => `turns of ${s.project}/${s.session} (${s.file})`;
@@ -438,8 +440,38 @@ export async function publishTurns({
 
   // Gone sources: a Codex one's turns file set aside, a Claude one's kept to read once more.
   const asides = new Map<string, Source & { aside: true }>();
-  for (const [project, sessions] of dirs)
-    await attempt(
+  // A thread's turns go in the order they were written: the hub is asked for a run's highest number, so those of a
+  // later file, sent past an earlier one's that failed, would have the earlier skipped (RISA-6043). A later file waits
+  // here for the next scan: every one of a project whose files couldn't be listed, and one with a run of a file that
+  // failed (BEHIND, by session; null: which runs that has can't be read).
+  const unlisted = new Set<string>();
+  const behind = new Map<string, Set<string> | null>();
+  const sessionOf = (s: Source) => `${s.project}\u0000${s.session}`;
+  /** The runs of SOURCE's turns not yet sent; null where they can't be read. */
+  const runsOf = (source: Source) => {
+    try {
+      const from = cursors.get(keyOf(source))?.offset ?? 0;
+      const { turns } = adapterFor(source).wrote.turns(source.file, { from, log: () => {} });
+      return new Set(turns.map((t) => t.run));
+    } catch {
+      // fallback: any run may be in it; the read that sends it says why it failed
+      return null;
+    }
+  };
+  const mustWait = (source: Source) => {
+    const before = behind.get(sessionOf(source));
+    if (before === undefined) return false;
+    const runs = before && runsOf(source);
+    return !runs || [...runs].some((run) => before.has(run));
+  };
+  /** SOURCE's turns stay unsent: what else has a run of them waits too. */
+  const leaveBehind = (source: Source) => {
+    const before = behind.get(sessionOf(source));
+    const runs = before === null ? null : runsOf(source);
+    behind.set(sessionOf(source), runs && new Set([...(before ?? []), ...runs]));
+  };
+  for (const [project, sessions] of dirs) {
+    const isListed = await attempt(
       async () => {
         discoverTurns(project, sessions, {
           scanned: projects.has(project),
@@ -453,6 +485,8 @@ export async function publishTurns({
       `turns files of ${project} (${join(sessions, ".headless")})`,
       "not read",
     );
+    if (!isListed) unlisted.add(project);
+  }
   const gone: Source[] = [];
   for (const [key, cursor] of [...cursors]) {
     if (live.has(key) || cursor.source?.aside) continue;
@@ -471,19 +505,29 @@ export async function publishTurns({
   // (the hub keeps one draft per session); a failure at either keeps the file and cursor (RISA-4307).
   // Only a live Codex source holds a name: a Claude one sends no drafts (RISA-4371).
   const liveSessions = new Map<string, Source>();
-  for (const s of live.values()) if (turnFilesOf(s)) liveSessions.set(`${s.project}\u0000${s.session}`, s);
+  for (const s of live.values()) if (turnFilesOf(s)) liveSessions.set(sessionOf(s), s);
   // Include newly renamed files and asides only a cursor names, after older files on disk.
   for (const [key, cursor] of cursors)
     if (cursor.source?.aside && !asides.has(key)) asides.set(key, { ...cursor.source, aside: true });
-  for (const source of asides.values())
+  for (const source of asides.values()) {
+    if (mustWait(source)) {
+      leaveBehind(source);
+      continue;
+    }
     await attempt(async () => {
-      const n = await publishOne(source, deps);
+      let n: number;
+      try {
+        n = await publishOne(source, deps);
+      } catch (e) {
+        leaveBehind(source);
+        throw e;
+      }
       const cursor = cursors.get(keyOf(source))!;
       // A sent or unknown draft (a cursor this run made: the hub may hold one) is cleared once.
       if (cursor.draft !== null) {
         // An unscanned project's live sessions are unknown: its draft waits for a scan.
         if (!settled(source)) return n;
-        const holder = liveSessions.get(`${source.project}\u0000${source.session}`);
+        const holder = liveSessions.get(sessionOf(source));
         if (!holder) await clearDraft(source, cursor, deps);
         else {
           // The live session's own draft step, later this scan, clears the row or overwrites it (RISA-4371).
@@ -496,6 +540,7 @@ export async function publishTurns({
       cursors.delete(keyOf(source));
       return n;
     }, turnsOf(source));
+  }
 
   for (const source of gone)
     await attempt(async () => {
@@ -505,6 +550,7 @@ export async function publishTurns({
     }, turnsOf(source));
 
   for (const source of live.values()) {
+    if (turnFilesOf(source) && (unlisted.has(source.project) || mustWait(source))) continue;
     await attempt(() => publishOne(source, deps), turnsOf(source));
     if (turnFilesOf(source))
       await attempt(
