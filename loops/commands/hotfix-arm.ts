@@ -17,6 +17,7 @@ import { backgroundLine, configText, folder, handedOn, programStart, put } from 
 import { codeOf } from "./arms-checkout.ts";
 import {
   backlogRunner,
+  claimNote,
   fileItem,
   filedItem,
   isDir,
@@ -260,7 +261,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
         `hotfix: ${session}'s urgent item is still queued (${queued}): once the backlog has it, rerun with --item <its id>`,
       );
     if (who !== "user") {
-      const { out, untopiced } = fileItem(session, who, fix, backlog, backlogCmd);
+      const { out, untopiced } = fileItem(session, who, fix, backlog, backlogCmd, env);
       queued = lastMatch(out, /^queued (f[0-9]*):.*/);
       if (queued) {
         if (!record([`filing=${queued}`]))
@@ -288,7 +289,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // session opens (a failed open claims nothing); a rerun of the hotfix that claimed it adds nothing.
   const claim = (): void => {
     if (item && !claimed) {
-      const note = `Hotfix ${session} opened by ${by}`;
+      const note = claimNote(session, by, env);
       if (backlog(["set", itemId, "status=in-progress", "--note", note], "inherit").status !== 0)
         die(
           `hotfix: ${session} is open, but ${itemId} wasn't claimed: ${backlogCmd} set ${itemId} status=in-progress`,

@@ -446,7 +446,7 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
     });
   });
 
-  it("claims a plan as it claims a start, and writes no claim for a lone hotfix that still starts", () => {
+  it("claims a plan as it claims a start", () => {
     const plan = tick(
       { ok: false, why: "no room" },
       { next: { choice: { ...START, action: "plan" }, pickReasons: [], laneCare: false } },
@@ -455,26 +455,9 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
     expect(plan.asked).toEqual([]);
     expect(plan.claimed).toMatchObject([{ topic: "oven-timer" }]);
     expect(plan.started).toMatchObject({ start: true, choice: { action: "plan" } });
-    const hotfix = tick(
-      { ok: true, why: null },
-      { next: { choice: { ...START, action: "hotfix" }, pickReasons: [], laneCare: false } },
-    );
-    expect(hotfix.claimed).toEqual([]);
-    expect(hotfix.started).toMatchObject({ start: true, choice: { action: "hotfix" } });
   });
 
-  it("starts a lone hotfix, which takes no claim, on the lead only", () => {
-    const hotfix = { next: { choice: { ...START, action: "hotfix" }, pickReasons: [], laneCare: false } };
-    const away = tick(
-      { ok: true, why: null },
-      { ...hotfix, mode: { notLead: "pantry leads bakery, not galley" } },
-    );
-    expect(away.started).toMatchObject({ start: false, choice: { action: "none" } });
-    expect(away.started?.choice.why).toContain("pantry leads bakery");
-    // The lead's, and a project's with no lease in use.
-    expect(tick({ ok: true, why: null }, { ...hotfix, mode: { notLead: null } }).started).toMatchObject({
-      start: true,
-    });
+  it("starts a topic off the lead", () => {
     // A start claims its topic, so it needs no lead.
     expect(
       tick({ ok: true, why: null }, { mode: { notLead: "pantry leads bakery, not galley" } }).started,

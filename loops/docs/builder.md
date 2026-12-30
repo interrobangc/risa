@@ -28,7 +28,7 @@ Most plans have one, and land once. A plan over about 100 changed files, or with
 
 A standing fix topic whose row has the flag `builder` (its fresh run sets it) is yours one batch at a time: no card, no PRD, and it never finishes.
 
-- **The batch** is what fits one landing, about 100 changed files, of its waiting items, urgent first. Each taken item is one part.
+- **The batch** is what fits one landing, about 100 changed files, of its waiting items, urgent first. Each taken item is one part. On `fixes-urgent`, items that arrive before the landing call join the batch: read the waiting ones again as each part is done and right before that call.
 - **The table** is the one above. It replaces the empty slice table, and its parts are numbered on in the topic's one sequence with its old slices (`{{prd}} status-trim <topic> --next`); one new wave number per batch. Where the plan says slice, read part.
 - **A stuck fix** goes back to the queue with a note of what was tried, its commits reverted, its row and section gone; the rest lands. One hard fix never holds up a batch.
 - **The code review** judges each part against its item's whole backlog text, so every `## Part` heading names its item, and the item says what the fix must do. It judges edits outside the named files as `risa doc slice-rules "Code checks"` says.

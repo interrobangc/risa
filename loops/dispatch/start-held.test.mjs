@@ -1,6 +1,6 @@
 // @ts-check
 // The start step past what can't be read (RISA-5484): a plan lost in the plans' store holds its own topic and no
-// other, a lone hotfix goes through the pick made again, and a hold by a fault is told to the coordinator once.
+// other, and a hold by a fault is told to the coordinator once.
 // The project is a temp repo with no remote, the store a temp bare one with its clone in the test's folder.
 import {
   existsSync,
@@ -170,30 +170,6 @@ it("a hub that takes no claim is told once for all, a topic claimed elsewhere ne
   for (const min of [60, 89, 118])
     expect(step({ now: NOW + min * MIN, claimed: elsewhere }).mail).toEqual([]);
   expect(readState(pathsOf(main, /** @type {any} */ (env)).state).heldStarts).toBeUndefined();
-});
-
-describe("a lone urgent item's hotfix in the pick made again", () => {
-  const urgent = { ...row("fixes-urgent", 8), flags: ["standing"] };
-  const pick = { urgentItems: [{ id: "BAK-9", status: "triaged" }] };
-
-  it("off the lead is passed over for the next topic", () => {
-    const r = step({ rows: [urgent, ...TOPICS.map(row)], pick, mode: { notLead: "pantry leads bakery" } });
-    expect(r.started).toMatchObject({ start: true, choice: { action: "start", topic: "oven-timer" } });
-    const why = r.started?.choice.reasons.find((x) => x.topic === "fixes-urgent")?.why;
-    expect(why).toContain("starts on the lead");
-  });
-
-  it("with nothing else to start ends the step, saying why", () => {
-    const r = step({ rows: [urgent], pick, mode: { notLead: "pantry leads bakery" } });
-    expect(r.started).toMatchObject({ start: false, choice: { action: "none" } });
-    expect(r.started?.choice.why).toContain("starts on the lead");
-  });
-
-  it("on the lead starts, unclaimed", () => {
-    const r = step({ rows: [urgent, ...TOPICS.map(row)], pick });
-    expect(r.started).toMatchObject({ start: true, choice: { action: "hotfix", item: "BAK-9" } });
-    expect(r.tried).toEqual([]);
-  });
 });
 
 it("heldStarts keeps a mark the tick didn't come to, for a while, and no wait that is as it should be", () => {

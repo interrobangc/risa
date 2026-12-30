@@ -21,6 +21,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **What a hung git fetch had started is killed with it,** also where git itself had gone, and a list of it that hangs no longer holds the fetch; the failure says when something may still run (RISA-6026, RISA-6031, RISA-6032)
 - **A launch refused because its worktree is being removed leaves no claim behind** (RISA-6028), and a store whose remote was emptied says when its old copy is read still (RISA-6033)
 
+### Changes a project may need to act on
+
+- **`fixes-urgent` starts with one item waiting, in its own lane, and the dispatcher no longer opens a hotfix for a lone urgent item.** Items that arrive while its builder still builds join that run and land with it. The shipped guides say what a hotfix is for: real breakage (lanes stalled, data at risk, the trunk or a release broken) or the user's word "hotfix". What the user wants very soon with nothing broken goes to `fixes-urgent`. `risa backlog prd add fixes-urgent` now makes a standing topic, as the other fix topics are; a project whose row isn't standing sets `flags+=standing`. A new fix topic in a project whose plans are in its repo starts with a plan, committed on its branch. An item a hotfix left in progress before this release, its worktree gone, is set back by hand once (`risa backlog set <id> status=triaged`): its note names no machine, so nothing takes it. A project that wrote either rule in its own preferences or docs takes it out (RISA-6003)
+
 ## v0.61.0
 
 ### Changes a project may need to act on

@@ -34,7 +34,7 @@ const NOT_DRY = [
   // each would settle, tidy or answer asks;
   ...["coordinator", "due defaults", "asks tidy", "ask fallback", "answers", "keep-alive answers"],
   // each starts a program or a session, or moves something, and has its words on the pick's or the dry words' lines.
-  ...["push helpers", "release cycle", "resume acts", "start", "hotfix", "reopen", "ask", "tidy", "pin bump"],
+  ...["push helpers", "release cycle", "resume acts", "start", "reopen", "ask", "tidy", "pin bump"],
 ];
 /**
  * With the hub down, only these go on: they read and write this machine's files, its processes and the usage
@@ -89,14 +89,10 @@ const ORDER = [
   ["pick", "claim start", "the claim is made for the pick's topic, before its start"],
   ["claim start", "start", "nothing starts that its claim refused"],
   ["finish facts", "resume", "a topic it finds unread isn't resumed"],
-  [
-    "finish facts",
-    "pick",
-    "a topic it finds unread is neither reopened nor what a start or a hotfix waited on",
-  ],
+  ["finish facts", "pick", "a topic it finds unread is neither reopened nor what a start waited on"],
   ["finish facts", "claimed", "every copy of the facts has what it found"],
   ["resuming", "pick", "a session about to resume is no death to the pick"],
-  ...["start", "hotfix", "reopen", "ask", "resume acts"].map(
+  ...["start", "reopen", "ask", "resume acts"].map(
     (act) => /** @type {[string, string, string]} */ (["pick", act, "the choice comes before its act"]),
   ),
 ];
@@ -241,15 +237,14 @@ describe("the tick's list", () => {
   });
 
   it("takes one act for the choice, the last one made of it", () => {
-    const acts = ["start", "hotfix", "reopen", "ask"];
+    const acts = ["start", "reopen", "ask"];
     const taken = (/** @type {string} */ action) => {
       const results = { ...next({ action, topic: "a" }), limits: { acct: {} }, claims, opens: {} };
       return acts.filter((name) => takes(name, results));
     };
-    expect(["start", "plan", "hotfix", "reopen", "ask", "resume", "none"].map(taken)).toEqual([
+    expect(["start", "plan", "reopen", "ask", "resume", "none"].map(taken)).toEqual([
       ["start"],
       ["start"],
-      ["hotfix"],
       ["reopen"],
       ["ask"],
       [],

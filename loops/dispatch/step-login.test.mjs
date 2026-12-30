@@ -25,13 +25,13 @@ const gathered = (records, ownKinds = {}) => ({
 describe("what a logged-out account holds", () => {
   const none = () => null;
 
-  it("holds a start only where no other account is logged in, a hotfix always", () => {
+  it("holds a start only where no other account is logged in", () => {
     const alone = gathered([]);
     holdStarts(alone, loginsOf(), none);
-    expect(Object.keys(alone.facts.loginHeld)).toEqual(["prd", "plan", "hotfix"]);
+    expect(Object.keys(alone.facts.loginHeld)).toEqual(["prd", "plan"]);
     const other = gathered([]);
     holdStarts(other, loginsOf(), () => ({ account: "lantern" }));
-    expect(Object.keys(other.facts.loginHeld)).toEqual(["hotfix"]);
+    expect(other.facts.loginHeld).toBeUndefined();
   });
 
   it("leaves a kind that runs on a program's own account to that one", () => {

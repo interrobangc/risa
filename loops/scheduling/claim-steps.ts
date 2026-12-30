@@ -4,7 +4,7 @@
 //   its landed claim on a non-standing row as a done row; this machine's own are left to its own records.
 // - claimStep, every machine's start: a start or a plan that fits this machine (start-here.ts) claims the topic
 //   first, and starts only on a claim this machine holds; a refused claim, or a store that gives no answer,
-//   starts nothing. A lone hotfix claims nothing.
+//   starts nothing.
 // - laneStep renews each live lane's claim due for it or left on an account its lane has moved off, marks a gone lane's claim landed when its prd/ branch is
 //   merged into origin's trunk and drops it otherwise, and drops a landed claim once the lead's own row reads
 //   done.
@@ -53,9 +53,8 @@ export function applyClaims<F extends PickFacts>(
 export const RENEW_MS = 5 * 60_000;
 
 /**
- * Claim, then start. CHOICE: the pick's start or plan, or a lone urgent item's hotfix (RISA-1743); anything else
- * is no start. MAY: whether it fits this machine (mayStartHere), asked first: a no starts nothing and writes no
- * claim. A hotfix that fits starts unclaimed (the topic's claim is its orchestrator's). CLAIM: claims the topic
+ * Claim, then start. CHOICE: the pick's start or plan; anything else is no start. MAY: whether it
+ * fits this machine (mayStartHere), asked first: a no starts nothing and writes no claim. CLAIM: claims the topic
  * in the store, returning the holder after the write; it throws when the store can't be reached, and nothing
  * starts then: the claim is the only lock between machines. WHOLE, on a no: nothing else would start here now
  * either (the machine is full or busy, or no claim can be made); without it the no is the topic's own. FAULT: as mayStartHere's. CLAIM null (placement off, or a project with no
@@ -75,7 +74,7 @@ export function claimStep({
   claim: ((topic: string) => { holder: Claim | null; over?: string }) | null;
 }): { start: boolean; why: string | null; whole?: true; fault?: true; lines: string[] } {
   const action = choice?.action;
-  if ((action !== "start" && action !== "plan" && action !== "hotfix") || !choice?.topic)
+  if ((action !== "start" && action !== "plan") || !choice?.topic)
     return { start: false, why: null, lines: [] };
   const topic = choice.topic;
   const name = claimName({ project, topic });
@@ -88,7 +87,7 @@ export function claimStep({
       ...(fits.fault ? { fault: true } : {}),
       lines: [],
     };
-  if (action === "hotfix" || !claim) return { start: true, why: null, lines: [] };
+  if (!claim) return { start: true, why: null, lines: [] };
   let got: { holder: Claim | null; over?: string };
   try {
     got = claim(topic);

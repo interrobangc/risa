@@ -137,13 +137,6 @@ describe("claimStep: claim, then start", () => {
     expect(r.why).toContain("work is at its budget across the fleet");
   });
 
-  it("lets a lone hotfix that fits start, writing no claim, and holds one that doesn't", () => {
-    const hotfix = { action: "hotfix", topic: "fixes-urgent" };
-    expect(step({ choice: hotfix })).toMatchObject({ start: true, claimed: [] });
-    const full = step({ choice: hotfix, may: () => ({ ok: false, why: "the machine is busy" }) });
-    expect(full).toMatchObject({ start: false, claimed: [] });
-  });
-
   it("lets a start go ahead unclaimed where no claim is read: placement off, or no store", () => {
     expect(step({ claim: null })).toMatchObject({ start: true, claimed: [] });
   });

@@ -68,19 +68,11 @@ describe("the pick's drain hold by CLI", () => {
     });
     expect(p.action).toBe("plan");
   });
-  // A lone urgent item's start is a hotfix, an interactive role on Claude: Claude's drain.
-  const urgent = { ...planned, topic: "fixes-urgent", flags: ["standing"], waitingIds: ["RISA-9"] };
-  const hotfixOf = (extra) => pick({ now: NOW, rows: [urgent], ...extra });
-  it("holds a lone urgent item's hotfix on Claude's limit, though orchestrators run on Codex", () => {
-    const p = hotfixOf({ drain: limited, ownDrains: { codex: normal }, ownKinds: { prd: "codex" } });
-    expect(p.action).toBe("none");
-    expect(p.why).toContain("usage is limited");
-    expect(p.why).not.toContain("Codex");
-  });
-  it("opens a lone urgent item's hotfix on Claude's normal drain, though Codex is limited", () => {
-    expect(
-      hotfixOf({ drain: normal, ownDrains: { codex: limited }, ownKinds: { prd: "codex" } }).action,
-    ).toBe("hotfix");
+  it("judges one urgent item's start by the orchestrators' CLI, as any topic's (RISA-6003)", () => {
+    const urgent = { ...planned, topic: "fixes-urgent", flags: ["standing"], waitingIds: ["RISA-9"] };
+    const on = { rows: [urgent], ownKinds: { prd: "codex" } };
+    expect(startOf({ ...on, drain: limited, ownDrains: { codex: normal } }).action).toBe("start");
+    expect(startOf({ ...on, drain: normal, ownDrains: { codex: limited } }).action).toBe("none");
   });
   it("picks as today with no Codex roles", () => {
     expect(startOf({ drain: normal }).action).toBe("start");

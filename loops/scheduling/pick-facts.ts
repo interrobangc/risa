@@ -163,7 +163,7 @@ export type PickFacts = {
   >;
   /** The topics no start, or no plan, opens for now, each with why: its model's own limit is spent on every account it may open on (RISA-5612). */
   modelHeld?: Partial<Record<"prd" | "plan", Record<string, string>>>;
-  /** Why a kind (`prd`, `plan`, `hotfix`) can't open on the machine's accounts: its account is logged out (login-check.ts). */
+  /** Why a kind (`prd`, `plan`) can't open on the machine's accounts: its account is logged out (login-check.ts). */
   loginHeld?: Record<string, string>;
   landed?: Record<string, { sha: string }>;
   unlanded?: string[];
@@ -198,20 +198,15 @@ export type SelfEnd = { at?: string | boolean; items: string[]; by: string[]; wa
 /** down: its worktree's orchestrator is gone and nothing brings it back by itself (RISA-4392, dead-lane.ts). */
 export type Reason = { topic?: string; why: string; down?: true };
 
-/**
- * counted: false on the planned reopen of a lander topic's closer (rule 2): neither counted nor limited;
- * hotfix: a lone urgent item's (item) hotfix, named name (urgent-hotfix.ts loneUrgent)
- */
+/** counted: false on the planned reopen of a lander topic's closer (rule 2): neither counted nor limited. */
 export type Pick = {
-  action: "start" | "plan" | "hotfix" | "reopen" | "ask" | "resume" | "none";
+  action: "start" | "plan" | "reopen" | "ask" | "resume" | "none";
   topic?: string;
   session?: string;
   worktree?: string;
   why?: string;
   text?: string;
   options?: string[];
-  item?: string;
-  name?: string;
   counted?: false;
   /** a reopen of a topic whose session was ended idle: no death, so not counted (RISA-5240) */
   comeback?: true;
