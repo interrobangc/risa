@@ -138,17 +138,15 @@ const wholeFor = (/** @type {any} */ v, /** @type {string} */ sha) =>
 
 /**
  * Whether a finished run's verdict counts. A cancelled run's counts only when it is
- * whole and not infra: the concurrency group can cancel a run whose verdict job already
- * finished (RISA-2025), while a run cancelled mid-way writes infra for the jobs it lost.
- * Nor does an unnamed failure of a cancelled rerun: it is the attempt before's, whose dead
- * jobs the rerun was for, and they can't be read any more (RISA-4199).
+ * whole and its tests passed: the concurrency group can cancel a run whose verdict job already
+ * finished (RISA-2025), while a run cancelled mid-way writes infra for the jobs it lost, or a red
+ * where one job had failed by then, whose other jobs never answered (RISA-5770).
  * @param {Run | { conclusion?: string | null, attempt?: number }} run
  * @param {any} v
  * @param {string} sha
  */
 const countsFor = (run, v, sha) =>
-  wholeFor(v, sha) &&
-  (run.conclusion !== "cancelled" || (v.kind !== "infra" && !((run.attempt ?? 1) > 1 && failsUnnamed(v))));
+  wholeFor(v, sha) && (run.conclusion !== "cancelled" || v.kind === "green" || v.kind === "flake");
 
 /** Delete a ref only while it's still at SHA: a newer request's push is left alone. */
 export const deleteRef = (/** @type {Io} */ io, /** @type {string} */ ref, /** @type {string} */ sha) =>
@@ -158,16 +156,24 @@ export const deleteRef = (/** @type {Io} */ io, /** @type {string} */ ref, /** @
  * `ci cancel <sha>`: cancel the commit's live runs on `ci/` refs and delete those refs, so a
  * landing that synced past the commit stops paying for its run. Exit 0 when nothing is left
  * running, 5 when GitHub can't be read or a run won't cancel. A `ci/` ref at the commit with no run
- * goes too.
- * @param {{ sha: string }} request
+ * goes too. With REF, that ref's alone: the run a landing try asked for itself, left to run on where
+ * another process of this machine waits for it (RISA-5770).
+ * @param {{ sha: string, ref?: string }} request
  * @param {Io} io
  */
-export function cancelRuns({ sha }, io) {
-  const runs = commitRuns(io, sha);
-  if (runs === null) return unknown(io, "GitHub can't be reached");
+export function cancelRuns({ sha, ref: only }, io) {
+  const all = commitRuns(io, sha);
+  if (all === null) return unknown(io, "GitHub can't be reached");
+  const runs = all.filter((r) => only === undefined || r.headBranch === only);
+  const waited = only === undefined ? undefined : runs.find((r) => io.waits?.().others(r.databaseId, sha));
+  if (waited) {
+    io.log(`run ${waited.databaseId} goes on: another landing or command waits for it`);
+    return EXIT.green;
+  }
+  const { refPrefix } = ciTiers();
   let failed = 0;
   for (const run of runs) {
-    if (run.status === "completed" || !run.headBranch?.startsWith("ci/")) continue;
+    if (run.status === "completed" || !run.headBranch?.startsWith(refPrefix)) continue;
     if (io.gh(["run", "cancel", String(run.databaseId)]).ok)
       io.log(`cancelled run ${run.databaseId} on ${run.headBranch}`);
     else failed++;
@@ -175,13 +181,14 @@ export function cancelRuns({ sha }, io) {
       io.log(`could not delete ${run.headBranch}; ${toolCmd.prd} tidy lists it`);
   }
   // A request no run ever started for holds its topic's rotation until its ref goes (RISA-3172).
-  const listed = io.git(["ls-remote", "origin", "refs/heads/ci/*"]);
+  const listed = io.git(["ls-remote", "origin", `refs/heads/${only ?? `${refPrefix}*`}`]);
   if (!listed.ok) return unknown(io, "GitHub can't be reached");
   const ran = new Set(runs.map((r) => r.headBranch));
   for (const line of listed.out.split("\n").filter(Boolean)) {
     const [at, full = ""] = line.split(/\s+/);
     const ref = full.replace(/^refs\/heads\//, "");
-    if (at !== sha || !ref.startsWith("ci/") || ran.has(ref)) continue;
+    if (at !== sha || !ref.startsWith(refPrefix) || ran.has(ref) || (only !== undefined && ref !== only))
+      continue;
     if (deleteRef(io, ref, sha)) io.log(`dropped ${ref}: no run had started for it`);
     else io.log(`could not delete ${ref}; ${toolCmd.prd} tidy lists it`);
   }
@@ -306,11 +313,21 @@ function rerunFailed(/** @type {Io} */ io, /** @type {Run} */ run) {
   return ok;
 }
 
+/** followRun, this process named as waiting for the run meanwhile: a landing that asked for it then leaves it going. */
+async function awaitRun(/** @type {Io} */ io, /** @type {Parameters<typeof followRun>[1]} */ of) {
+  const done = io.waits?.().hold(of.run.databaseId);
+  try {
+    return await followRun(io, of);
+  } finally {
+    done?.();
+  }
+}
+
 /**
  * Wait for a run and read its result; an infra verdict (readInfra) is rerun once. RERAN: the
  * caller already reran it, so it gets no other, and its ref, gone or not, is left alone.
  */
-async function awaitRun(
+async function followRun(
   /** @type {Io} */ io,
   /** @type {{ run: Run, ref: string, sha: string, tier: string, branch: string, deadline: number, onVerdict?: (v: any, run: Run) => void, reran?: boolean }} */ {
     run,
@@ -457,16 +474,20 @@ async function pushRetrying(/** @type {Io} */ io, /** @type {string[]} */ args) 
 }
 
 /**
- * @param {{ tier: string, branch: string, sha: string, waitMin: number | null, onVerdict?: (v: any, run: Run) => void }} request
+ * ONPUSHED hears of the ref once this call has moved it: the run is then its own, never one it joined, nor
+ * one whose push came between this call's read and its own, which git answers as up to date.
+ * @param {{ tier: string, branch: string, sha: string, waitMin: number | null, onVerdict?: (v: any, run: Run) => void, onPushed?: (ref: string) => void }} request
  * @param {Io} io
  */
-export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) {
+export async function requestRun({ tier, branch, sha, waitMin, onVerdict, onPushed }, io) {
   const ref = ciTiers().ciRefName(tier, branch);
   // Read the ref, then push under a lease on what was read. A lease another call's push made
   // stale (two `ci run`s at once, RISA-2251) reads the ref again and decides afresh: the
   // loser joins the winner's run of the commit, or moves the ref from where it now is.
   /** @type {Run | undefined} */ let run;
   /** @type {Run[]} */ let before;
+  /** Another call pushed the commit as this one read the ref. */
+  let met = false;
   for (let attempt = 1; ; attempt++) {
     const at = remoteSha(io, ref);
     if (at === null) return unknown(io, "GitHub can't be reached");
@@ -487,7 +508,11 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
       "origin",
       `${sha}:refs/heads/${ref}`,
     ]);
-    if (pushed.ok) break;
+    if (pushed.ok) {
+      met = /Everything up-to-date/.test(pushed.err ?? "");
+      if (!met) onPushed?.(ref);
+      break;
+    }
     if (attempt >= LEASE_TRIES || !LEASE_REJECTED.test(pushed.err ?? ""))
       return unknown(io, `could not push ${ref}: ${pushed.err || "git gave no reason"}`);
     io.log(`another call moved ${ref}; reading it again`);
@@ -495,7 +520,10 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
 
   if (!run) {
     io.log(`pushed ${sha.slice(0, 8)} to ${ref}`);
-    const seen = new Set(before.map((r) => r.databaseId));
+    // A run going for a commit another call just pushed is that call's, to join; else it is an earlier request's.
+    const seen = new Set(
+      before.filter((r) => !met || r.headSha !== sha || r.status === "completed").map((r) => r.databaseId),
+    );
     run = await newRun(io, ref, sha, seen);
     if (!run) {
       // GitHub delivers a ci/ push event late at times (RISA-2013): dispatch one on the

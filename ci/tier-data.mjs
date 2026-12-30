@@ -255,6 +255,8 @@ export function tiersFrom(data, source = "the tier data") {
       const need = new Set(files.map((f) => groupOf(f).tier));
       return narrowedTiers.filter((t) => need.has(t)).map((t) => /** @type {string} */ (TIER_JOBS[t]?.[0]));
     },
+    /** What every requested run's ref starts with. */
+    refPrefix: prefix,
     /** The ref a requested run is pushed to. @param {string} tier @param {string} branch */
     ciRefName(tier, branch) {
       if (!isTier(tier)) throw unknownTier(tier);

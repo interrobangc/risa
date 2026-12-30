@@ -69,6 +69,9 @@ export function withOldGit(fn) {
   return { error, calls };
 }
 
-/** The urls of REPO's remotes, read from its config with no git started: a fixture's guard on every test. */
+/** The urls of REPO's remotes, to fetch from or push to, read from its config with no git started: a fixture's guard on every test. */
 export const remoteUrls = (/** @type {string} */ repo) =>
-  Array.from(readFileSync(join(repo, ".git/config"), "utf8").matchAll(/^\s*url = (.*)$/gm), (m) => m[1]);
+  Array.from(
+    readFileSync(join(repo, ".git/config"), "utf8").matchAll(/^\s*(?:push)?url = (.*)$/gim),
+    (m) => m[1],
+  );

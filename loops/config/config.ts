@@ -343,6 +343,10 @@ export const SHAPE: [string, string][] = [
   ["codexReview.topic", "flag?"],
   ["codexReview.fixTopic", "flag?"],
   ["codexReview.hotfix", "flag?"],
+  // `true`: a landing whose merge with a moved trunk is free of conflicts and passes its type check lands
+  // with no sync and no second test run, whatever the trunk brought (RISA-5785; landing/tip-judge.ts
+  // broughtSays). Off: it syncs and tests again over a file both changed or a risky one.
+  ["landing.skipRetest", "flag?"],
   // Whether new topics and fix topics get a builder (RISA-4691): on unless set here or in the
   // machine config's `builder.default` (this one wins; commands/builder-default.ts).
   ["builder.default", "flag?"],

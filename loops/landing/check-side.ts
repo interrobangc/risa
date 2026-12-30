@@ -1,7 +1,8 @@
 // The checks `risa check-and-land` (check-and-land.ts) runs side by side on one tip: the code review,
 // the GitHub tests, Codex and `hooks.landCheck`. All end, or the time limit ends what is left; or the
 // trunk moving into a conflict with the tip does, where the builder can't be told of it (trunk-watch.ts):
-// `land` would refuse it then. Told, they resolve it while the checks finish.
+// `land` would refuse it then. Told, they resolve it while the checks finish. A code review that fails ends
+// the others too, and cancels the GitHub run this try asked for (RISA-5770): the next tip needs them all anew.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { codeNextRound } from "../review/door.ts";
@@ -18,6 +19,11 @@ import { type Clash, clashNote, tellClash, watchTrunk } from "./trunk-watch.ts";
 
 /** The check a trunk moved into a conflict is reported as. */
 export const TRUNK_CHECK = "trunk";
+
+const TESTS_CHECK = "GitHub tests";
+
+/** How long the GitHub run's cancelling gets, GitHub maybe not answering: 30 s with the 5 its group has to end. */
+const CANCEL_LIMIT_MS = 25_000;
 
 /** The exit code for a check still out at the time limit. */
 export const TIMED_OUT = 75;
@@ -189,7 +195,7 @@ export async function sideBySide(
     return codexAnswer(code, json, log);
   };
   /**
-   * Codex's ANSWER with its late findings below P1 filed, once every other check, REST, has passed: a
+   * Codex's ANSWER with its findings below P1 filed, once every other check, REST, has passed: a
    * finding filed and its thread resolved on a PR that then doesn't land as it is helps no one (RISA-5167).
    */
   const late = async (answer: CheckAnswer, rest: Promise<CheckRun[]>): Promise<CheckAnswer> => {
@@ -217,6 +223,7 @@ export async function sideBySide(
       name: a.name,
       backlog: cli("backlog"),
       review: cli("review"),
+      say: a.out,
       notNow: not.length ? `${not.join(", ")} didn't pass` : null,
       stopped: () => (over ? "the time limit" : clash ? "a conflict with the trunk" : null),
     });
@@ -248,16 +255,20 @@ export async function sideBySide(
     if (told) a.out(`check-and-land: ${moved}, so it won't land: the builder is told, and the checks finish`);
     else endAll(`ended: ${moved}`);
   });
+  const left = a.staticOnGithub ? ["--static", "yes"] : [];
+  /** The code review said no: the tip won't land, so the other checks end at once (RISA-5770). */
+  let refused = false;
+  const reviewed = beside("code review", review).then((run) => {
+    if (run.result === "failed" && running.size) {
+      refused = true;
+      a.out("check-and-land: the code review failed, so this try ends here: the other checks are ended");
+      endAll("ended: the code review failed");
+    }
+    return run;
+  });
   const two = [
-    beside("code review", review),
-    beside(
-      "GitHub tests",
-      child("github-tests", f.ciFile, [
-        a.branch,
-        ...["--base", trunk],
-        ...(a.staticOnGithub ? ["--static", "yes"] : []),
-      ]),
-    ),
+    reviewed,
+    beside(TESTS_CHECK, child("github-tests", f.ciFile, [a.branch, "--base", trunk, ...left])),
   ];
   const hook = a.config.hooks?.landCheck ? [beside("landCheck", landCheck)] : [];
   const rest = Promise.all([...two, ...hook]);
@@ -268,6 +279,18 @@ export async function sideBySide(
   await filingEnded;
   await groups.end(watching.filter(groupAlive));
   if (checks.some((c) => c.result === "out")) await groups.end(pids.filter(groupAlive));
+  if (refused && checks.some((c) => c.check === TESTS_CHECK && c.result === "out")) {
+    const log = a.file("cancel.log");
+    const args = [f.ciFile, a.branch, "--cancel", a.file("github-tests.json"), "--tip", tip];
+    let late: NodeJS.Timeout | undefined;
+    const onStart = (pid: number) => {
+      late = setTimeout(() => void groups.end([pid]), Number(a.env.RISA_LAND_CANCEL_MS) || CANCEL_LIMIT_MS);
+    };
+    const code = await groups.run(process.execPath, args, { ...here, log, onStart });
+    clearTimeout(late);
+    if (code !== 0)
+      a.out(`check-and-land: its GitHub run couldn't be cancelled, and may go on: ${lastWord(log) || log}`);
+  }
   const moved = clash as Clash | null;
   if (!moved) return { checks, onTheirWord };
   const stopped = a.record({ check: TRUNK_CHECK, ...failed(clashNote(a, moved, told)), ...since(began) });
