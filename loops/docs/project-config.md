@@ -12,7 +12,7 @@
 
 **A role** (`roles.<role>`, `builder` too): `additions` follow its generic doc, a `## <Heading>` of the doc's ending it; `slice-rules` and the skills refuse a `replacement`. **A skill** (`landing`, `check`, `handoff`, `asking`, `filing`, `sessions`, `release`, `helpers`, `wave`, `takeover`, `waits`, `lanes`, `desk`, `planning`): its `additions` are steps the project adds, read as it opens. `context.{soft,urgent,hard}`: session limits; `RISA_CONTEXT_*` wins. `session.keep`: `connectors`, `plugins`, `skills` kept.
 
-**Risky rules:** a branch of only `"unsynced": "lint"` files lands unsynced after `commands.lint`.
+**Risky rules:** a branch of only `"unsynced": "lint"` files lands unsynced after `commands.lint`. `landing.skipRetest` (`true`; once the pin reads it): a conflict-free merge that type-checks lands with no second test run.
 
 **The lander:** a standing row's `lander` flag; machine `headless`: ignored. Once the pin reads them: `paths.judgment`, prefixes models must see; `lander.model`, its orchestrator (else machine `sessions.landerModel`, `opus`; a handed-back wave ends on Opus).
 

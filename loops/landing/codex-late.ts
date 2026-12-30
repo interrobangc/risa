@@ -1,13 +1,13 @@
-// A PR's late Codex passes (RISA-4980, RISA-5125, a3695, a skeptic's choice the user may veto): each push brings a fresh pass that can
-// raise one more small finding, on code unchanged since the first, and each costs a whole round. So from
-// a PR's third pass on, `risa check-and-land` files Codex's findings below P1 as backlog items, answers
-// and resolves their threads, and names them in its report; P0, P1 and a finding with no priority
-// still hold the landing. One that can't be filed or resolved, or that looks like an existing item, holds as before.
+// Codex's small findings (RISA-4980, RISA-5125, RISA-5786, the user's word, p627): each push brings a fresh pass
+// that can raise one more, and each costs a whole round. So from a PR's first pass on, `risa check-and-land`
+// files Codex's findings below P1 as backlog items, answers and resolves their threads, and names them in its
+// report; P0, P1 and a finding with no priority still hold the landing, and so does one that can't be filed or
+// resolved. One that looks like an existing item is filed all the same, its note naming that item.
 // Nothing is filed while another check of the call hasn't passed (RISA-5167): the PR may not land as it is.
 import type { CheckAnswer, CheckFinding } from "./check-answer.ts";
 
-/** The pass of a PR from which a finding below P1 is filed, not fixed. */
-export const LATE_PASS = 3;
+/** The topic of a project's bugs, by the name the backlog starts it under. */
+const BUG_TOPIC = "fixes-bug";
 /** The priorities below P1. */
 const LOW = ["P2", "P3"];
 
@@ -21,53 +21,87 @@ export type LateFacts = {
   /** `risa backlog …` and `risa review …` */
   backlog: RunCli;
   review: RunCli;
+  /** hears what the report wouldn't say: why the items name no topic */
+  say?: (line: string) => void;
   /** why nothing is filed on this call (another check didn't pass); null or absent: file */
   notNow?: string | null;
   /** what stops the filing by now, no command starting after it: the call's time limit, the trunk's move into a conflict */
   stopped?: () => string | null;
 };
 
-/** Whether ANSWER, Codex's, holds a late finding below P1: one fileLate would file. */
+/** Whether ANSWER, Codex's, holds a finding below P1 that fileLate would file. */
 export const hasLate = (answer: CheckAnswer): boolean =>
-  answer.result === "failed" &&
-  (answer.codexPasses ?? 0) >= LATE_PASS &&
-  answer.findings.some((f) => f.thread && LOW.includes(f.priority ?? ""));
+  answer.result === "failed" && answer.findings.some((f) => f.thread && LOW.includes(f.priority ?? ""));
 
 const firstLine = (text: string): string => text.trim().split("\n")[0]?.trim() ?? "";
 
 /**
- * FINDING's backlog item through F, or why it has none. A look-alike (exit 3) is none: the match is by
- * shared words, over landed items too, so it may be another fault, and the builder reads it.
+ * `--prd` of the running bug topic, the one a project's redirect names in its place, read through BACKLOG;
+ * none where it is held, retired or can't be read (said): the item then waits for triage.
  */
+async function bugTopic({ backlog, say }: LateFacts): Promise<string[]> {
+  const r = await backlog(["prd", "list", "--json"]);
+  try {
+    if (r.status !== 0) throw new Error(firstLine(r.stderr) || `exit ${r.status}`);
+    const rows = JSON.parse(r.stdout) as { topic: string; flags?: string[]; redirect?: string }[];
+    const named = (topic: string) => rows.find((row) => row.topic === topic);
+    const row = named(named(BUG_TOPIC)?.redirect ?? BUG_TOPIC);
+    const runs = row?.flags?.includes("standing") && !["hold", "done"].some((f) => row.flags?.includes(f));
+    return row && runs ? ["--prd", row.topic, "--status", "triaged"] : [];
+  } catch (e) {
+    say?.(
+      `check-and-land: the backlog's topics can't be read (${(e as Error).message}): Codex's findings are filed for triage`,
+    );
+    return [];
+  }
+}
+
+/** FINDING's backlog item through F, in the topic UNDER names, or why it has none. ON says of which pass it is. */
 async function itemOf(
   f: CheckFinding,
-  { branch, backlog }: LateFacts,
-  pass: number,
+  { branch, backlog, stopped }: LateFacts,
+  under: string[],
+  on: string,
 ): Promise<{ item: string } | { why: string }> {
   const words = f.what.replace(/^P\d\s+/, "");
-  const note = `Codex's ${f.priority} finding at ${f.where} on pass ${pass} of ${branch}'s PR, filed there and not fixed (from a PR's third pass, findings below P1 are filed).`;
-  const r = await backlog(["add", "bug", `${f.where}: ${words}`, "--note", note]);
-  // `added <id>`, or `queued f<n>: …` while the hub is down.
-  if (r.status === 0) return { item: firstLine(r.stdout).replace(/^added\s+/, "") || "a backlog item" };
-  if (r.status === 3) {
+  const marker = `Codex thread ${f.thread}.`;
+  const note = `Codex's ${f.priority} finding at ${f.where} on ${on}${branch}'s PR, filed there and not fixed (findings below P1 are filed). ${marker}`;
+  const title = `${f.where}: ${words}`;
+  const add = (more: string, ...rest: string[]) =>
+    backlog(["add", "bug", title, ...under, ...rest, "--note", `${note}${more}`]);
+  let r = await add("");
+  // The match is by shared words, over landed items too: it may be another fault, so this one is kept beside it.
+  if (r.status === 3 && !stopped?.()) {
     const alike = r.stderr
       .split("\n")
       .filter((l) => /^\s+\S/.test(l))
       .map((l) => l.trim());
-    return {
-      why: `it looks like ${alike.join("; ") || "an existing item"}: note that item if it is this finding, else file it with --anyway, then answer and resolve the thread`,
-    };
+    // Filed on an earlier call whose reply on the thread failed: the item whose note names this thread.
+    for (const line of alike) {
+      const id = line.split(/\s/)[0]!;
+      const shown = await backlog(["show", id]);
+      if (shown.status === 0 && shown.stdout.includes(marker)) return { item: id };
+      const by = stopped?.();
+      if (by) return { why: `${by} came first` };
+    }
+    r = await add(
+      ` It looks like ${alike.join("; ") || "an existing item"}: drop it if it is the same.`,
+      "--anyway",
+    );
   }
+  // `added <id>`, or `queued f<n>: …` while the hub is down.
+  if (r.status === 0) return { item: firstLine(r.stdout).replace(/^added\s+/, "") || "a backlog item" };
   return { why: firstLine(r.stderr || r.stdout) || `exit ${r.status}` };
 }
 
 /**
- * ANSWER, Codex's, with its late findings below P1 filed through F: each filed and resolved moves to
+ * ANSWER, Codex's, with its findings below P1 filed through F: each filed and resolved moves to
  * `others` with its item, and the answer passes once none is left. Any other answer is returned as is.
  */
 export async function fileLate(answer: CheckAnswer, f: LateFacts): Promise<CheckAnswer> {
-  const pass = answer.codexPasses ?? 0;
-  if (answer.result !== "failed" || pass < LATE_PASS) return answer;
+  if (!hasLate(answer)) return answer;
+  const on = answer.codexPasses ? `pass ${answer.codexPasses} of ` : "";
+  let under: string[] | null = null;
   const holds: CheckFinding[] = [];
   const filed: CheckFinding[] = [];
   for (const finding of answer.findings) {
@@ -76,7 +110,7 @@ export async function fileLate(answer: CheckAnswer, f: LateFacts): Promise<Check
       continue;
     }
     const unfiled = (why: string) =>
-      holds.push({ ...finding, what: `${finding.what} (below P1 on pass ${pass}, but NOT FILED: ${why})` });
+      holds.push({ ...finding, what: `${finding.what} (below P1, but NOT FILED: ${why})` });
     if (f.notNow) {
       unfiled(`${f.notNow}; the call on which every other check passes files it`);
       continue;
@@ -87,7 +121,13 @@ export async function fileLate(answer: CheckAnswer, f: LateFacts): Promise<Check
       unfiled(`${before} came first`);
       continue;
     }
-    const got = await itemOf(finding, f, pass);
+    under ??= await bugTopic(f);
+    const by = f.stopped?.();
+    if (by) {
+      unfiled(`${by} came first`);
+      continue;
+    }
+    const got = await itemOf(finding, f, under, on);
     const since = f.stopped?.();
     if ("why" in got) {
       // Ended by the limit, the add may still have written its item.
@@ -105,7 +145,7 @@ export async function fileLate(answer: CheckAnswer, f: LateFacts): Promise<Check
       });
       continue;
     }
-    const reply = `Filed as ${got.item}, not fixed in this PR: from a PR's third Codex pass on, findings below P1 go to the backlog.`;
+    const reply = `Filed as ${got.item}, not fixed in this PR: findings below P1 go to the backlog.`;
     const r = await f.review([f.name, "--reply", finding.thread, reply, "--resolve", finding.thread]);
     if (r.status !== 0) {
       const why = firstLine(r.stderr || r.stdout) || `exit ${r.status}`;
@@ -123,7 +163,7 @@ export async function fileLate(answer: CheckAnswer, f: LateFacts): Promise<Check
   }
   // None filed: the answer as it was, but for why one that should have been wasn't.
   if (!filed.length) return { ...answer, findings: holds };
-  const said = `pass ${pass} of this PR: ${filed.length} finding(s) below P1 filed, not fixed`;
+  const said = `${on ? `${on}this PR: ` : ""}${filed.length} finding(s) below P1 filed, not fixed`;
   const others = [...answer.others, ...filed];
   if (holds.length)
     return { ...answer, note: `${holds.length} finding(s); ${said}`, findings: holds, others };
@@ -150,7 +190,7 @@ export const lateOf = (checks: Pick<CheckAnswer, "others">[]): LateFiled[] =>
 export function lateLines(filed: LateFiled[]): string[] {
   if (!filed.length) return [];
   return [
-    "For the landing report, Codex's findings below P1, filed and not fixed (a PR's third pass or later):",
+    "For the landing report, Codex's findings below P1, filed and not fixed:",
     ...filed.map((f) => `  - ${f.item}: ${f.where}: ${f.what}`),
   ];
 }

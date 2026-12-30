@@ -979,7 +979,7 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
     expect(guardTests(["loops/job.mjs"], tracked)).toEqual([]);
   });
 
-  it("the CLI reads the repo's tracked test files", async () => {
+  it("the CLI reads the repo's tracked test files; with stdin an open pipe that never writes it exits 2 with usage, and one closed at once reads as empty (RISA-2155)", async () => {
     const repo = tempDir("check-plan-scripts-");
     try {
       mkdirSync(join(repo, "loops"));
@@ -988,42 +988,28 @@ describe("scriptTests: the tests of a changed file no import reaches (RISA-1284)
       writeFileSync(join(repo, "loops/other.test.mjs"), "// land.sh, by name only\n");
       execFileSync("git", ["-C", repo, "init", "-q"]);
       execFileSync("git", ["-C", repo, "add", "."]);
-      const run = (/** @type {string} */ input) =>
-        runAsync("node", [CLI, "--script-tests", "--repo", repo], { input });
-      const [land, gone] = await Promise.all([run("loops/land.sh\n"), run("loops/gone.sh\nsrc/a.mjs\n")]);
-      expect(land.stdout).toBe("narrow\nloops/land.test.mjs\n\n");
-      expect(land.stderr).toBe("1 test only mentions loops/land.sh: left to CI\n");
-      // A diff of no script ("narrow" and two empty lines): the stdin case's closed pipe,
-      // and "leaves modules, … to imports" for the selection.
-      expect(gone.stdout).toBe("full\n\nloops/gone.sh\n");
-    } finally {
-      removeTemp(repo);
-    }
-  });
-
-  it("--script-tests with stdin an open pipe that never writes exits 2 with usage; one closed at once reads as empty (RISA-2155)", async () => {
-    const repo = tempDir("check-plan-stdin-");
-    try {
-      execFileSync("git", ["-C", repo, "init", "-q"]);
       const env = { ...process.env, RISA_STDIN_WAIT_MS: "200" };
-      const child = spawnGroup("node", [CLI, "--script-tests", "--repo", repo], {
-        stdio: ["pipe", "pipe", "pipe"],
-        env,
-        limit: 20,
-      });
+      const args = [CLI, "--script-tests", "--repo", repo];
+      const child = spawnGroup("node", args, { stdio: ["pipe", "pipe", "pipe"], env, limit: 20 });
       let stderr = "";
       child.stderr?.on("data", (d) => (stderr += d));
-      // The closed pipe's run goes beside the open one's wait.
-      const [code, closed] = await Promise.all([
+      const run = (/** @type {string} */ input) => runAsync("node", args, { input });
+      // A diff of no script ("narrow" and two empty lines): the closed pipe,
+      // and "leaves modules, … to imports" for the selection.
+      const [code, closed, land, gone] = await Promise.all([
         new Promise((resolve) => child.on("close", resolve)),
-        runAsync("node", [CLI, "--script-tests", "--repo", repo], { env, limit: 20 }),
+        runAsync("node", args, { env, limit: 20 }),
+        run("loops/land.sh\n"),
+        run("loops/gone.sh\nsrc/a.mjs\n"),
       ]);
       child.stdin?.destroy();
       expect(code).toBe(2);
       expect(stderr).toContain("pipe the changed files in");
       expect(stderr).toContain("usage: check-plan.mjs");
-      expect(closed.status).toBe(0);
-      expect(closed.stdout).toBe("narrow\n\n\n");
+      expect(closed).toMatchObject({ status: 0, stdout: "narrow\n\n\n" });
+      expect(land.stdout).toBe("narrow\nloops/land.test.mjs\n\n");
+      expect(land.stderr).toBe("1 test only mentions loops/land.sh: left to CI\n");
+      expect(gone.stdout).toBe("full\n\nloops/gone.sh\n");
     } finally {
       removeTemp(repo);
     }

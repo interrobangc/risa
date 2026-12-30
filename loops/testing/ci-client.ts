@@ -3,9 +3,9 @@
 // (the seal's `layers`: the client, and the tiers' data and a verdict's kind of the shape). It loads by a function alone: ci-runs.mjs and tier-data.mjs await as they load.
 export { DEFAULT_WAIT_MIN, EXIT, realIo } from "../../ci/ci-io.mjs";
 export {
+  cancelRuns,
   commitRuns,
   findVerdict,
-  joinRun,
   listRuns,
   requestRun,
   rerunInfra,

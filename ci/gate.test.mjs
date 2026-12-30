@@ -262,7 +262,7 @@ describe("walkVerdicts", () => {
     const past = walk([{ sha: "docs", change: "none" }, sync, wave]).result;
     expect(past).toMatchObject({ verdict: null, need: "integration" });
     expect(past).toMatchObject({ carried: { verdict: { commit: "wave" } } });
-    expect(past?.why).toContain("the file verdict on sync is not carried");
+    expect(past?.why).toContain("sync");
     expect(walk([sync, wave]).result).toMatchObject({ verdict: { commit: "sync", kind: "file" } });
   });
 

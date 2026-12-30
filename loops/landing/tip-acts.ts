@@ -161,8 +161,9 @@ if (isMain(import.meta.url)) {
   try {
     const { o, stage } = optionsOf(process.argv.slice(2));
     if (stage === "safe") {
+      // Never by landing.skipRetest: a sync before the checks costs no second run, and gives them the trunk.
       const { l, broughtBy, conflictsWith } = readings(o, structuredClone(FRESH));
-      process.exit(!l.onlySynced && broughtBy(o.base).goes && !conflictsWith(o.base) ? 0 : 1);
+      process.exit(!l.onlySynced && broughtBy(o.base, false).goes && !conflictsWith(o.base) ? 0 : 1);
     }
     if (o.fresh === Boolean(o.state)) throw new Error("a stage goes on from --state, or starts --fresh");
     if (o.fresh && stage !== "enter" && stage !== "join") throw new Error(`${stage} never starts --fresh`);
