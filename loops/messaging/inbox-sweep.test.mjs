@@ -123,6 +123,17 @@ describe("the inbox sweep", () => {
     expect(calls).toEqual([{ session: SESSION, ids: [kept.id] }]);
   });
 
+  it("gives a coordinator back what it sent a backlog chat that closed before reading it (RISA-5878)", async () => {
+    const main = testTempDir("inbox-sweep-");
+    const dir = sessionMailbox(main, "coordinator", {});
+    const from = { project: "sample", machine: "beta", session: "coordinator" };
+    filed(dir, "a note to the project", { from });
+    const back = filed(dir, "for the old chat", { from, session: "backlog" });
+    const { calls, post } = spy();
+    await sweep(main, [target(main, "coordinator", post)]);
+    expect(calls).toEqual([{ session: "coordinator", ids: [back.id] }]);
+  });
+
   it("asks a dead session for nothing, and one that fails keeps no other from its mail", async () => {
     const main = testTempDir("inbox-sweep-");
     const { calls, post } = spy();

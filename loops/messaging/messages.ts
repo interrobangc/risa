@@ -911,10 +911,14 @@ export function markReadSent(dir: string, hubIds: string[], now: number = Date.n
 /**
  * Whether M is SELF's own send to its own project (`from.session` SELF, `from.project` its
  * `to`): never SELF's wait's to take, or its addressee's wait may never wake (RISA-2699). Pure.
- * SELF: the caller's session name.
+ * SELF: the caller's session name. Not one the coordinator sent to `backlog` and has in its own mailbox: the chat it
+ * was for closed before reading it, so it came back, and only its sender can be told (RISA-5878).
  */
 export const sentBySelf = (m: any, self: string | null | undefined): boolean =>
-  !!self && m?.from?.session === self && m?.from?.project === m?.to;
+  !!self &&
+  m?.from?.session === self &&
+  m?.from?.project === m?.to &&
+  !(self === "coordinator" && m?.session === "backlog");
 
 /**
  * Whether message M has been shown to WHO, a session by its record's name and start

@@ -63,15 +63,16 @@ describe("forReader (RISA-1426)", () => {
   });
 
   it("leaves the coordinator's own to the backlog session while that is still live here (RISA-5878)", () => {
-    const own = { session: "backlog", from: { machine: "pantry", session: "coordinator" } };
+    const from = { project: "bakery", machine: "pantry", session: "coordinator" };
+    const own = { session: "backlog", to: "bakery", from };
     const both = new Set(["backlog", "coordinator"]);
     expect(forReader(own, { shared: true }, both)).toBe(own);
     expect(forReader(own, { shared: true }, new Set(["coordinator"]))).toMatchObject({
       session: "coordinator",
     });
-    expect(forReader({ ...own, from: { machine: "pantry" } }, { shared: true }, both).session).toBe(
-      "coordinator",
-    );
+    // Another sender's, another project's coordinator among them, is the coordinator's from the start.
+    for (const other of [{ machine: "pantry" }, { ...from, project: "orchard" }])
+      expect(forReader({ ...own, from: other }, { shared: true }, both).session).toBe("coordinator");
   });
 
   it("leaves every other row, and every row of a project that isn't shared, as it is", () => {

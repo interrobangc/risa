@@ -12,8 +12,8 @@
 //
 // In a project that shares the main backlog chat (agent-roles-2) a row for `backlog` is one for `coordinator`
 // (readerOf), a `keep` one too: it is judged as any other row for the coordinator, wherever it was sent. Not one
-// the coordinator itself sent while the project's own backlog session is still live here, as the chat closes:
-// nobody is ever shown its own message (RISA-5878).
+// this project's own coordinator sent while its own backlog session is still live here, as the chat closes: that
+// session reads it. Ended before it did, the row comes back to its sender, who is shown it (sentBySelf; RISA-5878).
 //
 // A row nobody took in SESSION_KEEP_MS is dropped by the lead, when it is for a named session or is a `keep`
 // row; one for `backlog`, `coordinator` or no session is never dropped: it waits for its reader.
@@ -28,7 +28,8 @@ export const STANDING = new Set(["backlog", "coordinator"]);
 export type Row = {
   session?: string | null;
   keep?: boolean;
-  from?: { machine?: string; session?: string | null };
+  to?: string;
+  from?: { project?: string; machine?: string; session?: string | null };
   sentAt?: string;
 };
 
@@ -58,14 +59,15 @@ export const readerOf = (row: Row, { shared }: Pick<Where, "shared">): string | 
 
 /**
  * ROW as its reader's, LIVE the sessions live here: one sent on to the coordinator is no longer kept for its
- * sender's machine, and the coordinator's own to a backlog session live here stays that one's.
+ * sender's machine, and this project's own coordinator's to a backlog session live here stays that one's.
  */
 export function forReader<R extends Row>(
   row: R,
   where: Pick<Where, "shared">,
   live: ReadonlySet<string> = new Set(),
 ): R {
-  if (row.session === "backlog" && row.from?.session === "coordinator" && live.has("backlog")) return row;
+  const own = row.from?.session === "coordinator" && row.from.project === row.to;
+  if (row.session === "backlog" && own && live.has("backlog")) return row;
   const session = readerOf(row, where);
   return session === (row.session ?? null) ? row : { ...row, session, keep: false };
 }
