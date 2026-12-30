@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { dir, env, until, useJobs } from "../jobs/job-fixture.ts";
 import { patchRecord, readRecord, readRecords, runnerAlive } from "../jobs/record.ts";
+import { startOf } from "../shared/processes.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, runGroup, spawnGroup } from "../test-support/test-temp.mjs";
@@ -274,19 +275,44 @@ describe("a heavy command (RISA-5772)", () => {
 
   it("one whose wait can't be read, `ps` failing, says so before it takes a lease of its own (RISA-5848)", () => {
     held();
-    const looks = (/** @type {number} */ waiter, /** @type {object} */ set = {}) => {
-      const words = ["held", join(dir, "leases"), String(process.pid), "1", String(waiter), "1"];
+    // As a lease's real holder is recorded: known by its command line and its start, which ps is asked for too.
+    const ofPs = (/** @type {string} */ field) =>
+      runGroup("ps", ["-ww", "-p", String(process.pid), "-o", `${field}=`], {
+        ...{ encoding: "utf8", env: { ...process.env, LC_ALL: "C" } },
+      }).stdout.trim();
+    const name = join(dir, "leases", "check", "1", "name");
+    const known = `cmd=${ofPs("command")}\npstart=${ofPs("lstart").split(/\s+/).join(" ")}\n`;
+    writeFileSync(name, `${readFileSync(name, "utf8")}${known}`);
+    // A `ps` that fails for the read that asks for FAILS, and is the machine's for any other.
+    writeFileSync(
+      join(dir, "ps"),
+      '#!/bin/bash\n[[ -z $FAILS || "$*" != *"$FAILS"* ]] || exit 2\nexec /bin/ps "$@"\n',
+    );
+    chmodSync(join(dir, "ps"), 0o755);
+    const looks = (/** @type {number} */ waiter, FAILS = "") => {
+      const words = [
+        "held",
+        join(dir, "leases"),
+        String(process.pid),
+        "1",
+        String(waiter),
+        String(startOf(waiter)),
+      ];
       const r = runGroup(process.execPath, [QUEUED, ...words], {
         ...{ cwd: dir, encoding: "utf8" },
-        env: /** @type {NodeJS.ProcessEnv} */ ({ ...env, ...set }),
+        env: /** @type {NodeJS.ProcessEnv} */ ({ ...env, FAILS, PATH: `${dir}:${process.env.PATH}` }),
       });
       return [r.status, r.stderr];
     };
-    writeFileSync(join(dir, "ps"), "#!/bin/bash\nexit 2\n");
-    chmodSync(join(dir, "ps"), 0o755);
-    expect(looks(process.pid, { PATH: `${dir}:${process.env.PATH}` })).toEqual([
+    expect(looks(process.pid)).toEqual([0, ""]);
+    expect(looks(process.pid, "stat=")).toEqual([
       1,
-      expect.stringMatching(/pid \d+, can't be read \(ps failed \(exit 2\)\)/),
+      expect.stringMatching(/^job: its wait, pid \d+, can't be read \(ps failed \(exit 2\)\)/),
+    ]);
+    // Its holder's read failing says nothing of it: its pid runs, so the lease is still held (RISA-5858).
+    expect(looks(process.pid, "command=")).toEqual([
+      0,
+      expect.stringMatching(/^leases: ps failed.*exit 2$/m),
     ]);
     // One that is gone is no failed read.
     expect(looks(Number(runGroup("true", [], {}).pid))).toEqual([1, ""]);
