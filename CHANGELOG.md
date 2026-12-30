@@ -8,6 +8,13 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **A slice's session that goes on reads the plan as saved now:** `risa slice <topic> <n> --restart`, and a hand-over, bring the worktree's copy of a store topic's plan up first. Where it can't be (the store away, edits of its own in the copy, or no such slice in the saved plan) the copy is left as it was: a restart is refused, exit 3, and the session it would have ended goes on; a hand-over, a rerun or `--continue`, whose old session is gone, starts all the same, its session told first. A restart whose session's record doesn't say when it started, or can't be read, stops nothing. The check's format of a plan copy and a pull of it no longer write over each other, nor does a trim, a card or the lander. The stop of a Codex session never ends the one that replaced it. A project does nothing (RISA-5744, RISA-5768, RISA-5822)
 - **The tag proposal and a release's items leave out what a revert took back, or a merge that kept a branch's work for later**, and the proposal names the landed features by title. A release's record, and who is told of it, go by the same rule: an item counts once it has landed, by its own commit where no subject names it. A project does nothing (RISA-5673)
+- **A coordinator and a tender are watched for context again:** since launches moved to the background they got the inbox recorder in place of the context watch, so they were never sized, warned or told to hand off. They now run the watch in the background as in a terminal, with the limits of `roles.<role>.context`. A project does nothing (RISA-4767)
+- **A wait on another project's item clears where that project's digest is cut for size:** `risa backlog unblock` asks the hub for the statuses of just the items waited on, and names each wait it still can't tell of, with why (RISA-5754)
+- **A coordinator's message to its own project's `backlog`, in a project that shares another's backlog chat, is refused** and names the chat to write to: it came back to the coordinator, who was never shown it. While the project's own chat is still closing it goes there (RISA-5878)
+- **An open tag proposal is withdrawn once what landed since changes its version** (a breaking change, a topic closed), and asked anew when due (RISA-5896)
+- **The fleet brief reads the newest of the user's words:** the ledger's entries still in force, newest first, where it was cut to its oldest (RISA-5884)
+- **In away mode `risa answer --settled` on a card is refused again,** never filed as an acceptance (RISA-5823)
+- **A hotfix in a terminal whose pid file is gone when it ends** no longer reads as never started, so its opening words stay for its review (RISA-5893)
 
 ## v0.60.0
 
