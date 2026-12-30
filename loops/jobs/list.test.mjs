@@ -6,7 +6,7 @@ import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { newRecord, readRecord, tailLines, writeRecord } from "./record.ts";
-import { CLI, cli, dir, env, startJob, until, useJobs } from "./job-fixture.ts";
+import { CLI, cli, dir, env, held, letGo, startJob, until, useJobs } from "./job-fixture.ts";
 
 useJobs();
 
@@ -52,19 +52,10 @@ describe("risa job", () => {
 
   it("list keeps an ended job while its follow-up still runs, until it settles (RISA-1956)", async () => {
     const job = (/** @type {string[]} */ args) => runGroup("node", [CLI, ...args], { encoding: "utf8", env });
-    const marker = join(dir, "go");
-    const id = String(
-      job([
-        "start",
-        "--then",
-        `while [ ! -f ${marker} ] && [ -d "${dir}" ]; do sleep 0.05; done`,
-        "--",
-        "true",
-      ]).stdout,
-    ).trim();
+    const id = String(job(["start", "--then", held(), "--", "true"]).stdout).trim();
     await until(() => readRecord(dir, id)?.state === "done");
     expect(String(job(["list"]).stdout)).toContain(id);
-    writeFileSync(marker, "");
+    letGo();
     expect(job(["wait", id]).status).toBe(0);
     expect(readRecord(dir, id).then.exit).toBe(0);
     expect(String(job(["list"]).stdout)).toBe("1 ended: risa job list --all lists them\n");
