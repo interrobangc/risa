@@ -138,7 +138,16 @@ describe("one tick per action", () => {
   it("plan: a design-fable row's planner opens on Fable", () => {
     setRows([{ topic: "pd", state: "to-write", waiting: 1, flags: ["design-fable", "design"] }]);
     ok(["--once"], { STUB_NEW_MAKE: "1" });
-    expect(calls("session")[0]).toContain("--model fable --remote-control plan-pd ");
+    expect(calls("session")[0]).toContain(
+      "--model-by row --headless -- --model fable --remote-control plan-pd ",
+    );
+  });
+
+  it("starts a stopped topic on the model it was asked for, over its row's, and goes on saying so (RISA-5259)", () => {
+    setRows([{ topic: "a", state: "planned", waiting: 1, flags: ["builder-fable"] }]);
+    deadRecord("prd-a", { kind: "prd", topic: "a", model: "haiku", modelBy: "asked" });
+    ok(["--once"], { STUB_NEW_MAKE: "1" });
+    expect(calls("session")[0]).toContain("--model-by asked --headless -- --model haiku ");
   });
 
   it("the PRD cap defaults to four, and RISA_MAX_PRDS overrides it", () => {

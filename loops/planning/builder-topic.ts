@@ -12,9 +12,14 @@ import { planText } from "./plan-home.ts";
 import { planKind } from "./slice-fields.ts";
 import { backlogDoor } from "./on-call.ts";
 
-/** TOPIC's row flags from MAIN's live registry, [] with no such row or no registry. Throws when it can't be read. */
-export function rowFlags(topic: string, main: string, env: NodeJS.ProcessEnv): string[] {
-  const read = backlogDoor().readBacklog(loadConfig({ env }).config, main, { env });
+/** TOPIC's row flags from MAIN's live registry (CONFIG: default loadConfig's), [] with no such row or no registry. Throws when it can't be read. */
+export function rowFlags(
+  topic: string,
+  main: string,
+  env: NodeJS.ProcessEnv,
+  config: Record<string, any> = loadConfig({ env }).config,
+): string[] {
+  const read = backlogDoor().readBacklog(config, main, { env });
   if (read.oldTable()) throw new Error("the PRD table is in the old prose form");
   return read.topics().find((r) => r.topic === topic)?.flags ?? [];
 }

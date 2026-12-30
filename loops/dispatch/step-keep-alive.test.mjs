@@ -3,10 +3,11 @@
 // dispatch-keep-alive.test.mjs's.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { listAsks } from "../attention/door.ts";
 import { sessionFacts } from "./facts-sessions.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { projectFolder } from "../test-support/transcripts.ts";
 import { keptModel } from "../sessions/door.ts";
 import { KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
@@ -332,9 +333,34 @@ describe("what the keep-alive hands on of each session (RISA-5515)", () => {
     };
     const dir = testTempDir("kept-starting-");
     const facts = (/** @type {object} */ more) =>
-      sessionFacts(dir, /** @type {any} */ ([{ ...row, ...more }]), false)[0];
+      sessionFacts(dir, /** @type {any} */ ([{ ...row, ...more }]), false, dir)[0];
     expect(facts({})).toMatchObject({ live: true, starting: true });
     expect(facts({ live: true, starting: false }).starting).toBeUndefined();
+  });
+
+  it("names a session's recorded program only where it resumes there, not where it starts afresh", () => {
+    const main = testTempDir("own-program-");
+    const home = join(main, "account");
+    vi.stubEnv("RISA_CLAUDE_CONFIG_DIR", home);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const own = (/** @type {object} */ more, live = false) => {
+      const record = { kind: "prd", topic: "dawn", cli: "codex", sessionId: "s-1", ...more };
+      return sessionFacts(main, /** @type {any} */ ([{ name: "prd-dawn", record, live }]), false, main)[0]
+        .own;
+    };
+    expect(own({})).toBe("codex");
+    expect(own({ sessionId: undefined })).toBeUndefined();
+    // On the machine's accounts it resumes only with its conversation, in the folder it opens on now.
+    const claude = { cli: undefined, configDir: home };
+    expect(own(claude)).toBeUndefined();
+    const logs = join(home, "projects", projectFolder(join(main, ".loops", "dawn")));
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(join(logs, "s-1.jsonl"), "{}\n");
+    expect(own(claude)).toBeNull();
+    expect(own({ ...claude, configDir: join(main, "other") })).toBeUndefined();
+    for (const mark of [{ rotating: true }, { lander: "open" }, { idleEnd: { at: 1, why: "at rest" } }])
+      expect(own(mark), JSON.stringify(mark)).toBeUndefined();
+    expect(own({ rotating: true }, true)).toBe("codex");
   });
 });
 

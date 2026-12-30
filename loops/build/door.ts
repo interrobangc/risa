@@ -216,12 +216,9 @@ export const namedJobs: typeof import("./lander-store.ts").namedJobs = (...args)
 export const hasMarker: typeof import("./lander-store.ts").hasMarker = (...args) =>
   landerStore().hasMarker(...args);
 
-/** The model a setting names for a lander topic's orchestrator, or undefined (lander-model.ts). */
-export const landerSetting: typeof import("./lander-model.ts").landerSetting = (...args) =>
-  (require("./lander-model.ts") as typeof import("./lander-model.ts")).landerSetting(...args);
-/** The model a topic's orchestrator runs on, by its row, its record and the two keys (lander-model.ts). */
-export const orchestratorModel: typeof import("./lander-model.ts").orchestratorModel = (...args) =>
-  (require("./lander-model.ts") as typeof import("./lander-model.ts")).orchestratorModel(...args);
+/** What a topic's row, its orchestrator's record and the two keys say of the model it runs on (lander-model.ts). */
+export const settingFacts: typeof import("./lander-model.ts").settingFacts = (...args) =>
+  (require("./lander-model.ts") as typeof import("./lander-model.ts")).settingFacts(...args);
 
 // These load with import(), so each answers with a promise: what they reach awaits at its top, or ends
 // the process on a broken config, and require() refuses the first.

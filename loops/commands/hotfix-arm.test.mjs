@@ -178,6 +178,15 @@ describe("hotfix --open's start (RISA-3909, RISA-4083)", () => {
     expect(r.stderr).not.toMatch(/-1712|iTerm/);
   });
 
+  it("starts again on the model it was asked for, until another is named", () => {
+    mkdirSync(join(loops, ".sessions"), { recursive: true });
+    const rec = { kind: "hotfix", topic: "agent", by: "agent", model: "haiku", modelBy: "asked" };
+    writeFileSync(join(loops, ".sessions/hotfix-agent.json"), JSON.stringify(rec));
+    const r = hotfixOpen("agent", "agent");
+    expect(r.status, r.stderr).toBe(0);
+    expect(sessionRecord("agent")).toMatchObject({ model: "haiku", modelBy: "asked" });
+  });
+
   it("an item another start claims between the first read and the reservation refuses (RISA-4668)", () => {
     const r = hotfixOpen("agent", "agent", {}, ["--item", "7"]);
     expect(r.status, r.stdout).toBe(1);

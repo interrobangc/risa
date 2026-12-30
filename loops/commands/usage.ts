@@ -243,6 +243,9 @@ export function usage(n: Names): string {
     open <name>               reopen a recorded session as a background session: its saved conversation resumes
                               when it has one, else a fresh one with the resume prompt (backlog and recovery
                               sessions always fresh); a live one prints its attach line and opens nothing
+    open <name> --model <m>   always a fresh one on that model, which the session keeps from then on, at every
+                              start and hand-over, until another is named or its topic closes; a live one is
+                              refused (rotate changes it)
     end [<name>]              end a recorded session, or with no name the calling shell's own (a finished
                               session; ${n.prd} rm ends a finished orchestrator or planner itself); its tab closes
                               (a name: prd-<topic>, plan-<topic>, hotfix-<name>, backlog, recover; TERM, then KILL
@@ -282,8 +285,10 @@ export function usage(n: Names): string {
                               own terminal); cards wait for you, or go to the session --cards names, which may
                               only accept them; lists the sessions already stopped on an open question dialog
     away off                  turn it off again
-    rotate [<topic>] [--mid-wave] [--reason <text>]   replace an orchestrator's session with a fresh one
-    rotate --self [--brief <file>]    replace the calling backlog session (or orchestrator) with a fresh one
+    rotate [<topic>] [--mid-wave] [--reason <text>] [--model <m>]   replace an orchestrator's session with a
+                              fresh one; --model: on that model, which it keeps as open's does (a planner's too, then:
+                              plan-<topic>)
+    rotate --self [--brief <file>] [--model <m>]    replace the calling backlog session (or orchestrator) with a fresh one
                               (resume prompt, same name) in the background; refuses an uncommitted plan or
                               slice worktrees (--mid-wave: on the user's word)
     session start             what your session reads first, in one command (the coordinator, a backlog session, a

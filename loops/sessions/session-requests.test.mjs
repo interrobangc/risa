@@ -456,6 +456,16 @@ describe("the open line", () => {
     expect(opened).not.toContain("--remote-control");
   });
 
+  it("tells the wrapper a model named in the request was asked for, the role's usual one too, and no other", () => {
+    const usual = createRequest(dir, { name: "eddy", role: "researcher", now: NOW });
+    const named = createRequest(dir, { name: "swell", role: "researcher", model: usual.model, now: NOW });
+    expect(named.model).toBe(usual.model);
+    expect(line({ role: "researcher", modelAsked: named.modelAsked })).toContain(
+      "--managed --model-by asked --headless",
+    );
+    expect(line({ role: "researcher", modelAsked: usual.modelAsked })).not.toContain("--model-by");
+  });
+
   it("renders a task's prompt from its brief alone: no brief-less fallback", () => {
     const opened = line({ role: "task", model: "sonnet", brief: "/b.md" });
     expect(opened).toContain("--kind backlog --role task --managed --headless -- --model 'sonnet'");
