@@ -20,8 +20,10 @@ import {
   digestDue,
   digestHashes,
   digestOf,
+  DigestError,
   digestStep,
   digestsNow,
+  publishedDigest,
   digestText,
   parseDigest,
   statusFileFor,
@@ -428,18 +430,37 @@ describe("digestStep against a temp bare store", () => {
   });
   afterAll(() => removeTemp(root));
 
-  it("digestsNow reads the fetched copy, or as asked the current one, and fails where it can't be had", () => {
+  it("publishedDigest reads the one there is now, whatever was fetched, and throws where it can't", () => {
     const other = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-c") } });
-    const put = (/** @type {string} */ at) =>
-      store.write("mill.status.json", () => JSON.stringify({ v: 1, project: "mill", at }), "mill", {
-        log: () => {},
-      });
-    const atOf = (current = false) => /** @type {any} */ (digestsNow({ store: other, current }).mill)?.at;
-    put("one");
-    expect([atOf(), atOf(true)]).toEqual([undefined, "one"]);
-    put("two");
-    expect([atOf(), atOf(true), atOf()]).toEqual(["one", "two", "two"]);
-    expect(() => digestsNow({ store: { ...other, renew: () => false }, current: true })).toThrow(/fetched/);
+    const put = (/** @type {string} */ text) =>
+      store.write("mill.status.json", () => text, "mill", { log: () => {} });
+    const at = (/** @type {string} */ now) => JSON.stringify({ v: 1, project: "mill", at: now });
+    const read = (over = {}) => publishedDigest({ store: { ...other, ...over }, project: "mill" });
+    expect(read()).toBeNull();
+    for (const now of ["one", "two"]) {
+      put(at(now));
+      expect(read()?.at).toBe(now);
+    }
+    expect(() => read({ renew: () => false })).toThrow(/fetched/);
+    const unread = (/** @type {string} */ file, /** @type {any} */ opts) => {
+      if (file !== "mill.status.json") return other.read(file, opts);
+      if (opts.strict) throw new Error("git show failed");
+      return null;
+    };
+    expect(() => read({ read: unread })).toThrow("git show failed");
+    put("{");
+    expect(() => read()).toThrow(DigestError);
+  });
+
+  it("publishedDigest asks the hub anew, past what a list just read", () => {
+    const marker = JSON.stringify({ v: 1, kinds: ["digests"] });
+    const moved = { read: () => marker, names: () => [], renew: () => expect.fail("fetched") };
+    let now = "one";
+    const hub = () => [{ key: "mill", record: { v: 1, project: "mill", at: now } }];
+    expect(digestsNow({ store: moved, hub }).mill?.at).toBe("one");
+    now = "two";
+    expect(publishedDigest({ store: moved, project: "mill", hub })?.at).toBe("two");
+    expect(publishedDigest({ store: moved, project: "well", hub })).toBeNull();
   });
 
   /** One step at NOW+MS with the digest INPUT builds; how often build ran. */

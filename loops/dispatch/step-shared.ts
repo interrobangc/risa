@@ -176,7 +176,7 @@ export const sharedStep: Step<DigestEarlier & { shared: SharedBacklog | null }, 
       digest: () => writeDigestNow(facts, earlier, say),
       published() {
         const store = earlier.fleet.targetOf(config, env)?.store;
-        const digest = store ? earlier.fleet.digestsNow?.({ store, env, current: true })[project] : undefined;
+        const digest = store ? earlier.fleet.publishedDigest?.({ store, project, env }) : null;
         if (digest?.sharing) {
           const { on, main, at } = digest.sharing;
           return { on: !on, main, telling: { on, at } };

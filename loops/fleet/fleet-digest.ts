@@ -60,7 +60,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeFor } from "../store/private-store-write.ts";
 import { inboxStore, storeNameOf } from "../config/config.ts";
-import { listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
+import { backendOf, listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
 
 /** The digest's format version. */
 export const DIGEST_V = 1;
@@ -557,12 +557,11 @@ export function targetOf(config: Record<string, any>, env: Record<string, string
 /**
  * The digests by project, as the fleet view reads them: the hub's rows when the store's
  * marker lists `digests` (a HubDown thrown, never a stand-in), else the store's last fetched
- * copy (no fetch; with CURRENT fetched first, and an Error where it can't be). A digest that doesn't read is left out. HUB, ENV and LOG go to
+ * copy (no fetch). A digest that doesn't read is left out. HUB, ENV and LOG go to
  * listRecords (its defaults when absent).
  */
 export function digestsNow({
   store,
-  current = false,
   hub,
   env,
   log,
@@ -570,21 +569,12 @@ export function digestsNow({
   store: {
     names: (opts?: { fetch?: boolean }) => string[];
     read: (file: string, opts?: { fetch?: boolean }) => string | null;
-    renew?: () => boolean;
   };
-  current?: boolean;
   hub?: (op: string, args?: any) => any;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
 }): Record<string, Digest> {
-  const list = () => listRecords({ store, markerKind: "digests", kind: "digest", hub, env, log });
-  let listed = list();
-  if (current && "backend" in listed) {
-    if (store.renew?.() === false)
-      throw new Error("the digests as they are now can't be read: the store can't be fetched");
-    // The fetched marker may have moved them to the hub.
-    listed = list();
-  }
+  const listed = listRecords({ store, markerKind: "digests", kind: "digest", hub, env, log });
   if (!("backend" in listed)) return digestsFromRows(listed.rows).digests;
   const out: Record<string, Digest> = {};
   for (const file of store.names({ fetch: false }).filter((n) => n.endsWith(STATUS_SUFFIX))) {
@@ -597,4 +587,39 @@ export function digestsNow({
     }
   }
   return out;
+}
+
+/**
+ * PROJECT's digest as it is published now, or null for none: for a machine that takes over what another published,
+ * so nothing remembered or last fetched stands in, and whatever can't be read throws. HUB, ENV and LOG as digestsNow's.
+ */
+export function publishedDigest({
+  store,
+  project,
+  ...opts
+}: {
+  store: {
+    read: (file: string, opts?: { fetch?: boolean; strict?: boolean }) => string | null;
+    renew: () => boolean;
+  };
+  project: string;
+  hub?: (op: string, args?: any) => any;
+  env?: NodeJS.ProcessEnv;
+  log?: (line: string) => void;
+}): Digest | null {
+  const kinds = { markerKind: "digests", kind: "digest" };
+  const file = statusFileFor(project);
+  let backend = backendOf(store, kinds.markerKind);
+  if (backend === "git") {
+    if (!store.renew()) throw new Error(`${file} as it is now can't be read: the store can't be fetched`);
+    // The marker just fetched may say they are on the hub.
+    backend = backendOf(store, kinds.markerKind);
+  }
+  const listed = listRecords({ store, ...kinds, backend, fresh: 0, ...opts });
+  if ("backend" in listed) {
+    const text = store.read(file, { fetch: false, strict: true });
+    return text === null ? null : parseDigest(text, file);
+  }
+  const row = listed.rows.find((r) => r.key === project);
+  return row ? parseDigest(String(JSON.stringify(row.record)), file) : null;
 }

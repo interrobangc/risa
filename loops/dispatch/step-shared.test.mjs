@@ -1,6 +1,9 @@
 // A change of whether the project shares the main backlog chat (step-shared.ts), told through a fake door: the
 // digest first, then its coordinator and the main chat, once each, and again only where a send failed.
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { digestStep } from "./step-digest.ts";
 import { sharedChange, tellShared } from "./step-shared.ts";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
@@ -131,6 +134,11 @@ describe("a change of the shared backlog chat", () => {
       const d = dispatcher();
       expect(() => d.tick(ON, { term: "t1", unread: true })).toThrow("no digests");
       expect([d.did, d.state]).toEqual([[], {}]);
+      // So the tick's own digest isn't written over it.
+      const p = { state: join(testTempDir("step-shared-"), "state.json") };
+      const fleet = { targetOf: () => expect.fail("the digest was to be written") };
+      const facts = /** @type {any} */ ({ p, env: {}, mode: { dryRun: false } });
+      expect(digestStep.step(facts, /** @type {any} */ ({ fleet, term: "t1" }), () => {})).toBeUndefined();
     });
   });
 

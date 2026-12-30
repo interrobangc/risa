@@ -42,6 +42,7 @@ export {
   digestStep,
   digestsFromRows,
   digestsNow,
+  publishedDigest,
   parseDigest,
   statusFileFor,
   targetOf,

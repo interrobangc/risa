@@ -13,7 +13,11 @@ type Env = Record<string, string | undefined>;
 /** Whether the project whose main checkout is MAIN is shared, by that checkout's config as it is now. Throws when it can't be told. */
 export function sharedOf(main: string, env: Env = process.env): SharedBacklog {
   const path = configIn(main);
-  if (!path) return { on: false };
+  return path ? sharedBy(path, main, env) : { on: false };
+}
+
+/** sharedOf by the config PATH; one that isn't there throws. */
+function sharedBy(path: string, main: string, env: Env): SharedBacklog {
   const { config } = loadConfig({ path, env });
   // The key off, as in most projects: nothing else is read.
   if (!wantsShared(config)) return { on: false };
@@ -29,7 +33,9 @@ export function sharedOf(main: string, env: Env = process.env): SharedBacklog {
  * sharedOf's yes or no for a checkout that has a config. One gone for a moment, as while the checkout is updated, is
  * an answer nobody has, never a no: it throws.
  */
-export function sharesNow(main: string, env?: Env): boolean {
-  if (!configIn(main)) throw new Error(`no project config in ${main}`);
-  return sharedOf(main, env).on;
+export function sharesNow(main: string, env: Env = process.env): boolean {
+  // Looked for once: gone after this, its load throws.
+  const path = configIn(main);
+  if (!path) throw new Error(`no project config in ${main}`);
+  return sharedBy(path, main, env).on;
 }
