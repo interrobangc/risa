@@ -203,11 +203,21 @@ function packaged(npm: boolean, args: string[], { project, dirs }: Ground, depth
   );
 }
 
+const sameWords = (a: string[], b: string[]) => a.length === b.length && a.every((w, i) => w === b[i]);
+
 /** Whether WHOLE, a whole check as the config has it, is the one command WORDS: its quotes are gone from those. */
 function isWhole(whole: string, words: string[]): boolean {
   if (whole.trim() === words.join(" ")) return true;
-  const [only, ...more] = commandsOf(whole);
-  return !more.length && only?.length === words.length && only.every((w, i) => w === words[i]);
+  const its = commandsOf(whole);
+  return its.length === 1 && sameWords(its[0]!, words);
+}
+
+/** Whether COMMANDS have WHOLE's, one or more, in a row: `cd web && node types.mjs` in a longer line. */
+function hasWhole(whole: string, commands: string[][]): boolean {
+  const bare = (words: string[]) => words.slice(words.findIndex((w) => !KEYWORD.test(w)));
+  const its = commandsOf(whole).map(bare);
+  const all = commands.map(bare);
+  return its.length > 0 && all.some((_, at) => its.every((c, i) => sameWords(c, all[at + i] ?? [])));
 }
 
 /**
@@ -280,15 +290,19 @@ function weigh(text: string, ground: Ground, depth: number): Weight {
   if (ground.project.whole.some(isThis))
     return wholeWeight(isThis, ground, (plain) => weigh(text, plain, depth));
   const dirs = [...ground.dirs];
-  return together(
-    commandsOf(text).map((words) => {
+  const commands = commandsOf(text);
+  // Another whole check in it, of several commands: none of them alone tells what it is.
+  const within = ground.project.whole.filter((w) => hasWhole(w, commands));
+  return together([
+    ...within.map((w) => weigh(w, ground, depth)),
+    ...commands.map((words) => {
       const [first, ...rest] = words.slice(words.findIndex((w) => !KEYWORD.test(w)));
       if (first !== "cd") return weightOf(words, { ...ground, dirs: [...dirs] }, depth);
       const to = rest.find((w) => w !== "--") ?? "~";
       for (const dir of dirs.map((at) => under(at, to))) if (!dirs.includes(dir)) dirs.push(dir);
       return null;
     }),
-  );
+  ]);
 }
 
 /** What CMD, a command's words typed in PROJECT, is. */

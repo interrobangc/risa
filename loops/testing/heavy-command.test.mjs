@@ -133,14 +133,16 @@ describe("a whole check of the project's own", () => {
     },
   );
 
-  it.each(["node types.mjs", "node types.mjs --include 'src/**/*.ts'"])(
-    "keeps the weight of another in it: %s",
-    (types) => {
-      const both = `${types} && ${lease}`;
-      const nested = { ...project, whole: [types, both] };
-      expect(checkWeight(["bash", "-c", both], nested)).toBe("mixed");
-    },
-  );
+  it.each([
+    "node types.mjs",
+    "node types.mjs --include 'src/**/*.ts'",
+    "cd web && node types.mjs --include 'src/**/*.ts'",
+    "(cd web && node types.mjs)",
+  ])("keeps the weight of another in it: %s", (types) => {
+    const both = `${types} && ${lease}`;
+    const nested = { ...project, whole: [types, both] };
+    expect(checkWeight(["bash", "-c", both], nested)).toBe("mixed");
+  });
 
   it("typed as words, or beside a heavy one, is read the same", () => {
     expect(checkWeight(lease.split(" "), own)).toBe("own turn");
