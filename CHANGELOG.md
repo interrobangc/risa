@@ -6,7 +6,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Free words on a card are no go by themselves:** only _Build it as carded_ and _Build it without the added parts_ are. An answer in the user's own words ("yes, but smaller", "please don't"), or such words a session gave with `--said`, holds the plan, as does any answer to a question that is no card (`--ask`), until the planner attaches it with `risa card <topic> --go "<all their words>"`, which the PRD then says, or sends a redraft. A plan already attached to such an answer runs that command before it lands (RISA-6111)
+- **Free words on a card are no go by themselves:** only _Build it as carded_ and _Build it without the added parts_ are. An answer in the user's own words ("yes, but smaller", "please don't"), or such words a session gave with `--said`, holds the plan, as does any answer but those two to a question that is no card, until the planner attaches it with `risa card <topic> --go "<all their words>"` (with `--ask <id>` for a question that is no card), which the PRD then says, or sends a redraft. A plan already attached to such an answer runs that command before it lands (RISA-6111)
 
 ## v0.63.1
 

@@ -92,7 +92,7 @@ export function formatAsk(a: Ask, owed: Owed, now: number = Date.now()): string 
     lines[0] += `, blocks ${a.urgency}${a.reasons?.length ? ` (${a.reasons.join("; ")})` : ""}`;
   if (awaitsAnswer(a) && a.defaults) lines[0] += `, ${countdown(a, now)}`;
   if (owed(a))
-    lines[0] += `, late answer: "${shorten(a.answer ?? "", 80)}"${a.said && a.said !== a.answer ? ` (said: "${shorten(a.said, 80)}")` : ""}`;
+    lines[0] += `, late answer: "${(a.answer ?? "").replace(/\s+/g, " ").trim()}"${a.said && a.said !== a.answer ? ` (said: "${a.said.replace(/\s+/g, " ").trim()}")` : ""}`;
   for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
   (a.options ?? []).forEach((o: string, i: number) =>
     lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),

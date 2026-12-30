@@ -393,7 +393,7 @@ describe("risa card --answered (RISA-2183)", () => {
     const [own, away] = [question("demo", { options }), question("demo", { options })];
     answerAsk(dir, own.id, "Go");
     answerAsk(dir, away.id, "Go", { awayBy: { project: "demo", session: "backlog" } });
-    expect(run(["demo", "--ask", away.id]).code).toBe(1);
+    expect(run(["demo", "--ask", away.id, "--go", "Go"]).code).toBe(1);
     expect(run(["demo", "--ask", own.id, "--go", "Go"]).code).toBe(0);
   });
 
