@@ -5,7 +5,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { processOf } from "../shared/processes.ts";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { processIdOf, readRecord, writeRecord } from "./record.ts";
-import { holdFolder, lookIn, recordEnds, removalBars, removalOf, whileLaunching } from "./removal-hold.ts";
+import {
+  holdFolder,
+  lookIn,
+  recordEnds,
+  removalBars,
+  launchRecorded,
+  removalOf,
+  whileLaunching,
+} from "./removal-hold.ts";
 import { claimPending } from "./start-claim.ts";
 
 afterEach(() => void vi.unstubAllEnvs());
@@ -102,12 +110,9 @@ describe("what stands in a worktree held for its removal", () => {
       const held = ["-e", "setInterval(() => {}, 1000)", spec];
       return Number(spawnGroup(process.execPath, held, { stdio: "ignore" }).pid);
     };
-    // Its start's claim, the wrapper gone, is all that names this one.
-    const wrapper = starting(sessions, "side-job", folder);
-    process.kill(wrapper, "SIGKILL");
-    const until = Date.now() + 10_000;
-    while (processOf(wrapper) && Date.now() < until)
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    // Its launch's claim, that process gone and no record written, is all that names this one.
+    const claim = { pid: 999_999, started: new Date(0).toISOString(), dir: folder };
+    writeFileSync(join(sessions, "side-job.launching"), JSON.stringify(claim));
     expect(lookIn(sessions, { folder, began: rm })).toEqual({ up: [], recorded: false });
     const pid = driver("side-job");
     // No thread named yet, it may be one all the same.
@@ -139,11 +144,17 @@ describe("what stands in a worktree held for its removal", () => {
     const { sessions, folder, rm } = made();
     const found = whileLaunching(sessions, "prd-t", folder, () => lookIn(sessions, { folder, began: rm }));
     expect(found).toEqual({ why: `prd-t is starting (pid ${process.pid})` });
+    launchRecorded(sessions, "prd-t");
     expect(lookIn(sessions, { folder, began: rm })).toEqual({ up: [], recorded: false });
     holdFolder(sessions, folder, rm);
     const run = vi.fn();
     expect(() => whileLaunching(sessions, "prd-t", folder, run)).toThrow(`(pid ${rm})`);
     expect(run).not.toHaveBeenCalled();
+    // A hand-over's, its old session ended, goes on past the hold, as the removal gives way to its mark.
+    writeRecord(sessions, "prd-t", { ...up(true), dir: folder, rotating: "true" });
+    vi.stubEnv("RISA_ROTATES", "prd-t");
+    whileLaunching(sessions, "prd-t", folder, run);
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it("keeps it for a session being rotated, whoever asks", () => {

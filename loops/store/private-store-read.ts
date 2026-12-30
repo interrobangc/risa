@@ -411,7 +411,13 @@ export function cloneOf(
       }
     }
     if (heads !== "") return false;
-    tryRun(["update-ref", "-d", TRACKING], bound());
+    try {
+      run(["update-ref", "-d", TRACKING], bound());
+    } catch (e) {
+      // The old tip still stands there: no read of the empty remote.
+      state.fetchError = gitError(e);
+      return false;
+    }
     return true;
   };
   const cached = exec === execFileSync;

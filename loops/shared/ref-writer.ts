@@ -7,14 +7,17 @@ import { spawnSync } from "node:child_process";
 const ENDS_IN_S = 2;
 
 /**
- * The shell that runs its arguments as its one child, and passes a TERM on. The killer starts in the trap itself, so
+ * The shell that runs its arguments as its one child, and passes a TERM on, to all that runs below it too: a stalled transport would outlive git. The killer starts in the trap itself, so
  * no moment the TERM comes at leaves the child waited for without one; the child is this shell's until it is waited
  * for, so its pid is no other's. Its own word of a killed child would go to a pipe that is closed by then, and end it.
  */
 const SHELL = `child= killer=
+below() {
+  for p in $(pgrep -P "$1"); do echo "$p"; below "$p"; done
+}
 end() {
   [ -z "$child" ] || [ -n "$killer" ] && return
-  kill -TERM "$child"
+  kill -TERM "$child" $(below "$child")
   (sleep ${ENDS_IN_S}; kill -KILL "$child") > /dev/null 2>&1 &
   killer=$!
 }

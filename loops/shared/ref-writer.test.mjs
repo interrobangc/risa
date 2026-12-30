@@ -48,10 +48,12 @@ describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
   });
 
   it("is killed where it ignores the TERM", () => {
-    const g = made('trap "" TERM; while :; do sleep 0.05; done');
+    // A transport of its own, which nothing else would end.
+    const g = made('sleep 600 & echo $! > "$LOCK"; trap "" TERM; while :; do sleep 0.05; done');
     const { r } = g.run(1_500);
     expect(r.error).toMatchObject({ code: "ETIMEDOUT" });
     expect(r.status).toBe(137);
     expect(runs(g.pid())).toBe(false);
+    expect(runs(Number(readFileSync(g.lock, "utf8")))).toBe(false);
   });
 });

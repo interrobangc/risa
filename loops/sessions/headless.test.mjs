@@ -329,7 +329,15 @@ writeFileSync(join(S, "probe.json"), JSON.stringify({ before, first, after: live
     // With no hand-over of its own behind it, a start goes on without the word (RISA-6006).
     for (const rotates of ["", "backlog-y"])
       expect(start(flag, rotates, "--came-unmarked is ignored")).not.toHaveProperty("cameUnmarked");
+    // A removal that took its hold since gives way to the hand-over's mark, so the launch goes on past it (RISA-5990).
+    writeRecord(sessions, "backlog-x", { rotating: "true" });
+    const started = new Date(processOf(process.pid)?.startedMs ?? 0).toISOString();
+    const hold = join(sessions, "project.removing");
+    writeFileSync(hold, JSON.stringify({ pid: process.pid, started, dir: realpathSync(project) }));
     const left = start(flag, "backlog-x");
+    rmSync(hold);
+    // The launch's claim goes with the record's write.
+    expect(existsSync(join(sessions, "backlog-x.launching"))).toBe(false);
     expect(left).toMatchObject({ interactive: false, cameUnmarked: "2026-12-30T09:00:00Z" });
     writeRecord(sessions, "backlog-x", { markUntold: left.cameUnmarked, ended: left.cameUnmarked });
     const next = start([]);

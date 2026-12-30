@@ -253,9 +253,12 @@ describe("a read whose fetch has a bound of its own (RISA-5692)", () => {
   it("ends each of its git commands whatever it does, one that writes refs by a TERM first", () => {
     /** @type {string[][]} */
     const calls = [];
+    /** @type {number[]} */
+    const limits = [];
     const exec = (cmd, args, opts) => {
       const words = cmd === "git" ? args : args.slice(args.indexOf("git") + 1);
       calls.push([words.find((w) => /^(fetch|ls-remote|update-ref)$/.test(w)) ?? "", cmd, opts.killSignal]);
+      if (calls.at(-1)?.[0]) limits.push(opts.timeout);
       return uncached(cmd, args, opts);
     };
     const run = (/** @type {object} */ opts) => {
@@ -272,6 +275,7 @@ describe("a read whose fetch has a bound of its own (RISA-5692)", () => {
       ["ls-remote", "git", "SIGKILL"],
       ["update-ref", "bash", "SIGTERM"],
     ]);
+    for (const ms of limits) expect(ms > 0 && ms <= 20_000, String(ms)).toBe(true);
     expect(run({}).map(([, cmd, signal]) => [cmd, signal])).toEqual(Array(3).fill(["git", "SIGTERM"]));
   });
 });

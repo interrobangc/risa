@@ -132,24 +132,26 @@ export const removalBars = (sessions: string, name: string, dir: string, rotates
     : removalOf(sessions, dir);
 
 /**
- * RUN, the launch of NAME in DIR by this process, claimed until it returns: its start's own claim goes with the start,
+ * RUN, the launch of NAME in DIR by this process, claimed while it runs: its start's own claim goes with the start,
  * which may die while this goes on (RISA-5990). Refused where a removal holds DIR: that finds the claim, or this the
- * hold. Once it returns, a removal finds the session itself.
+ * hold. The claim's file outlives this process, as the one word there is of the session's name until its record is
+ * written (launchRecorded), which may fail: a removal looks for a session by it.
  */
 export function whileLaunching<T>(sessions: string, name: string, dir: string, run: () => T): T {
   mkdirSync(sessions, { recursive: true });
-  const file = join(sessions, `${name}${LAUNCHING}`);
   const startedMs = Date.now() - process.uptime() * 1000;
-  const got = takeClaim(file, { pid: process.pid, startedMs, dir });
+  const got = takeClaim(launchFile(sessions, name), { pid: process.pid, startedMs, dir });
   if ("held" in got) throw new Error(`${name} is already being launched (pid ${got.held})`);
-  try {
-    const going = removalBars(sessions, name, dir, process.env.RISA_ROTATES);
-    if (going) throw new Error(going);
-    return run();
-  } finally {
-    rmSync(file, { force: true });
-  }
+  const going = removalBars(sessions, name, dir, process.env.RISA_ROTATES);
+  if (going) throw new Error(going);
+  return run();
 }
+
+const launchFile = (sessions: string, name: string) => join(sessions, `${name}${LAUNCHING}`);
+
+/** NAME's record is written: its launch's claim goes. */
+export const launchRecorded = (sessions: string, name: string) =>
+  rmSync(launchFile(sessions, name), { force: true });
 
 /**
  * A session as its caller judged it: its very process (record.ts processIdOf), the pid it runs under, which its
