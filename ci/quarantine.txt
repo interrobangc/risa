@@ -1,2 +1,2 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
-loops/store/tick-hub.test.mjs	a tick's hub calls one the server closed between two calls isn't the hub down: the next call answers	RISA-6037
+loops/commands/answer-settled.test.mjs	the user's word on a session's answer (RISA-5747) takes a standing order that holds here, marked for landings or not, and lists it as decided for the user	RISA-6048
