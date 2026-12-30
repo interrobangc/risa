@@ -3,9 +3,11 @@
 // the last release, once the newest of them has settled on `main` for an hour.
 //
 //   tagStep(p, g, opts)   the dispatcher's step: the newest `v*` tag on `main`, the ids named
-//                         since it (landing/releases.ts itemsBetween) whose item (backlog and archive)
-//                         is a `bug` or has `notify`, each one's landing time (the newest
-//                         first-parent commit on `main` naming it: a slice commit can be days
+//                         since it (landing/releases.ts workBetween: none taken back by a later revert)
+//                         whose item (backlog and archive) has landed or is ready, or which a landing
+//                         names, and is a `bug` or has `notify`; the features landed since are
+//                         named in the text and never make one due (RISA-5673). Each one's landing time (when
+//                         its commit came onto `main`: a slice commit can be days
 //                         older than its landing), then one question (attention's createAsk:
 //                         topic `risa-tag`, session ASKER, options "Tag v<x>" and "Not
 //                         yet", never defaulting, `blocks: "no"`, `push` as `risa ask` sets
@@ -25,7 +27,7 @@ import { createAsk as createAskDefault } from "../attention/door.ts";
 import { whoIsLive } from "../sessions/door.ts";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { compareVersions } from "../shared/versions.ts";
-import { itemsBetween } from "./releases.ts";
+import { itemsCarried, workBetween } from "./releases.ts";
 import { shipsDirOf } from "./ship-place.ts";
 import {
   type BacklogItem,
@@ -33,7 +35,6 @@ import {
   backlogItems,
   boundedGit,
   doneTopics,
-  landedAt,
   newestOriginTag,
   newestTag,
   shipHeld,
@@ -105,43 +106,39 @@ export function tagStep(
     }
     const config = opts.config ?? loadConfig({ env }).config;
     const ids = backlogIds(config);
-    const named = itemsBetween(lastTag, ref, { git, ids });
-    if (!named.length) return;
-    const items = opts.items ? opts.items() : backlogItems(config, p.main);
-    const byId = new Map(items.map((i) => [String(i.id).toUpperCase(), i]));
-    const kept = named.flatMap((id) => {
-      const item = byId.get(id.toUpperCase());
-      return item && (item.type === "bug" || String(item.notify ?? "").trim())
-        ? [{ id, title: item.title }]
-        : [];
+    let items: BacklogItem[] = [];
+    const work = workBetween(lastTag, ref, {
+      ...{ git, ids },
+      items: () => (items = opts.items ? opts.items() : backlogItems(config, p.main)),
     });
-    if (!kept.length) return;
-    const at = landedAt(
-      git,
-      lastTag,
-      ref,
-      kept.map((f) => f.id),
-      ids,
+    const { commits, messages } = work;
+    const landed = itemsCarried(work, items, ids).flatMap(({ id, at, item }) =>
+      item ? [{ id, at, item }] : [],
     );
-    const fixes = kept.map((f) => ({ ...f, at: at.get(f.id) ?? now }));
-    const messages = git(["log", "--format=%B%x00", `${lastTag}..${ref}`, "--"]).split("\0");
-    const breaking = breakingSince(messages.map((m: string) => m.replace(/^\n+/, "")));
+    const isFix = (i: BacklogItem) => i.type === "bug" || String(i.notify ?? "").trim() !== "";
+    const fixes = landed
+      .filter((l) => isFix(l.item))
+      .map(({ id, at, item }) => ({ id, title: item.title, at }));
+    if (!fixes.length) return;
+    const breaking = breakingSince(messages);
     // The topics are read only once a proposal is due, and may still make it a minor.
     const closed: string[] = [];
     const judge = () =>
       proposalDue({ fixes, lastTag, breaking, closed, open: false, notYet: prior?.notYet ?? null, now });
     if (!judge()) return;
-    const commits = git(["rev-list", `${lastTag}..${ref}`, "--"]).split("\n");
     closed.push(...closedSince(opts.done ? opts.done() : doneTopics(config, p.main), items, commits));
     const due = judge();
     if (!due) return;
+    const features = landed
+      .filter(({ item }) => item.type === "feature" && !isFix(item))
+      .map(({ id, item }) => ({ id, title: item.title }));
     const sessions =
       opts.sessions ?? (g.records ?? []).map((r) => ({ name: r.name, kind: r.record?.kind, live: r.live }));
     const ask = createAsk(p.asks, {
       kind: "question",
       topic: TAG_TOPIC,
       session: asker,
-      text: proposalText({ version: due.version, lastTag, breaking, closed, fixes }),
+      text: proposalText({ version: due.version, lastTag, breaking, closed, fixes, features }),
       options: [`Tag v${due.version}`, NOT_YET],
       recommended: null,
       defaults: false,

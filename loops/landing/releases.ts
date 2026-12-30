@@ -13,7 +13,12 @@
 //
 //   itemsBetween(prevTag, tag, { git, ids })  the backlog ids in the commit subjects of
 //                         prevTag..tag (no prevTag: the whole history to TAG), oldest first,
-//                         once each; a former-prefix id (B-772) read as its own (RISA-772)
+//                         once each; a former-prefix id (B-772) read as its own (RISA-772); one
+//                         whose last naming is a revert is left out (RISA-5673)
+//   workBetween(prevTag, tag, { git, ids, items })   those ids and those whose commit the backlog's ITEMS
+//                         keep, each with its landing; and the commits whose work is in TAG: none a merge
+//                         brought nothing of, none reverted, none the backlog tool's own bookkeeping
+//   itemsCarried(work, items, ids)   those of them that have landed: what a release names
 //   putRelease(release, opts) / listReleases(opts)   the hub record, written (an existing
 //                         record's `safe` kept) and listed
 //   markSafe({ project, version, by, at }, opts)   re-puts that record with `safe`; throws
@@ -24,9 +29,11 @@
 //
 // releaseCarrying and notices are pure; `git` (args → stdout) and the hub call are injected in tests.
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { backlogIds } from "../config/config.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { compareVersions } from "../shared/versions.ts";
+import { carriedItem, commitsOf, landedAs, SHORTEST } from "./tag-rules.ts";
 
 /** The hub record kind. */
 export const RELEASES_KIND = "releases";
@@ -42,30 +49,329 @@ export type Release = {
 };
 type HubKindOpts = import("../store/hub-kinds.ts").HubKindOpts;
 
+const require = createRequire(import.meta.url);
+/** Backlog's door, loaded on a call: what loads this file for a release's record reads no backlog. */
+const backlog = (): typeof import("../../backlog/door.ts") => require("../../backlog/door.ts");
+
 /** The default git: ARGS run in the current folder, stdout returned. */
 const runGit = (args: string[]): string =>
-  execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", args, { encoding: "utf8", maxBuffer: Infinity, stdio: ["ignore", "pipe", "pipe"] });
+
+/** The subject git's `Revert "…"` and `Reapply "…"` quote in SUBJECT, however deep, and whether they take it back. */
+function unquoted(subject: string): { inner: string; back: boolean } {
+  let inner = subject;
+  let back = false;
+  for (let m = inner.match(/^(Revert|Reapply) "/); m; m = inner.match(/^(Revert|Reapply) "/)) {
+    if (m[1] === "Revert") back = !back;
+    inner = inner.slice(m[0].length);
+  }
+  return { inner, back };
+}
 
 /**
- * The backlog ids named in the subjects of the commits after PREVTAG up to TAG (no PREVTAG:
- * every commit up to TAG), oldest first, each once; former-prefix ids read as current ones.
+ * Whether SUBJECT takes back what it names: `revert(…): …`, or git's `Revert "…"` of what doesn't; git's `Revert` of
+ * a revert, and its `Reapply "…"`, put it back.
  */
-export function itemsBetween(
+function takesBack(subject: string): boolean {
+  const { inner, back } = unquoted(subject);
+  return /^revert(\([^)]*\))?!?:/i.test(inner) ? !back : back;
+}
+
+type Commit = {
+  id: string;
+  /** when it was committed (ms) */
+  when: number;
+  tree: string;
+  parents: string[];
+  subject: string;
+  message: string;
+  /** the ids its message says it reverts, whole where it is one of these commits */
+  reverts: string[];
+  /** the backlog tool's own: it names an item it writes of, none it carries */
+  bookkeeping: boolean;
+};
+
+/** The commits of RANGE, oldest first, the tree of each and of the commits it starts from, and what reads one outside it. */
+function readRange(git: (args: string[]) => string, range: string) {
+  const format = "%m%x1f%H%x1f%T%x1f%P%x1f%ct%x1f%s%x1f%B%x00";
+  const read = (args: string[]) => {
+    const log = git(["log", `--format=${format}`, ...args, "--"]);
+    return log.split("\0").flatMap((entry) => {
+      const [mark = "", id = "", tree = "", parents = "", when = "", subject = "", message = ""] = entry
+        .replace(/^\n/, "")
+        .split("\x1f");
+      const c: Commit = {
+        ...{ id, tree, subject, message, when: Number(when) * 1000 },
+        parents: parents.split(" ").filter(Boolean),
+        reverts: [...message.matchAll(/^This reverts commit ([0-9a-f]{7,40})\b/gm)].map(
+          (m) => m[1] as string,
+        ),
+        bookkeeping: false,
+      };
+      return id ? [{ mark, c }] : [];
+    });
+  };
+  const all = read(["--boundary", "--topo-order", "--reverse", range]);
+  const trees = new Map(all.map(({ c }) => [c.id, c.tree]));
+  const commits = all.filter(({ mark }) => mark !== "-").map(({ c }) => c);
+  const known = new Map<string, Commit | null>(commits.map((c) => [c.id, c]));
+  /**
+   * The commit ID, whole or short, a revert names: one of the range, or one before it; null: git has none such (another
+   * repo's, or one this clone never had). A git that fails for another reason throws, as an item could be left in on it.
+   */
+  const named = (id: string): Commit | null => {
+    const short = id.length < 40 ? commits.find((c) => c.id.startsWith(id)) : undefined;
+    if (short) return short;
+    const had = known.get(id);
+    if (had !== undefined) return had;
+    let there = true;
+    try {
+      git(["rev-parse", "--verify", "--quiet", `${id}^{commit}`]);
+    } catch (e) {
+      if ((e as { status?: unknown }).status !== 1)
+        throw new Error(`the commit ${id} a revert names couldn't be looked up`, { cause: e });
+      there = false;
+    }
+    const found = there ? (read(["-1", id])[0]?.c ?? null) : null;
+    if (found) settle(found);
+    known.set(id, found);
+    return found;
+  };
+  /** Whether C is the backlog tool's own, or git's revert or reapply of one. */
+  const settle = (c: Commit) => {
+    c.reverts = c.reverts.map((id) => named(id)?.id ?? id);
+    const { inner } = unquoted(c.subject);
+    const of = inner === c.subject || !c.reverts.length ? null : named(c.reverts[0] as string);
+    if (inner === c.subject) c.bookkeeping = backlog().isBacklogMessage(c.message);
+    else c.bookkeeping = of ? of.bookkeeping : backlog().isBacklogSubject(inner);
+  };
+  commits.forEach(settle);
+  return { commits, trees, commitNamed: named };
+}
+
+/** The commits FROM reaches in BYID, itself too; never past one in SEEN, which grows. */
+function reach(from: string | undefined, byId: Map<string, Commit>, seen = new Set<string>()): Set<string> {
+  const todo = [from];
+  for (let id = todo.pop(); id; id = todo.pop()) {
+    const c = byId.get(id);
+    if (!c || seen.has(id)) continue;
+    seen.add(id);
+    todo.push(...c.parents);
+  }
+  return seen;
+}
+
+/** A naming on the trunk: when it came there (ms), and whether its commit is a landing, a merge there. */
+export type Named = { at: number; landing: boolean };
+/** A commit's work on the trunk, and the merges that brought it there. */
+type Brought = Named & { by: string[] };
+
+/**
+ * The commits of BYID whose work TIP has, each as it came. A merge brings what its first parent doesn't reach, as git
+ * sees it; one that changed nothing of that parent brings none of it and is left out itself, and no later merge
+ * brings it either, as git then has it already.
+ */
+function broughtTo(tip: string, byId: Map<string, Commit>, trees: Map<string, string>): Map<string, Brought> {
+  const out = new Map<string, Brought>();
+  const seen = new Set<string>();
+  /** FROM's own line, oldest first, each merge's other side before it; AT: the landing's time, null on the trunk; BY: its merges. */
+  const follow = (from: string | undefined, at: number | null, by: string[]) => {
+    const line: Commit[] = [];
+    for (let c = byId.get(from ?? ""); c && !seen.has(c.id); c = byId.get(c.parents[0] ?? ""))
+      line.unshift(c);
+    for (const c of line) {
+      seen.add(c.id);
+      const sides = c.parents.slice(1);
+      if (sides.length && trees.get(c.parents[0] as string) === c.tree) {
+        for (const side of sides) reach(side, byId, seen);
+        continue;
+      }
+      for (const side of sides) follow(side, at ?? c.when, [...by, c.id]);
+      out.set(c.id, { at: at ?? c.when, landing: at === null && sides.length > 0, by });
+    }
+  };
+  follow(tip, null, []);
+  return out;
+}
+
+/** The commits REVERT, one that stands, takes back by their ids; of a merge, all it brought too. */
+function takenBy(revert: Commit, byId: Map<string, Commit>): Set<string> {
+  const out = new Set<string>();
+  for (const id of revert.reverts) {
+    out.add(id);
+    const [first, second] = byId.get(id)?.parents ?? [];
+    if (!second) continue;
+    const before = reach(first, byId);
+    for (const brought of reach(second, byId)) if (!before.has(brought)) out.add(brought);
+  }
+  return out;
+}
+
+/** What the commits between two tags carry (workBetween). */
+export type Work = {
+  /** each id named, with when its newest naming came onto the trunk (ms), and whether a landing's subject names it */
+  named: Map<string, Named>;
+  /** the commits whose work is there, and their whole messages */
+  commits: string[];
+  messages: string[];
+};
+/** What the backlog says of an item's commits: whose work one is, though its subject names none. */
+type Kept = { id: string; commit?: string };
+
+/** The ids of ITEMS a commit is the work of. */
+function ownersIn(items: Kept[], ids: ReturnType<typeof backlogIds>): (commit: string) => string[] {
+  // By their first characters: a backlog's thousands of items are asked of each commit.
+  const by = new Map<string, Kept[]>();
+  for (const item of items)
+    for (const commit of commitsOf(item)) {
+      const at = commit.slice(0, SHORTEST).toLowerCase();
+      by.set(at, [...(by.get(at) ?? []), item]);
+    }
+  return (commit) =>
+    (by.get(commit.slice(0, SHORTEST)) ?? [])
+      .filter((item) => landedAs(item, [commit]))
+      .map((item) => ids.normalize(item.id));
+}
+
+/**
+ * What the commits after PREVTAG up to TAG (no PREVTAG: every commit up to TAG) carry: the backlog ids their subjects
+ * name, or the backlog's ITEMS keep them under, oldest first, former-prefix ids read as current ones, none a revert
+ * took out since, by the id or by a commit of its work; and the commits whose work is in TAG, none a merge kept for
+ * later (RISA-5646, RISA-5673).
+ */
+export function workBetween(
   prevTag: string | null | undefined,
   tag: string,
   {
     git = runGit,
     ids = backlogIds(),
-  }: { git?: (args: string[]) => string; ids?: ReturnType<typeof backlogIds> } = {},
-): string[] {
-  const range = prevTag ? `${prevTag}..${tag}` : tag;
-  const subjects = git(["log", "--reverse", "--format=%s", range, "--"]);
+    items = () => [],
+  }: { git?: (args: string[]) => string; ids?: ReturnType<typeof backlogIds>; items?: () => Kept[] } = {},
+): Work {
+  const { commits: read, trees, commitNamed } = readRange(git, prevTag ? `${prevTag}..${tag}` : tag);
+  if (!read.length) return { named: new Map(), commits: [], messages: [] };
+  const byId = new Map(read.map((c) => [c.id, c]));
+  const brought = broughtTo(git(["rev-parse", `${tag}^{commit}`]).trim(), byId, trees);
+  const carried = read.filter((c) => brought.has(c.id));
+  // The newest first: a revert that was itself reverted takes nothing.
+  const takes = new Map<string, Set<string>>();
+  const reverted = new Set<string>();
+  for (const c of [...carried].reverse()) {
+    if (reverted.has(c.id) || !c.reverts.length) continue;
+    const taken = takenBy(c, byId);
+    takes.set(c.id, taken);
+    for (const id of taken) reverted.add(id);
+  }
   const find = new RegExp(`\\b${ids.lookupPattern}\\b`, "gi");
-  const seen = new Set<string>();
-  for (const subject of subjects.split("\n"))
-    for (const m of subject.matchAll(find)) seen.add(ids.normalize(m[0]));
-  return [...seen];
+  const idsIn = (c: Commit) => [...c.subject.matchAll(find)].map((m) => ids.normalize(m[0]));
+  const owners = ownersIn(items(), ids);
+  const idsOf = (c: Commit) => [...new Set([...idsIn(c), ...owners(c.id)])];
+  const commits = carried.filter((c) => !reverted.has(c.id) && !c.bookkeeping);
+  const under = (merge: string, id: string) => brought.get(id)?.by.includes(merge) ?? false;
+  /** The commits MERGE brought that stand and are work: no merge, no revert. */
+  const workUnder = (merge: string) =>
+    commits.filter(
+      (o) => o.parents.length < 2 && under(merge, o.id) && !takesBack(o.subject) && !takes.has(o.id),
+    );
+
+  const named = new Map<string, Named>();
+  /** The ids out as things stand, each with the commit that took it. */
+  const took = new Map<string, string>();
+  /** Where an id was last taken out by its name alone: its work before then is out, done anew since or not. */
+  const outByName = new Map<string, number>();
+  /** What a revert C takes back of work: each item of it; NONE known of a commit it takes back: `unsaid`. */
+  const takenOut = (c: Commit) => {
+    const undone = [...(takes.get(c.id) ?? [])].map((id) => byId.get(id) ?? commitNamed(id));
+    const out = new Set<string>();
+    // Of a revert taken back, the item is in again; of the backlog tool's word of an item, its work is as it was.
+    const work = undone.filter((u) => !u || !(u.bookkeeping || takesBack(u.subject) || u.reverts.length));
+    for (const u of work) {
+      if (!u) continue;
+      // An item is out with any commit of its own, whatever else named it before: a landing names what it brought. Of
+      // a commit nothing gives an item, so is an item its merge names and nothing else it brought is of.
+      const own = idsOf(u);
+      for (const id of own) out.add(id);
+      if (own.length) continue;
+      for (const merge of brought.get(u.id)?.by ?? []) {
+        const stand = new Set(workUnder(merge).flatMap(idsOf));
+        for (const id of idsIn(byId.get(merge) as Commit)) if (!stand.has(id)) out.add(id);
+      }
+    }
+    const noted = undone.length > 0 && undone.every((u) => u?.bookkeeping);
+    return { out, noted, unsaid: work.length > 0 && !out.size };
+  };
+  /** Whether MERGE brought work of item ID, or of none known. */
+  const bringsOf = (merge: string, id: string) =>
+    workUnder(merge)
+      .map(idsOf)
+      .some((of) => !of.length || of.includes(id));
+  for (const [at, c] of commits.entries()) {
+    const { out, noted, unsaid } = takenOut(c);
+    if (noted) continue;
+    const takeOut = (id: string, byName: boolean) => {
+      named.delete(id);
+      took.set(id, c.id);
+      if (byName) outByName.set(id, at);
+    };
+    for (const id of out) takeOut(id, false);
+    const [said, own] = [idsIn(c), owners(c.id)];
+    // Git's own revert of a revert: the work it names is in again, as it was.
+    if (unquoted(c.subject).inner !== c.subject && !takesBack(c.subject))
+      for (const id of said) outByName.delete(id);
+    const came = brought.get(c.id) as Brought;
+    for (const id of new Set([...said, ...own])) {
+      if (out.has(id)) continue;
+      const isOwn = own.includes(id);
+      // A revert's subject names what it takes back, whatever its type. Not where the backlog has the revert as the
+      // item's work and nothing before it names the item: a hotfix's item keeps the newest commit naming it, which may
+      // be the one that took it back (hotfixNamed).
+      const anew = isOwn && !named.has(id) && !took.has(id);
+      if (said.includes(id) && (unsaid || (takesBack(c.subject) && !anew))) {
+        takeOut(id, !unsaid);
+        continue;
+      }
+      // A landing restores nothing taken back on the branch it brings, the item's own commit by the backlog or not; nor
+      // does its subject what nothing it brings can be of.
+      const gone = took.get(id);
+      if (gone && c.parents.length > 1 && (under(c.id, gone) || (!isOwn && !bringsOf(c.id, id)))) continue;
+      const before = named.get(id);
+      const landing = (came.landing && said.includes(id)) || (before?.landing ?? false);
+      named.set(id, { at: Math.max(came.at, before?.at ?? 0), landing });
+      took.delete(id);
+    }
+  }
+  /**
+   * Whether C is work of items alone that a later revert took back by their ids: its commit isn't named, and is out
+   * too. It stays out where an item is done anew: that is other work, breaking or not by itself.
+   */
+  const takenBack = (c: Commit, at: number) => {
+    const of = c.parents.length < 2 && !takesBack(c.subject) ? idsOf(c) : [];
+    return of.length > 0 && of.every((id) => (outByName.get(id) ?? -1) > at);
+  };
+  const there = commits.filter((c, at) => !takenBack(c, at));
+  return { named, commits: there.map((c) => c.id), messages: there.map((c) => c.message) };
 }
+
+/**
+ * The items WORK carries, for the tag proposal and the release's record alike: each id named whose item of ITEMS has
+ * landed (carriedItem), or that a landing names. One ITEMS doesn't know needs the landing.
+ */
+export function itemsCarried<T extends Kept & Parameters<typeof carriedItem>[0]>(
+  { named, commits }: Work,
+  items: T[],
+  ids: ReturnType<typeof backlogIds>,
+): { id: string; at: number; item?: T }[] {
+  const byId = new Map(items.map((i) => [ids.normalize(i.id), i]));
+  return [...named].flatMap(([id, { at, landing }]) => {
+    const item = byId.get(id);
+    return (item ? carriedItem(item, { commits, landing }) : landing) ? [{ id, at, item }] : [];
+  });
+}
+
+/** workBetween's ids. */
+export const itemsBetween = (...args: Parameters<typeof workBetween>): string[] => [
+  ...workBetween(...args).named.keys(),
+];
 
 /** A release's hub key. */
 export const releaseKey = (r: { project: string; version: string }) => `${r.project}@${r.version}`;

@@ -73,12 +73,72 @@ describe("tagStep", () => {
     });
     expect(ask.text).toContain("ACME-1");
     expect(ask.text).toContain("ACME-2");
-    expect(ask.text).not.toContain("ACME-3");
+    // A feature is named by its title, and is no fix the proposal is due for (RISA-5673).
+    expect(ask.text).toContain("ACME-3 (A new report)");
 
     const filed = /** @type {string[]} */ ([]);
     tagStep(p, g(), { ...opts, createAsk: (_d, a) => (filed.push(a.text), { id: "a99" }) });
     expect(filed).toEqual([]);
     expect(g().state.tagProposal.ask).toBe(state.ask);
+  });
+
+  it("leaves out what a revert took back and what never landed, and names a landed feature (RISA-5673)", () => {
+    const { p, g, git, commit } = repo();
+    const side = (/** @type {string} */ landing, /** @type {string[]} */ commits) => {
+      git(T0, ["checkout", "-q", "-b", "side"]);
+      for (const c of commits) commit(T0 - 5 * HOUR, c);
+      git(T0, ["checkout", "-q", "main"]);
+      git(T0 - 4 * HOUR, ["merge", "-q", "--no-ff", "--no-verify", "-m", landing, "side"]);
+      git(T0, ["branch", "-q", "-D", "side"]);
+    };
+    side("fix(doses): land (ACME-1)", [
+      "fix(doses): the list fills (ACME-1)",
+      "fix(phone): a push is sent (ACME-5)",
+      "revert(phone): the push waits (ACME-5)",
+      "fix(phone): half of a push (ACME-6)",
+      "fix(phone): a push's sound (ACME-7)",
+      "fix(phone): half of a late push (ACME-14)",
+      "fix(phone): a push's volume (ACME-15)",
+      "fix(phone): half of a slow push (ACME-17)",
+      "feat(phone): a push's page",
+    ]);
+    const page = git(T0, ["rev-parse", "HEAD^2"]).trim();
+    commit(T0 - 4 * HOUR, "feat(phone): a push's sheet");
+    const sheet = git(T0, ["rev-parse", "HEAD"]).trim();
+    commit(T0 - 4 * HOUR, `fix(phone): no sheet yet\n\nThis reverts commit ${sheet}.`);
+    commit(T0 - 4 * HOUR, "revert(phone): the badge waits (ACME-13)");
+    // Filed by CI on main itself: no landing, though its item is known.
+    commit(T0 - 3 * HOUR, "test(phone): a flaky push is parked (ACME-10)");
+    const all = () => [
+      ...items(),
+      { id: "ACME-5", type: "bug", title: "No push", status: "landed" },
+      { id: "ACME-6", type: "bug", title: "Half a push", status: "triaged" },
+      { id: "ACME-7", type: "bug", title: "No sound", status: "landed" },
+      { id: "ACME-8", type: "feature", title: "The push's page", status: "landed", commit: page },
+      { id: "ACME-9", type: "feature", title: "A page to come", status: "triaged", commit: page },
+      { id: "ACME-10", type: "bug", title: "Flaky push", status: "triaged" },
+      { id: "ACME-11", type: "feature", title: "The push's sheet", status: "landed", commit: sheet },
+      { id: "ACME-13", type: "feature", title: "The push's badge", status: "landed", commit: page },
+      { id: "ACME-14", type: "bug", title: "Late push", status: "ready", commit: "f".repeat(40) },
+      { id: "ACME-15", type: "bug", title: "Loud push", status: "ready", commit: page },
+      // Waited on by a project, and named by no subject: it landed all the same.
+      {
+        id: "ACME-16",
+        type: "feature",
+        title: "The push's log",
+        notify: "acme-web",
+        status: "landed",
+        commit: page,
+      },
+      { id: "ACME-17", type: "bug", title: "Slow push", status: "ready" },
+    ];
+    tagStep(p, g(), { env: {}, out: () => {}, config, items: all, sessions: [] });
+    const { ask, ids } = g().state.tagProposal;
+    expect([...ids].sort()).toEqual(["ACME-1", "ACME-15", "ACME-16", "ACME-7"]);
+    const { text } = getAsk(p.asks, ask);
+    expect(text).toContain("ACME-8 (The push's page)");
+    expect(text).toContain("ACME-16 (The push's log)");
+    expect(text).not.toMatch(/ACME-([569]|1[01347])\b/);
   });
 
   it("offers a minor when a whole topic closed since the tag (RISA-5423)", () => {
