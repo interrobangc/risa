@@ -27,7 +27,7 @@ export const SHARE_WHY = "fixes topics hold";
  * blocked ones (waiting on another item; in neither count); hotPaths: its hot list as paths, a
  * context:<name> claim expanded (RISA-1908), which the overlap rule and the park read (none, from
  * an older list: hot); redirect: the topic the project files this one's waiting items in
- * (backlog.redirects, RISA-4233)
+ * (backlog.redirects, RISA-4233); elsewhere: the other machine whose running claim this is (applyClaims, RISA-6160)
  */
 export type PickRow = {
   topic: string;
@@ -42,6 +42,7 @@ export type PickRow = {
   open?: number;
   blocked?: number;
   redirect?: string;
+  elsewhere?: string;
   review?: { hash: string };
 };
 
@@ -62,7 +63,8 @@ export type PickWorktree = { name: string; branch: string; detached?: boolean };
  * (sessions' idle-end.ts, RISA-5240, RISA-5225);
  * bye: when it signed off with `risa bye` (its record's `bye`; session.sh clears it on each start), so its end is no death (RISA-2902);
  * resuming: the resume after a limit has claimed it (dispatch/resume-decision.ts); stalled: its stall mark's
- * reset is still ahead (scheduling's stalledSessions); unknown: ps failed, so `live` is no reading
+ * reset is still ahead (scheduling's stalledSessions); unknown: ps failed, or its record can't be read (`unread`,
+ * RISA-6161), so `live` is no reading
  */
 export type PickSession = {
   name: string;
@@ -75,6 +77,7 @@ export type PickSession = {
   resuming?: boolean;
   stalled?: boolean;
   unknown?: boolean;
+  unread?: true;
   removing?: string;
   lander?: string;
   selfEnded?: string | boolean;
@@ -117,6 +120,7 @@ export type PickAsk = {
  * parked: the standing topics that closed with nothing runnable (standingMemory);
  * parkedLanes: the topics parked at the last tick (pick-view.ts lanesNow, its `unsure` too), less one whose reopen
  *   was tried since: one that comes back waits its turn;
+ * parkedNow: the topics parked now, from a caller that hands no sessions (close-rules.ts, RISA-6162);
  * selfEnds: each self-ended prd session's topic as it was at its end (selfEndMemory);
  * waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.ts);
  * urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.ts);
@@ -173,6 +177,7 @@ export type PickFacts = {
   work?: { on: boolean; why: string };
   parked?: Record<string, StandingRun>;
   parkedLanes?: string[];
+  parkedNow?: string[];
   selfEnds?: Record<string, SelfEnd>;
   waveGo?: Record<string, WaveGo>;
   urgentItems?: UrgentItem[];

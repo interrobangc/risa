@@ -18,7 +18,8 @@ import type { StartHere } from "./start-here.ts";
  * FACTS with PROJECT's claims from other machines applied. Pure: FACTS is never changed,
  * and only `rows` is ever replaced (a copy). Another machine's running claim makes its
  * topic a running row (added when the table has none), so this machine neither starts it nor
- * counts it out of the lane cap; its landed claim makes a non-standing row done. A
+ * counts it out of the lane cap, though a worktree of it here is parked (`elsewhere`, RISA-6160); its landed claim
+ * makes a non-standing row done. A
  * standing row ignores a landed claim; a done row stays done; MACHINE's own claims are
  * left alone. NOTES: one line per effect.
  */
@@ -31,21 +32,24 @@ export function applyClaims<F extends PickFacts>(
   if (!theirs.length) return { facts, notes: [] };
   const notes: string[] = [];
   let rows = [...(facts.rows ?? [])];
+  let changed = false;
   for (const c of theirs) {
     const i = rows.findIndex((r) => r.topic === c.topic);
     const row = i >= 0 ? rows[i] : null;
     if (row?.state === "done") continue;
     if (c.state === "running") {
-      if (row?.state === "running") continue;
-      notes.push(`claim ${claimName(c)} by ${c.machine} reads as running`);
-      if (row) rows[i] = { ...row, state: "running" };
-      else rows = [...rows, { topic: c.topic, state: "running", flags: [] }];
+      const running = { state: "running", elsewhere: c.machine };
+      if (row?.state !== "running") notes.push(`claim ${claimName(c)} by ${c.machine} reads as running`);
+      if (row) rows[i] = { ...row, ...running };
+      else rows = [...rows, { topic: c.topic, flags: [], ...running }];
+      changed = true;
     } else if (c.state === "landed" && row && !(row.flags ?? []).includes("standing")) {
       notes.push(`claim ${claimName(c)} landed on ${c.machine}: reads as done`);
       rows[i] = { ...row, state: "done" };
+      changed = true;
     }
   }
-  if (!notes.length) return { facts, notes };
+  if (!changed) return { facts, notes };
   return { facts: { ...facts, rows }, notes };
 }
 

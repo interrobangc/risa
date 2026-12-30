@@ -181,14 +181,16 @@ export function pickView(facts: PickFacts): PickView {
   const view = viewOf(facts);
   // The running topics that hold a lane: a parked one, nobody in its worktree and nothing about to be, holds none
   // (RISA-5240, RISA-6014). The rule that says which is the reopen's, asked here before the lanes are known.
-  const { parked, unsure } = reopenRule(facts, view);
+  const { parked: found, unsure } = reopenRule(facts, view);
+  const parked = new Set([...found, ...(facts.parkedNow ?? [])]);
   return { ...view, parked, unsure, lanes: new Set([...view.running].filter((t) => !parked.has(t))) };
 }
 
 /**
  * The running topics of FACTS by lane: HELD, those that hold one, and PARKED, those of a prd/ worktree that hold none,
  * their session gone and nothing about to bring one back. A parked one keeps its hot files and its claim: the worktree
- * still has the edits. UNSURE: those of HELD parked at the last tick, of which this one can't tell.
+ * still has the edits. UNSURE: those of HELD parked at the last tick, of which this one can't tell, and those parked
+ * here that another machine runs.
  */
 export function lanesNow(facts: PickFacts): Record<"held" | "parked" | "unsure", Set<string>> {
   const { lanes: held, parked, unsure } = pickView(facts);

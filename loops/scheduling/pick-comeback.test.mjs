@@ -423,6 +423,21 @@ describe("lanes and parked worktrees", () => {
       }
     });
 
+    it("counts while another machine runs its topic, though nobody is in it here, and waits its turn after (RISA-6160)", () => {
+      for (const garden of [{ flags: ["hold"] }, {}]) {
+        const f = facts({ bye: NOW }, { garden: { ...garden, elsewhere: "pantry" } });
+        expect(lanesNow(f)).toMatchObject({ parked: new Set(), unsure: new Set(["garden"]) });
+        expect(pick(f).action).toBe("none");
+      }
+    });
+
+    it("counts while its session's record can't be read, and says so (RISA-6161)", () => {
+      const f = facts({ managed: undefined, unknown: true, unread: true });
+      expect(parked(f)).toBe(false);
+      expect(pick(f).action).toBe("none");
+      expect(pick(f).reasons.find((r) => r.topic === "garden")?.why).toContain("can't be read");
+    });
+
     it("holds none while its reopen waits on an answer", () => {
       expect(parked(facts({}, { reopens: { "prd-garden": 2 }, asks: [ask] }))).toBe(true);
     });

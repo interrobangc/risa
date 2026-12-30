@@ -11,6 +11,7 @@
 import { DEFAULT_CAPS, URGENT_TOPIC, worktreeKind } from "./caps.ts";
 import { pick } from "./pick.ts";
 import { SHARE_WHY } from "./pick-facts.ts";
+import { lanesNow } from "./pick-view.ts";
 import type { Pick, PickFacts, PickRow } from "./pick-facts.ts";
 import type { WaveGo } from "./wave-min.ts";
 
@@ -43,7 +44,8 @@ export function standingClose(
   const waiting = row.waiting ?? 0;
   if (!waiting) return "no waiting items";
   // The facts with this topic closed: its prd/ worktree gone, its row back to what the registry
-  // says of a standing topic with no worktree. Sessions are left out (a reopen isn't a start), and
+  // says of a standing topic with no worktree. Sessions are left out (a reopen isn't a start), so the other
+  // topics' parked worktrees are named, which hold no lane (RISA-6162); and
   // so is its own open question (a fresh session would carry it).
   const worktrees = (facts.worktrees ?? []).filter((w) => {
     const k = worktreeKind(w.branch);
@@ -52,6 +54,7 @@ export function standingClose(
   const ours = { ...row, state: row.flags.includes("hold") ? "hold" : "planned" };
   const asks = (facts.asks ?? []).filter((a) => a.topic !== topic);
   const caps = facts.caps ?? {};
+  const parkedNow = [...lanesNow(facts).parked].filter((t) => t !== topic);
   // The landed guard's facts (rule 8; gather's landedTopics): a landed-but-planned row starts in
   // neither pick, as in the dispatcher's own (RISA-1003: left out, the topic closed and restarted).
   const landed = facts.landed ?? {};
@@ -67,6 +70,7 @@ export function standingClose(
           : r,
     ),
     worktrees,
+    parkedNow,
     asks,
     landed,
     caps: { ...caps, prds: Infinity, fixesMin: 0 },
@@ -82,6 +86,7 @@ export function standingClose(
   const all = pick({
     rows: rows.map((r) => (r.topic === topic ? ours : r)),
     worktrees,
+    parkedNow,
     asks,
     landed,
     caps,

@@ -52,6 +52,14 @@ describe("applyClaims", () => {
     expect(facts).toEqual(before);
   });
 
+  it("names the machine on a row that already runs here, with no note, and never on this machine's own (RISA-6160)", () => {
+    const here = { rows: facts.rows.map((r) => ({ ...r, state: "running" })) };
+    const r = applyClaims(here, c, { project: "bakery", machine: "mac-a" });
+    const by = Object.fromEntries(r.facts.rows.map((x) => [x.topic, /** @type {any} */ (x).elsewhere]));
+    expect(by).toMatchObject({ "oven-timer": "mac-b", "new-elsewhere": "mac-c", "own-lane": undefined });
+    expect(r.notes.some((n) => n.includes("oven-timer"))).toBe(false);
+  });
+
   it("returns FACTS as given with no claim from elsewhere", () => {
     expect(applyClaims(facts, null, { project: "bakery", machine: "mac-a" })).toEqual({ facts, notes: [] });
     const own = applyClaims(facts, c, { project: "bakery", machine: "mac-b" });

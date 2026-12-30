@@ -22,7 +22,8 @@ import type { RunningView } from "./pick-view.ts";
  * The reopen, or the ask for one more, that goes first (null: none); why each worktree's topic is passed over;
  * the topics that are down; and those parked, which hold no lane (RISA-6014): a prd/ worktree nobody is in and
  * no reopen, resume, rotation, lander or closer is about to fill. UNSURE: those parked at the last tick that count now,
- * as this one can't tell whether somebody is in them or whether they landed; they still come back as parked ones do.
+ * as this one can't tell whether somebody is in them or whether they landed, and those with nobody in them here that
+ * another machine's claim runs, whose lane is that one's (RISA-6160); both still come back as parked ones do.
  * Neither ever rests on the view's lanes, as those are counted from PARKED (pick-view.ts).
  */
 export function reopenRule(facts: PickFacts, view: RunningView) {
@@ -57,6 +58,8 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
   const down = new Set<string>();
   const parked = new Set<string>();
   const unsure = new Set<string>();
+  /** Nobody is in TOPIC's worktree here, and nothing is about to fill it. */
+  const park = (topic: string) => (byTopic.get(topic)?.elsewhere ? unsure : parked).add(topic);
   /** Whether S is being rotated: marked, within the grace (an unreadable time: yes). */
   const beingRotated = (s: PickSession | undefined): boolean => {
     const at = asTime(s?.rotatingAt);
@@ -125,7 +128,7 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
     };
     /** WHY, for an orchestrator known gone (no lander, resume or rotation fills it) that nothing here brings back: its topic holds no lane. */
     const rests = (text: string): string => {
-      if (w.kind === "prd" && gone.has(w.topic) && !unread) parked.add(w.topic);
+      if (w.kind === "prd" && gone.has(w.topic) && !unread) park(w.topic);
       return text;
     };
     // Parked at the last tick, or ended idle: its lane may have gone to another since, so once what parked it has
@@ -142,7 +145,7 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
     // The user's hold keeps its own words, but for a done row.
     const onHold = flags(row).includes("hold") && !finished;
     const unread = w.kind === "prd" && !!unreadWhy(w.topic) && !s?.live && !s?.unknown;
-    if (returning && !unread) parked.add(w.topic);
+    if (returning && !unread) park(w.topic);
     else if (rested && !s?.live && (unread || s?.unknown)) unsure.add(w.topic);
     if (unread && !onHold) why = `${unreadWhy(w.topic)}: ${what} isn't live, and isn't reopened till it can`;
     else if (finished) why = staysDown("done; its worktree is left over");
@@ -185,6 +188,7 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
       why = staysDown(
         `${what} ended through ${toolCmd.prd} rm, its worktree left: not reopened (${toolCmd.prd} rm ${w.name} finishes it)`,
       );
+    else if (s?.unread && !s.live) why = `${what}'s record can't be read: not reopened`;
     else if (!s?.managed) {
       why = s?.live ? `running, opened by hand` : `opened by hand, ${what} isn't live (left alone)`;
       // With no record at all it may be a start under way or one that failed: only a list of the sessions tells.

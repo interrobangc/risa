@@ -186,6 +186,15 @@ describe("a hand-over's verdict", () => {
       );
       // Under the share, it rotates as before.
       expect(standingClose(facts(rows.slice(1), all.slice(1)), "fixes-c")).toBeNull();
+      // One of them signed off holds no lane, so no share either (RISA-6162); one that crashed keeps its own.
+      const sessions = (gone) => [
+        { name: "prd-fixes-a", live: false, managed: true, ...gone },
+        ...["fixes-b", "fixes-c"].map((t) => ({ name: `prd-${t}`, live: true, managed: true })),
+      ];
+      expect(standingClose({ ...facts(rows, all), sessions: sessions({ bye: 1 }) }, "fixes-c")).toBeNull();
+      expect(standingClose({ ...facts(rows, all), sessions: sessions({}) }, "fixes-c")).toContain(
+        "fixes topics hold 2 of the 2",
+      );
       // fixes-urgent waiting with no lane free: the next fixes hand-over gives it its lane.
       const urgent = row("fixes-urgent", { flags: ["standing"], waiting: 1 });
       const two = ["fixes-c", "big"];
