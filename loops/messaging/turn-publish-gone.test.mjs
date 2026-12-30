@@ -1,10 +1,10 @@
 // The turn publisher's gone rule (loops/messaging/turn-publish.ts, RISA-4304, RISA-4307) on one
 // freshHub for the file: a failed scan loses no session, and a gone Codex session is set aside
 // before any hub call. Projects, machines, sessions and runs are fictional.
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubOld, connect } from "../store/hub-db.ts";
+import { HubDown, HubOld, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { publishTurns } from "./turn-publish.ts";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -64,7 +64,7 @@ function project() {
         join(headless, "cellar-cask.codex.draft.json"),
         JSON.stringify({ run, n, text, at: at(n) }),
       ),
-    asides: () => readdirSync(headless).filter((f) => f.includes(".aside-")),
+    asides: () => readdirSync(headless).filter((f) => f.includes(".kept-")),
     /** One round; SCANNED false leaves the project out of `scanned` (its scan failed). */
     scan: (/** @type {any[]} */ rows, /** @type {any} */ { scanned = true, ...opts } = {}) =>
       publishTurns({
@@ -140,6 +140,198 @@ describe("publishTurns' gone rule", () => {
     expect(await pr.scan(pr.rows, { call: once })).toMatchObject({ sent: 2, failed: 0 });
     expect(await pr.stored()).toHaveLength(2);
     expect(pr.asides()).toEqual([]);
+  });
+
+  /** A call that refuses the appends holding the text TEXT, as the hub does a row it can't store. */
+  const refusing =
+    (/** @type {string} */ text) => async (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "turns.append" && args.turns.some((/** @type {any} */ t) => t.text === text))
+        throw Object.assign(new Error("no such row"), { code: "22P02" });
+      return call(op, args);
+    };
+  const today = (
+    /** @type {string} */ run,
+    /** @type {number} */ n,
+    /** @type {string} */ text,
+    daysAgo = 0,
+  ) =>
+    JSON.stringify({
+      run,
+      n,
+      role: "assistant",
+      text,
+      at: new Date(Date.now() - daysAgo * 24 * 60 * 60_000).toISOString(),
+    }) + "\n";
+
+  it("sends a thread's later turns past a file refused for ten minutes, and that one's still once it can be (RISA-6070)", async () => {
+    const pr = project();
+    const aside = pr.turns.replace(".turns.jsonl", ".turns.aside-1.jsonl");
+    writeFileSync(aside, today("thr-1", 0, "Racked."));
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
+    const stuck = new Map();
+    const start = Date.now();
+    const scanAt = (/** @type {number} */ minute, /** @type {any} */ opts = {}) =>
+      pr.scan(pr.rows, { now: start + minute * 60_000, stuck, ...opts });
+    const refused = { call: refusing("Racked.") };
+    for (let minute = 0; minute < 10; minute++)
+      expect(await scanAt(minute, refused)).toEqual({ sent: 0, failed: 1 });
+    // An older release's tender would take it for sent now, by a name it knows.
+    expect(readdirSync(pr.headless).filter((f) => f.includes(".aside-"))).toEqual([]);
+    expect(await scanAt(10, refused)).toEqual({ sent: 1, failed: 1 });
+    // A restarted tender neither holds the later ones back anew nor takes it for stored.
+    pr.cursors.clear();
+    stuck.clear();
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked.") + today("thr-1", 901, "Sold."));
+    expect(await scanAt(11, refused)).toEqual({ sent: 1, failed: 1 });
+    expect(await scanAt(12)).toEqual({ sent: 1, failed: 0 });
+    expect(await pr.stored()).toEqual(["thr-1 0 Racked.", "thr-1 900 Corked.", "thr-1 901 Sold."]);
+    expect([pr.asides(), stuck.size]).toEqual([[], 0]);
+  });
+
+  it("keeps the order after a restart too, where a file was sent in part", async () => {
+    const pr = project();
+    const lines = [today("thr-1", 0, "Racked."), today("thr-1", 1, "Fined.")];
+    writeFileSync(pr.turns, lines.join(""));
+    await pr.scan(pr.rows);
+    // The tender starts afresh, with the file set aside meanwhile.
+    pr.cursors.clear();
+    const aside = pr.turns.replace(".turns.jsonl", ".turns.aside-1.jsonl");
+    writeFileSync(aside, lines.join("") + today("thr-1", 2, "Sold."));
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
+    expect(await pr.scan(pr.rows, { call: refusing("Sold.") })).toEqual({ sent: 0, failed: 1 });
+  });
+
+  it("lets a resumed session's turns past its old file at once when that was refused for ten minutes while it ran", async () => {
+    const pr = project();
+    writeFileSync(pr.turns, today("thr-1", 0, "Racked."));
+    const stuck = new Map();
+    /** @type {any[]} */
+    const told = [];
+    const start = Date.now();
+    const scanAt = (/** @type {number} */ minute, /** @type {any[]} */ rows) =>
+      pr.scan(rows, {
+        now: start + minute * 60_000,
+        at: start + minute * 60_000,
+        stuck,
+        call: refusing("Racked."),
+        tellStuck: async (/** @type {any} */ what) => told.push(what) > 0,
+      });
+    for (let minute = 0; minute < 10; minute++) await scanAt(minute, pr.rows);
+    expect(await scanAt(10, [])).toEqual({ sent: 0, failed: 1 });
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
+    expect(await scanAt(11, pr.rows)).toEqual({ sent: 1, failed: 1 });
+    // Told once, by the name the file has now.
+    expect(told.map((t) => t.file)).toEqual([join(pr.headless, pr.asides()[0])]);
+  });
+
+  it("doesn't bring back a turn the hub has trimmed, and sends one with no time that may never have been there", async () => {
+    const pr = project();
+    const bare = (/** @type {number} */ n) =>
+      JSON.stringify({ run: "thr-1", n, role: "user", text: `turn ${n}` }) + "\n";
+    writeFileSync(
+      pr.turns,
+      bare(0) + today("thr-1", 1, "Racked.", 31) + bare(2) + today("thr-1", 3, "Corked."),
+    );
+    await pr.scan(pr.rows);
+    await db.query("delete from session_turns where project = $1 and n < 3", [pr.name]);
+    pr.cursors.clear();
+    expect(await pr.scan(pr.rows)).toEqual({ sent: 1, failed: 0 });
+    expect(await pr.stored()).toEqual(["thr-1 2 turn 2", "thr-1 3 Corked."]);
+  });
+
+  it("sends no file set aside while the folder can't be listed: an older one may be in it", async () => {
+    const pr = project();
+    const refused = { call: refusing("Corked.") };
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
+    await pr.scan(pr.rows, refused);
+    await pr.scan([], { at: Date.now() + 60_000, ...refused });
+    expect(pr.asides()).toHaveLength(1);
+    const [cursor] = pr.cursors.values();
+    // A set-aside file known by its cursor, in a folder whose place a file has taken.
+    pr.cursors.set(
+      "known",
+      cursor ?? {
+        offset: 0,
+        runs: new Map(),
+        source: {
+          file: join(pr.headless, pr.asides()[0]),
+          cli: "codex",
+          project: pr.name,
+          session: "cellar-cask",
+          aside: true,
+        },
+      },
+    );
+    renameSync(pr.headless, `${pr.headless}-away`);
+    writeFileSync(pr.headless, "");
+    const cut = await pr.scan([]);
+    rmSync(pr.headless);
+    renameSync(`${pr.headless}-away`, pr.headless);
+    expect(cut).toEqual({ sent: 0, failed: 1 });
+    pr.cursors.delete("known");
+    expect(await pr.scan([])).toEqual({ sent: 1, failed: 0 });
+  });
+
+  it("stores a turn with half a character in it", async () => {
+    const pr = project();
+    writeFileSync(pr.turns, today("thr-1", 0, "a\ud83db"));
+    expect(await pr.scan(pr.rows)).toEqual({ sent: 1, failed: 0 });
+    expect(await pr.stored()).toEqual(["thr-1 0 a\ufffdb"]);
+  });
+
+  it("reads a new session's file from its start though the old one's draft file couldn't be removed", async () => {
+    const pr = project();
+    writeFileSync(pr.turns, pr.line("thr-1", 0, "Old."));
+    await pr.scan(pr.rows);
+    // A folder in its place isn't removed as a file is.
+    mkdirSync(pr.draft);
+    for (let i = 0; i < 2; i++) expect(await pr.scan([])).toMatchObject({ failed: 1 });
+    rmSync(pr.draft, { recursive: true });
+    writeFileSync(
+      pr.turns,
+      pr.line("thr-2", 0, "A new cask, filled and sealed.") + pr.line("thr-2", 1, "Done."),
+    );
+    expect(await pr.scan(pr.rows)).toEqual({ sent: 2, failed: 0 });
+  });
+
+  it("tells each day of a file that fails for ten minutes for a reason of its own, no outage of the hub counted (RISA-6070)", async () => {
+    const pr = project();
+    writeFileSync(pr.turns, today("thr-1", 0, "Racked."));
+    const stuck = new Map();
+    /** @type {any[]} */
+    const told = [];
+    let tells = false;
+    const start = Date.now();
+    const tellStuck = async (/** @type {any} */ what) => {
+      told.push(what);
+      return tells;
+    };
+    const scans = async (/** @type {number[]} */ minutes, /** @type {any} */ how) => {
+      for (const m of minutes)
+        expect(
+          await pr.scan(pr.rows, { now: start + m * 60_000, stuck, tellStuck, call: how }),
+        ).toMatchObject({ sent: 0, failed: 1 });
+    };
+    /** Every minute from FROM up to TO. */
+    const each = (/** @type {number} */ from, /** @type {number} */ to) =>
+      Array.from({ length: to - from }, (_, i) => from + i);
+    await scans(each(0, 12), async () => {
+      throw new HubDown("the hub is out");
+    });
+    expect([told, stuck.size]).toEqual([[], 0]);
+    // An hour with no try between them counts as one minute.
+    await scans([...each(20, 25), ...each(85, 90)], refusing("Racked."));
+    expect(told).toEqual([]);
+    // A telling that failed is tried again ten minutes on, one that went well a day on.
+    await scans(each(90, 99), refusing("Racked."));
+    expect(told).toMatchObject([
+      { session: "cellar-cask", file: pr.turns, why: "no such row", since: start + 20 * 60_000 },
+    ]);
+    tells = true;
+    await scans(each(99, 120), refusing("Racked."));
+    expect(told).toHaveLength(2);
+    await scans([24 * 60 + 90, 24 * 60 + 101, 24 * 60 + 102], refusing("Racked."));
+    expect(told).toHaveLength(3);
   });
 
   it("starts a new session of the same name from offset 0 and keeps its own draft when the old one's aside is sent", async () => {
