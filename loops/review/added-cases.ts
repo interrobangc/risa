@@ -108,11 +108,15 @@ function partsOf(text: string): string[] {
   return out.map((part) => part.trim()).filter(Boolean);
 }
 
-/** The rows of the first list or object TEXT holds. */
+/** The rows of the first list or object TEXT holds, and of each list joined to it. */
 function listIn(text: string): string[] {
   let i = 0;
   while (i < text.length && !"[{".includes(text[i] as string)) i = Math.max(pastToken(text, i), i + 1);
-  return i < text.length ? partsOf(text.slice(i + 1, pastBrackets(text, i) - 1)) : [];
+  if (i >= text.length) return [];
+  const end = pastBrackets(text, i);
+  const rest = text.slice(end);
+  const joined = /^\)*\.concat\(/.exec(rest);
+  return [...partsOf(text.slice(i + 1, end - 1)), ...(joined ? listIn(rest.slice(joined[0].length)) : [])];
 }
 
 /** ROW without what only lays it out: space, comments and last commas outside its strings. */
@@ -270,8 +274,7 @@ const inFunction = (side: Side, at: number): boolean =>
   side.above(at).some((p) => {
     const { text } = side.lines[p] as Line;
     const up = side.parents[p] ?? -1;
-    if (CALLBACK.test(text) && up >= 0 && /\($/.test((side.lines[up] as Line).text) && side.callOn(up, SUITE))
-      return false;
+    if (CALLBACK.test(text) && up >= 0 && side.callOn(up, SUITE)) return false;
     return /(?:=>|\)) \{$/.test(text) && !LOOP.test(text) && !SUITE.test(text) && !side.callOn(p, SUITE);
   });
 

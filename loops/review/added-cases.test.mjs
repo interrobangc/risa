@@ -211,6 +211,22 @@ it("finds a row in a suite whose callback stands on a line of its own, and none 
   expect(told(file(), file("b"))).toEqual(['t %s[["b"]]']);
 });
 
+it("finds the rows of a suite's table over several lines, and of a list joined to a table", () => {
+  const suites = (...names) => [
+    "describe.each([",
+    '  ["x", 1],',
+    "])(",
+    '  "a suite of %s",',
+    "  (x, y) => {",
+    '    it.each([["a"]' + names.map((n) => `, ["${n}"]`).join("") + '])("t %s", () => {});',
+    "  },",
+    ");",
+  ];
+  expect(told(suites(), suites("b"))).toEqual(['t %s[["b"]]']);
+  const joined = (more) => [`it.each(["a", "b"]${more})("t %s", () => {});`];
+  expect(told(joined(""), joined('.concat(["c", "d"])'))).toEqual(['t %s["c"]', 't %s["d"]']);
+});
+
 it("reads past a regex, a comment or a division with a quote or a bracket in it", () => {
   const rows = (...more) => [
     "it.each([",

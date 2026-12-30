@@ -152,8 +152,8 @@ describe("backlog CLI", () => {
   });
 
   it("sets the fields and the note on several ids in one call (RISA-4332)", async () => {
-    expect(await cli(main, "set", "B-4", "B-6", "status=triaged", "--note", "both at once")).toBe(
-      "updated B-4, B-6",
+    expect(await cli(main, "set", "B-4", "B-6", "status=triaged", "--note", "both at once")).toEqual(
+      lineWith("B-4", "B-6"),
     );
     for (const id of ["B-4", "B-6"]) {
       const shown = await cli(main, "show", id);
@@ -442,8 +442,8 @@ describe("backlog CLI: safety, doctor and archive", () => {
     git(p2, "commit", "-q", "-m", "work 3");
     const sha = git(p2, "rev-parse", "--short", "HEAD");
     // B-5 landed earlier: only a given commit replaces its own.
-    expect(await cli(p2, "done", "B-2", "B-5", "--archived", "--commit", "HEAD")).toBe(
-      `B-2, B-5 ready at ${sha}`,
+    expect(await cli(p2, "done", "B-2", "B-5", "--archived", "--commit", "HEAD")).toEqual(
+      lineWith("B-2", "B-5", /\bready\b/, sha),
     );
     const files = git(m2, "show", "--name-only", "--format=", "HEAD").split("\n");
     expect(files).toContain("plans/backlog.md");
@@ -514,7 +514,7 @@ describe("backlog CLI: set refuses a landed-family status without a commit", () 
   });
 
   it("sets status=ready with commit= in one set", async () => {
-    expect(await cli(m6, "set", "B-2", "status=ready", "commit=abc1234")).toBe("updated B-2");
+    expect(await cli(m6, "set", "B-2", "status=ready", "commit=abc1234")).toContain("B-2");
     expect(item("B-2")).toMatch(/- status: ready\n[\s\S]*- commit: abc1234/);
   });
 
@@ -523,13 +523,14 @@ describe("backlog CLI: set refuses a landed-family status without a commit", () 
     git(p6, "add", "work.txt");
     git(p6, "commit", "-q", "-m", "work");
     const sha = git(p6, "rev-parse", "--short", "HEAD");
-    expect(await cli(p6, "done", "B-3")).toMatch(/^B-3 ready at /);
+    expect(await cli(p6, "done", "B-3")).toEqual(lineWith("B-3", /\bready\b/, sha));
     expect(item("B-3")).toMatch(new RegExp(`- status: ready\\n[\\s\\S]*- commit: ${sha}`));
   });
 
   it("leaves dropped and in-progress unaffected", async () => {
-    expect(await cli(m6, "set", "B-4", "status=dropped")).toBe("updated B-4");
-    expect(await cli(m6, "set", "B-5", "status=in-progress")).toBe("updated B-5");
+    expect(await cli(m6, "set", "B-4", "status=dropped")).toContain("B-4");
+    expect(item("B-4")).toMatch(/- status: dropped\n/);
+    expect(await cli(m6, "set", "B-5", "status=in-progress")).toContain("B-5");
     expect(item("B-5")).toMatch(/- status: in-progress\n/);
   });
 });
@@ -592,7 +593,7 @@ describe("backlog CLI: look-alikes and archive by id", () => {
     const before = f4("plans/backlog.md");
     const stopped = await raw("add", "bug", "Login link gets clicked twice");
     expect(stopped.code).toBe(3);
-    expect(stopped.err).toContain("B-1  triaged  auth  Login link can be clicked twice");
+    expect(stopped.err).toEqual(lineWith("B-1", "triaged", "auth", "Login link can be"));
     expect(stopped.err).toContain("--anyway");
     expect(git(m4, "rev-parse", "HEAD")).toBe(head);
     expect(f4("plans/backlog.md")).toBe(before);

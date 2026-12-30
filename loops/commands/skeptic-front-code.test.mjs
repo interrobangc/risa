@@ -363,8 +363,12 @@ describe("rounds and the brief, in a repo", async () => {
     const unread = await brief(tip, 1);
     expect(unread.code).toBe(0);
     expect(unread.out).not.toContain("the slow lamp glows");
-    // The brief says why, in the list's own place: the diff's stat names the table too.
-    expect(unread.out.split("## New cases")[1]?.split("\n## ")[0]).toContain("ci/test-times.json");
+    // The brief says why in the list's own part: the diff's stat names the table too.
+    const parts = JSON.parse((await brief(tip, 1, "--parts")).out);
+    expect(parts.find((p) => p.part === "new-cases")).toMatchObject({
+      cases: null,
+      why: expect.stringContaining("ci/test-times.json"),
+    });
     expect(unread.err).toContain("ci/test-times.json");
   });
 

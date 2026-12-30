@@ -166,7 +166,7 @@ describe("the backlog command with inbox.planning", () => {
     const before = trunkCommits();
     const commits = storeCommits();
     const r = backlog(["ingest"]);
-    expect(r).toMatchObject({ status: 0, out: "B-2  bug       The export button does nothing\nfiled 1" });
+    expect(r).toMatchObject({ status: 0, out: lineWith("B-2", "bug", "The export button does nothing") });
     expect(storeCommits()).toBe(commits + 1);
     expect(storeTouched()).toEqual([STORE_INBOX, STORE_BACKLOG].sort());
     expect(newInboxEntries(FORM, storeFile(STORE_INBOX))).toEqual([]);

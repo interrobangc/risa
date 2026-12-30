@@ -182,12 +182,19 @@ describe("the steps past a merge, from a journal", () => {
   });
 
   it("restarts no service for a landing of docs alone (RISA-5117)", () => {
-    const skipped = lineWith(/\bservices\b/, /\bdocs\b/);
+    // A service opted in that the project has not: the restart's request, once made, says so. The fixture
+    // sets the variable back.
+    const services = { web: { restartOnLand: true } };
+    writeFileSync(join(root, "services.json"), JSON.stringify({ repos: [{ path: repo, services }] }));
+    process.env.RISA_SERVICES_CONFIG = join(root, "services.json");
+    const asked = /^service-landed: /m;
     cutOff();
-    expect(run().stdout).not.toEqual(skipped);
+    expect(run().stdout).toMatch(asked);
     cutOff();
     writeFileSync(journal(), readFileSync(journal(), "utf8").replace("web/b.ts", "docs/guide.md"));
-    expect(run().stdout).toEqual(skipped);
+    const docs = run();
+    expect(docs.result, docs.stderr).toContain("exit_code=0\n");
+    expect(docs.stdout).not.toMatch(asked);
   });
 
   describe("the main checkout's install", () => {

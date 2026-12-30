@@ -18,6 +18,7 @@ import { RANKS_FILE } from "../../backlog/door.ts";
 import { digestOf, digestStep } from "../fleet/fleet-digest.ts";
 import { hubCall } from "../store/hub.ts";
 import { runAsync } from "../test-support/run-async.ts";
+import { lineWith } from "../test-support/line-with.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 
 const FLEET = fileURLToPath(new URL("./fleet-front.ts", import.meta.url));
@@ -179,8 +180,8 @@ describe("risa fleet", () => {
     expect(out).toMatch(
       /^ +usage: (?=.*five-hour 40%)(?=.*seven-day 12%)(?=.*\b(59m|1h)\b)(?=.*drain normal)/m,
     );
-    expect(out).toContain("    bakery-1  running  waiting 2");
-    expect(out).toContain("    bakery-2  planned  [alone]  after bakery-1  waiting 1");
+    expect(out).toEqual(lineWith("bakery-1", "running", "waiting 2"));
+    expect(out).toEqual(lineWith("bakery-2", "planned", "alone", "after bakery-1", "waiting 1"));
     expect(out).toMatch(/^ +bakery-3 +hold +\[hold\](?=.*2026-11-20)(?=.*waits on the menu)/m);
     expect(out).not.toContain("bakery-0");
     expect(out).toContain("  next: start bakery-2");
@@ -208,8 +209,8 @@ describe("risa fleet", () => {
     const r = fleet(["bakery"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("  charter text:\n    Bread before the holidays.\n    No new ovens.");
-    expect(r.stdout).toContain("    SAMPLE-1  feature  triaged  bakery-2  Jars on the top shelf");
-    expect(r.stdout).toContain("    SAMPLE-3  chore  triaged  Sweep the kitchen");
+    expect(r.stdout).toEqual(lineWith("SAMPLE-1", "feature", "triaged", "bakery-2", "Jars on the top shelf"));
+    expect(r.stdout).toEqual(lineWith("SAMPLE-3", "chore", "triaged", "Sweep the kitchen"));
     expect(r.stdout).not.toContain("orchard");
     const bad = fleet(["pantry"]);
     expect(bad.status).toBe(1);

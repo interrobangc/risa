@@ -238,14 +238,13 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     for (const word of ['"yes"', "2d ago", "archived"]) expect(shown).toContain(word);
   });
 
-  /** Whether each id a dismissal's lines name was dismissed. */
+  /** What a dismissal says, a line each: the id, and whether it was dismissed. */
   const dismissals = (/** @type {string} */ out) =>
-    Object.fromEntries(
-      out
-        .trim()
-        .split("\n")
-        .map((line) => [line.split(" ")[0], !/\bnot\b/.test(line)]),
-    );
+    out
+      .trim()
+      .split("\n")
+      .map((line) => [line.split(" ")[0], /^\S+ dismissed\b/.test(line)])
+      .sort();
 
   it("--done --shown dismisses exactly the batch last shown", () => {
     const { q, old, tryIt, forced, routine } = batch();
@@ -253,7 +252,7 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     const late = createAsk(dir, { kind: "report", topic: "demo", text: "Filed after the review." });
     const out = asksCli("--done", "--shown");
     const shown = [q, tryIt, forced, routine].map((a) => a.id);
-    expect(dismissals(out)).toEqual(Object.fromEntries(shown.map((id) => [id, true])));
+    expect(dismissals(out)).toEqual(shown.map((id) => [id, true]).sort());
     for (const id of shown) expect(getAsk(dir, id).doneAt).not.toBeNull();
     for (const a of [old, late]) expect(getAsk(dir, a.id).doneAt).toBeNull();
   });
@@ -264,7 +263,14 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     const a3 = report();
     dismissAsk(dir, a2.id);
     const done = asksCli("--done", `${a1.id},a9,${a2.id},${a3.id}`);
-    expect(dismissals(done)).toEqual({ [a1.id]: true, a9: false, [a2.id]: false, [a3.id]: true });
+    expect(dismissals(done)).toEqual(
+      [
+        [a1.id, true],
+        ["a9", false],
+        [a2.id, false],
+        [a3.id, true],
+      ].sort(),
+    );
     for (const a of [a1, a3]) expect(getAsk(dir, a.id).doneAt).not.toBeNull();
   });
 
