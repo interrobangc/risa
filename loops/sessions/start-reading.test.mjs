@@ -6,7 +6,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
-import { MAX_BYTES, readsOf, startReading } from "./start-reading.ts";
+import { MAX_BYTES, chatNotes, readsOf, startReading } from "./start-reading.ts";
 
 const RISA = new URL("../../bin/risa", import.meta.url).pathname;
 
@@ -53,6 +53,22 @@ describe("readsOf", () => {
       "backlog show T-1",
       "backlog show T-2",
     ]);
+  });
+
+  it("a backlog chat others share reads its notes where there are any, and names the projects' own", () => {
+    const listed =
+      "backlog-notes\t2026-12-01\tThe chat\nbacklog-notes-mill\t2026-12-02\tMill\nbacklog-notes-gone\t\t\nrye\t\t\n";
+    const notes = chatNotes(listed, ["mill", "well"]);
+    expect(notes).toEqual(["backlog-notes", "backlog-notes-mill"]);
+    for (const session of ["backlog", "backlog-trim"])
+      expect(commands(session, "backlog", { notes })).toContain("research show backlog-notes");
+    const closing = (/** @type {string[]} */ some) =>
+      /** @type {any} */ (
+        readsOf({ session: "backlog", record: { kind: "backlog" }, prefs: true, notes: some })
+      ).closing;
+    expect(closing(notes)).toContain("backlog-notes-mill");
+    expect(closing(["backlog-notes"])).toBeUndefined();
+    expect(commands("backlog", "backlog").join()).not.toContain("research");
   });
 
   it("a project with no preferences gets no read of them", () => {

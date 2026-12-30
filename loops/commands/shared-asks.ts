@@ -37,6 +37,10 @@ export function sharingNow({ env = process.env, hub }: Omit<Reading, "dir"> = {}
     .sort();
 }
 
+/** The projects that share the chat of the project ENV's config is; none for any but the main project. */
+export const sharingWith = (env: Env): string[] =>
+  loadConfig({ env }).config.tool?.self === true ? sharingNow({ env }) : [];
+
 /** The projects whose asks the caller may name: those that share its chat; none for any but a backlog chat of the main project. */
 export const sharedProjects = (reading: Reading): string[] => (chatOf(reading) ? sharingNow(reading) : []);
 

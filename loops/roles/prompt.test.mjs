@@ -11,6 +11,7 @@ import {
   WORN,
   backlog,
   builder,
+  coordinator,
   guide,
   hotfix,
   orchestrator,
@@ -165,6 +166,15 @@ describe("the backlog", () => {
   });
 });
 
+it("a backlog session carries the projects that share it, its questions' part the main one's alone", () => {
+  const main = backlog({ sharing: ["mill", "well"] });
+  expect(main.sections).toEqual(["backlog", "sharing", "bye"]);
+  expect(main.text).toContain("mill, well");
+  const extra = backlog({ sharing: ["mill"], extra: "rye" });
+  expect(extra.sections).toContain("sharing");
+  expect([main, extra].map((p) => p.text.includes("<project>/<id>"))).toEqual([true, false]);
+});
+
 describe("the backlog's guide", () => {
   it("names a section of the desk skill for each task", () => {
     const sections = [...guide().text.matchAll(/^ {2}- _([^_]+)_/gm)].map((m) => m[1]);
@@ -243,6 +253,13 @@ describe("the coordinator, the tender, a researcher and a task", () => {
       expect(none.text, kind).not.toContain("work/taste.md");
       expect(LEAST[kind]({ prefsInStore: true }).text, kind).not.toContain("work/taste.md");
     }
+  });
+
+  it("a coordinator is told whose chat its project shares, and only then", () => {
+    const { text, sections } = coordinator({ chat: "oven-works" });
+    expect(sections).toEqual(["coordinator", "shares-chat"]);
+    expect(text).toContain("bake message oven-works --to backlog");
+    expect(LEAST.coordinator().sections).not.toContain("shares-chat");
   });
 
   it("open a researcher and a task with their brief, and only the researcher wears a persona", () => {

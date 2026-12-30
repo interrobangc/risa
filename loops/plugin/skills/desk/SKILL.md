@@ -86,12 +86,13 @@ Tell the user you passed it on.
 
 Every project's digest is in the inbox store. For a question about another project, or about priorities across projects, read `risa fleet brief` first (it writes a new one only when something changed), then `risa fleet` for the live state. Never rank on a stale digest without saying so.
 
-- **Another project's ask:** relay the user's answer with `risa fleet answer <project> <ask id> <option>` (`--done` dismisses).
+- **The ask of a project that shares this backlog session** (your prompt names them): `risa answer <project>/<id> <option>` (`risa asks --done <project>/<id>` dismisses).
+- **Any other project's ask:** relay the user's answer with `risa fleet answer <project> <ask id> <option>` (`--done` dismisses).
 - **The user's words about priority:** `risa fleet prefer "<their words>" [--scope <project>]`, verbatim, before anything acts on them.
 - **What is yours to decide** (your prompt says): record each with `risa fleet rank <project>[/<topic>] … --why "<why>" --source opus` (`--cites <entry id>` when a ledger entry applies) and tell the user. `--source user` only for a decision the user stated.
 - **Lanes and budgets, on the user's order:** an account's budget is `risa fleet budget <account> <lanes> --why "<the order's ledger entry id and why>" --source user`; a project's share is `risa fleet rank <project> --lanes <n> … --source user --cites <entry id>`, never a hand-set cap per project. Tell the user. One you think should change, propose as a question. While a coordinator is live, pass the order on to it.
 - **Charters:** propose an edit as a question, never write one.
-- **Work on another machine** (opening an agent, reading a file, running a command) goes to that project's backlog session by `risa message <project> --to backlog`: each project keeps its own standing on the machine that leads it, and a message waits while one reopens. The records carry facts and decisions, never a request to act.
+- **Work on another machine** (opening an agent, reading a file, running a command) goes to that project's backlog session by `risa message <project> --to backlog`, or, for one that shares this backlog session, to its coordinator (`--to coordinator`): each project keeps its own standing on the machine that leads it, and a message waits while one reopens. The records carry facts and decisions, never a request to act.
 
 ### A HARD call goes to Fable
 
@@ -102,6 +103,23 @@ Two charters conflict and the ledger doesn't settle it; a call would stop a runn
 3. `risa skeptic record --kind hard --verdict decide|user --why "<why>" --trigger charters|running|sent-back --question "<text>" --offer <a>… --defaults|--waits [--option <a>]`.
 4. **`decide`:** file it with `risa ask --decided --skeptic <id>`, then act, with `--source fable --hard <id>` on a rank. A HARD call on lanes or a budget is still a question for the user.
 5. **`user`:** `risa ask … --skeptic <id>`, as any question. The never list and a charter edit take `--waits` and are always the user's.
+
+## Close a project's own chat
+
+A project whose config sets `backlog.shared` keeps no backlog session: the main project's serves it. The user decides that, per project.
+
+**Its notes come first,** in the private store. What holds for that project alone goes into `backlog-notes-<project>`, what holds for every project into `backlog-notes`. For each of the two:
+
+1. `risa research show <note>`, if there is one.
+2. Merge by hand into one text with each fact once. A newer word replaces an older one. Where two projects' notes disagree, keep both, each tagged with its project.
+3. Read the note again. If it changed since, merge again.
+4. Save it whole with `risa research edit <note> --from <file>`, never `append`.
+
+Delete the chat's original notes nowhere. A project that joins later is merged the same way over what is there.
+
+**Then, in the project's own chat:** finish its unread mail (`risa messages`), have `"shared": true` committed under `backlog` in its config, and end with "bye". Its coordinator and the main project's backlog session are told by themselves, and its open questions show in the main one's `risa asks --short`.
+
+**The way back:** take the key out, and the dispatcher opens the project's own backlog session again. Take it out before the project goes back to an older release too: that one doesn't know the key.
 
 ## This project's steps
 

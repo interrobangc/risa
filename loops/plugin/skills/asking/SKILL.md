@@ -14,7 +14,7 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 - **Nobody watches your tab** (your prompt says so): always `risa ask`, never AskUserQuestion.
 - **The user talks to you there** (the main backlog session, the inbox, a session they asked for as interactive, their own hotfix): ask in the tab, as below. On Codex, with no dialog: in plain text, at the end of your reply.
 - **A researcher or an extra backlog session they didn't ask for as interactive:** send your question to the main backlog session, as your prompt says. When the user writes in your session, answer them there; later questions still go through it.
-- **An attended planner, orchestrator or builder:** run `risa asks --go-between` first. `none`: ask in the tab, and send no PushNotification. `live`: the backlog session relays every question, so use `risa ask`.
+- **An attended planner, orchestrator or builder:** run `risa asks --go-between` first. `none`: ask in the tab, and send no PushNotification. `live`: the backlog session relays every question, so use `risa ask`. `away`: your project shares another project's backlog session, and that one isn't open: use `risa ask` too, and send the push it prints; never ask in the tab alone.
 
 ## In the tab
 
@@ -64,6 +64,8 @@ For the main backlog session, through which the other sessions' questions reach 
 3. **Mark each as soon as you show it, in any form,** before the user picks: `risa asks --relayed <id>`.
 4. **Push only a question `--relay` marks push,** with the push line it prints, then `risa asks --relayed <id> --pushed`. One you hold back rather than show at once is pushed and marked the same way.
 5. **Record the user's pick:** `risa answer <id> <option>`. Never answer a marked question without it.
+
+**A question named `<project>/<id>`** is one of another project that shares this backlog session. Take it through the same steps by that name (`risa asks --relayed <project>/<id>`, `risa answer <project>/<id> <option>`), but never settle it: that is its coordinator's. Ask that coordinator for what the question leaves open (`risa message <project> --to coordinator "<text>"`).
 
 **The reports** (`risa asks --relay --reports`) are a digest for your next pause, never pushed. Check one marked stale against `risa status` and the registry (`risa backlog prd list`) first: one the state has moved past, dismiss with `risa asks --done <id>`.
 

@@ -94,7 +94,7 @@ const KINDS = {
           ? { roleDocs: { config: { roles: { coordinator: { additions: "w" } } }, root: "/" } }
           : {}),
       }),
-    axes: [waits],
+    axes: [waits, { "": {}, "a shared chat": { chat: "w" } }],
   },
   backlog: {
     limit: 1300,
@@ -121,6 +121,7 @@ const KINDS = {
         "a peer with none": { peers: [{ ...peer, store: true }] },
       },
       { "": {}, "the memory notice": { memoryLine } },
+      { "": {}, "projects that share it": { sharing: ["w"] } },
     ],
   },
   plan: {
