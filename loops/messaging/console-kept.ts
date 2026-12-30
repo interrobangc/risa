@@ -5,7 +5,7 @@
 //   keepConsole(main, raw)   keeps RAW, the console's signed JSON as read; gives the way to let it go
 //   leftConsole(main)        what is kept with no send at work on it any more, oldest first
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { processLive } from "../shared/live.ts";
 
@@ -21,13 +21,13 @@ export function keepConsole(main: string, raw: string, now = Date.now()): () => 
   mkdirSync(dir, { recursive: true });
   const name = `${now}-${process.pid}-${createHash("sha256").update(raw).digest("hex").slice(0, 12)}.json`;
   const file = join(dir, name);
-  writeFileSync(`${file}.tmp`, raw, { mode: 0o600 });
-  renameSync(`${file}.tmp`, file);
+  // Straight under its name: it is read only once this process is gone, and one half written then is told.
+  writeFileSync(file, raw, { mode: 0o600 });
   return () => rmSync(file, { force: true });
 }
 
-/** What MAIN's folder keeps of sends that were cut off, oldest first, each with the way to let it go. */
-export function leftConsole(main: string, now = Date.now()): { raw: string; drop: () => void }[] {
+/** What MAIN's folder keeps of sends that were cut off, oldest first, each with when it was read and the way to let it go. */
+export function leftConsole(main: string, now = Date.now()): { raw: string; at: string; drop: () => void }[] {
   const dir = keptDir(main);
   let names: string[];
   try {
@@ -43,9 +43,15 @@ export function leftConsole(main: string, now = Date.now()): { raw: string; drop
   });
   return left
     .sort((a, b) => a.at - b.at)
-    .flatMap(({ file }) => {
+    .flatMap(({ at, file }) => {
       try {
-        return [{ raw: readFileSync(file, "utf8"), drop: () => rmSync(file, { force: true }) }];
+        return [
+          {
+            raw: readFileSync(file, "utf8"),
+            at: new Date(at).toISOString(),
+            drop: () => rmSync(file, { force: true }),
+          },
+        ];
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === "ENOENT") return []; // its send answered meanwhile
         throw e;

@@ -830,7 +830,10 @@ describe("a skeptic before every ask", () => {
     const left = question("--recommend", "keep", "--waits", "--unanswered");
     const planner = await here(left, as("plan-demo", { kind: "plan", topic: "demo" }));
     expect([planner.status, filed()]).toEqual([1, null]);
-    expect(planner.stderr).toContain("plan-demo doesn't");
+    expect(planner.stderr).toContain("plan-demo isn't known to");
+    for (const env of [{}, { RISA_SESSION_NAME: "backlog" }, { RISA_SESSION_ID: "launch-9" }])
+      expect((await here(left, env)).stderr).toContain("isn't known to");
+    expect(filed()).toBeNull();
     const backlog = as("backlog", { kind: "backlog" });
     expect((await here([...left, "--skeptic", "s1"], backlog)).stderr).toContain("drop");
     expect((await here(left, backlog)).status).toBe(0);

@@ -428,9 +428,10 @@ function refuseUnanswered(dir: string, opts: Options, past: string[]) {
       "--unanswered files a question the user read in your text and didn't answer, with no skeptic: drop --card, --decided, --evidence, --reworded and --skeptic",
     );
   const session = callingSession(factsPaths(dir).main, process.env);
-  if (session && !userFacing(session))
+  // One with no record can't be told to be such a session.
+  if (!session?.kind || !userFacing(session))
     fail(
-      `--unanswered is for a session that talks to the user itself, and ${session.name} doesn't: file it with --evidence <file>. Nothing was filed`,
+      `--unanswered is for a session that talks to the user itself, and ${session?.name ?? "this shell"} isn't known to: file it with --evidence <file>. Nothing was filed`,
     );
 }
 

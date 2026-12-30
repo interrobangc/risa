@@ -279,6 +279,10 @@ it("a lead is closed for a reply to a message older than the one open now (RISA-
   putLead(leadRow("bakery", "ovens"), { env: { ...process.env, ...env, RISA_HUB_URL: hub } });
   expect([at(null), at("2027-01-15T12:30:00Z"), at("2027-01-15T11:30:00Z")]).toEqual(["r1", "r1", null]);
   expect(byConsole("lead-ovens")).toBe("r1");
+  // A console's message sent only now, first sent before that lead was opened (RISA-6081).
+  const askedAt = "2027-01-15T11:30:00Z";
+  const late = consoleFacts(main, { env: { ...env, RISA_HUB_URL: hub }, askedAt });
+  expect(late.leadRequest("lead-ovens")).toBeNull();
 });
 
 it("the chat a project shares is named, its own old one still closing or not (RISA-5878)", () => {
@@ -315,11 +319,13 @@ describe("a console's facts", () => {
     for (const topic of ["bran", "spelt"]) session(`prd-${topic}`, { ...down, topic });
     mkdirSync(join(main, ".loops", "bran"), { recursive: true });
     const facts = consoleFacts(main, { env });
-    expect(Object.fromEntries(facts.records())).toEqual({
+    const names = ["prd-rye", "plan-oats", "prd-bran", "prd-spelt", "prd-millet"];
+    expect(Object.fromEntries(names.map((name) => [name, facts.record(name)]))).toEqual({
       "prd-rye": { topic: "rye", live: true, idle: false },
       "plan-oats": { topic: null, live: false, idle: false },
       "prd-bran": { topic: "bran", live: false, idle: true },
       "prd-spelt": { topic: "spelt", live: false, idle: false },
+      "prd-millet": undefined,
     });
     expect([facts.self(), facts.lead()]).toEqual([{ project: "bakery", machine: "alpha" }, { lead: null }]);
   });

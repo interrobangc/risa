@@ -41,6 +41,9 @@ export const sentList = async ({ main, ...args }: From<typeof sentWith>) =>
 export const threadLines = async ({ main, ...args }: From<typeof threadWith>): Promise<string> =>
   threadWith(args, callerOf(main, args.env ?? process.env));
 
-/** A console's signed message (stdin's RAW) filed or sent. */
-export const consoleTo = (main: string, raw: string, opts: Parameters<typeof consoleWith>[1] = {}): string =>
-  consoleWith(raw, opts, consoleFacts(main, opts));
+/** A console's signed message (stdin's RAW) filed or sent; ASKEDAT as consoleFacts'. */
+export const consoleTo = (
+  main: string,
+  raw: string,
+  { askedAt, ...opts }: Parameters<typeof consoleWith>[1] & { askedAt?: string } = {},
+): string => consoleWith(raw, opts, consoleFacts(main, { ...opts, askedAt }));

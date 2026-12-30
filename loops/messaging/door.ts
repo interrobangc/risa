@@ -28,6 +28,7 @@ export {
   DONE_KEEP_MS,
   MAX_TEXT,
   MessageError,
+  UnreadError,
   RISA_SENDER,
   backlogMailbox,
   hubFailed,

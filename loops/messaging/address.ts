@@ -1,7 +1,7 @@
 // The session an address names, a pure decision over facts handed in (PAGE.md): which sessions live
 // here, the project's topics, what another machine runs, and how the roles name a topic's sessions.
 import { SESSION_NAME_RULE, isSessionName } from "../shared/session-name.ts";
-import { MessageError } from "./messages.ts";
+import { MessageError, UnreadError } from "./messages.ts";
 
 /** The names `--to` refuses: projects, never a session (the console is reached by its own route). */
 export const NOT_SESSIONS = new Set(["console", "risa"]);
@@ -115,7 +115,7 @@ function leadRead<T>(name: string, read: (name: string) => T): T {
     return read(name);
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
-    throw new MessageError(`not sent: whether ${name} is an open lead can't be read from the hub: ${why}`);
+    throw new UnreadError(`not sent: whether ${name} is an open lead can't be read from the hub: ${why}`);
   }
 }
 
@@ -194,7 +194,10 @@ export type SessionSeen = { topic: string | null; live: boolean; idle?: boolean 
  */
 export function consoleTarget(
   to: string,
-  { records, claimed }: { records: ReadonlyMap<string, SessionSeen>; claimed: (topic: string) => boolean },
+  {
+    records,
+    claimed,
+  }: { records: Pick<ReadonlyMap<string, SessionSeen>, "get">; claimed: (topic: string) => boolean },
   naming: Naming,
 ): ConsoleTarget {
   if (to === "backlog") return { kind: "backlog" };

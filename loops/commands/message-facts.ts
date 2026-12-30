@@ -380,10 +380,16 @@ export function sendFacts(
   };
 }
 
-/** The facts a console's send in MAIN takes; HUB, LOG and NOW are the claims'. */
+/** The facts a console's send in MAIN takes; HUB, LOG and NOW are the claims'. ASKEDAT: when a message sent only now was first sent, so no lead opened since is taken for the one it was for. */
 export function consoleFacts(
   main: string,
-  { env = process.env, now = Date.now(), hub, log }: Partial<ClaimOpts> = {},
+  {
+    env = process.env,
+    now = Date.now(),
+    hub,
+    log,
+    askedAt = null,
+  }: Partial<ClaimOpts> & { askedAt?: string | null } = {},
 ): ConsoleFacts {
   let known: Here | null = null;
   const here = () => (known ??= hereOf(env));
@@ -391,19 +397,16 @@ export function consoleFacts(
     ...naming,
     main,
     self: () => ({ project: here().self, machine: here().machine }),
-    records: (names) => {
+    record: (name) => {
       const dir = sessionsDirOf(main);
-      const { seats } = sessionFacts(dir, { now, names });
-      // Every topic's end, asked only for one that isn't live.
-      const ended = seats.some((s) => !s.live) ? idleDownTopics(dir, dirname(dir)) : [];
-      const idle = new Set(ended.map((d) => naming.orchestratorOf(d.topic)));
-      return new Map(
-        seats.map((s) => [s.name, { topic: s.topic || null, live: s.live, idle: idle.has(s.name) }]),
-      );
+      const [seat] = sessionFacts(dir, { now, names: [name] }).seats;
+      if (!seat) return undefined;
+      const idle = !seat.live && idleDownTopics(dir, dirname(dir), undefined, [name]).length > 0;
+      return { topic: seat.topic || null, live: seat.live, idle };
     },
     claimed: (topic) => heldElsewhere(topic, here().self, here(), { env, hub, log, now }),
     lead: () => leadFor(here().self, here(), { env, hub, log }),
-    leadRequest: (name) => openRequest(here().self, name, null, { env, hub, log }),
+    leadRequest: (name) => openRequest(here().self, name, askedAt, { env, hub, log }),
   };
 }
 

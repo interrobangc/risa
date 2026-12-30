@@ -12,8 +12,8 @@ export type ConsoleFacts = Naming & {
   /** This checkout's main. */
   main: string;
   self: () => { project: string; machine: string };
-  /** Those of NAMES that this machine has records of: probing every session's is the slowest read of a send. */
-  records: (names: string[]) => ReadonlyMap<string, SessionSeen>;
+  /** The session NAME of this machine, by its own record alone: reading every session's is the slowest part of a send. */
+  record: (name: string) => SessionSeen | undefined;
   /** Whether another machine runs TOPIC. */
   claimed: (topic: string) => boolean;
   /** Who leads this project (fleet's lease): null: nobody, or no lease in use. Never throws. */
@@ -152,16 +152,12 @@ export function consoleTo(
   // A standing session not live here, on a machine that doesn't lead: over the hub, for the machine where it
   // is live. The row's id is made from the console's, so the same message again is the same row.
   // Where who leads can't be told, too: filed here, no other machine's session would ever see it (RISA-5447).
-  const leads: Leader = facts.records([signed.to]).get(signed.to)?.live ? { lead: null } : facts.lead();
+  const leads: Leader = facts.record(signed.to)?.live ? { lead: null } : facts.lead();
   if (leads.unread !== undefined || (leads.lead && leads.lead !== machine))
     return `console message ${signed.id} for ${signed.to}, for the machine where it is live: ${overHub(localId({ project, machine }, signed.id), readerWords(leads))}`;
   return file(target.kind === "backlog" ? backlogMailbox(facts.main) : ownMailbox(facts.main, env));
 }
 
-/** consoleTarget over FACTS, told of TO and of the orchestrator of the slice it may be. */
-function targetOf(to: string, facts: ConsoleFacts): ConsoleTarget {
-  if (to === "backlog" || to === "coordinator") return { kind: to };
-  const slice = facts.topicOf(to, "slice");
-  const records = facts.records([to, ...(slice ? [facts.orchestratorOf(slice)] : [])]);
-  return consoleTarget(to, { records, claimed: facts.claimed }, facts);
-}
+/** consoleTarget over FACTS. */
+const targetOf = (to: string, facts: ConsoleFacts): ConsoleTarget =>
+  consoleTarget(to, { records: { get: facts.record }, claimed: facts.claimed }, facts);
