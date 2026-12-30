@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
+import type { CpuInfo } from "node:os";
 import { join } from "node:path";
 import { loadMachineConfig } from "../config/machine.ts";
 import type { CpuMark, MachineReads } from "../scheduling/door.ts";
@@ -10,13 +11,13 @@ import { readRecords } from "../sessions/door.ts";
 
 /** The CPU's counters now. */
 function cpuNow(): Omit<CpuMark, "at"> {
-  const all = cpus();
-  const sum = (of: (t: (typeof all)[number]["times"]) => number) => all.reduce((n, c) => n + of(c.times), 0);
-  return {
-    idle: sum((t) => t.idle),
-    total: sum((t) => t.user + t.nice + t.sys + t.idle + t.irq),
-    cores: all.length,
-  };
+  const times: CpuInfo["times"][] = cpus().map((c: CpuInfo) => c.times);
+  let [idle, total] = [0, 0];
+  for (const t of times) {
+    idle += t.idle;
+    total += t.user + t.nice + t.sys + t.idle + t.irq;
+  }
+  return { idle, total, cores: times.length };
 }
 
 /** Whether memory is short: macOS's own word for it, or under a tenth available on Linux; null when unread. */
