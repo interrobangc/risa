@@ -3,15 +3,17 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
-import type { CpuInfo } from "node:os";
 import { join } from "node:path";
 import { loadMachineConfig } from "../config/machine.ts";
 import type { CpuMark, MachineReads } from "../scheduling/door.ts";
 import { readRecords } from "../sessions/door.ts";
 
+/** One core's counters, in ms since the boot. */
+type Times = Record<"user" | "nice" | "sys" | "idle" | "irq", number>;
+
 /** The CPU's counters now. */
 function cpuNow(): Omit<CpuMark, "at"> {
-  const times: CpuInfo["times"][] = cpus().map((c: CpuInfo) => c.times);
+  const times = (cpus() as { times: Times }[]).map((c) => c.times);
   let [idle, total] = [0, 0];
   for (const t of times) {
     idle += t.idle;
