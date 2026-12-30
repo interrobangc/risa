@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **Parked worktrees give up their place:** a worktree nobody is in holds no lane and waits its turn when it comes back, and a parked worktree counts in no budget, claim or digest (RISA-6014, RISA-6066)
+- **Safer return of parked topics:** a parked topic comes back through a start's gate, taking the machine's lane and its account in one step, and parks whatever holds its reopen. If the return's launch fails, it asks for the lane again with its place marked meanwhile, and a topic that parks after a failed return gives the lane back (RISA-6014, RISA-6066)
+- **Review case detection:** a list in a function declared in a suite's body no longer makes a case (RISA-6004)
+
 ## v0.64.0
 
 ### Changes a project may need to act on
