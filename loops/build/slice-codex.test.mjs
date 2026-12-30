@@ -44,8 +44,10 @@ const SLICE_ROOTS = [
 // Codex's thread id for its first run, then for the restarted one (fictional).
 const THREADS = ["0199a7c4-2b3e-7f10-9d2c-5e6f7a8b9c0d", "0199a7c5-3c4f-7a21-8e3d-6f7a8b9c0d1e"];
 
-// The `codex` on PATH: the fake app-server, run N recording to <state>/run-N.jsonl and naming THREADS[N].
+// The `codex` on PATH: the fake app-server, run N recording to <state>/run-N.jsonl and naming THREADS[N]. The version
+// asked before a launch is no run.
 const codexWrapper = (fake) => `#!/bin/sh
+[ "$1" != --version ] || exit 0
 n=$(ls "$FAKE_STATE" | grep -c '^run-')
 export FAKE_CODEX_RECORD="$FAKE_STATE/run-$n.jsonl"
 : > "$FAKE_CODEX_RECORD"
