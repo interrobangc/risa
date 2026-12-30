@@ -9,7 +9,7 @@
 //
 //   readsOf({ session, record, prefs, items })   the reads, or why there are none (pure)
 //   startReading(reads, run, spill)              their text and whether one failed
-//   sessionStart(shared, env, cwd)               the command, its exit code
+//   sessionStart(env, cwd)                       the command, its exit code
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,34 +35,17 @@ export type Run = (words: string[]) => Promise<Ran>;
 
 const SERVES = "session start serves the coordinator, a backlog session, a hotfix and a planner";
 
-/** The backlog chat's note in the store's research; a project's own is ownNotes' (the skill desk). */
-const NOTES = "backlog-notes";
-/** PROJECT's own: its store name in small letters, `-` for all a note's name can't hold (research.ts TOPIC). */
-const ownNotes = (project: string) => `${NOTES}-${project.toLowerCase().replace(/[^a-z0-9-]/g, "-")}`;
-
-/** Of the notes LISTED (`research list`: the name, a tab, the rest), the chat's own and those of SHARED. */
-export function chatNotes(listed: string, shared: string[]): string[] {
-  const wanted = new Set([NOTES, ...shared.map(ownNotes)]);
-  return listed
-    .split("\n")
-    .map((line) => line.split("\t")[0] ?? "")
-    .filter((name) => wanted.has(name));
-}
-
 /**
  * The reads of SESSION, whose record is RECORD, each the words of a command, and a closing line;
- * or why it has none. PREFS: the project keeps preferences; ITEMS: a planner's topic's items;
- * NOTES: the backlog chat's, in a project others share it with.
+ * or why it has none. PREFS: the project keeps preferences; ITEMS: a planner's topic's items.
  */
 export function readsOf(facts: {
   session: string | null;
   record: { kind?: string | null; role?: string | null } | null;
   prefs: boolean;
   items?: string[];
-  /** The notes there are of the backlog chat (NOTES) and of the projects that share it. */
-  notes?: string[];
 }): { reads: string[][]; closing?: string } | { refused: string } {
-  const { session, record, prefs, items = [], notes = [] } = facts;
+  const { session, record, prefs, items = [] } = facts;
   if (!session) return { refused: `this shell is no session's, so it has no start reading: ${SERVES}` };
   const kind = record?.kind;
   if (kind === "prd")
@@ -88,20 +71,11 @@ export function readsOf(facts: {
   }
   if (kind === "backlog") {
     const relay = session === "backlog" ? [["asks", "--relay"]] : [];
-    const own = notes.filter((n) => n !== NOTES);
-    // It replies before it looks anything up (RISA-5876): these are a helper's to read, so only named.
-    const lookups = [jobs, ...(notes.includes(NOTES) ? [["research", "show", NOTES]] : [])];
-    const named = lookups.map((words) => `\`${toolCmd.prd} ${words.join(" ")}\``).join(", ");
     return {
       reads: [away, ["asks", "--short"], ...relay, ...standing, ["prompt", "backlog", "--guide"]],
-      closing: [
-        `For a helper, which gives you the points: ${named}. A running job is never started again.`,
-        ...(own.length
-          ? [
-              `Before you act for one project, a helper reads its notes: \`${toolCmd.prd} research show <note>\` (${own.join(", ")}).`,
-            ]
-          : []),
-      ].join("\n"),
+      // It replies before it looks anything up (RISA-5876): these are a helper's, so it only names them, and finds out
+      // nothing first (which notes there are, or whose).
+      closing: `For a helper, which gives you the points: \`${toolCmd.prd} ${jobs.join(" ")}\` (a running job is never started again), and your notes, where \`${toolCmd.prd} research list\` names them: \`backlog-notes\` now, \`backlog-notes-<project>\` before you act for a project that shares this chat (\`${toolCmd.prd} research show <note>\`).`,
     };
   }
   if (kind === "hotfix") return { reads: [away, messages, jobs, ["doc", "hotfix"], ...standing] };
@@ -170,9 +144,8 @@ const runChild: Run = (words) =>
     );
   });
 
-/** The command; SHARED gives the projects that share the backlog chat, ENV and CWD are the calling session's, RUN runs each read. Its exit code. */
+/** The command; ENV and CWD are the calling session's, RUN runs each read. Its exit code. */
 export async function sessionStart(
-  shared: () => Promise<string[]>,
   env = process.env,
   cwd = process.cwd(),
   run: Run = runChild,
@@ -196,22 +169,7 @@ export async function sessionStart(
     if (listed.failed) unread.push(`the topic's items can't be listed: ${listed.failed}`);
     else items = JSON.parse(listed.out).map((i: { id: string }) => i.id);
   }
-  let notes: string[] = [];
-  if (record?.kind === "backlog" && !record.role) {
-    let projects: string[] = [];
-    try {
-      projects = await shared();
-    } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
-      unread.push(`the projects that share this chat can't be read: ${why}`);
-    }
-    if (projects.length) {
-      const listed = await run(["research", "list"]);
-      if (listed.failed) unread.push(`the backlog chat's notes can't be listed: ${listed.failed}`);
-      else notes = chatNotes(listed.out, projects);
-    }
-  }
-  const found = readsOf({ session, record, prefs, items, notes });
+  const found = readsOf({ session, record, prefs, items });
   if ("refused" in found) {
     console.error(`${toolCmd.prd}: ${found.refused}`);
     return 2;

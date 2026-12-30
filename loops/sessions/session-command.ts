@@ -150,12 +150,10 @@ export async function sessionCommand(
     plans,
     send,
     report,
-    sharing,
   }: {
     plans: () => PlanReader | Promise<PlanReader>;
     send: () => Send | Promise<Send>;
     report: Report;
-    sharing: () => Promise<string[]>;
   },
 ) {
   const main = process.env.RISA_MAIN || process.cwd();
@@ -166,7 +164,7 @@ export async function sessionCommand(
   if (!dir) throw new RequestError(`RISA_REQUESTS_DIR isn't set (run this through ${toolCmd.prd})`);
   if (cmd === "start") {
     if (rest.length) throw new RequestError(`usage: ${toolCmd.prd} session start`);
-    process.exitCode = await sessionStart(sharing);
+    process.exitCode = await sessionStart();
     return;
   }
   if (cmd === "wait") {

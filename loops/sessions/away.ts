@@ -19,7 +19,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { toolCmd } from "../config/config.ts";
-import { loadMachineConfig } from "../config/machine.ts";
+import { HUB_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { COORDINATOR_KIND } from "../shared/dispatch-names.ts";
 import { underLock } from "../shared/update-record.ts";
 import type { By } from "../shared/written-by.ts";
@@ -133,14 +133,12 @@ function keepCopy(row: AwayMode, opts: AwayOpts): void {
 /** The hub's row, kept in the copy (the header). */
 export function refreshAway(opts: AwayOpts = {}): AwayMode | null {
   const { env = process.env } = opts;
-  if (!opts.hub && !backend().hubConfigured(env)) {
-    // A machine config that can't be read reads as no hub there: here it is a fault, never "off".
-    if (env.RISA_HUB_URL === undefined) loadMachineConfig({ env });
-    return null;
-  }
+  // Not by hubConfigured, to which a machine config that can't be read is no hub: here it throws, never reads as "off".
+  const url = opts.hub ? null : hubUrlOf(env[HUB_VAR] === undefined ? loadMachineConfig({ env }) : null, env);
+  if (!opts.hub && !url) return null;
   // Not through viaHub: a read this short that ran out must not call the hub down for everyone else, and another
   // call's failure a moment ago must not hide a switch set since (its quiet period): the hub is asked each time.
-  const hub = opts.hub ?? backend().defaultHub(env, { timeoutMs: LIMIT_MS });
+  const hub = opts.hub ?? backend().defaultHub({ ...env, [HUB_VAR]: url ?? "" }, { timeoutMs: LIMIT_MS });
   const rows: { key: string; record: unknown }[] = hub("records.list", { kind: KIND });
   const found = rows.find((r) => r.key === FLEET_KEY);
   if (!found) return null;
