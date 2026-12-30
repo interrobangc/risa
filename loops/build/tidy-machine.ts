@@ -1,4 +1,5 @@
-// Tidy's findings about the machine: tickets, test databases, the stack's leftovers, logs, loose files, releases.
+// Tidy's findings about the machine: tickets, test databases, the stack's leftovers, logs, loose files, releases,
+// messages' pictures.
 import {
   HANG_LOG_DAYS,
   LOOSE_FILE_DAYS,
@@ -90,6 +91,30 @@ export function looseFiles(facts: TidyFacts): Lists {
         path: l.path,
       });
   }
+  return lists;
+}
+
+/** The pictures of phone chat's messages: old ones and half-written ones here, and strays on the hub. */
+export function pictures(facts: TidyFacts): Lists {
+  const lists = none();
+  const { safe, kept } = lists;
+  const { files = [], strays = 0, unread = [] } = facts.pictures ?? {};
+  for (const f of files) {
+    const why =
+      f.kind === "half"
+        ? `a half-written picture, ${Math.floor(f.ageSecs / 3600)} hours old`
+        : `a message's pictures, unchanged for ${Math.floor(f.ageSecs / 86400)} days`;
+    safe.push({ kind: "picture", target: f.path, why, how: "delete it" });
+  }
+  if (strays)
+    safe.push({
+      kind: "picture-strays",
+      target: `${strays} picture${strays === 1 ? "" : "s"} on the hub`,
+      why: "no message that waits has them",
+      how: "delete them",
+    });
+  for (const { what, why } of unread)
+    kept.push({ kind: "picture", target: what, why: `not checked: ${why}` });
   return lists;
 }
 

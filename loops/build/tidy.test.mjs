@@ -363,6 +363,27 @@ describe("leftovers", () => {
   });
 });
 
+describe("the messages' pictures", () => {
+  it("that are stale here or strays on the hub are safe; a side that couldn't be read is kept, and says so", () => {
+    const files = [
+      { path: "/p/old", kind: /** @type {const} */ ("folder"), ageSecs: 8 * 86400 },
+      { path: "/p/new/1.png.part", kind: /** @type {const} */ ("half"), ageSecs: 7200 },
+    ];
+    const { safe, kept } = one({ pictures: { files, strays: 3, unread: [] } });
+    expect(safe.map((f) => [f.kind, f.target])).toEqual([
+      ["picture", "/p/old"],
+      ["picture", "/p/new/1.png.part"],
+      ["picture-strays", expect.stringContaining("3")],
+    ]);
+    expect(kept).toEqual([]);
+    const unread = [{ what: "the hub's", why: "nobody answers" }];
+    expect(one({ pictures: { files: [], strays: 0, unread } })).toMatchObject({
+      safe: [],
+      kept: [{ target: "the hub's", why: expect.stringContaining("nobody answers") }],
+    });
+  });
+});
+
 describe("the backlog and the registry", () => {
   it("finished items are safe to archive, never an ask; none when nothing is finished", () => {
     const { safe, ask } = one({
