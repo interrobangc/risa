@@ -71,6 +71,11 @@ export function releasePasses(v, tier, sha) {
 export const carries = (v, touched) =>
   kindOf(v) === "green" || (v.kind === "flake" && !touchedFlakes(v, touched).length);
 
+/** Why a verdict BEHIND commits before the tip asks for a fresh run. */
+const notCarried = (/** @type {any} */ v, /** @type {number} */ behind) =>
+  `the ${v.kind} verdict on ${String(v.commit).slice(0, 8)} is not carried ` +
+  `past the ${behind} commit${behind === 1 ? "" : "s"} since: a fresh run on the tip`;
+
 /**
  * @typedef {{ verdict: any, run: any }} Found
  * @typedef {{ sync: string, tip: string, kind: string, ranTier: string }} Vouched
@@ -91,7 +96,7 @@ export const carries = (v, touched) =>
  * (the merge, the trunk tip, and that verdict's kind and ranTier). `vouches` is asked
  * only for a sync that brought some tier, after the base verdict is found and carries;
  * absent, or null for a sync, that sync is gated as above.
- * A verdict on an ancestor counts only when it carries (green, or a flake outside the
+ * A verdict on an ancestor, a recheck's too, counts only when it carries (green, or a flake outside the
  * branch's files): a failing one asks for a fresh run on the tip, with `why`, since the
  * commits since may be its fix, vouched syncs or not.
  * `need` is the tier to request when `verdict` is null.
@@ -122,12 +127,7 @@ export function walkVerdicts({ commits, tier, touched, verdictAt, changeOf, vouc
   }
   if (!base) return none;
   if (steps.length && !carries(base.verdict, touched))
-    return {
-      ...none,
-      why:
-        `the ${base.verdict.kind} verdict on ${String(base.verdict.commit).slice(0, 8)} is not carried ` +
-        `past the ${steps.length} commit${steps.length === 1 ? "" : "s"} since: a fresh run on the tip`,
-    };
+    return { ...none, why: notCarried(base.verdict, steps.length) };
   /** @type {Vouched[]} */ const vouched = [];
   for (const step of steps) {
     if (!step.sync || !step.rank || !vouches) continue;
@@ -142,12 +142,15 @@ export function walkVerdicts({ commits, tier, touched, verdictAt, changeOf, vouc
   if (demand >= tierRank(tier)) return none;
   const need = /** @type {string} */ (proposedTiers()[demand]);
   const newest = steps.findIndex((s) => s.rank > 0);
-  for (const { sha } of steps.slice(0, newest + 1)) {
+  const recheck = { verdict: null, run: null, carried: base, need, vouched };
+  for (const [behind, { sha }] of steps.slice(0, newest + 1).entries()) {
     const found = verdictAt(sha, need);
     if (found === null) return null;
-    if (found.verdict) return { ...found, carried: base, need, vouched };
+    if (!found.verdict) continue;
+    if (!behind || carries(found.verdict, touched)) return { ...recheck, ...found };
+    return { ...recheck, why: notCarried(found.verdict, behind) };
   }
-  return { verdict: null, run: null, carried: base, need, vouched };
+  return recheck;
 }
 
 /**

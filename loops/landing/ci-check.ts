@@ -3,14 +3,14 @@
 // and the trunk by testing's blame (its door's ciEvidence). It decides no landing: `risa land` reads the
 // same verdict again at the queue's head.
 //
-//   node ci-check.ts <branch> --tip <40-hex sha> --main <main checkout> --answer <file> --minutes <n>
+//   node ci-check.ts <branch> --base <trunk ref> --tip <40-hex sha> --main <main checkout> --answer <file> --minutes <n>
 //
 // Run in a worktree at the tip: the branch's, or a landing's, told which branch by name (LANDING_BRANCH). The log is stdout, the answer (check-answer.ts) goes in --answer.
 // Exit 0 once it has answered, whatever the answer.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tellBrakes } from "../../ci/brake-notice.mjs";
-import { verdictMeets } from "../../ci/gate.mjs";
+import { standingVerdict, verdictMeets } from "../../ci/ci-gate.mjs";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { type CiIo, type CiRun, ciClient, ciEvidence, ciFiling } from "../testing/door.ts";
@@ -18,7 +18,7 @@ import { type CheckAnswer, notRun, passed, writeAnswer } from "./check-answer.ts
 import { type Blamed, type Judged, blamedAnswer, verdictAnswer } from "./ci-answer.ts";
 import { ciPorts } from "./ci-ports.ts";
 
-const { EXIT, findVerdict, kindOf, realIo, requestRun, rerunInfra, verdictLines } = await ciClient();
+const { EXIT, joinRun, kindOf, realIo, requestRun, rerunInfra, verdictLines } = await ciClient();
 const { backlogCalls, fileTrunkFailures } = await ciFiling();
 const { blame, messageLine, readInfra } = await ciEvidence();
 
@@ -35,20 +35,23 @@ function blamedOf(lines: string[]): Blamed | null {
  * The GitHub tests of BRANCH at TIP: passed with no run where none is due (NOWORKFLOW, or TIER
  * none), on green, on a flake (`land` files it, or gives the branch's own one fresh run), and where
  * every failure is the trunk's and none is on the brake list. A runner fault is rerun once, and one
- * that stays is no pass: the tests never ran.
+ * that stays is no pass: the tests never ran. The verdict is the one the landing's gate will read
+ * (ci-gate.mjs standingVerdict), so a commit past a green one asks for a run only where the gate would:
+ * none for docs, a lower tier for a sync (RISA-5751).
  */
 export async function ciCheck(
   {
     branch,
     tip,
-    tier,
+    base,
+    tier: asked,
     noWorkflow,
     waitMin,
-  }: { branch: string; tip: string; tier: string; noWorkflow: boolean; waitMin: number },
+  }: { branch: string; tip: string; base: string; tier: string; noWorkflow: boolean; waitMin: number },
   io: CiIo,
 ): Promise<CheckAnswer> {
   if (noWorkflow) return passed("none needed: the project has no CI workflow");
-  if (tier === "none")
+  if (asked === "none")
     return passed(
       "none run: the diff proposes no CI tier (land runs commands.toolingTests, else the whole commands.check, on this machine for a tooling change)",
     );
@@ -57,15 +60,27 @@ export async function ciCheck(
   const onVerdict = (v: any, r: CiRun) => {
     [verdict, run] = [v, r];
   };
-  const found = findVerdict({ sha: tip, accept: (v: any) => verdictMeets(v, tier) }, io);
-  if (found === null) return notRun("GitHub can't be reached");
+  const found = standingVerdict({ sha: tip, base, tier: asked }, io);
+  if (found === null) return notRun("git or GitHub can't be read");
+  if (found.why) io.log(found.why);
+  const { carried, need: tier } = found;
+  /** The commits whose verdicts stand for the tip, where they aren't its own. */
+  const from = [carried?.verdict, found.verdict].filter((v) => v && v.commit !== tip);
+  const stands = from.map((v) => `${v.kind} at ${v.ranTier} on ${String(v.commit).slice(0, 7)}`).join(", ");
+  if (stands) io.log(`carried to ${tip.slice(0, 7)}: ${stands}`);
   let verdict: any = found.verdict;
   let run: CiRun | null = found.run;
   // A runner fault gets one rerun. A run asked for or joined here had it already for an infra verdict (awaitRun).
   let reran = false;
   if (verdict && run) verdict = readInfra(io, verdict, run.databaseId);
   else {
-    const code = await requestRun({ tier, branch, sha: tip, waitMin, onVerdict }, io);
+    // As the gate does: a run of the tip going on another tier's ref is waited for, and stands for nothing
+    // when it leaves no verdict this tier takes.
+    let code = await joinRun({ tier, branch, sha: tip, waitMin, onVerdict }, io);
+    if (code !== EXIT.timeout && !(verdict && verdictMeets(verdict, tier))) {
+      verdict = null;
+      code = await requestRun({ tier, branch, sha: tip, waitMin: left(), onVerdict }, io);
+    }
     if (!verdict)
       return notRun(
         code === EXIT.timeout ? `no verdict within ${waitMin} min` : "the run gave no verdict: see its log",
@@ -76,8 +91,9 @@ export async function ciCheck(
     for (const line of verdictLines(verdict)) io.log(line);
     if (!verdictMeets(verdict, tier))
       return notRun(`the run reached ${verdict.ranTier ?? "no tier"}, below ${tier}`);
-    const judged = await judge({ verdict, branch, tip, waitMin: left() }, io);
-    if (!("fault" in judged)) return judged;
+    const judged = await judge({ verdict, branch, tip: String(verdict.commit), waitMin: left() }, io);
+    if (!("fault" in judged))
+      return stands ? { ...judged, note: `${judged.note} (carried: ${stands})` } : judged;
     const at = run?.url ? ` (${run.url})` : "";
     if (reran || !run) return notRun(`a runner fault, so the tests gave no answer: ${judged.fault}${at}`);
     reran = true;
@@ -131,12 +147,16 @@ if (isMain(import.meta.url)) {
   const [branch, ...argv] = process.argv.slice(2);
   const opts = new Map<string, string>();
   for (let i = 0; i < argv.length; i += 2) opts.set(argv[i]!, argv[i + 1] ?? "");
-  const [tip, main, answer, minutes] = ["--tip", "--main", "--answer", "--minutes"].map((o) => opts.get(o));
-  if (!branch || !tip || !main || !answer || !minutes)
-    throw new Error("usage: ci-check.ts <branch> --tip <sha> --main <main> --answer <file> --minutes <n>");
+  const [base, tip, main, answer, minutes] = ["--base", "--tip", "--main", "--answer", "--minutes"].map((o) =>
+    opts.get(o),
+  );
+  if (!branch || !base || !tip || !main || !answer || !minutes)
+    throw new Error(
+      "usage: ci-check.ts <branch> --base <ref> --tip <sha> --main <main> --answer <file> --minutes <n>",
+    );
   const noWorkflow = noCiWorkflow(main, tip);
   const result = await ciCheck(
-    { branch, tip, tier: noWorkflow ? "none" : proposedTier(), noWorkflow, waitMin: Number(minutes) },
+    { branch, tip, base, tier: noWorkflow ? "none" : proposedTier(), noWorkflow, waitMin: Number(minutes) },
     checkIo(),
   );
   writeAnswer(answer, result);

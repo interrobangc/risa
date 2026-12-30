@@ -12,7 +12,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - **Whether a command is a heavy check** (`isHeavy`), from its words and the package scripts they name: tests or lint on files named one by one are light; a folder of tests, a whole lint, a type check, a build or the project's own checks are heavy. `risa job` queues a heavy one for a check lease (`loops/commands/queued-job.ts`).
 - **A worktree's passing check:** the commit its record names (`checkedCommit`).
 - **The usual time of a check,** by mode and branch kind, over its last passing runs; and that arithmetic for other samples.
-- **CI as evidence**, loaded when asked, by a function: the client (`ciClient()`: request, list and rerun runs, a commit's runs, find a verdict, its lines, the status lines, the tiers, the exit codes, and an `Io` built from ports), and the requested runs with no verdict yet (`ciOutstanding()`).
+- **CI as evidence**, loaded when asked, by a function: the client (`ciClient()`: request, list and rerun runs, a commit's runs, wait for one going, find a verdict, its lines, the status lines, the tiers, the exit codes, and an `Io` built from ports), and the requested runs with no verdict yet (`ciOutstanding()`).
 - **Blame as evidence** (`ciEvidence()`): whose a failed run's failures are, a failure's message on one line, and a verdict read again for a job that died in setup.
 - **The quarantine list** (`ciQuarantine()`): read, its lines, entries dropped.
 - **The durations** (`ciDurations()`): the table and the tier map read, a tier's seconds.

@@ -4,13 +4,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A second landing call that adds only docs no longer reruns the checks:** `risa check-and-land` asked GitHub for the tier's whole run on any new commit, though the landing's own gate carries a green verdict past docs, and ran the project's whole static check again. It now reads the verdict by the gate's rule, so a run is asked for only where the gate would ask for one (a sync that brought code may need a lower tier alone), and where only Markdown changed since a tip that passed the static check, with no sync between, it checks those files' format with the project's Prettier, beside the doc budget. A changelog, Markdown under the project's tooling folders, or a project without Prettier, gets the whole check as before. A project does nothing (RISA-5751)
+- **A job's heavy command waits its turn in the check queue:** `risa job start` and `job run` take a check lease for a folder of tests, more than ten named test files, a whole lint, a type check, a build or the project's own check commands; tests and lint on named files start at once, and `RISA_LEASES=off` turns it off. One that gets no lease in 30 minutes ends with 75. `builder.md` has a new section, "Checks while building". A project does nothing (RISA-5772)
+
 ### Changes a project may need to act on
 
 - **One queue for checks and browser runs per machine, across its projects:** leases are in `~/.risa/leases`, no longer in each main checkout's `.loops/.lease`, so the slots (`RISA_CHECK_SLOTS` and the like) are shared by every project on the machine. `risa lease holders` and `risa status` name another project's holder as `<project>/<worktree>`. A project does nothing but move its pin: one on an older release still keeps a queue of its own, and its old `.loops/.lease` can be deleted once no check of that release runs (RISA-5771)
 
-### Other changes
+## v0.58.2
 
-- **A job's heavy command waits its turn in the check queue:** `risa job start` and `job run` take a check lease for a folder of tests, more than ten named test files, a whole lint, a type check, a build or the project's own check commands; tests and lint on named files start at once, and `RISA_LEASES=off` turns it off. One that gets no lease in 30 minutes ends with 75. `builder.md` has a new section, "Checks while building". A project does nothing (RISA-5772)
+### Other changes
 
 - **A landing past its review rounds needs two yeses, not three:** the coordinator's and a fresh Fable skeptic's own run (`risa skeptic run --kind land --past-rounds <tip>`); no Opus skeptic's. A no goes back to the builder, and to the user only where the builder still disagrees after a fix. A yes a Fable session recorded under v0.58.0 no longer counts; its no does. A project whose own docs name a third reader drops it (RISA-5745)
 
