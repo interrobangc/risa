@@ -336,7 +336,11 @@ function fixture(base = false, /** @type {"" | "remerged" | "stacked"} */ shape 
   };
   /** What `--handoff 2` prints. */
   const shown = async () => done(await readHandoffOut("T", "2", env));
-  const mark = async (/** @type {string} */ word) => done(await markSlice("T", ["2", word], {}, env));
+  /** A mark, a tick of the clock after what came before it: one in the same millisecond is no later. */
+  const mark = async (/** @type {string} */ word) => {
+    await new Promise((r) => setTimeout(r, 2));
+    return done(await markSlice("T", ["2", word], {}, env));
+  };
   /**
    * A final hand-off with no line of its own, as an older release inferred one from commits
    * (RISA-2645/2666): written straight to the file, its first final's time kept.

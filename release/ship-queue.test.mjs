@@ -416,6 +416,7 @@ describe("the ship's migrate before the queue", () => {
 describe("the ship's hold on a hub", () => {
   it("kills the hub call its hold is making when the hold outlasts its stop, the queue left empty (RISA-1745)", async () => {
     from(tagged);
+    withMigrations();
     const { url, drop } = await freshHub(join(root, "hub"));
     onTestFinished(drop);
     // Every hub call the hold child makes (loops/store/hub-ops.ts, a child of its own) hangs,

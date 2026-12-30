@@ -368,28 +368,6 @@ describe("rounds and the brief, in a repo", async () => {
     expect(unread.err).toContain("ci/test-times.json");
   });
 
-  it("the brief lists the cases a tip adds to test files the durations table has as slow; a table it can't read is said (RISA-6004)", async () => {
-    git("checkout", "-q", "-b", "slow-cases", wave1);
-    onTestFinished(() => void git("checkout", "-q", "-f", "prd/t"));
-    mkdirSync(join(repo, "ci"));
-    const table = join(repo, "ci/test-times.json");
-    writeFileSync(table, JSON.stringify({ files: { "slow.test.mjs": 10, "fast.test.mjs": 9.9 } }));
-    for (const name of ["slow", "fast"])
-      writeFileSync(join(repo, `${name}.test.mjs`), `it("the ${name} lamp glows", () => {});\n`);
-    git("add", ".");
-    git("commit", "-q", "-m", "lamps");
-    const tip = git("rev-parse", "HEAD");
-    const listed = await brief(tip, 1);
-    expect(listed.out).toContain("the slow lamp glows");
-    expect(listed.out).not.toContain("the fast lamp glows");
-    writeFileSync(table, "{}");
-    const unread = await brief(tip, 1);
-    expect(unread.code).toBe(0);
-    expect(unread.out).not.toContain("the slow lamp glows");
-    expect(unread.out).toContain("ci/test-times.json");
-    expect(unread.err).toContain("ci/test-times.json");
-  });
-
   it("a round-1 brief past a go diffs only from the go's tip, naming it; with no go, from the trunk (RISA-3089)", async () => {
     const stat = (r) => r.out.split("## The diff")[1].split("## ")[0];
     const whole = await brief(wave2, 1);

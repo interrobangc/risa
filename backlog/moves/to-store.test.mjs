@@ -79,7 +79,8 @@ beforeAll(async () => {
   ownHub = inProcHub();
   root = join(hubRoot, "t");
   makeProject();
-  cpSync(root, join(hubRoot, "template"), { recursive: true });
+  // Moved, not copied: git's objects are read-only, and a copy over one is refused on Linux.
+  renameSync(root, join(hubRoot, "template"));
 });
 afterAll(async () => {
   ownHub?.();

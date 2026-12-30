@@ -4,7 +4,8 @@
 // `agents --json` and `stop` are Claude Code's background sessions as the spike saw them
 // (`risa research show self-recovery-4-spike`). No tab backend is present: a stand-in
 // osascript and tmux on the PATH mark any call, and none may come. A backlog session's, a
-// planner's and the inbox's whole rotation are rotate-self*.test.mjs's.
+// planner's and the inbox's whole rotation are rotate-self*.test.mjs's; each successor's prompt is
+// `prompt.sh`'s.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

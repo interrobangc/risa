@@ -236,7 +236,10 @@ describe("inbox add", () => {
     mkdirSync(bin);
     writeFileSync(join(bin, "git"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\nexec "${realGit}" "$@"\n`);
     chmodSync(join(bin, "git"), 0o755);
-    const r = await cli(["inbox", "add", "bug", "Foo"], { PATH: `${bin}:${process.env.PATH}` });
+    // From the checkout's own scripts, in a process of its own: one repo, each of its reads counted.
+    copyScripts(repo);
+    const script = join(repo, "loops/commands/backlog-front.ts");
+    const r = cliChild(["inbox", "add", "bug", "Foo"], { PATH: `${bin}:${process.env.PATH}` }, script);
     expect(r.status, r.err).toBe(0);
     expect(r.err).toEqual(lineWith("dev-sync: ", "fast-forwarded"));
     // A read's key: its subcommand and what it names, -C and flags dropped (a flags-only read keeps them).
