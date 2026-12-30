@@ -194,7 +194,7 @@ describe("the link step (RISA-1316)", () => {
         rmSync(join(home, ".local", "bin", "risa"), { force: true });
         link(join(old, "bin", "risa"));
       };
-      const relinked = expect.stringMatching(new RegExp(`^step=relinked\b.*v9\.9\.0.*v${VERSION}$`));
+      const relinked = expect.stringMatching(new RegExp(`^step=relinked\\b.*v9\\.9\\.0.*v${VERSION}$`));
       oldLink();
       const unlinked = await here(notify, VERSION, { ...withLink(), RISA_NO_LINK: "1" });
       expect(unlinked.err).toBe("");
