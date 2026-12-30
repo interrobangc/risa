@@ -39,6 +39,13 @@ vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
 const HERE = new URL("..", import.meta.url).pathname;
 
+/** A load of one, in a file of ROOT's: with the gate on, a start waits over the machine's own (RISA-6117). */
+const calm = (/** @type {string} */ root) => {
+  const file = join(root, "calm-load");
+  writeFileSync(file, "1 1 1\n");
+  return file;
+};
+
 describe("the pure parts", () => {
   it("headlessPrompt puts the brief first, the slice prompt, then what a session of its own adds", () => {
     const text = headlessPrompt({ prompt: "THE SLICE PROMPT\n", brief: "THE BRIEF\n" });
@@ -375,7 +382,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     git(main, "merge", "-q", "--no-ff", "-m", "feat(t): merge six", "slice/t/6");
     expect(launcher(["live", "t", "6"]).status).toBe(0);
 
-    const gate = { RISA_LOAD_GATE: "", RISA_LEASES: "", RISA_LOAD_BUSY: "100000", RISA_LOAD_POLL: "1" };
+    const gate = { RISA_LOAD_GATE: "", RISA_LEASES: "", RISA_LOAD_FILE: calm(root), RISA_LOAD_POLL: "1" };
     const bound = Math.ceil(scaledWait(30_000) / 1000);
     // A budget of one: t-2 alone fills it.
     const child = spawnGroup("bash", [join(main, "loops/commands/new.sh"), "slice", "t", "7"], {
@@ -455,7 +462,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     const full = (/** @type {string} */ queue) => ({
       RISA_LOAD_GATE: "",
       RISA_LEASES: "",
-      RISA_LOAD_BUSY: "100000",
+      RISA_LOAD_FILE: calm(root),
       RISA_MAX_SLICES: "1",
       RISA_SLICE_WAIT: "2",
       RISA_LOAD_POLL: "0.1",

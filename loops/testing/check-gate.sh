@@ -42,9 +42,10 @@ source "$loops_lib_dir/queueing/load-gate.sh"
 # A wait that ends at that bound is logged "trend" too, so a failure after it still
 # counts as one under load.
 #
-# Over the ceiling (load-gate.sh's load_ceiling_wait) every check waits first, up to RISA_LOAD_WAIT, one
-# on a slot another freed too, and whatever the load read as it started: its lease held idle there keeps
-# another from starting (RISA-6117). One that waited so waits no more.
+# Over the ceiling (load-gate.sh's load_ceiling_wait) no check starts its tests at once (RISA-6117), small,
+# on a slot another freed, or let go by the wait above on a load still rising: it waits first, up to
+# RISA_LOAD_WAIT, its lease held idle keeping another from starting. One that goes ahead over it all
+# the same is reported, and logged "trend" too.
 check_gate() {
   local lane=${RISA_CHECK_GATE:-} list=${RISA_CHECK_GATE_LIST:-} start=${RISA_CHECK_GATE_START:-}
   local expect=${RISA_LOAD_CHECK_EXPECT:-} short=${RISA_LOAD_CHECK_SHORT:-} s0 l0 state l thr _c line
@@ -52,8 +53,9 @@ check_gate() {
   local held=${RISA_LEASE_HELD:-${lease_held:-}} window=${RISA_LOAD_TREND:-150} capped=""
   unset RISA_CHECK_GATE RISA_CHECK_GATE_LIST RISA_CHECK_GATE_START RISA_LOAD_CHECK_EXPECT RISA_LOAD_CHECK_SHORT
   [[ $lane == full || $lane == light || $lane == ceiling ]] || return 0
-  load_ceiling_wait "the check's tests" "${RISA_LOAD_WAIT:-600}" "$start"
-  [[ -z $load_gave_up ]] || start_over_told check "$load_gave_up"
+  local load_before=0
+  load_waited=0 load_gated="" load_end="" load_wait_on=""
+  check_gate_ceiling "$start"
   if [[ $lane == ceiling ]] || ((load_waited > 0)); then
     check_gate_record
     return 0
@@ -81,8 +83,23 @@ check_gate() {
   fi
   RISA_LOAD_WAIT=$bound check_gate_lane "$lane" "$list" "$expect" "$short" load_gate_wait "the check's tests"
   [[ -z $capped ]] || ((load_waited < bound)) || load_gated=trend
+  check_gate_ceiling "$start"
   check_gate_record
   return 0
+}
+# check_gate_ceiling READING: the ceiling's wait, on top of what the check has waited: load_waited is the
+# two together, and the rest the first one's unless there was a second.
+check_gate_ceiling() {
+  local before=$load_waited gated=$load_gated end=$load_end on=$load_wait_on
+  load_before=$before
+  load_ceiling_wait "the check's tests" "${RISA_LOAD_WAIT:-600}" "$1"
+  load_before=0
+  ((load_waited > 0)) || load_gated=$gated load_end=$end
+  [[ -z $on ]] || load_wait_on=$on
+  load_waited=$((before + load_waited))
+  [[ -n $load_gave_up ]] || return 0
+  load_gated=trend
+  start_over_told check "$load_gave_up"
 }
 # check_gate_record: what a check's wait was, in the check's state, for check-run.sh.
 check_gate_record() {
@@ -115,4 +132,4 @@ check_gate_start() {
   [[ $lane == full || $lane == light || $lane == ceiling ]] || return 0
   check_gate_lane "$lane" "${RISA_CHECK_GATE_LIST:-}" "${RISA_LOAD_CHECK_EXPECT:-}" "${RISA_LOAD_CHECK_SHORT:-}" load_gate
 }
-check_gate_beat() { [[ -z ${RISA_CHECK_STATE:-} ]] || echo "$load_waited" > "$RISA_CHECK_STATE/load-wait"; }
+check_gate_beat() { [[ -z ${RISA_CHECK_STATE:-} ]] || echo "$((${load_before:-0} + load_waited))" > "$RISA_CHECK_STATE/load-wait"; }

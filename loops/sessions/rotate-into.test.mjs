@@ -406,6 +406,7 @@ esac
       const machine = join(root, "slot", "machine.json");
       mkdirSync(join(root, "slot"), { recursive: true });
       writeFileSync(machine, JSON.stringify({ repos: [{ path: main }], headless: ["slice"] }));
+      writeFileSync(join(root, "slot", "load"), "1 1 1\n");
       git(main, "worktree", "add", "-q", "-b", "slice/w/2", dir, "prd/w");
       writeFileSync(
         join(dir, "plans/w-plan.md"),
@@ -427,7 +428,7 @@ esac
         // The slice budget on, one slot, held by another slice's claim; the load gate open.
         RISA_LOAD_GATE: "",
         RISA_LEASES: "",
-        RISA_LOAD_BUSY: "100000",
+        RISA_LOAD_FILE: join(root, "slot", "load"),
         RISA_MAX_SLICES: "1",
         RISA_SLICE_WAIT: "2",
         RISA_LOAD_POLL: "0.1",

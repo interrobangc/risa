@@ -114,14 +114,14 @@ describe("the load's ceiling", () => {
     expect(r.out).not.toContain("over 30");
   });
 
-  it("ends on a 1-minute load under it on two polls, and at RISA_LOAD_WAIT whatever the load", () => {
+  it("goes on through a dip of the 1-minute load, and ends at RISA_LOAD_WAIT whatever the load", () => {
     expect(
       held(
         () => "90",
         () => "20",
         { start: over },
       ).waited,
-    ).toBe(15);
+    ).toBe(600);
     const r = held(
       () => "90",
       () => "95",
@@ -130,24 +130,29 @@ describe("the load's ceiling", () => {
     expect(r.waited).toBe(120);
     expect(r.out).toContain("starting the check's tests anyway");
     // Told where it is seen, not in the check's log alone.
-    expect(r.out).toContain("told: check the 5-minute load 90, over 60, after 120s");
+    expect(r.out).toContain("told: check the 5-minute load was 90, over 60, after 120s");
   });
 
-  it("waits on through an unread load, and holds no small check nor any with the gate off", () => {
-    expect(
-      held(
-        () => "90",
-        () => "95",
-        { start: over, unread: 2, env: { RISA_LOAD_WAIT: "90" } },
-      ).waited,
-    ).toBe(90);
+  it("holds a check the ordinary wait let go on a rising load, for as long again, both told as one wait", () => {
+    // Under the ceiling at first, over it at the fourth poll, where the ordinary wait ends; down from the eighth.
+    const r = held(
+      (i) => `${i} < 8 ? 48 + 10 * ${i} : 50`,
+      (i) => `${i} < 8 ? 53 + 10 * ${i} : 40`,
+      { start: "busy 48 30 10 60" },
+    );
+    expect(r.out).toContain("The load is rising");
+    expect(r.waited).toBe(120);
+    expect(r.on).toBe("the 5-minute load 48, over 30");
+  });
+
+  it("holds a small check too, and none with the gate off", () => {
     expect(
       held(
         () => "90",
         () => "95",
         { start: "ok 90 30 10 60" },
       ).waited,
-    ).toBe(0);
+    ).toBe(600);
     expect(
       held(
         () => "90",
@@ -155,6 +160,30 @@ describe("the load's ceiling", () => {
         { start: over, env: { RISA_LOAD_GATE: "off" } },
       ).waited,
     ).toBe(0);
+  });
+
+  it("waits on through an unread load, and says that it was unread at the end", () => {
+    const r = held(
+      () => "90",
+      () => "95",
+      { start: over, unread: 2, env: { RISA_LOAD_WAIT: "90" } },
+    );
+    expect(r.waited).toBe(90);
+    expect(r.end).toMatch(/^unread /);
+    expect(r.out).toMatch(/told: check the load couldn't be read .*last read, .* 90, over 60/);
+  });
+
+  it("says so when no turn can be taken, and starts", () => {
+    const at = testTempDir("load-turn-none");
+    writeFileSync(join(at, "file"), "");
+    const env = { RISA_LEASE_ROOT: join(at, "file"), RISA_LOAD_WAIT: "15" };
+    const r = held(
+      () => "90",
+      () => "95",
+      { start: over, env },
+    );
+    expect(r.waited).toBe(15);
+    expect(r.err).toContain("no turn could be taken");
   });
 });
 
@@ -186,14 +215,12 @@ describe("the turns of those that waited over the ceiling", () => {
     expect(Math.max(...at)).toBeLessThan(15 + 4 * 30);
   });
 
-  it("come one in each half minute at the limit too, and no later than five minutes past it", () => {
-    const at = starts(["a", "b", "c"], { max: 60, down: false });
-    expect(new Set(at.map((s) => Math.floor((1000 + s) / 30))).size).toBe(3);
-    const many = starts(
+  it("come one in each half minute at the limit too, however many wait", () => {
+    const at = starts(
       Array.from({ length: 13 }, (_, i) => `${i}`),
       { max: 60, down: false },
     );
-    expect(Math.max(...many)).toBeLessThanOrEqual(60 + 300 + 15);
+    expect(new Set(at.map((s) => Math.floor((1000 + s) / 30))).size).toBe(13);
   });
 });
 

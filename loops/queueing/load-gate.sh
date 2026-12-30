@@ -131,28 +131,23 @@ load_gate_wait() {
   return 0
 }
 
-# load_ceiling_wait WHAT MAX READING: while the load is over the ceiling (load-gate.ts), wait for at
-# most MAX seconds, then go ahead and say so. It is for what starts on a high load without
-# load_gate_wait: a slice start, a check on a slot another freed (RISA-6117). A load that rises
-# or stands still doesn't end it: over the ceiling that is the reason to wait. READING is load_gate's
-# line, for the ceiling; work it calls small, a gate turned off and a load that can't be read
-# at the start wait for nothing. The loads are read in the shell. It ends once the 5-minute load is
-# not over the ceiling, or the 1-minute one isn't on LOAD_UNDER_POLLS polls in a row, the other lagging.
-# Those that waited end one at a time, at that and at MAX alike (load_turn): together they would only
-# raise the load again. One whose turn hasn't come LOAD_TURN_MOST seconds after MAX goes without.
-# Said again about once a minute. Sets what load_gate_wait sets, load_gated always empty, and
-# load_gave_up to what it still was at MAX, else empty: whom to tell is the caller's. Always 0.
+# load_ceiling_wait WHAT MAX READING: while the 5-minute load is over the ceiling (load-gate.ts), wait
+# for at most MAX seconds, then go ahead and say so. Nothing starts over it at once (RISA-6117): not
+# small work, nor what took a turn another freed, nor what load_gate_wait let go on a rising load. Only
+# the 5-minute load counts, as in the dispatcher's brake: the 1-minute one dips between two bursts.
+# READING is load_gate's line, for the ceiling; a gate turned off and a load that can't be read at
+# the start wait for nothing. The loads are read in the shell. Those that waited end one at a time,
+# under the ceiling and at MAX alike (load_turn): together they would only raise the load again. Said
+# again about once a minute. Sets what load_gate_wait sets, load_gated always empty, and
+# load_gave_up to what the load was at MAX, else empty: whom to tell is the caller's. Always 0.
 LOAD_TURN=30
-LOAD_TURN_MOST=300
 load_gave_up=""
 load_ceiling_wait() {
-  local what=$1 max=$2 poll=${RISA_LOAD_POLL:-15} state l thr _c most t0 now said under=0 bl="" load_one="" load_five=""
+  local what=$1 max=$2 poll=${RISA_LOAD_POLL:-15} state most _l _t _c t0 now said last="" load_one="" load_five=""
   load_waited=0 load_gated="" load_end="" load_end_say="" load_wait_on="" load_gave_up=""
   [[ ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]] || return 0
-  read -r state l thr _c most <<< "$3"
+  read -r state _l _t _c most <<< "$3"
   [[ $most =~ ^[0-9]+([.][0-9]+)?$ && $state != off ]] || return 0
-  # Over its limit and not busy: small.
-  [[ $state != ok || ! $l =~ ^[0-9]+([.][0-9]+)?$ ]] || ! load_lt "$thr" "$l" || return 0
   [[ $max =~ ^[0-9]+$ ]] || max=600
   t0=$(date +%s) said=$t0
   load_read
@@ -160,24 +155,28 @@ load_ceiling_wait() {
   load_wait_on="the 5-minute load $load_five, over $most"
   echo "The machine is far too busy (5-minute load $load_five, over $most, the most anything starts on): waiting up to ${max}s before $what…"
   while :; do
-    [[ -z $load_five ]] || bl=$load_five
     now=$(date +%s)
     load_waited=$((now - t0))
-    if [[ -n $load_one ]] && ! load_lt "$most" "$load_one"; then under=$((under + 1)); else under=0; fi
-    if ((under >= LOAD_UNDER_POLLS)) || { [[ -n $load_five ]] && ! load_lt "$most" "$load_five"; }; then
-      if load_turn "$now" || ((load_waited >= max + LOAD_TURN_MOST)); then
-        load_end_read ok "$bl" 0
+    if [[ -n $load_five ]] && ! load_lt "$most" "$load_five"; then
+      if load_turn "$now"; then
+        load_end_read ok "$load_five" 0
         echo "The load is down after ${load_waited}s (over $most, the most anything starts on, before): starting $what. $load_end_say"
         return 0
       fi
-    elif ((load_waited >= max)) && { load_turn "$now" || ((load_waited >= max + LOAD_TURN_MOST)); }; then
-      load_end_read busy "$bl" 0
-      load_gave_up="the 5-minute load $bl, over $most, after ${load_waited}s"
-      echo "Gave up waiting for the load after ${load_waited}s (still $bl, over $most): starting $what anyway. $load_end_say"
+    elif ((load_waited >= max)) && load_turn "$now"; then
+      if [[ -n $load_five ]]; then
+        load_gave_up="the 5-minute load was $load_five, over $most, after ${load_waited}s"
+        load_end_read busy "$load_five" 0
+      else
+        load_gave_up="the load couldn't be read after ${load_waited}s; last read, the 5-minute one was $last, over $most"
+        load_end_read unread "" 0
+      fi
+      echo "Gave up waiting for the load: $load_gave_up: starting $what anyway. $load_end_say"
       return 0
     fi
+    last=${load_five:-${last:-unread}}
     if ((now - said >= 60)); then
-      echo "Still waiting for the load, or a turn after it, before $what (5-minute load $bl; the most is $most), ${load_waited}s of about ${max}s."
+      echo "Still waiting for the load, or for a turn after it, before $what (5-minute load $last; the most is $most), ${load_waited}s of about ${max}s."
       said=$now
     fi
     sleep "$poll"
@@ -188,16 +187,26 @@ load_ceiling_wait() {
 
 # load_turn NOW: whether what waited over the ceiling may start at NOW (epoch seconds): the first on
 # this machine to ask in each LOAD_TURN seconds. A turn is a folder named for its stretch of time,
-# beside the machine's leases, so nothing holds one and none is ever taken back; the one that gets
-# it clears the earlier ones. No folder can be made: no turns, so it may.
+# in the machine's leases (shared/lease-root.ts), which a Codex session may write too; nothing holds
+# one and none is ever taken back, and the one that gets it clears the earlier ones. A folder that
+# can't be made is said, and that start goes.
 load_turn() {
-  local root=${RISA_LEASE_ROOT:-${machine_file:-$loops/.lease}} dir turn=$(($1 / LOAD_TURN)) old
-  dir=$(dirname "$root")/.load-turns
-  mkdir -p "$dir" 2> /dev/null || return 0
-  _mkdir_excl "$dir/$turn" || { [[ -e $dir/$turn ]] && return 1 || return 0; }
-  for old in "$dir"/*; do
-    [[ ! ${old##*/} =~ ^[0-9]+$ ]] || ((${old##*/} >= turn)) || rmdir "$old" 2> /dev/null || true
-  done
+  local root=${RISA_LEASE_ROOT:-} dir turn=$(($1 / LOAD_TURN)) old
+  if [[ -z $root ]]; then
+    root=$loops/.lease
+    [[ -z ${machine_file:-} ]] || root=$(dirname "$machine_file")/leases
+  fi
+  dir=$root/.load-turns
+  if mkdir -p "$dir" 2> /dev/null; then
+    if _mkdir_excl "$dir/$turn"; then
+      for old in "$dir"/*; do
+        [[ ! ${old##*/} =~ ^[0-9]+$ ]] || ((${old##*/} >= turn)) || rmdir "$old" 2> /dev/null || true
+      done
+      return 0
+    fi
+    [[ ! -e $dir/$turn ]] || return 1
+  fi
+  echo "load gate: no turn could be taken in $dir: starting without one" >&2
 }
 
 # load_end_read STATE LOAD RISING: a wait's end (load_gate_wait) → load_end and its

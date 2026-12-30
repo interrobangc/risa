@@ -210,18 +210,25 @@ slice_slot_wait() {
   sb_claimed=$SECONDS
   waited=$(told waited)
   [[ -z $(told said) ]] || slice_waits+=("${waited}s for a slice slot")
-  [[ -z $(told said) || -z $sr_dir ]] || start_read
+  slice_wait_max=$(told max)
   # This start has waited for its slot (RISA-3527): the --continue prompt slice-front.ts runs
   # next waits no second time. Its own reading there may differ (a claim spent by another start
   # of the slice since this one took it), and its wait would hold the start for minutes more.
   export RISA_SLICE_SLOT_HELD=1
   # Over the load's ceiling no slice starts, whatever slots are free (RISA-6117): nine of a wave
   # took a machine of 10 cores to a load of 527. As long as for a slot, then it goes ahead.
-  [[ ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]] || return 0
-  slice_load=$(RISA_LOAD_LANE=light load_gate)
-  load_wait_tick=slice_claim_tick load_ceiling_wait "slice $topic-$n" "${RISA_SLICE_WAIT:-1800}" "$slice_load"
+  if [[ ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]]; then
+    slice_load=$(RISA_LOAD_LANE=light load_gate)
+    slice_ceiling_wait
+  fi
+  # What was read before either wait may have changed in it.
+  [[ -z $sr_dir ]] || { [[ -z $(told said) ]] && ((load_waited == 0)); } || start_read
+}
+# slice_ceiling_wait: the start's wait while the load is over the ceiling; one that goes ahead over it is reported.
+slice_ceiling_wait() {
+  load_wait_tick=slice_claim_tick load_ceiling_wait "slice $topic-$n" "$slice_wait_max" "$slice_load"
   ((load_waited == 0)) || slice_waits+=("${load_waited}s for the load${load_gave_up:+, still over the most anything starts on}")
-  [[ -z $load_gave_up ]] || start_over_told "slice" "$topic-$n: $load_gave_up"
+  [[ -z $load_gave_up ]] || start_over_told slice "$topic-$n: $load_gave_up"
 }
 
 # Every refusal before the worktree, in the order they have always been checked (build's newFirst): the
@@ -381,6 +388,8 @@ if [[ $kind == slice ]]; then
   if ((load_max > 0)); then
     load_wait_tick=slice_claim_tick RISA_LOAD_LANE=light RISA_LOAD_WAIT=$load_max load_gate_wait "slice $topic-$n"
     ((load_waited == 0)) || slice_waits+=("${load_waited}s for the load")
+    # That wait may have ended on a load still rising.
+    [[ -z ${slice_load-} ]] || slice_ceiling_wait
   elif ((load_waited == 0)) && [[ ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]]; then
     read -r gstate gload gthr _ <<< "$slice_load"
     [[ $gstate != busy ]] ||
