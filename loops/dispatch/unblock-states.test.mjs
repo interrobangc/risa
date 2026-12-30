@@ -112,6 +112,22 @@ describe("another project's items its digest can't tell of (RISA-5754)", () => {
     }
   });
 
+  it("stay unknown, named, where two projects share the prefix or no digest can be read", () => {
+    const never = () => {
+      throw new Error("the hub was asked");
+    };
+    const ask = (/** @type {any} */ fleetOf) =>
+      waitStates("/nowhere", { waits: ["RC-7"], prefix: "B-", statusesOf: never, fleetOf });
+    const full = digest({ list: OPEN });
+    const two = ask(() => ({ store: "store", projects: { rc: full, rack: full } }));
+    expect(two.states).toEqual({});
+    expect(two.warnings).toEqual([expect.stringMatching(/RC-7.*rc and rack/)]);
+    const none = ask(() => {
+      throw new Error("the hub is down");
+    });
+    expect(none.warnings).toEqual([expect.stringMatching(/the hub is down.*RC-7/)]);
+  });
+
   it("are asked only when the digest can't tell", () => {
     const never = () => {
       throw new Error("the hub was asked");

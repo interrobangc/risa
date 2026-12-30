@@ -53,7 +53,11 @@ function digestState(d: any, { prefix, n }: { prefix: string; n: number }): Wait
   return n > items.max ? null : { state: "met", seen: "finished", how: "finished in its project" };
 }
 
-/** Other projects' items among WAITS, by DIGESTS; PREFIX is this project's. */
+/** The projects of DIGESTS whose items have PREFIX: two that share one can't be told apart by an id. */
+const projectsOf = (digests: Record<string, any>, prefix: string): string[] =>
+  Object.keys(digests).filter((p) => prefixOf(digests[p]?.items?.prefix) === prefix);
+
+/** Other projects' items among WAITS, by DIGESTS; PREFIX is this project's. One whose prefix two projects have gets none. */
 export function itemStates(
   waits: string[],
   prefix: string | null,
@@ -64,8 +68,8 @@ export function itemStates(
   for (const w of waits) {
     const id = split(w);
     if (!id || id.prefix === own) continue;
-    const d = Object.values(digests).find((x) => prefixOf(x?.items?.prefix) === id.prefix);
-    const state = digestState(d, id);
+    const named = projectsOf(digests, id.prefix);
+    const state = named.length === 1 ? digestState(digests[named[0]], id) : null;
     if (state) states[w] = state;
   }
   return states;
@@ -73,18 +77,26 @@ export function itemStates(
 
 /**
  * Those of WAITS that DIGESTS name a project for and can't tell of (UNSEEN), by STATUSESOF, one ask a project: what
- * the hub's backlog says of each. The rest stay unknown, with a line that says why.
+ * the hub's backlog says of each. The rest stay unknown, with a line that says why; so does one two projects may have.
  */
 function fromHub(unseen: string[], digests: Record<string, any>, statusesOf: StatusesOf): States {
   const states: Record<string, Wait> = {};
   const warnings: string[] = [];
-  for (const [project, d] of Object.entries(digests)) {
-    const prefix = prefixOf(d?.items?.prefix);
-    const asked = unseen.flatMap((w) => {
-      const id = split(w);
-      return prefix && id?.prefix === prefix ? [{ w, n: id.n }] : [];
-    });
-    if (!asked.length) continue;
+  const byPrefix = new Map<string, { w: string; n: number }[]>();
+  for (const w of unseen) {
+    const id = split(w);
+    if (id) byPrefix.set(id.prefix, [...(byPrefix.get(id.prefix) ?? []), { w, n: id.n }]);
+  }
+  for (const [prefix, asked] of byPrefix) {
+    const [project, ...more] = projectsOf(digests, prefix);
+    if (!project) continue;
+    if (more.length) {
+      const ids = asked.map((a) => a.w).join(", ");
+      warnings.push(
+        `${ids} stays unknown: ${[project, ...more].join(" and ")} both number their items ${prefix}`,
+      );
+      continue;
+    }
     let why = "its digest doesn't list them, and its backlog isn't on this machine's hub";
     let found: Map<number, string> | null = null;
     try {
@@ -113,7 +125,7 @@ function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet, status
   if (!others.length) return { states: {}, warnings: [] };
   const none = (why: string): States => ({
     states: {},
-    warnings: [`${why}: other projects' waits stay unknown`],
+    warnings: [`${why}: ${others.join(", ")} stays unknown`],
   });
   let fleet: Fleet;
   try {
