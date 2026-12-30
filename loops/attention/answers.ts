@@ -126,8 +126,7 @@ export function addAnswer(
   },
 ): Answers {
   const name = project ?? digest?.project ?? "the project";
-  if (!digest)
-    throw new AnswerError(`no digest for ${name} in the inbox store: its home dispatcher writes one`);
+  if (!digest) throw new AnswerError(`no digest for ${name} on the hub: its home dispatcher writes one`);
   const asks: Record<string, any>[] = digest.asks ?? [];
   const ask = asks.find((a) => a.id === id);
   if (!ask)

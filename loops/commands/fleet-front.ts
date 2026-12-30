@@ -138,7 +138,7 @@ function view({ main, args, env }: Ctx) {
     throw new FleetError(
       bad
         ? `${project}'s digest can't be read: ${bad}`
-        : `no digest for ${project} in the inbox store${known.length ? ` (known: ${known.join(", ")})` : ""}`,
+        : `no digest for ${project} on the hub${known.length ? ` (known: ${known.join(", ")})` : ""}`,
     );
   }
   if (json) {

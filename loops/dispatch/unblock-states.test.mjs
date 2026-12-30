@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { answerAsk, createAsk, dismissAsk } from "../attention/door.ts";
 import { backlogMailbox, createMessage, markDone } from "../messaging/messages.ts";
-import { entries, outboxDir } from "../messaging/outbox.ts";
+import { hubCall } from "../store/hub.ts";
 import { DIGEST_V } from "../fleet/fleet-digest.ts";
 import * as text from "../test-support/backlog-text.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -124,6 +124,8 @@ describe("backlog unblock, on real asks and messages", () => {
   };
   const item = (/** @type {string} */ id) =>
     text.parse(readFileSync(join(main, "plans/backlog.md"), "utf8")).items.find((i) => i.id === id);
+  /** The project's messages waiting on the hub. */
+  const told = () => hubCall("messages.untaken", { project: "fixture" }, { env }).records;
   const commits = () => Number(git("rev-list", "--count", "HEAD"));
   /** The config with its inbox store at REPO. */
   const configWith = (/** @type {string} */ repo, /** @type {string} */ name) => {
@@ -249,12 +251,11 @@ describe("backlog unblock, on real asks and messages", () => {
   it("flips the met items to triaged in one commit, clears waits, notes them, and --tell tells once", () => {
     const before = commits();
     const r = ok("unblock", "--tell");
-    // The hub is dead: the one tell queues in the outbox, said once on stderr.
-    expect(r.stderr).toMatch(/^fleet: the hub can't serve the messages .*\n$/);
+    expect(r.stderr).toBe("");
     expect(r.stdout.trim().split("\n")).toEqual([
       "B-3 unblocked: RC-11 landed",
       "B-4 unblocked: RC-7 finished in its project",
-      expect.stringMatching(/^queued to fixture in this machine's outbox: /),
+      expect.stringMatching(/^sent to fixture over the hub/),
     ]);
     expect(commits()).toBe(before + 1);
     expect(git("log", "-1", "--format=%s")).toBe("chore(backlog): unblock B-3, B-4");
@@ -264,7 +265,7 @@ describe("backlog unblock, on real asks and messages", () => {
     expect(item("B-4")?.notes).toMatch(/: unblocked: RC-7 finished in its project$/);
     expect(item("B-5")).toMatchObject({ status: "blocked", waits: "RC-12" });
     expect(item("B-6")).toMatchObject({ status: "blocked", waits: "B-5" });
-    const messages = entries({ dir: outboxDir(env) });
+    const messages = told();
     expect(messages).toHaveLength(1);
     expect(messages[0]).toMatchObject({ to: "fixture", from: { project: "fixture", session: "backlog" } });
     expect(messages[0].text).toContain("B-3 (RC-11 landed)");
@@ -277,7 +278,7 @@ describe("backlog unblock, on real asks and messages", () => {
     const r = ok("unblock", "--tell");
     expect(r.stdout.trim()).toBe("nothing to unblock (3 still blocked)");
     expect(commits()).toBe(before);
-    expect(entries({ dir: outboxDir(env) })).toHaveLength(1);
+    expect(told()).toHaveLength(1);
   });
 
   it("an item whose ask parked it starts no standing topic; one answered yes does (RISA-4570)", () => {

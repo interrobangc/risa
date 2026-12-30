@@ -113,7 +113,7 @@ describe("the answers codec", () => {
       refused(() =>
         addAnswer(empty, null, { id: "a1", kind: "answer", reply: "1", by: BY, project: "bakery" }),
       ),
-    ).toMatch(/^no digest for bakery in the inbox store/);
+    ).toMatch(/^no digest for bakery on the hub/);
     expect(refused(() => add(empty, { id: "a9" }))).toBe(
       "bakery's digest lists no ask a9 (it lists a1, a2, a3, a4, a5)",
     );

@@ -104,7 +104,7 @@ describe("the budgets codec", () => {
       refused(() =>
         setBudget(none, { account: "x", lanes: 1, why: "w", source: "user", by: BY }, { accounts: [] }),
       ),
-    ).toBe("no digest names account x (no digest is in the inbox store)");
+    ).toBe("no digest names account x (no digest is on the hub)");
     expect(refused(() => set(none, { lanes: 0 }))).toBe(
       `personal: a budget's lanes is a whole number from 1 to ${MAX_ROW_LANES}, not 0`,
     );

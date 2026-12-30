@@ -10,7 +10,7 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { freshHub } from "../test-support/test-hub.ts";
+import { freshHub, setDigest } from "../test-support/test-hub.ts";
 import { USAGE } from "./fleet-front.ts";
 import { STALE_MS, formatFleet } from "./fleet-text.ts";
 import { MAX_ROW_LANES } from "../scheduling/caps.ts";
@@ -211,7 +211,7 @@ describe("risa fleet", () => {
     expect(bad.status).toBe(1);
     expect(bad.stdout).toBe("");
     expect(bad.stderr.trim().split("\n")).toHaveLength(1);
-    expect(bad.stderr).toContain("no digest for pantry in the inbox store (known: bakery, orchard)");
+    expect(bad.stderr).toContain("no digest for pantry on the hub (known: bakery, orchard)");
   });
 
   it("marks a digest 50 minutes old stale, and not one 5 minutes old", () => {
@@ -223,18 +223,21 @@ describe("risa fleet", () => {
 
   it("--no-fetch reads the last fetched copy after the remote moved", () => {
     fleet([]); // the reader's clone now holds the current copy
-    writer.write("broken.status.json", () => "{ not json", "a broken digest", { log: () => {} });
+    writer.write(RANKS_FILE, () => "{ not json", "broken ranks", { log: () => {} });
     const r = fleet(["--no-fetch"]);
     expect(r.status).toBe(0);
-    expect(r.stdout).not.toContain("broken.status.json");
+    expect(r.stdout).not.toContain("unreadable: ");
+    expect(fleet([]).stdout).toContain(`unreadable: ${RANKS_FILE}`);
+    writer.write(RANKS_FILE, () => '{"v":1,"seq":0,"ranks":[]}\n', "ranks", { log: () => {} });
   });
 
-  it("a malformed status file is one problem line, and the others still print", () => {
+  it("a digest that doesn't read is one problem line, and the others still print", async () => {
+    await setDigest(hubUrl, { project: "broken", v: 9 });
     const r = fleet([]);
     expect(r.status).toBe(0);
     const problems = r.stdout.split("\n").filter((l) => l.startsWith("unreadable: "));
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^unreadable: broken\.status\.json: not JSON/);
+    expect(problems[0]).toMatch(/^unreadable: broken\.status\.json: version 9/);
     expect(r.stdout).toContain("bakery  (");
     expect(r.stdout).toContain("orchard  (");
   });

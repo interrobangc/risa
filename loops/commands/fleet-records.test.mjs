@@ -139,7 +139,7 @@ describe("the records through the store, from mac-a and mac-b", () => {
     expect(project.status).toBe(1);
     expect(project.stderr.trim().split("\n")).toHaveLength(1);
     expect(project.stderr).toContain(
-      "not recorded: no digest for pantry in the inbox store (known: bakery, orchard)",
+      "not recorded: no digest for pantry on the hub (known: bakery, orchard)",
     );
     const topic = macA(["rank", "bakery/bakery-7", "--hold", "--why", "typo", "--source", "opus"]);
     expect(topic.status).toBe(1);
@@ -372,9 +372,10 @@ describe("fleet account-mode: the fleet's account mode, on the hub (RISA-2660)",
   });
 
   it("is refused with no hub configured: the row has no other home", () => {
-    const r = macA(["account-mode", "round-robin", "--why", "x"]);
+    const alone = machine("mac-e", "bakery", { env: { RISA_HUB_URL: "" } });
+    const r = alone(["account-mode", "round-robin", "--why", "x"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("hub");
-    expect(JSON.parse(ok(macA, ["account-mode", "--json"]))).toMatchObject({ fleet: null });
+    expect(JSON.parse(ok(alone, ["account-mode", "--json"]))).toMatchObject({ fleet: null });
   });
 });

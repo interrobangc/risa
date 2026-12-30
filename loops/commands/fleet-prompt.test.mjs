@@ -5,7 +5,7 @@
 // no digest or no store the render is byte-equal to one whose block's command prints
 // nothing. Never ~/.risa, never the network. All projects, machines and words are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
@@ -14,7 +14,7 @@ import { LEDGER_FILE, addPref, parseLedger, renderLedger } from "../scheduling/d
 import { RANKS_FILE, parseRanks, renderRanks, setRank } from "../../backlog/door.ts";
 import { sectionOf } from "../shared/headings.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
-import { copyBacklog } from "../test-support/test-backlog-files.mjs";
+import { ROOT, copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -112,6 +112,7 @@ const project = (/** @type {string} */ name, /** @type {Record<string, any>} */ 
   writeFileSync(path, JSON.stringify({ ...sample, name, ...config }));
   makeRepo(main, { config: path });
   copyBacklog(main);
+  cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
   return main;
 };
 const bakery = project("bakery", { inbox: { repo: remote } });
