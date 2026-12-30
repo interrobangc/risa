@@ -15,6 +15,7 @@ import { runGroup, removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { awayCommand } from "./away.ts";
 
 const FLEET = new URL("./fleet-front.ts", import.meta.url).pathname;
+const ASK = new URL("./ask-front.ts", import.meta.url).pathname;
 const root = tempDir("away-hub-");
 const main = join(root, "bakery");
 /** @type {Record<string, any>} */ let env;
@@ -237,4 +238,33 @@ it("answers another project's asks from the main chat by the same rules, in that
   } finally {
     writeFileSync(file, before);
   }
+});
+
+it("queues the acceptor's build of a card of its own, and nothing for its settle (RISA-5823)", () => {
+  awayOn();
+  const dir = asksDirOf(main, {});
+  const { id } = createAsk(dir, {
+    kind: "question",
+    card: true,
+    topic: "plums-0",
+    text: "Card",
+    options: [AS_CARDED, "Steer"],
+  });
+  const answer = (/** @type {string[]} */ ...more) =>
+    runGroup("node", [ASK, "answer", id, AS_CARDED, ...more], {
+      encoding: "utf8",
+      cwd: main,
+      env: { ...env, RISA_CONFIG: join(main, "risa.json"), RISA_ASKS_DIR: dir },
+    });
+  const queued = () =>
+    (hub("answers.list", { project: "bakery" }).bakery?.answers ?? []).filter(
+      (/** @type {any} */ a) => a.id === id,
+    );
+  const settled = answer("--settled");
+  expect(settled.status, settled.stderr).toBe(1);
+  expect(queued()).toEqual([]);
+  const taken = answer();
+  expect(taken.status, taken.stderr).toBe(0);
+  expect(queued()).toHaveLength(1);
+  expect(getAsk(dir, id)).toMatchObject({ answeredAt: null });
 });

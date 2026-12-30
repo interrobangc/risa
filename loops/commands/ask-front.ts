@@ -253,7 +253,9 @@ async function answer(argv: string[]) {
         answer: resolveReply(ask.options, reply.trim()),
       })
     : {};
-  if (ask && marks.acceptedBy && (await acceptQueued(dir, at, ask, reply, marks.acceptedBy))) return;
+  // A settle is never filed as an acceptance: answerAsk refuses it on a card, as with away mode off (RISA-5823).
+  if (ask && marks.acceptedBy && !settled && (await acceptQueued(dir, at, ask, reply, marks.acceptedBy)))
+    return;
   const a = answerAsk(at, id, reply, {
     now: nowOf(),
     ...marks,

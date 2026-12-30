@@ -94,6 +94,7 @@ export function sharedWords({ on, project, main }: { on: boolean; project: strin
         `${project} now shares ${main}'s backlog chat (backlog.shared): it keeps no backlog session of its own.`,
         `Mail for ${project}'s backlog comes to you: take it as yours.`,
         `Where your rules say to tell the backlog session, tell ${main}'s: \`${prd} message ${main} --to backlog "<text>"\`.`,
+        `What you last wrote to your own backlog session and had no answer to may not have been read before it closed: send that to ${main}'s again.`,
         `It asks you for facts about ${project}, which you answer before your other mail, and passes on the user's orders in their words, a hold among them, which you carry out and report on.`,
       ].join(" "),
       backlog: [

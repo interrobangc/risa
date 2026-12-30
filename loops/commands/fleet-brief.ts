@@ -23,7 +23,7 @@ import { machineName } from "../config/machine-name.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { askTextOf } from "../fleet/door.ts";
 import type { Digest } from "../fleet/door.ts";
-import { LEDGER_FILE, probeAllowed } from "../scheduling/door.ts";
+import { LEDGER_FILE, RecordError, parseLedger, probeAllowed } from "../scheduling/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { span } from "../shared/span.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
@@ -44,6 +44,9 @@ export const PROMPT_ITEMS = 40;
 
 /** The prompt's size cap. */
 export const PROMPT_MAX_BYTES = 100 * 1024;
+
+/** The ledger's share of it: the newest entries that fit in this many bytes. */
+export const LEDGER_MAX_BYTES = 24_000;
 
 /** A digest older than this is stale (the fleet view's line). */
 const STALE_MS = 45 * 60_000;
@@ -192,9 +195,43 @@ const cutText = (t: string | null, n: number | null) =>
   t === null || n === null || t.length <= n ? t : part("cut-text", { text: t.slice(0, n) });
 
 /**
+ * The ledger for the prompt: the entries still in force, newest first, whole ones, its JSON up to MAX bytes in all, and
+ * how many older ones were left out. The file lists the oldest first, so cutting its text kept only those (RISA-5884).
+ * A newest entry too long for MAX by itself has its words cut, marked `cut`. A text that is no ledger is given as it
+ * is, cut.
+ */
+function ledgerFor(text: string | null, max: number): { json: string | null; left: number } {
+  if (text === null) return { json: null, left: 0 };
+  let live;
+  try {
+    live = parseLedger(text)
+      .prefs.filter((p) => !p.droppedAt)
+      .reverse();
+  } catch (e) {
+    if (!(e instanceof RecordError)) throw e;
+    return { json: cutText(text, max), left: 0 };
+  }
+  const [open, between, close] = ['{"prefs":[', ",\n", "]}"];
+  const rows: string[] = [];
+  let room = max - bytes(open + close);
+  for (const { id, scope, at, text: words } of live) {
+    let row = JSON.stringify({ id, scope, at, text: words });
+    for (let keep = words.length; !rows.length && keep && bytes(row) > room;) {
+      keep = Math.floor(keep * 0.9);
+      row = JSON.stringify({ id, scope, at, text: `${words.slice(0, keep)}…`, cut: true });
+    }
+    const size = bytes(row) + (rows.length ? bytes(between) : 0);
+    if (size > room) break;
+    room -= size;
+    rows.push(row);
+  }
+  return { json: `${open}${rows.join(between)}${close}`, left: live.length - rows.length };
+}
+
+/**
  * The writer's prompt. Pure. Each project's item list is cut to its first 40 titles; past
  * the size cap the item lists go first, then the charters, the previous brief and the
- * records are shortened, and last the whole is cut; a closing note names what was cut.
+ * records are shortened, and last what comes before the ledger is cut; a closing note names what was cut.
  */
 export function briefPrompt({
   digests,
@@ -228,7 +265,8 @@ export function briefPrompt({
     part(lim.note, {
       chars: (lim.note === "cut-texts" ? lim.text : lim.charter)?.toLocaleString("en-US") ?? "",
     });
-  const build = (lim: (typeof levels)[number], cut: string[]) => {
+  /** The prompt at LIM as what comes before the ledger, and the ledger with what follows it. */
+  const build = (lim: (typeof levels)[number], cut: string[]): [string, string] => {
     const parts = [instructions(cmd), "", part("data", { now: new Date(now).toISOString() }), ""];
     for (const n of names) {
       const d = digestFor(digests[n], now, lim);
@@ -247,7 +285,9 @@ export function briefPrompt({
     const record = (name: string, text: string | null) =>
       part(name, { json: text?.trimEnd() ?? "" }, text === null ? [] : ["given"]);
     parts.push(record("ranks", cutText(ranksText, lim.text)), "");
-    parts.push(record("ledger", cutText(ledgerText, lim.text)), "");
+    const ledger = ledgerFor(ledgerText, Math.min(lim.text ?? LEDGER_MAX_BYTES, LEDGER_MAX_BYTES));
+    const before = parts.splice(0);
+    parts.push(record("ledger", ledger.json), "");
     const prev = cutText(previous, lim.text);
     parts.push(part("previous", { previous: prev?.trimEnd() ?? "" }, prev === null ? [] : ["given"]), "");
     const listCut = names.filter((n) => (digests[n].items?.list?.length ?? 0) > PROMPT_ITEMS);
@@ -255,23 +295,26 @@ export function briefPrompt({
       ...(lim.items !== null && listCut.length
         ? [part("cut-items", { projects: listCut.join(", "), max: PROMPT_ITEMS })]
         : []),
+      ...(ledger.left ? [part("cut-ledger", { left: ledger.left })] : []),
       ...cut,
     ];
     if (notes.length) parts.push(part("cut", { rows: rowsOf(notes) }), "");
-    return parts.join("\n");
+    return [before.join("\n"), parts.join("\n")];
   };
   const cut: string[] = [];
-  let text = "";
+  let [head, rest] = ["", ""];
   for (const lim of levels) {
     const note = noteOf(lim);
     if (note) cut.push(note);
-    text = build(lim, cut);
-    if (bytes(text) <= PROMPT_MAX_BYTES) return text;
+    [head, rest] = build(lim, cut);
+    if (bytes(`${head}\n${rest}`) <= PROMPT_MAX_BYTES) return `${head}\n${rest}`;
   }
-  const tail = `\n\n${part("cut-tail", { max: PROMPT_MAX_BYTES })}\n`;
-  let end = PROMPT_MAX_BYTES - bytes(tail);
-  while (bytes(text.slice(0, end)) > PROMPT_MAX_BYTES - bytes(tail)) end -= 1024;
-  return `${text.slice(0, end)}${tail}`;
+  // The projects' part ends early: the ledger and what follows are short by now, and stay whole.
+  const tail = `\n\n${part("cut-tail")}\n\n`;
+  const room = PROMPT_MAX_BYTES - bytes(tail + rest);
+  let end = Math.min(head.length, room);
+  while (end > 0 && bytes(head.slice(0, end)) > room) end -= 1024;
+  return `${head.slice(0, Math.max(end, 0))}${tail}${rest}`;
 }
 
 /**
