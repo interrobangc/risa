@@ -498,12 +498,15 @@ export async function publishTurns({
   const unlisted = new Set<string>();
   const behind = new Map<string, Set<string> | null>();
   const sessionOf = (s: Source) => `${s.project}\u0000${s.session}`;
-  /** The runs of SOURCE's turns not yet sent; null where they can't be read. */
+  /** The runs of SOURCE's turns not yet sent, each with their ns; null where they can't be read. */
   const runsOf = (source: Source) => {
     try {
       const from = cursors.get(keyOf(source))?.offset ?? 0;
       const { turns } = adapterFor(source).wrote.turns(source.file, { from, log: () => {} });
-      return new Set(turns.map((t) => t.run));
+      const runs = new Map<string, number[]>();
+      // One with no number goes by its place, not known here: nothing counts as past it.
+      for (const t of turns) runs.set(t.run, [...(runs.get(t.run) ?? []), t.n ?? Infinity]);
+      return runs;
     } catch {
       // fallback: any run may be in it; the read that sends it says why it failed
       return null;
@@ -513,12 +516,32 @@ export async function publishTurns({
     const before = behind.get(sessionOf(source));
     if (before === undefined) return false;
     const runs = before && runsOf(source);
-    return !runs || [...runs].some((run) => before.has(run));
+    return !runs || [...runs.keys()].some((run) => before.has(run));
   };
-  /** SOURCE's turns stay unsent: what else has a run of them waits too. */
-  const leaveBehind = (source: Source) => {
+  /** Those of RUNS the hub has a later turn of than one of SOURCE's not stored: their order is past keeping, a restart of the tender or not. */
+  const passedIn = async (source: Source, runs: Map<string, number[]>) => {
+    const passed: string[] = [];
+    for (const [run, its] of runs) {
+      const { project, session } = source;
+      const ns: number[] = await call("turns.stored", { machine, project, session, run });
+      const stored = new Set(ns);
+      if (its.some((n) => !stored.has(n) && n < (ns.at(-1) ?? -1))) passed.push(run);
+    }
+    return passed;
+  };
+  /** SOURCE's send failed: what else has a run of its turns waits, unless it is stuck or was passed already. */
+  const holdBack = async (source: Source) => {
+    if (notes.isStuck(turnsOf(source))) return;
+    const runs = runsOf(source);
+    // fallback: with the hub not answering nothing goes past it now, and the send's own failure is told
+    const passed = runs ? await passedIn(source, runs).catch(() => []) : [];
+    for (const run of passed) runs?.delete(run);
+    leaveBehind(source, runs);
+  };
+  /** SOURCE's turns stay unsent: what else has one of RUNS, those of them, waits too. */
+  const leaveBehind = (source: Source, its = runsOf(source)) => {
     const before = behind.get(sessionOf(source));
-    const runs = before === null ? null : runsOf(source);
+    const runs = before === null || !its ? null : its.keys();
     behind.set(sessionOf(source), runs && new Set([...(before ?? []), ...runs]));
   };
   for (const [project, sessions] of dirs) {
@@ -570,7 +593,7 @@ export async function publishTurns({
       try {
         n = await noting(source, () => publishOne(source, deps));
       } catch (e) {
-        if (!notes.isStuck(turnsOf(source))) leaveBehind(source);
+        await holdBack(source);
         throw e;
       }
       const cursor = cursors.get(keyOf(source))!;

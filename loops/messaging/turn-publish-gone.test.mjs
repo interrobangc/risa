@@ -178,11 +178,27 @@ describe("publishTurns' gone rule", () => {
     // An older release's tender would take it for sent now, by a name it knows.
     expect(readdirSync(pr.headless).filter((f) => f.includes(".aside-"))).toEqual([]);
     expect(await scanAt(10, refused)).toEqual({ sent: 1, failed: 1 });
-    // A restarted tender doesn't take it for stored either.
+    // A restarted tender neither holds the later ones back anew nor takes it for stored.
     pr.cursors.clear();
-    expect(await scanAt(11)).toEqual({ sent: 1, failed: 0 });
-    expect(await pr.stored()).toEqual(["thr-1 0 Racked.", "thr-1 900 Corked."]);
+    stuck.clear();
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked.") + today("thr-1", 901, "Sold."));
+    expect(await scanAt(11, refused)).toEqual({ sent: 1, failed: 1 });
+    expect(await scanAt(12)).toEqual({ sent: 1, failed: 0 });
+    expect(await pr.stored()).toEqual(["thr-1 0 Racked.", "thr-1 900 Corked.", "thr-1 901 Sold."]);
     expect([pr.asides(), stuck.size]).toEqual([[], 0]);
+  });
+
+  it("keeps the order after a restart too, where a file was sent in part", async () => {
+    const pr = project();
+    const lines = [today("thr-1", 0, "Racked."), today("thr-1", 1, "Fined.")];
+    writeFileSync(pr.turns, lines.join(""));
+    await pr.scan(pr.rows);
+    // The tender starts afresh, with the file set aside meanwhile.
+    pr.cursors.clear();
+    const aside = pr.turns.replace(".turns.jsonl", ".turns.aside-1.jsonl");
+    writeFileSync(aside, lines.join("") + today("thr-1", 2, "Sold."));
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
+    expect(await pr.scan(pr.rows, { call: refusing("Sold.") })).toEqual({ sent: 0, failed: 1 });
   });
 
   it("lets a resumed session's turns past its old file at once when that was refused for ten minutes while it ran", async () => {
