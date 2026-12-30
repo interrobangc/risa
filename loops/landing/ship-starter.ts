@@ -10,7 +10,7 @@
 //       is the user's), nothing since v<last> is BREAKING (a breaking change is a minor, the
 //       user's), FOR names an ITEM, the item is urgent (its prd URGENTTOPIC, or a claim note
 //       `Hotfix hotfix-<name> opened by <who>` with <who> not `user`), it is landed, staging,
-//       live or archived (not dropped), and INRANGE (its id among the subjects since v<last>, no revert after it;
+//       live or archived (not dropped), and INRANGE (its id among the subjects since v<last>;
 //       the caller passes true when there is no such tag). Any other BY refuses. Every
 //       refusal names the flags. Before `user` passes (RISA-1779): a backlog-kind SESSION
 //       (`backlog`, `backlog-<stamp>`) is refused `--by user` while COORDINATORLIVE: the
@@ -29,10 +29,6 @@ export const STARTER_RULE =
 
 /** The statuses past landing: the item's fix is on the trunk. */
 const FINISHED = ["landed", "staging", "live"];
-
-/** Whether ITEM's work is on the trunk: past landing, or archived and not dropped. */
-export const isLanded = (item: { status?: string; archived?: boolean }): boolean =>
-  FINISHED.includes(item.status ?? "") || (item.archived === true && item.status !== "dropped");
 
 /** The starters an item's hotfix claims name (prd.sh hotfix --item's note). */
 const claimers = (notes: string = "") =>
@@ -104,7 +100,8 @@ export function starterProblem({
   if (!item) return no(`no item ${forId}`);
   if (!urgent(item, urgentTopic))
     return no(`${item.id} isn't urgent (not ${urgentTopic}, and no hotfix an agent opened claimed it)`);
-  if (!isLanded(item)) return no(`${item.id} is ${item.status || "not landed"}, not landed`);
+  const done = FINISHED.includes(item.status ?? "") || (item.archived && item.status !== "dropped");
+  if (!done) return no(`${item.id} is ${item.status || "not landed"}, not landed`);
   if (!inRange) return no(`${item.id}'s fix isn't among the commits since v${last}`);
   return null;
 }

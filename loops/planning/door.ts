@@ -16,7 +16,6 @@ export {
   reformat,
   save as savePlan,
   show as showPlan,
-  storedPlan,
 } from "./plan-copy.ts";
 export {
   PLAN_KINDS,

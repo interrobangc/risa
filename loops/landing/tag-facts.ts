@@ -1,4 +1,4 @@
-// What the tag proposal's steps read: git's tags, the ship that runs, the backlog's items.
+// What the tag proposal's steps read: git's tags and landings, the ship that runs, the backlog's items.
 //
 //   shipHeld(dir)         `{ version, pid }` while DIR's ship lock names a live pid, or a dead
 //                         ship's live `hook=<pid>` (pid: the hook's) (an empty or unparsable lock
@@ -8,6 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { readBacklog } from "../../backlog/door.ts";
+import { type backlogIds } from "../config/config.ts";
 import { compareVersions, versionParts } from "../shared/versions.ts";
 import { pidAlive } from "./line-hold.ts";
 import { lockHolder } from "./ship-record.ts";
@@ -27,7 +28,6 @@ export const boundedGit =
     execFileSync("git", args, {
       cwd,
       encoding: "utf8",
-      maxBuffer: Infinity,
       stdio: ["ignore", "pipe", "pipe"],
       timeout: boundMs,
       killSignal: "SIGKILL",
@@ -41,8 +41,6 @@ export type BacklogItem = {
   notify?: string;
   prd?: string;
   commit?: string;
-  status?: string;
-  archived?: boolean;
 };
 
 /** The project's backlog items, the archive's too, as `risa ship` reads them. */
@@ -81,6 +79,41 @@ export function newestTag(git: Git, ref: string) {
     .map((t) => t.trim())
     .filter((t) => versionParts(t));
   return tags.sort(compareVersions).at(-1) ?? null;
+}
+
+/**
+ * Each id's landing time (ms): the newest first-parent commit on REF since TAG naming it;
+ * failing that, the newest commit naming it.
+ */
+export function landedAt(
+  git: Git,
+  tag: string,
+  ref: string,
+  wanted: string[],
+  ids: ReturnType<typeof backlogIds>,
+) {
+  const find = new RegExp(`\\b${ids.lookupPattern}\\b`, "gi");
+  const at = new Map<string, number>();
+  for (const firstParent of [true, false]) {
+    const log = git([
+      "log",
+      ...(firstParent ? ["--first-parent"] : []),
+      "--format=%ct%x09%s",
+      `${tag}..${ref}`,
+      "--",
+    ]);
+    for (const line of log.split("\n")) {
+      const tab = line.indexOf("\t");
+      if (tab < 0) continue;
+      const when = Number(line.slice(0, tab)) * 1000;
+      for (const m of line.slice(tab + 1).matchAll(find)) {
+        const id = ids.normalize(m[0]);
+        if (wanted.includes(id) && !at.has(id)) at.set(id, when);
+      }
+    }
+    if (wanted.every((id) => at.has(id))) break;
+  }
+  return at;
 }
 
 /**

@@ -211,12 +211,13 @@ describe("a restart beside a rotation (RISA-3511)", () => {
 
   it("stops and restarts the session live as the command began, never one that came up since", () => {
     const pid = oldSession();
-    const up = Date.parse(readRec().started);
-    const r = launcher(["restart", "w", "2", "--begun", String(up - 1_000)]);
+    const r = launcher(["restart", "w", "2", "--was", ""]);
     expect(r.status, r.stdout + r.stderr).toBe(3);
     expect(starts()).toEqual([]);
     expect(alive(pid)).toBe(true);
-    const again = launcher(["restart", "w", "2", "--begun", String(up + 1_000)]);
+    const was = launcher(["holder", "w", "2"]).stdout.trim();
+    expect(was).toBe(BG);
+    const again = launcher(["restart", "w", "2", "--was", was]);
     expect(again.status, again.stdout + again.stderr).toBe(0);
     expect(starts().map((c) => c[0])).toEqual(["stop", "--bg"]);
     expect(readRec().pid).not.toBe(pid);

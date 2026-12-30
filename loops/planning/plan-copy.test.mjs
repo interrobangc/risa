@@ -23,7 +23,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { parse, render } from "../test-support/backlog-text.ts";
 import { BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import { PlanError, planAnswer, pull, save, show, status, storedPlan } from "./plan-copy.ts";
+import { PlanError, planAnswer, pull, save, show, status } from "./plan-copy.ts";
 
 const BACKLOG = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
 const IDENTITY = {
@@ -156,21 +156,6 @@ describe("backlog plans", () => {
   beforeEach(() => {
     rmSync(storeRemote, { recursive: true });
     renameSync(join(root, "store-t.git"), storeRemote);
-  });
-
-  it("storedPlan takes the very plan it was read with, whatever is saved and fetched beside it (RISA-5744)", () => {
-    expect(plans("pull", "t").status).toBe(0);
-    const { config } = loadConfig({ path: join(dir, "risa.json"), env });
-    const now = () =>
-      storedPlan(config, "t", wt, { env: { ...env, RISA_INBOX_STORE: join(root, "clones") } });
-    seed({ "sample/t-plan.md": `${PLAN}\nRead.\n` });
-    const saved = now();
-    seed({ "sample/t-plan.md": `${PLAN}\nSaved beside it.\n` });
-    expect(now()?.plan).toContain("Saved beside it.");
-    expect(saved?.plan).toContain("Read.");
-    saved?.take();
-    expect(readFileSync(local("plan"), "utf8")).toBe(saved?.plan);
-    expect(now()?.plan).not.toBe(saved?.plan);
   });
 
   it("pulls both files under plans/, hidden from git status, and reads saved", () => {

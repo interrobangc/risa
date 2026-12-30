@@ -56,7 +56,7 @@ function planOf(g: Gathering, here: string, topic: string, branch: string): stri
 }
 
 /** Slice N's fields in PLAN. A landed fix, or a field that can't stand, refuses the prompt. */
-export function fieldsOf(plan: string, topic: string, n: number, config: Record<string, any>): SliceFields {
+function fieldsOf(plan: string, topic: string, n: number, config: Record<string, any>): SliceFields {
   const fields = sliceFields(plan, n);
   // A fix topic's landed slices move to its history (RISA-2546), and none is ever started again.
   if (isFixTopic(topic) && plan && !fields.found)

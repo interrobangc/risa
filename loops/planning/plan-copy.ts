@@ -386,18 +386,13 @@ function refuseUnsaved(config: Config, dir: string, topic: string, texts: Texts,
 }
 
 /** The topic's three store texts, read once (fetching). */
-function storeTexts(
-  config: Config,
-  topic: string,
-  env: Env | undefined,
-  { strict = false }: { strict?: boolean } = {},
-): Texts {
+function storeTexts(config: Config, topic: string, env: Env | undefined): Texts {
   const planning = planningStore(config) as { repo: string };
   const store = storeFor(planning.repo, { env });
-  const file = (kind: (typeof PLAN_KINDS)[number]) => planPath(config, topic, kind) as string;
-  // One tip for the three: a save fetched between two reads would pair an old PRD with a new plan.
-  const read = store.readMany(PLAN_KINDS.map(file), { fetch: false, strict });
-  return Object.fromEntries(PLAN_KINDS.map((kind) => [kind, read[file(kind)] ?? null])) as Texts;
+  const texts: Texts = {};
+  for (const kind of PLAN_KINDS)
+    texts[kind] = store.read(planPath(config, topic, kind) as string, { fetch: false });
+  return texts;
 }
 
 /**
@@ -483,11 +478,6 @@ export function pull(
   }
   const texts = storeTexts(config, topic, env);
   if (!keep) refuseUnsaved(config, dir, topic, texts, env);
-  return writeTexts(config, dir, topic, texts, keep);
-}
-
-/** TEXTS, the store's, as DIR's copies with their bases; with KEEP, a local copy that differs stays. */
-function writeTexts(config: Config, dir: string, topic: string, texts: Texts, keep = false): Result {
   const base: Base = {};
   const pulled: string[] = [];
   const kept: string[] = [];
@@ -519,40 +509,6 @@ function writeTexts(config: Config, dir: string, topic: string, texts: Texts, ke
       `pulled ${pulled.join(", ") || "nothing"} into ${into}`,
       ...(kept.length ? [`kept ${kept.join(", ")} as unsaved edits (plans save ${topic})`] : []),
     ],
-  };
-}
-
-/**
- * The store's plan of TOPIC as it is now, null where only its PRD is there, and `take`, which brings DIR's copy up to
- * the very files it was read with (a save beside it changes neither). Null: TOPIC's plan is the repo's. A worktree
- * whose first pull failed is one of a store topic too. Refuses and throws as pull does, `take` over unsaved edits; and
- * on a store that can't be fetched now: the last fetched copy may lack what another machine saved since, the topic
- * itself too.
- */
-export function storedPlan(
-  config: Config,
-  topic: string,
-  dir: string,
-  { env = process.env }: Opts = {},
-): { plan: string | null; take: () => void } | null {
-  const planning = planningStore(config);
-  const pulled = readBase(dir, topic);
-  if (!planning && !pulled) return null;
-  if (planning && !storeFor(planning.repo, { env }).renew())
-    throw new PlanError("the store can't be fetched now, so what was saved last isn't known");
-  if (planHome(config, topic, { env, fetch: false }) === "repo") {
-    // A copy in DIR that neither home holds: a pull cut off before its base, its topic gone from the store since.
-    const copy = readLocal(localPath(config, dir, topic, "plan")) !== null;
-    if ((pulled || copy) && !(planning && inRepo(config, dir, topic))) throw new PlanError(noPlan(topic));
-    return null;
-  }
-  const texts = storeTexts(config, topic, env, { strict: true });
-  return {
-    plan: texts.plan ?? null,
-    take() {
-      refuseUnsaved(config, dir, topic, texts, env);
-      writeTexts(config, dir, topic, texts);
-    },
   };
 }
 

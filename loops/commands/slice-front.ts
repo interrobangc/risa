@@ -9,10 +9,10 @@
 //       the slice, `nothing started: <which>; spawn no agent for this slice`, exit 3. Each ends `(after
 //       waiting <RISA_SLICE_WAITED>)` when new.sh says what it waited on before the worktree (the slice
 //       budget, the load gate), so a caller keeping only the last line reads it (RISA-2275).
-//   node slice-front.ts restart <topic> <n> [--begun <ms>]
-//       its session stopped, then started again, going on; the same lines and exits. MS: when the
-//       command asking began (none: now): a session started since is left alone. A plan that can't be
-//       brought up to the saved one starts nothing either, exit 3, its session left as it was
+//   node slice-front.ts restart <topic> <n> [--was <id>]
+//       its session stopped, then started again, going on; the same lines and exits. ID: what `holder`
+//       printed as the command began (empty: none)
+//   node slice-front.ts holder <topic> <n>    the id of its live session, or an empty line
 //   node slice-front.ts live <topic> <n>      exit 0 when its record is live and headless, else 1
 //   node slice-front.ts enabled               exit 0 when this machine starts slices headless, else 1
 //   node slice-front.ts redo <topic> <n> <why> [--plan <file>]
@@ -20,6 +20,7 @@
 import {
   redoSlice,
   restartSlice,
+  sliceHolder,
   sliceLive,
   startSlice,
   type StartGiven,
@@ -30,10 +31,9 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { sliceAccount } from "../scheduling/door.ts";
 import { headlessHere } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { promptSources } from "./prompt-sources.ts";
 
 const USAGE =
-  "usage: slice-front.ts start <topic> <n> [--continue] [--brief <file>] [--rotation] | restart <topic> <n> [--begun <ms>] | live <topic> <n> | redo <topic> <n> <why> [--plan <file>] | enabled";
+  "usage: slice-front.ts start <topic> <n> [--continue] [--brief <file>] [--rotation] | restart <topic> <n> [--was <id>] | holder <topic> <n> | live <topic> <n> | redo <topic> <n> <why> [--plan <file>] | enabled";
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -43,7 +43,7 @@ function say(line: string) {
   console.log(waited ? `${line} (after waiting ${waited})` : line);
 }
 
-const given: StartGiven = { account: sliceAccount, say, sideOf: promptSources.sideOf };
+const given: StartGiven = { account: sliceAccount, say };
 
 /** The start's options in WORDS, or null for ones it doesn't take. */
 function startOptions(words: string[]): StartOptions | null {
@@ -76,8 +76,17 @@ const COMMANDS: Record<string, Command> = {
     return exitOf(options ? await startSlice(topic, n, options, given) : { failed: USAGE });
   },
   restart: async (topic, n, rest) => {
-    const begun = rest.length ? Number(rest.length === 2 && rest[0] === "--begun" && rest[1]) : Date.now();
-    return exitOf(begun > 0 ? await restartSlice(topic, n, begun, given) : { failed: USAGE });
+    const taken = !rest.length || (rest.length === 2 && rest[0] === "--was");
+    return exitOf(taken ? await restartSlice(topic, n, rest[1], given) : { failed: USAGE });
+  },
+  holder: async (topic, n) => {
+    try {
+      console.log(await sliceHolder(topic, n));
+      return 0;
+    } catch (e) {
+      console.error(`slice-session: ${said(e)}`);
+      return 1;
+    }
   },
   live: async (topic, n) => {
     try {

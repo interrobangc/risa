@@ -2,7 +2,7 @@
 import { listAsks } from "../attention/door.ts";
 import { backlogIds } from "../config/config.ts";
 import { coordinatorLiveIn, sessionsDirOf } from "../sessions/door.ts";
-import { workBetween } from "./releases.ts";
+import { itemsBetween } from "./releases.ts";
 import { backlogItems, runGit } from "./ship-phases.ts";
 import { finishedVersions, mainCheckout, readRecord, shipAtOf } from "./ship-record.ts";
 import { lastShip } from "./ship-report.ts";
@@ -68,7 +68,6 @@ export async function starterCheck(
   const tagged = last !== null && tags.includes(`v${last}`);
   const ids = backlogIds(config);
   const id = forId ? ids.normalize(forId) : null;
-  const items = id ? await backlogItems(config, mainCheckout()) : [];
   let breaking = false;
   let inRange = true;
   if (tagged) {
@@ -77,13 +76,11 @@ export async function starterCheck(
     } catch {
       return `${at ? "--at" : "the record's check tip"} ${pin}: git can't resolve it to a commit here`;
     }
-    const { named, messages } = workBetween(`v${last}`, pin, {
-      ...{ git, ids },
-      items: () => items,
-    });
-    breaking = breakingSince(messages);
-    inRange = id !== null && named.has(id);
+    const messages = git(["log", "--format=%B%x00", `v${last}..${pin}`, "--"]).split("\0");
+    breaking = breakingSince(messages.map((m) => m.replace(/^\n+/, "")));
+    inRange = id !== null && itemsBetween(`v${last}`, pin, { git, ids }).includes(id);
   }
+  const items = id ? await backlogItems(config, mainCheckout()) : [];
   const item = id ? (items.find((i) => ids.normalize(i.id) === id) ?? null) : null;
   return starterProblem({ by, version, last, for: id, item, inRange, breaking, record, urgentTopic });
 }

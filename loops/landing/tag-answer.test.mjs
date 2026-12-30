@@ -467,10 +467,7 @@ describe("answerStep", () => {
     tagStep(r.p, r.g(T0 + 5 * HOUR), opts);
     expect(r.g().state.tagProposal.ask).toBeUndefined();
     r.commit(T0 + HOUR, "fix(doses): the list sorts (ACME-1)");
-    const more = () => [
-      ...items(),
-      { id: "ACME-4", type: "bug", title: "Dose times shift", status: "landed" },
-    ];
+    const more = () => [...items(), { id: "ACME-4", type: "bug", title: "Dose times shift" }];
     r.commit(T0 + 2 * HOUR, "fix(doses): the times hold (ACME-4)");
     tagStep(r.p, r.g(T0 + 5 * HOUR), { ...opts, items: more });
     expect(r.g().state.tagProposal).toMatchObject({ version: "0.1.1", ids: ["ACME-1", "ACME-2", "ACME-4"] });

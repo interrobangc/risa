@@ -10,10 +10,8 @@ import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { accountEnv, accountKey, adapterFor } from "../providers/door.ts";
 import type { Account } from "../providers/door.ts";
-import { processIdOf } from "./chat-run.ts";
 import { recordLive } from "./liveness.ts";
 import { dropRecord, isHeadless, readRecord, writeRecord } from "./record.ts";
-import type { SessionRecord } from "./record.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -125,25 +123,15 @@ export function startHeadless(launch: HeadlessLaunch): HeadlessStart {
   return { failed: saidLast(`${r.stdout}\n${r.stderr}`) || `session.sh exited ${r.status}` };
 }
 
-/**
- * Stops the headless session NAME of SESSIONS, if it is one; with ONLY, a record of it, none but that one's process.
- * Returns why it runs on, or that NAME is another's now (`taken`: nothing stopped), or null.
- */
-export function stopHeadless(
-  name: string,
-  sessions: string,
-  only?: SessionRecord | null,
-): string | { taken: string } | null {
+/** Stops the headless session NAME of SESSIONS, if it is one. Returns why it runs on, or null. */
+export function stopHeadless(name: string, sessions: string): string | null {
   if (!isHeadless(readRecord(sessions, name))) return null;
-  const words = ["stop", name, ...(only ? [processIdOf(only)] : [])];
-  const r = spawnSync("node", [join(HERE, "headless.ts"), ...words], {
+  const r = spawnSync("node", [join(HERE, "headless.ts"), "stop", name], {
     env: { ...process.env, RISA_SESSIONS_DIR: sessions },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
   if (r.status === 0) return null;
-  // Whatever the lists say of it: one just started may be in none yet (RISA-4352).
-  if (r.status === 3) return { taken: saidLast(r.stderr) };
   const record = readRecord(sessions, name);
   if (!isHeadless(record) || !recordLive(record)) return null;
   return saidLast(r.stderr) || `headless stop exited ${r.status}`;
