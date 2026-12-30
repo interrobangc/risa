@@ -29,8 +29,12 @@ const MEMBER =
 /** A line that opens a table by a name, or by a loop. */
 const NAMED = /^\s*(?:export )?(?:const|let) (\w+)\b[^=]*= /;
 const LOOP = /^\s*for \(.* of /;
+/** A loop over a list written on its own line, up to the case it makes there, if any. */
+const INLINE = /^\s*(?:for \(.* of .*?\[.*\].*?\)|\[.*\]\.(?:forEach|map|flatMap)\()(?= |\(|$)/;
 /** A table wrapped once more: a comment and brackets alone. */
 const WRAP = /^\s*(?:\/\*.*\*\/\s*)?[[({]+$/;
+/** A key that opens a list of its own. */
+const KEYED = /^\s*[\w$"'-]+: (?:\/\*.*\*\/ )?[[({]+$/;
 const MAX_ROW = 160;
 
 const indentOf = (text: string): number => text.length - text.trimStart().length;
@@ -152,14 +156,20 @@ function sideOf(lines: Line[]) {
 }
 type Side = ReturnType<typeof sideOf>;
 
-/** The case a table that opens on line AT of SIDE feeds: itself, its suite's, or one in the loop; null: none. */
-function fedBy(side: Side, at: number): Case | "suite" | null {
-  const own = side.cases.find((c) => c.at === at);
-  if (own) return own.tables.length ? own : null;
-  if (side.callOn(at, SUITE)?.tables.length) return "suite";
+/** What a table's row makes cases of: a case, or a suite and all in it (`title` null). */
+type Fed = Case | { title: null; suite: string };
+const isLoop = (text: string): boolean => LOOP.test(text) || /\.(?:forEach|map|flatMap)\(.*=> /.test(text);
+
+/** What a table that opens on line AT of SIDE feeds: the case or suite on it, or each case in the loop. */
+function fedBy(side: Side, at: number): Fed[] {
   const { text } = side.lines[at] as Line;
-  if (!LOOP.test(text) && !/\.(?:forEach|map|flatMap)\(.*[({]$/.test(text)) return null;
-  return side.cases.find((c) => side.above(c.at).includes(at)) ?? null;
+  const own = side.cases.find((c) => c.at === at);
+  if (own) return own.tables.length || isLoop(text) ? [own] : [];
+  const suite = side.callOn(at, SUITE);
+  if (suite?.tables.length || (suite && isLoop(text)))
+    return [{ title: null, suite: [side.suiteOf(at), suite.title].filter(Boolean).join(" > ") }];
+  if (!LOOP.test(text) && !/\.(?:forEach|map|flatMap)\(.*[({]$/.test(text)) return [];
+  return side.cases.filter((c) => side.above(c.at).includes(at));
 }
 
 /** Whether line AT of SIDE stands in a case's body, where a table is data and makes no case. */
@@ -167,11 +177,13 @@ const inCase = (side: Side, at: number): boolean =>
   side.above(at).some((p) => side.cases.some((c) => c.at === p && at > c.titleAt));
 
 /**
- * What the table NAME feeds, by the places FILE's sides show it used, through the tables that take it in too
- * (SEEN: those asked already): a case or suite, "maybe" where no use is shown, null where those shown make no case.
+ * All that the table NAME feeds, by the places FILE's sides show it used, through the tables that take it in too
+ * (SEEN: those asked already): none where those make no case, "maybe" where no use is shown.
  */
-function feeds(sides: Side[], name: string, seen: string[] = []): Case | "suite" | "maybe" | null {
+function feeds(sides: Side[], name: string, seen = new Set<string>()): Fed[] | "maybe" {
   const word = new RegExp(`\\b${name}\\b`);
+  const all = new Set<Fed>();
+  seen.add(name);
   let used = false;
   for (const side of sides)
     for (const [i, { text }] of side.lines.entries()) {
@@ -180,16 +192,18 @@ function feeds(sides: Side[], name: string, seen: string[] = []): Case | "suite"
       if (inCase(side, i)) continue;
       // The loop or call it stands on, or in as an argument on its own line; else the table that takes it in.
       for (const at of [i, ...side.above(i)]) {
-        const fed = fedBy(side, at);
-        const over = at === i || (typeof fed === "object" && fed?.tables.some((t) => word.test(t)));
-        if (fed && (over || fed === "suite")) return fed;
+        const fed = fedBy(side, at).filter(
+          (f) => at === i || f.title === null || ("tables" in f && f.tables.some((t) => word.test(t))),
+        );
+        for (const f of fed) all.add(f);
+        if (fed.length) break;
         const into = NAMED.exec((side.lines[at] as Line).text)?.[1];
-        if (!into || into === name || seen.includes(into)) continue;
-        const through = feeds(sides, into, [...seen, name]);
-        if (through && through !== "maybe") return through;
+        if (!into || seen.has(into)) continue;
+        const through = feeds(sides, into, seen);
+        if (through !== "maybe") for (const f of through) all.add(f);
       }
     }
-  return used ? null : "maybe";
+  return used ? [...all] : "maybe";
 }
 
 /** Whether line AT of SIDE stands in a function's body, where a table is a helper's own. */
@@ -204,54 +218,62 @@ const isRow = (text: string): boolean =>
   /^\s*(?:[[{"'`(\d-]|\.\.\.|[\w$.]+(?:\(.*\))?,?$|[\w$"'-]+: |new |\/(?![/*]))/.test(text) &&
   !/^\s*[\])}]/.test(text);
 
-/** The rows SIDE adds to tables FILE's sides show, each with the case it feeds. */
-function rowsOf(side: Side, sides: Side[], isNew: (c: Case) => boolean) {
-  const out: { at: number; fed: Case | "suite" | "maybe" }[] = [];
-  for (const [i, line] of side.lines.entries()) {
-    if (!line.changed || inCase(side, i) || inFunction(side, i)) continue;
-    const { text } = line;
+type Row = { at: number; text: string; fed: Fed | null; changed: boolean };
+
+/** The last line of the row that starts on line AT of SIDE: what is indented under it, and what closes it. */
+function endOf(side: Side, at: number): number {
+  const line = (i: number): string => side.lines[i]?.text ?? "";
+  const indent = indentOf(line(at));
+  let end = at;
+  while (end + 1 < side.lines.length && (!line(end + 1).trim() || indentOf(line(end + 1)) > indent)) end += 1;
+  return end > at && indentOf(line(end + 1)) === indent && /^\s*[\])}]/.test(line(end + 1)) ? end + 1 : end;
+}
+
+/** Every row of the tables SIDE shows, whole, once for each case or suite it feeds (null: the diff doesn't show). */
+function rowsOf(side: Side, sides: Side[]): Row[] {
+  const known = new Map<string, Fed[] | "maybe">();
+  const fedByName = (name: string) => {
+    const fed = known.get(name) ?? feeds(sides, name);
+    known.set(name, fed);
+    return fed;
+  };
+  const textAt = (i: number): string => (side.lines[i] as Line | undefined)?.text ?? "";
+  /** Brackets alone, where the line above ends in its call: a table's wrapping, no row. */
+  const wraps = (i: number): boolean => WRAP.test(textAt(i)) && /[(=]$/.test(textAt(side.parents[i] ?? -1));
+  const listed = (i: number): { fed: Fed[] | "maybe"; text?: string; end?: number } | null => {
+    const text = textAt(i);
     // A whole table on one line, or one that stands on its loop's.
     const named = NAMED.exec(text)?.[1];
-    if (named && /[[{].*[\]}]\)?;$/.test(text)) {
-      const fed = feeds(sides, named);
-      if (fed) out.push({ at: i, fed });
-      continue;
-    }
-    if (LOOP.test(text) && /\[.*\]/.test(text)) {
-      const fed = fedBy(side, i);
-      if (fed) out.push({ at: i, fed });
-      continue;
-    }
-    if (!isRow(text)) continue;
+    if (named && /[[{].*[\]}]\)?;$/.test(text)) return { fed: fedByName(named) };
+    const inline = INLINE.exec(text);
+    if (inline) return { fed: fedBy(side, i), text: inline[0], end: i };
     let opener = side.parents[i] ?? -1;
-    const direct = (side.lines[opener] as Line | undefined)?.text ?? "";
+    if (!isRow(text) || wraps(i)) return null;
     // Only the diff's own few lines, and none encloses this one: it may be a row.
-    if (opener < 0) {
-      if (indentOf(text) > 0 && /,$/.test(text)) out.push({ at: i, fed: "maybe" });
-      continue;
-    }
-    // A key's own list in a table of tables; and brackets alone, where the line above ends in its call.
-    if (/^\s*[\w$"'-]+: (?:\/\*.*\*\/ )?[[({]+$/.test(direct) && /^\s*[[{]/.test(text))
-      opener = side.parents[opener] ?? -1;
-    while (
-      opener >= 0 &&
-      WRAP.test((side.lines[opener] as Line).text) &&
-      /[(=]$/.test((side.lines[side.parents[opener] ?? -1] as Line | undefined)?.text ?? "")
-    )
-      opener = side.parents[opener] ?? -1;
-    if (opener < 0) continue;
-    const head = (side.lines[opener] as Line).text;
-    if (!/[[({=]$/.test(head)) continue;
+    if (opener < 0) return indentOf(text) > 0 && /,$/.test(text) ? { fed: "maybe" } : null;
+    // A key's own list in a table of tables.
+    if (KEYED.test(textAt(opener)) && /^\s*[[{]/.test(text)) opener = side.parents[opener] ?? -1;
+    while (opener >= 0 && wraps(opener)) opener = side.parents[opener] ?? -1;
+    const head = textAt(opener);
+    if (!/[[({=]$/.test(head)) return null;
+    // Such a list's rows are told one by one, so its key is told alone.
+    const end = KEYED.test(text) && /^\s*[[{]/.test(textAt(i + 1)) ? i : endOf(side, i);
     const name = NAMED.exec(head)?.[1];
+    if (name && !/=> \{$|\bfunction\b/.test(head)) return { fed: fedByName(name), end };
     const call = side.cases.find((c) => c.at === opener) ?? side.callOn(opener, SUITE);
-    let fed: Case | "suite" | "maybe" | null = null;
-    if (name && !/=> \{$|\bfunction\b/.test(head)) fed = feeds(sides, name);
-    else if (call?.tables.some((t) => t.includes(text.trim()))) fed = fedBy(side, opener);
-    else if (LOOP.test(head)) fed = fedBy(side, opener);
-    if (fed) out.push({ at: i, fed });
-  }
-  // A new case is listed once, by its title: not each row it came with too.
-  return out.filter(({ fed }) => typeof fed === "string" || !isNew(fed));
+    if (call?.tables.some((t) => t.includes(text.trim())) || LOOP.test(head))
+      return { fed: fedBy(side, opener), end };
+    return null;
+  };
+  return side.lines.flatMap((line, i) => {
+    if (!line.text.trim() || inCase(side, i) || inFunction(side, i)) return [];
+    const row = listed(i);
+    if (!row?.fed.length) return [];
+    const lines = side.lines.slice(i, (row.end ?? i) + 1);
+    const text = row.text?.trim() ?? lines.map((l) => l.text.trim()).join(" ");
+    const changed = lines.some((l) => l.changed);
+    return (row.fed === "maybe" ? [null] : row.fed).map((fed) => ({ at: i, text, fed, changed }));
+  });
 }
 
 /** Takes one of KEY from COUNTS; false: none is left. */
@@ -303,20 +325,24 @@ function hunksOf(diff: string): Map<string, { now: Line[]; was: Line[] }[]> {
 
 /**
  * The cases DIFF, a git diff's text, adds to its test files. One whose title stands on a removed line of the same
- * file and suite was moved, one removed for one added; a retitled one is new. A row is told by its own text.
+ * file and suite was moved, one removed for one added; a retitled one is new. A row is told by its own text and by
+ * the case it feeds: one the old side has for that case is no new one, wherever it stood.
  */
 export function addedCases(diff: string): AddedCase[] {
   const out: AddedCase[] = [];
   for (const [file, hunks] of hunksOf(diff)) {
     const now = hunks.map((h) => sideOf(h.now));
     const was = hunks.map((h) => sideOf(h.was));
-    const key = (c: Case) => `${c.suite}\0${c.title}`;
+    const key = (c: Fed) => `${c.suite}\0${c.title}`;
+    // A row is one by its words and what it feeds, however it is laid out.
+    const rowKey = (r: Row) =>
+      `${r.fed && key(r.fed)}\0${r.text.replace(/\s+/g, "").replace(/,(?=[\])}]|$)/g, "")}`;
     const removed = was.flatMap((s) => s.cases.filter((c) => c.changed && c.title !== null));
     const left = countOf(removed.map(key));
     const fresh = new Set<Case>();
     for (const c of now.flatMap((s) => s.cases)) if (c.changed && !take(left, key(c))) fresh.add(c);
-    const tables = countOf(removed.flatMap((c) => c.tables));
-    const gone = countOf(was.flatMap((s) => s.lines.filter((l) => l.changed).map((l) => l.text.trim())));
+    const tables = countOf(removed.flatMap((c) => c.tables.map((t) => `${key(c)}\0${t}`)));
+    const old = countOf(was.flatMap((s) => rowsOf(s, was).map(rowKey)));
     for (const side of now) {
       const found: { at: number; case: AddedCase }[] = [];
       for (const c of side.cases) {
@@ -334,21 +360,22 @@ export function addedCases(diff: string): AddedCase[] {
         // An old case whose one-line table reads otherwise now.
         else if (c.changed && c.title !== null)
           for (const t of c.tables)
-            if (!t.includes("\n") && !take(tables, t))
+            if (!t.includes("\n") && !take(tables, `${key(c)}\0${t}`))
               found.push({ at: c.at, case: { file, suite: c.suite, title: c.title, row: short(t) } });
       }
-      for (const { at, fed } of rowsOf(side, now, (c) => fresh.has(c))) {
-        const { text } = side.lines[at] as Line;
-        if (take(gone, text.trim())) continue;
-        const known = typeof fed === "string" ? null : fed;
+      for (const row of rowsOf(side, now)) {
+        const { at, fed, text } = row;
+        // One the old side has, for the same case; and a new case is listed once, by its title.
+        if (take(old, rowKey(row)) || (fed && "at" in fed && fresh.has(fed))) continue;
+        if (!fed && !row.changed) continue;
         found.push({
           at,
           case: {
             file,
-            suite: known?.suite ?? side.suiteOf(at),
-            title: known?.title ?? "",
+            suite: fed?.suite ?? side.suiteOf(at),
+            title: fed?.title ?? "",
             row: short(text),
-            ...(fed === "maybe" ? { maybe: true } : {}),
+            ...(fed ? {} : { maybe: true }),
           },
         });
       }

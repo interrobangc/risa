@@ -151,6 +151,63 @@ it("lists a row added to a loop that makes cases, and none to data no case is ma
   expect(told(byName("a"), byName("a", "b"))).toEqual(['resumes from ${step}[b: ["x"],]']);
 });
 
+it("names every case a table feeds, and a loop's on one line that grew", () => {
+  const fed = (...rows) => [
+    `const PROGRAMS = [${rows.join(", ")}];`,
+    'it.each(PROGRAMS)("starts %s", () => {});',
+    'it.each(PROGRAMS)("ends %s", () => {});',
+    "for (const p of PROGRAMS) {",
+    "  it(`reads ${p}`, () => {});",
+    "  it(`writes ${p}`, () => {});",
+    "}",
+  ];
+  const row = '[const PROGRAMS = ["a", "b"];]';
+  expect(told(fed('"a"'), fed('"a"', '"b"'))).toEqual(
+    ["starts %s", "ends %s", "reads ${p}", "writes ${p}"].map((t) => t + row),
+  );
+  const line = (list, body = "") => [
+    `for (const n of ${list}) it(\`loop \${n}\`, () => {${body}});`,
+    `${list}.forEach((n) => it(\`each \${n}\`, () => {${body}}));`,
+  ];
+  expect(told(line("[1, 2]"), line("[1, 2, 3]"))).toEqual([
+    "loop ${n}[for (const n of [1, 2, 3])]",
+    "each ${n}[[1, 2, 3].forEach(]",
+  ]);
+  expect(told(line("[1, 2]"), line("[1, 2]", " run(); "))).toEqual([]);
+});
+
+it("a row moved to another case's table is new there; one laid out otherwise is not", () => {
+  const two = (first, second) => [
+    ...suite("s", "it.each([", ...first.map((r) => `  ${r},`), '])("one %s", () => {});'),
+    ...suite("s", "it.each([", ...second.map((r) => `  ${r},`), '])("two %s", () => {});'),
+  ];
+  expect(told(two(['"a"', '"no hub"'], ['"b"']), two(['"a"'], ['"b"', '"no hub"']))).toEqual([
+    'two %s["no hub",]',
+  ]);
+  const laid = (...lines) => ["it.each([", ...lines.map((l) => `  ${l}`), '])("t %s", () => {});'];
+  expect(told(laid('["a", 1],'), laid("[", '  "a",', "  1,", "],"))).toEqual([]);
+});
+
+it("tells a row over several lines whole, though git keeps its brackets", () => {
+  const rows = (...names) => [
+    "it.each([",
+    ...names.flatMap((n) => ["  [", `    "${n}",`, `    ["--${n}"],`, "  ],"]),
+    '])("t %s", () => {});',
+  ];
+  expect(told(rows("a", "b"), rows("a", "c"))).toEqual(['t %s[[ "c", ["--c"], ],]']);
+  expect(told(rows("a", "b"), rows("a", "c", "b"))).toEqual(['t %s[[ "c", ["--c"], ],]']);
+  expect(told(rows("a", "b"), rows("b", "a"))).toEqual([]);
+  const keyed = (...names) => [
+    "const STEPS = {",
+    "  first: [",
+    ...names.map((n) => `    ["${n}"],`),
+    "  ],",
+    "};",
+    'it.each(STEPS.first)("t %s", () => {});',
+  ];
+  expect(told(keyed("a"), keyed("a", "b"))).toEqual(['t %s[["b"],]']);
+});
+
 it("says maybe of a row whose table the diff doesn't show", () => {
   const rows = (n) => Array.from({ length: n }, (_, i) => `  ["row ${i}", ${i}],`);
   const file = (n) => [
