@@ -54,7 +54,7 @@
     "commands -> roles": 23,
     "commands -> scheduling": 25,
     "commands -> sessions": 58,
-    "commands -> store": 51,
+    "commands -> store": 55,
     "commands -> testing": 11,
     "commands -> usage": 9,
     "cost -> backlog": 1,
