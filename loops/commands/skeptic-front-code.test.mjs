@@ -14,7 +14,7 @@ import {
   recordVerdict,
 } from "../review/door.ts";
 import { keepOpening, writeRecord } from "../sessions/door.ts";
-import { orderRefusal } from "./review-facts.ts";
+import { orderRefusal, standingRefusal } from "./review-facts.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { inProcess } from "../test-support/in-process.ts";
 import { runGroup, runShort, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -35,15 +35,17 @@ const code = (over = {}) =>
 
 describe("an order of the user's a landing past its review rounds stands on (RISA-5627)", () => {
   const order = { id: "p9", scope: "sample", droppedAt: null, pastRounds: true };
+  // Whether it holds for such a landing, and for an answer or a pause, which any standing order does (RISA-5747).
   it.each([
-    ["holds for its project", order, true],
-    ["holds for every project", { ...order, scope: "all" }, true],
-    ["isn't another project's", { ...order, scope: "bakery" }, false],
-    ["isn't one dropped", { ...order, droppedAt: "2026-01-05T08:00:00Z" }, false],
-    ["isn't one that isn't there", undefined, false],
-    ["isn't an entry nobody marked as one (RISA-5766)", { ...order, pastRounds: undefined }, false],
-  ])("%s", (_what, entry, holds) => {
+    ["holds for its project", order, true, true],
+    ["holds for every project", { ...order, scope: "all" }, true, true],
+    ["isn't another project's", { ...order, scope: "bakery" }, false, false],
+    ["isn't one dropped", { ...order, droppedAt: "2026-01-05T08:00:00Z" }, false, false],
+    ["isn't one that isn't there", undefined, false, false],
+    ["isn't an entry nobody marked as one (RISA-5766)", { ...order, pastRounds: undefined }, false, true],
+  ])("%s", (_what, entry, holds, stands) => {
     expect(orderRefusal(entry, "p9", "sample") === null).toBe(holds);
+    expect(standingRefusal(entry, "p9", "sample") === null).toBe(stands);
   });
 });
 

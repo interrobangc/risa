@@ -278,7 +278,7 @@ export const endDispatchers = () => {
     try {
       process.kill(Number(pid));
     } catch {
-      /* already gone */
+      // fallback: already gone
     }
   rmSync(f);
 };

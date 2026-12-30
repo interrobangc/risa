@@ -109,6 +109,7 @@ function runUrl(io, runId) {
     const url = JSON.parse(r.out)?.url;
     return typeof url === "string" && url ? url : null;
   } catch {
+    // fallback: the link is optional: null when gh can't say
     return null;
   }
 }

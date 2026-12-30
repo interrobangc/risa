@@ -122,7 +122,10 @@ function readEvents(log: string) {
   let text;
   try {
     text = readFileSync(log, "utf8");
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`cost-standing: reading ${log} failed: ${message}`);
     return [];
   }
   return text.split("\n").flatMap((line: string) => {
@@ -130,6 +133,7 @@ function readEvents(log: string) {
     try {
       return [JSON.parse(line)];
     } catch {
+      // fallback: a line that isn't JSON (one half-written) is skipped
       return [];
     }
   });
@@ -144,7 +148,7 @@ function filesOf(events: any[]) {
       const s = statSync(p);
       if (s.isFile()) files.set(p, s.mtimeMs);
     } catch {
-      // gone
+      // fallback: gone since it was tagged
     }
   };
   for (const e of events) {
@@ -162,7 +166,10 @@ function readStamp(stamp: string) {
   try {
     const t = Date.parse(JSON.parse(readFileSync(stamp, "utf8"))?.since);
     return Number.isFinite(t) ? t : null;
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`cost-standing: reading ${stamp} failed: ${message}`);
     return null;
   }
 }
@@ -181,7 +188,8 @@ function takeLock(lock: string, now: number) {
     try {
       age = now - statSync(lock).mtimeMs;
     } catch {
-      continue; // just released: try again
+      // fallback: just released: try again
+      continue;
     }
     if (age < STALE_LOCK_MS) return false;
     rmSync(lock, { recursive: true, force: true });
@@ -193,7 +201,10 @@ function takeLock(lock: string, now: number) {
 function lockTime(lock: string) {
   try {
     return statSync(lock).mtimeMs;
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`cost-standing: ${lock} can't be looked at: ${message}`);
     return null;
   }
 }

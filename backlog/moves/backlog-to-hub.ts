@@ -65,6 +65,7 @@ const switchValue = (text: string | null) => {
     const v = JSON.parse(String(text));
     return v && typeof v === "object" ? v : {};
   } catch {
+    // fallback: the switch being there settles the move, readable or not; it is left untouched
     return {};
   }
 };
@@ -215,7 +216,7 @@ export function refreeze(
       try {
         value = JSON.parse(tip[sw] as string) ?? {};
       } catch {
-        // an unreadable switch is still the switch: written whole again
+        // fallback: an unreadable switch is still the switch: written whole again
       }
       const hashes = {
         backlog: hashOf(tip[planning.backlog] ?? null),

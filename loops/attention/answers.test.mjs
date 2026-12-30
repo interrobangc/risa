@@ -14,7 +14,7 @@ import { setAway } from "../sessions/away.ts";
 import { hubCall } from "../store/hub.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { freshHub } from "../test-support/test-hub.ts";
-import { createAsk, getAsk, listAsks, settleAsk } from "./door.ts";
+import { createAsk, getAsk, isUsers, listAsks, settleAsk } from "./door.ts";
 import { AnswerError, KEEP_MS, addAnswer, answersStep, applyAnswers, parseAnswers } from "./answers.ts";
 import { digestOf } from "../fleet/fleet-digest.ts";
 import {
@@ -258,6 +258,67 @@ describe("what a session answered in away mode", () => {
   });
 });
 
+describe("the user's word on a session's answer (RISA-5747)", () => {
+  /** An entry with WORD (undefined: none said) for a question of the user's, a card or not, applied. */
+  function applied(/** @type {any} */ word, /** @type {Record<string, any>} */ over = {}, card = false) {
+    const dir = join(testTempDir("apply-word-"), "asks");
+    const a = createAsk(dir, { kind: "question", topic: "pantry", text: "Bake it?", options: ["Go"], card });
+    const asked = { id: a.id, kind: /** @type {const} */ ("answer"), reply: "1", by: BY, now: NOW, word };
+    const filed = addAnswer(empty, digest([a]), { ...asked, ...over });
+    const { marks } = applyAnswers(filed, { asksDir: dir, now: NOW });
+    return { ok: marks[0].ok, ask: getAsk(dir, a.id) };
+  }
+
+  it("refuses one that gave none, named or not, and keeps the words or the order of one that did", () => {
+    for (const by of [BY, { machine: "mac-b", project: "orchard", session: null }]) {
+      const none = applied(null, { by });
+      expect([none.ok, none.ask?.answeredAt]).toEqual([false, null]);
+    }
+    expect(applied({ said: "go on, bake" })).toMatchObject({
+      ok: true,
+      ask: { answer: "Go", said: "go on, bake" },
+    });
+    expect(applied({ order: "p7" })).toMatchObject({
+      ok: true,
+      ask: { answer: "Go", onOrder: "p7", settled: true },
+    });
+    expect(applied({ order: "p7" }, {}, true).ok).toBe(false);
+    // A yes to a tag proposal, given by its text: v0.60.0 ships on that alone.
+    expect(applied({ order: "p7" }, { reply: "Tag v0.2.0" }).ok).toBe(false);
+    expect(applied({ said: "tag it" }, { reply: "Tag v0.2.0" }).ok).toBe(true);
+    expect(applied({ order: "p7" }, { reply: "Not yet" }).ok).toBe(true);
+  });
+
+  it("one with an order or none is another ask's to v0.60.0's dispatcher, which would drop the word", () => {
+    const asked = { id: "a1", kind: /** @type {const} */ ("answer"), reply: "1", by: BY, now: NOW };
+    // The time that release looks the ask up by.
+    const timeThere = (/** @type {any} */ word, over = {}) => {
+      const e = addAnswer(empty, d, { ...asked, word, ...over }).answers[0];
+      return e.sessionAskedAt ?? e.askedAt;
+    };
+    expect([null, { order: "p7" }].map((w) => timeThere(w))).toEqual([null, null]);
+    expect([{ said: "go on" }, undefined].map((w) => timeThere(w))).toEqual([
+      question.askedAt,
+      question.askedAt,
+    ]);
+    // It reads an acceptance itself.
+    expect(timeThere(null, { acceptedBy: { project: "orchard", session: "backlog" } })).toBe(
+      question.askedAt,
+    );
+    const waits = addAnswer(empty, d, { ...asked, word: { order: "p7" } });
+    expect(() => addAnswer(waits, d, { ...asked, word: null })).toThrow(/already waits/);
+  });
+
+  it("applies a card's acceptance with none, and the console's or an older release's entry as before", () => {
+    const taster = { project: "orchard", session: "taster" };
+    const accepted = { by: { ...BY, ...taster }, acceptedBy: taster };
+    expect(applied(null, accepted, true)).toMatchObject({ ok: true, ask: { acceptedBy: taster } });
+    const own = applied(undefined, { by: { machine: "mac-b", project: "orchard", session: null } });
+    expect(own).toMatchObject({ ok: true, ask: { answer: "Go" } });
+    expect(applied(undefined).ok).toBe(true);
+  });
+});
+
 // ---- two machines ------------------------------------------------------------
 
 const FLEET = fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url));
@@ -285,7 +346,10 @@ const publish = () => {
     project: "bakery",
     machine: "mac-a",
     now: Date.now(),
-    facts: { rows: [], asks: listAsks(asksDir, { owed: isLateCard }) },
+    facts: {
+      rows: [],
+      asks: listAsks(asksDir, { owed: isLateCard }).map((a) => ({ ...a, users: isUsers(a) })),
+    },
   });
   hub("records.put", { kind: "digest", key: "bakery", record, at: record.at });
 };
@@ -342,6 +406,8 @@ const ask = (/** @type {Record<string, any>} */ over = {}) =>
     options: ["rye", "spelt"],
     recommended: "rye",
     defaults: true,
+    // Not the user's: a session may answer it with no word of theirs.
+    push: "go-between",
     ...over,
   });
 
@@ -353,7 +419,7 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(new RegExp(`^filed the answer "spelt" for bakery ${a.id} \\(entry \\d+\\)`));
-    expect(entryFor(a.id)).toMatchObject({ reply: "2", by: BY, askedAt: a.askedAt, applied: null });
+    expect(entryFor(a.id)).toMatchObject({ reply: "2", by: BY, wordAskedAt: a.askedAt, applied: null });
     const s = step();
     expect(s.applied).toBe(1);
     expect(s.lines).toEqual([
@@ -558,6 +624,28 @@ describe("the tick's answers step", () => {
     expect(f.calls).toHaveLength(1);
     expect(f.calls[0]).toMatchObject({ project: "fictional", asksDir: p.asks, dryRun: false });
     expect(lines).toContain("fleet: answer of a1 from mac-b: a1 answered: rye");
+  });
+
+  it("builds the digest with whose each open question is, for an answer given elsewhere", async () => {
+    const f = fleetOf();
+    /** @type {any[]} */
+    let told = [];
+    f.digestStep = (/** @type {any} */ o) => ((told = o.build().facts.asks), { lines: [], state: {} });
+    const { pathsOf } = await import(scripts("dispatch.mjs"));
+    const { asks } = pathsOf(fixtureMain, fixtureEnv);
+    const file = (/** @type {Record<string, any>} */ over) =>
+      createAsk(asks, {
+        kind: "question",
+        topic: "pantry",
+        text: "Which flour?",
+        options: ["rye"],
+        ...over,
+      }).id;
+    const theirs = file({});
+    const open = file({ defaults: true, recommended: "rye", push: "go-between", waitMin: 1e6 });
+    await tickWith({ home: leadIs(), fleet: f });
+    const whose = (/** @type {string} */ id) => told.find((a) => a.id === id)?.users;
+    expect([whose(theirs), whose(open)]).toEqual([true, false]);
   });
 
   it("where another machine leads, isn't called", async () => {

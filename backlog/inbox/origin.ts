@@ -21,6 +21,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import * as amend from "../storage/amend.ts";
 import { BacklogError } from "../items.ts";
+import { gitMissingPath } from "../../loops/shared/is-main.mjs";
 
 /** Pushes tried before the writer gives up. */
 export const TRIES = 5;
@@ -56,6 +57,7 @@ export function pushInboxEdit(o: OriginWrite): { commit: string | null; tries: n
     try {
       return run(o.main, args).trim();
     } catch {
+      // fallback: each caller says or settles its refused fetch or missing ref
       return null;
     }
   };
@@ -137,12 +139,13 @@ function pushTo(o: TrunkPush, sha: string): boolean {
   try {
     run(o.main, ["push", "--quiet", o.remote, `${sha}:refs/heads/${o.trunk}`]);
   } catch {
+    // fallback: a refused push is the caller's answer to handle
     return false;
   }
   try {
     run(o.main, ["update-ref", `refs/remotes/${o.remote}/${o.trunk}`, sha]);
   } catch {
-    // the next fetch sets it
+    // fallback: the next fetch sets it
   }
   return true;
 }
@@ -207,8 +210,13 @@ export function isBacklogOnly(main: string, sha: string, backlogFiles: string[])
 /** A file at a commit, or null. */
 function show(cwd: string, rev: string, rel: string): string | null {
   try {
-    return run(cwd, ["show", `${rev}:${rel}`]);
-  } catch {
+    // In git's own words, never translated: gitMissingPath reads them.
+    return run(cwd, ["show", `${rev}:${rel}`], { env: { LC_ALL: "C" } });
+  } catch (e) {
+    const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+    // No local trunk branch holds no file either.
+    if (!gitMissingPath(why) && !/^fatal: invalid object name '/m.test(why))
+      console.error(`origin: reading ${rel} at ${rev} failed: ${why.split("\n").at(-1)}`);
     return null;
   }
 }

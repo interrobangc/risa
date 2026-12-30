@@ -3,7 +3,7 @@
 // origin; the clones and the project are the test's own, never ~/.risa or this
 // checkout's config.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../../loops/test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -261,6 +261,19 @@ describe("backlog inbox to-repo", () => {
     expect(r.status).toBe(1);
     expect(r.err).toMatch(/has uncommitted changes in .*nothing was written$/);
     expect(storeCommits()).toBe(0);
+  });
+
+  it("says a file git can't read (RISA-2819)", () => {
+    const blob = git(dir, "rev-parse", `HEAD:${INBOX_REL}`);
+    rmSync(join(dir, ".git/objects", blob.slice(0, 2), blob.slice(2)));
+    expect(backlog("PRIVATE", "inbox", "to-repo", store).err).toMatch(/^inbox-move: .*plans\/inbox\.md/m);
+  });
+
+  it("says nothing of a file the trunk never held (RISA-2819)", () => {
+    git(dir, "rm", "-q", INBOX_REL);
+    git(dir, "commit", "-q", "-m", "no inbox");
+    git(dir, "push", "-q", "origin", "dev");
+    expect(backlog("PRIVATE", "inbox", "to-repo", store).err).not.toMatch(/^inbox-move:/m);
   });
 });
 

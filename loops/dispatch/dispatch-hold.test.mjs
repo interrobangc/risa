@@ -7,14 +7,16 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { backlogIds } from "../config/config.ts";
+import { backlogIds, storeNameOf } from "../config/config.ts";
 import { holdLifts, untilId } from "../scheduling/pause.ts";
 import { parse } from "../dispatch.mjs";
 import { HUB_RESUMED, lastResume } from "./resume-line.ts";
 import { HubDown } from "../store/hub-db.ts";
+import { ORDERS, ledgerStore } from "../test-support/ledger-store.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import {
   asks,
+  dispatch,
   dstate,
   env,
   loops,
@@ -521,5 +523,25 @@ describe("the tick lifts the pause when its item ships", () => {
       expect(reports()[0].text).toContain("elsewhere");
     },
     scaledWait(120_000),
+  );
+});
+
+describe("a pause on a standing order of the user's (RISA-5748)", () => {
+  useDispatchRepo();
+
+  it(
+    "is refused by the command where the order was dropped, and taken where it stands",
+    () => {
+      const project = storeNameOf(JSON.parse(readFileSync(/** @type {string} */ (env.RISA_CONFIG), "utf8")));
+      const extra = { ...ledgerStore(testTempDir("hold-order-"), project), RISA_SESSION_NAME: "backlog" };
+      const pause = (/** @type {string} */ id) => dispatch(["--pause", "--order", id], extra);
+      const no = pause(ORDERS.dropped);
+      expect([no.status, no.stderr]).toEqual([1, expect.stringContaining("dropped")]);
+      expect(existsSync(join(loops, ".dispatch.json")) && dstate().paused).toBeFalsy();
+      const yes = pause(ORDERS.live);
+      expect(yes.stderr).toBe("");
+      expect(dstate().paused.why).toContain(ORDERS.live);
+    },
+    scaledWait(60_000),
   );
 });

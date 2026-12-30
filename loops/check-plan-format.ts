@@ -70,6 +70,7 @@ export async function formatPlanCopies(
   try {
     files = excludedCopies(dir, plans);
   } catch {
+    // fallback: not a git checkout: it has no excluded copies to format
     return [];
   }
   if (!files.length) return [];

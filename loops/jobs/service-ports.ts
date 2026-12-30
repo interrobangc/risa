@@ -31,7 +31,10 @@ function read(main: string): Record<string, Record<string, number>> {
   let parsed;
   try {
     parsed = JSON.parse(readFileSync(portsFile(main), "utf8"));
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`service-ports: reading ${portsFile(main)} failed: ${message}`);
     return {};
   }
   const out: Record<string, Record<string, number>> = {};
@@ -110,7 +113,8 @@ export async function portFor(
       if (existsSync(tree)) continue;
       try {
         await stop(service, tree);
-      } catch {
+      } catch (e) {
+        console.error(`service-ports: stopping ${service} of ${tree} failed: ${(e as Error).message}`);
         continue;
       }
       delete byTree[tree];

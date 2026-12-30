@@ -73,6 +73,7 @@
     "briefProblem",
     "byHere",
     "byeCommand",
+    "callerIdentity",
     "callerSession",
     "callingSession",
     "cardAnswer",

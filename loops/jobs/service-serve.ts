@@ -141,6 +141,7 @@ export function readServe(
     const parsed = JSON.parse(text);
     return isObject(parsed) ? parsed : null;
   } catch {
+    // fallback: null is unknown, which the callers handle
     return null;
   }
 }

@@ -43,12 +43,21 @@ const dirOf = (svc: { dir?: string; main: string }) => svc.dir ?? svc.main;
 export const stateFile = (svc: { dir?: string; main: string; name: string }) =>
   join(dirOf(svc), ".loops", ".services", `${svc.name}.json`);
 
+/** The files whose failed read was said: once per process. */
+const said = new Set<string>();
+
 /** The state file's object, or {} when it is missing or unreadable. */
 function readState(svc: { dir?: string; main: string; name: string }): Record<string, any> {
+  const file = stateFile(svc);
   try {
-    const parsed = JSON.parse(readFileSync(stateFile(svc), "utf8"));
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR" && !said.has(file)) {
+      said.add(file);
+      console.error(`service-state: reading ${file} failed: ${message}`);
+    }
     return {};
   }
 }

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { freshHub, setDigest } from "../test-support/test-hub.ts";
 import { USAGE } from "./fleet-front.ts";
@@ -16,6 +16,8 @@ import { STALE_MS, formatFleet } from "./fleet-text.ts";
 import { MAX_ROW_LANES } from "../scheduling/caps.ts";
 import { RANKS_FILE } from "../../backlog/door.ts";
 import { digestOf, digestStep } from "../fleet/fleet-digest.ts";
+import { hubCall } from "../store/hub.ts";
+import { runAsync } from "../test-support/run-async.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 
 const FLEET = fileURLToPath(new URL("./fleet-front.ts", import.meta.url));
@@ -383,5 +385,98 @@ describe("formatFleet", () => {
     expect(formatFleet({ store: "x", projects: {}, problems: [], outside: [] }, { now: NOW })).toBe(
       "no project has written a digest to the inbox store yet",
     );
+  });
+});
+
+describe("fleet answer on the user's question, from a session (RISA-5747)", () => {
+  const sessions = join(root, "word-sessions");
+  /** PROJECT's digest, listing a question of the user's, one that isn't and a card; OLD: as an older release writes it. */
+  const project = async (/** @type {string} */ name, old = false) => {
+    const ask = (/** @type {string} */ id, /** @type {boolean} */ users, card = false) => ({
+      ...facts(name).asks[0],
+      id,
+      card,
+      ...(old ? {} : { users }),
+    });
+    const tag = { ...ask("a4", true), options: ["Tag v0.2.0", "Not yet"] };
+    const asks = [ask("a1", true), ask("a2", false), ask("a3", true, true), tag];
+    const digest = digestOf({ project: name, machine: "mac-a", now: START, facts: { ...facts(name), asks } });
+    await setDigest(hubUrl, /** @type {any} */ (digest));
+  };
+  const answer = (/** @type {string[]} */ args, over = {}) =>
+    runAsync(process.execPath, [FLEET, "--main", bakery, "answer", ...args], {
+      limit: 60,
+      cwd: bakery,
+      env: { ...env, RISA_SESSIONS_DIR: sessions, RISA_SESSION_NAME: "backlog", ...over },
+    });
+  /** What waits for NAME's dispatcher, by ask. */
+  const filed = (/** @type {string} */ name) => {
+    const list = hubCall(
+      "answers.list",
+      { project: name },
+      { env: { ...process.env, RISA_HUB_URL: hubUrl } },
+    );
+    return Object.fromEntries((list[name]?.answers ?? []).map((/** @type {any} */ e) => [e.id, e]));
+  };
+
+  beforeAll(async () => {
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, "hotfix-jar.json"), JSON.stringify({ kind: "hotfix", pid: 4242 }));
+    for (const name of ["larder", "scullery"]) await project(name);
+    await project("attic", true);
+    const by = { machine: "mac-a", project: "bakery", session: "backlog" };
+    const pref = (/** @type {string} */ id, droppedAt = /** @type {string | null} */ (null)) => ({
+      id,
+      text: "keep the jars moving",
+      scope: "all",
+      at: new Date(START).toISOString(),
+      by,
+      droppedAt,
+    });
+    const prefs = [pref("p1"), pref("p2", new Date(START).toISOString())];
+    writer.write("fleet-ledger.json", () => JSON.stringify({ v: 1, seq: 2, prefs }), "ledger", {
+      log: () => {},
+    });
+  });
+
+  it("files nothing with no word, a dropped order, or an order on a card or a tag proposal's yes", async () => {
+    const byPid = { RISA_SESSION_NAME: "", RISA_SESSION_PID: "4242" };
+    const tried = await Promise.all([
+      answer(["larder", "a1", "1"]),
+      answer(["larder", "a1", "1"], byPid),
+      answer(["larder", "a1", "1", "--order", "p2"]),
+      answer(["larder", "a3", "1", "--order", "p1"]),
+      answer(["larder", "a4", "1", "--order", "p1"]),
+    ]);
+    expect(tried.map((r) => r.status)).toEqual([1, 1, 1, 1, 1]);
+    for (const { stderr } of tried) expect(stderr.trim().split("\n")).toHaveLength(1);
+    expect(tried[2].stderr).toContain("was dropped at");
+    expect(filed("larder")).toEqual({});
+  });
+
+  it("files the word with the answer, by the session it was given in, and none for the user's own", async () => {
+    // One at a time: each is one entry of the same list.
+    const byPid = { RISA_SESSION_NAME: "", RISA_SESSION_PID: "4242" };
+    for (const [args, over] of /** @type {const} */ ([
+      [["a1", "1", "--order", "p1"], {}],
+      [["a2", "1"], byPid],
+      [["a3", "1"], { RISA_SESSION_NAME: "" }],
+    ]))
+      expect((await answer(["scullery", ...args], over)).stderr).toBe("");
+    const { a1, a2, a3 } = filed("scullery");
+    expect(a1).toMatchObject({ word: { order: "p1" }, by: { session: "backlog" } });
+    expect(a2).toMatchObject({ word: null, by: { session: "hotfix-jar" } });
+    expect(a3).not.toHaveProperty("word");
+  });
+
+  it("takes only the user's words for a project whose digest doesn't say whose its questions are", async () => {
+    const tried = await Promise.all([
+      answer(["attic", "a1", "1"]),
+      answer(["attic", "a2", "1", "--order", "p1"]),
+    ]);
+    expect(tried.map((r) => r.status)).toEqual([1, 1]);
+    expect(filed("attic")).toEqual({});
+    expect((await answer(["attic", "a1", "1", "--said", "top shelf"])).stderr).toBe("");
+    expect(filed("attic").a1).toMatchObject({ word: { said: "top shelf" } });
   });
 });

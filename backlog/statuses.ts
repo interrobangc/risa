@@ -46,7 +46,7 @@ export function containment(run: BacklogRun, fetch: boolean): Status {
       try {
         out = run.gitRaw(mainCheckout, ["rev-list", r, "--"]);
       } catch {
-        // no such branch here: it contains nothing
+        // fallback: no such branch here: it contains nothing
       }
       const shas = out.split("\n").filter(Boolean);
       reach[r] = new Set(shas);

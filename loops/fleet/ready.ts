@@ -40,7 +40,7 @@ export type Probes = {
 const git = (dir: string, args: string[], timeout = 15000) =>
   execFileSync("git", ["-C", dir, ...args], {
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
     timeout,
   }).trim();
 
@@ -50,14 +50,19 @@ export const realProbes: Probes = {
     try {
       return git(main, ["rev-parse", "--is-inside-work-tree"]) === "true";
     } catch {
+      // fallback: not a repo, the answer asked for
       return false;
     }
   },
   fetch: (main, trunk) => {
     try {
       git(main, ["fetch", "--quiet", "origin", trunk], 60000);
-    } catch {
+    } catch (e) {
       // Best effort: the last fetched copy is read.
+      const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+      console.error(
+        `ready: fetching ${trunk} in ${main} failed, its last copy is read: ${why.split("\n").at(-1)}`,
+      );
     }
   },
   dirty: (main) => {
@@ -68,6 +73,7 @@ export const realProbes: Probes = {
     try {
       return git(main, ["symbolic-ref", "--quiet", "--short", "HEAD"]) || null;
     } catch {
+      // fallback: a detached HEAD has no branch
       return null;
     }
   },
@@ -83,6 +89,7 @@ export const realProbes: Probes = {
         .map(Number);
       return { ahead, behind };
     } catch {
+      // fallback: no local or fetched trunk to count: null says so
       return null;
     }
   },

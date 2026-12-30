@@ -27,6 +27,7 @@ import * as edits from "../inbox/inbox-edit.ts";
 import { pushBacklogAhead } from "../inbox/origin.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
 import { notPrivate } from "../../loops/config/repo-visibility.ts";
+import { gitMissingPath } from "../../loops/shared/is-main.mjs";
 
 /** Pushes tried before the move gives up. */
 export const TRIES = 5;
@@ -80,14 +81,21 @@ export function moveToRepo(url: string, o: Move): string[] {
   const tryGit = (args: string[]) => {
     try {
       return git(args).trim();
-    } catch {
+    } catch (e) {
+      // fallback: the callers say or settle a refused fetch, push or rev-parse; a failed status reads as clean
+      if (args[0] === "status")
+        log(`inbox-move: git status failed: ${(e as Error).message.trim().split("\n").at(-1)}`);
       return null;
     }
   };
   const show = (rev: string, rel: string) => {
     try {
-      return git(["show", `${rev}:${rel}`]);
-    } catch {
+      return git(["show", `${rev}:${rel}`], { env: { LC_ALL: "C" } });
+    } catch (e) {
+      const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+      // No local trunk branch holds no file either.
+      if (!gitMissingPath(why) && !/^fatal: invalid object name '/m.test(why))
+        log(`inbox-move: reading ${rel} at ${rev} failed: ${why.split("\n").at(-1)}`);
       return null;
     }
   };
@@ -282,7 +290,7 @@ export function withoutTrunkInbox(text: string) {
       try {
         if (JSON.stringify(JSON.parse(edited)) === JSON.stringify(want)) return edited;
       } catch {
-        // written again whole, below
+        // fallback: written again whole, below
       }
     }
   }

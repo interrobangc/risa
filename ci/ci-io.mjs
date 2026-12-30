@@ -119,6 +119,9 @@ const command = (
 const mainCheckout = () =>
   dirname(command("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]).out);
 
+/** Whether a failed write of the status cache was said: once per process. */
+let cacheSaid = false;
+
 /** The status cache: small files under the main checkout's .loops/, old ones pruned on write. */
 function statusCache() {
   const dir = join(mainCheckout(), ".loops", ".ci-status");
@@ -126,7 +129,10 @@ function statusCache() {
     read: (/** @type {string} */ name) => {
       try {
         return readFileSync(join(dir, name), "utf8");
-      } catch {
+      } catch (e) {
+        const { code, message } = /** @type {NodeJS.ErrnoException} */ (e);
+        if (code !== "ENOENT" && code !== "ENOTDIR")
+          console.error(`ci-io: reading the status cache's ${name} failed: ${message}`);
         return null;
       }
     },
@@ -137,8 +143,13 @@ function statusCache() {
         for (const f of readdirSync(dir))
           if (Date.now() - statSync(join(dir, f)).mtimeMs > STATUS_KEEP_MS)
             rmSync(join(dir, f), { force: true });
-      } catch {
-        // A status line is never worth failing over.
+      } catch (e) {
+        const { code, message } = /** @type {NodeJS.ErrnoException} */ (e);
+        // ENOENT: another process pruned the old file first. A status line is never worth failing over.
+        if (code !== "ENOENT" && !cacheSaid) {
+          cacheSaid = true;
+          console.error(`ci-io: writing the status cache in ${dir} failed: ${message}`);
+        }
       }
     },
   };
@@ -198,6 +209,7 @@ const recorder =
     try {
       ok = write(mainCheckout(), kind, /** @type {Record<string, unknown>} */ (fields));
     } catch {
+      // fallback: the warning below says it
       ok = false;
     }
     if (!ok) console.log(`warning: could not record the ${kind} event in the run log`);

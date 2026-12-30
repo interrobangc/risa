@@ -63,7 +63,7 @@ export function main(args: string[]): void {
         if (line) process.stdout.write(`${line}\n`);
       } else runStopFailure(raw, opts);
     } catch {
-      /* watching never hurts the work */
+      // fallback: watching never hurts the work: a status line or hook must not disturb its session
     }
     process.exit(0);
   }

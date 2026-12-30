@@ -316,7 +316,7 @@ const killGroup = (pgid) => {
   try {
     process.kill(-pgid, "SIGKILL");
   } catch {
-    // Already gone.
+    // fallback: already gone
   }
 };
 
@@ -429,7 +429,7 @@ export function spawnGroup(cmd, args = [], opts = {}) {
   try {
     onFinished(stopGroup);
   } catch {
-    // Not inside a test: the exit hook and the watchdog stand.
+    // fallback: not inside a test: the exit hook and the watchdog stand
   }
   return Object.assign(child, { stopGroup });
 }

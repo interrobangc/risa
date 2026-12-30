@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { createAsk, getAsk, listAsks } from "./door.ts";
+import { createAsk, getAsk, isUsers, listAsks } from "./door.ts";
 import { KEEP_MS, answersStep } from "./answers.ts";
 import { digestOf, digestText, statusFileFor } from "../fleet/fleet-digest.ts";
 import { fleetOf } from "../commands/fleet-view.ts";
@@ -153,9 +153,10 @@ let fixtures = 0;
  * A fictional project's digest on the hub with one question from its asks folder, a fresh bare store holding
  * another digest of it an older release left, with no question, a checkout naming the
  * store as its inbox, and the env `risa fleet answer` runs with (its own HOME, so its own
- * hub state file) for the hub URL given.
+ * hub state file) for the hub URL given. OLD: the digest is an older release's, which says of no ask whose it is or
+ * whether it is a card.
  */
-async function fixture() {
+async function fixture({ old = false } = {}) {
   const n = ++fixtures;
   const project = `bakery${n}`;
   const remote = join(root, `store-${n}.git`);
@@ -171,11 +172,15 @@ async function fixture() {
     text: "Which flour for the loaf?",
     options: ["rye", "spelt"],
     recommended: "rye",
+    defaults: true,
+    // Not the user's: a session may answer it with no word of theirs.
+    push: "go-between",
   });
   const digest = (/** @type {any[]} */ asks) =>
     digestOf({ project, machine: "range", now: Date.now(), facts: { rows: [], asks } });
   store.write(statusFileFor(project), () => digestText(digest([])), "digest", { log: () => {} });
-  const record = digest(listAsks(asksDir, { owed: isLateCard }));
+  const record = digest(listAsks(asksDir, { owed: isLateCard }).map((a) => ({ ...a, users: isUsers(a) })));
+  if (old) for (const a of /** @type {any[]} */ (record.asks)) for (const k of ["card", "users"]) delete a[k];
   await onDb((db) => OPS["records.put"](db, { kind: "digest", key: project, record, at: record.at }));
   const main = join(root, `orchard-${n}`);
   mkdirSync(main, { recursive: true });
@@ -223,7 +228,13 @@ describe("risa fleet answer and the answers step", () => {
     expect(f.head()).toBe(before);
     const listed = await onDb((db) => listOf(db, f.project));
     expect(listed.answers).toEqual([
-      expect.objectContaining({ n: 1, id: f.ask.id, reply: "2", askedAt: f.ask.askedAt, applied: null }),
+      expect.objectContaining({
+        n: 1,
+        id: f.ask.id,
+        reply: "2",
+        wordAskedAt: f.ask.askedAt,
+        applied: null,
+      }),
     ]);
 
     // The view lists it from the hub.
@@ -240,6 +251,16 @@ describe("risa fleet answer and the answers step", () => {
     expect(marked.answers[0].applied).toMatchObject({ ok: true, line: `${f.ask.id} answered: spelt` });
     expect(f.step({ env })).toEqual({ lines: [], applied: 0, marks: [] });
     expect(f.head()).toBe(before);
+  });
+
+  it("an older release's question takes the user's words, though the hub says it isn't theirs now", async () => {
+    const f = await fixture({ old: true });
+    await onDb((db) =>
+      OPS["asks.import"](db, { project: f.project, machine: "range", home: true, asks: [f.ask], highest: 1 }),
+    );
+    const r = f.answer(hub, ["2"]);
+    expect([r.status, r.stderr]).toEqual([1, expect.stringContaining("give the user's words")]);
+    expect((await onDb((db) => listOf(db, f.project))).answers).toEqual([]);
   });
 
   it("hub down: answer says nothing was filed, writing nothing; the step applies nothing and says so", async () => {
@@ -276,7 +297,7 @@ describe("risa fleet answer and the answers step", () => {
       throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
     };
     const args = [f.project, f.ask.id, "2"];
-    expect(() => VERBS.answer({ main: f.main, args, env, hub: gone })).toThrow(/nothing was filed/);
+    await expect(VERBS.answer({ main: f.main, args, env, hub: gone })).rejects.toThrow(/nothing was filed/);
     expect(await onDb((db) => listOf(db, f.project))).toEqual({ v: 1, seq: 0, answers: [] });
     expect(f.head()).toBe(before);
   });

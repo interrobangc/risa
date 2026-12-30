@@ -119,7 +119,7 @@ export function escapeTotals({ landings: result }: Escaped) {
 const git = (repo: string, args: string[]) =>
   execFileSync("git", ["-C", repo, ...args], {
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
+    stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 64 * 1024 * 1024,
   });
 const lines = (s: string) => s.split("\n").filter(Boolean);
@@ -128,7 +128,9 @@ const lines = (s: string) => s.split("\n").filter(Boolean);
 export const filesIn = (repo: string) => (commit: string) => {
   try {
     return lines(git(repo, ["show", "--name-only", "--no-renames", "--format=", commit, "--"]));
-  } catch {
+  } catch (e) {
+    const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+    console.error(`escapes: reading the files of ${commit} failed: ${why.split("\n").at(-1)}`);
     return [];
   }
 };

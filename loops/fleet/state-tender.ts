@@ -149,12 +149,15 @@ export async function run(
 ) {
   const dir = join(env.HOME || homedir(), MACHINE_DIR);
   const logFile = join(dir, LOG_FILE);
+  let logSaid = false;
   const log = (line: string) => {
     try {
       mkdirSync(dir, { recursive: true });
       appendFileSync(logFile, `${new Date(now()).toISOString()} ${line}\n`);
-    } catch {
-      /* the log is best effort */
+    } catch (e) {
+      // The log is best effort, its failure said once.
+      if (!logSaid) console.error(`state-tender: writing ${logFile} failed: ${(e as Error).message}`);
+      logSaid = true;
     }
   };
   // The hub URL as hub calls get it, read afresh at each use: a rotation changes `hub.url`.
@@ -201,7 +204,7 @@ export async function run(
     try {
       await d?.end();
     } catch {
-      /* already gone */
+      // fallback: already gone
     }
   };
   const stop = (sig: string) => {

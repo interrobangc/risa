@@ -22,6 +22,7 @@ export function isMain(url, script = process.argv[1]) {
   try {
     return realpathSync(script) === realpathSync(fileURLToPath(url));
   } catch {
+    // fallback: no script path, or one that is gone: not run as the script
     return false;
   }
 }

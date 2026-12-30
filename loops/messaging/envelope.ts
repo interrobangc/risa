@@ -204,12 +204,14 @@ export function verifyEnvelope(record: any, publicKey: string): boolean {
   try {
     key = createPublicKey({ key: Buffer.from(publicKey, "base64"), format: "der", type: "spki" });
   } catch {
-    return false; // not a key: nothing verifies under it
+    // fallback: not a key: nothing verifies under it
+    return false;
   }
   if (key.asymmetricKeyType !== "ed25519") return false;
   try {
     return verify(null, envelopeBytes(record), key, Buffer.from(record.sig, "base64"));
   } catch {
-    return false; // a record whose fields aren't strings: not signed
+    // fallback: a record whose fields aren't strings: not signed
+    return false;
   }
 }

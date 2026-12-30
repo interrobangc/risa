@@ -548,8 +548,10 @@ export function repoTexts(repo: string) {
     for (const file of list)
       try {
         out.push({ file, text: readFileSync(join(repo, file), "utf8") });
-      } catch {
-        // deleted in the working tree
+      } catch (e) {
+        const { code, message } = e as NodeJS.ErrnoException;
+        if (code !== "ENOENT" && code !== "ENOTDIR")
+          console.error(`importer-tests: reading ${file} failed: ${message}`);
       }
     return out;
   };

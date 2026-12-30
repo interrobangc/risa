@@ -42,15 +42,18 @@ export {
   holdsTopic,
   inOneWait,
   isDue,
+  isUsers,
   markNeedsUser,
   needsUser,
+  noOrderOn,
   nowIso,
   openNotice,
   sameStandingReport,
   toldAt,
   validateAsk,
+  wordAsked,
 } from "./ask-record.ts";
-export type { Ask, AskInput, AskSkeptic, Owed } from "./ask-record.ts";
+export type { Ask, AskInput, AskSkeptic, Owed, Word } from "./ask-record.ts";
 export {
   answerAsk,
   awaitingAsks,

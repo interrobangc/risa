@@ -56,7 +56,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { backlogIds, branchKinds, configIn, loadConfig, loadConfigOrExit } from "../config/config.ts";
-import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
+import { MachineConfigError, loadMachineConfig, machineConfigPath } from "../config/machine.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.ts";
 import {
@@ -190,7 +190,9 @@ export function checkoutOf(project: string, env: NodeJS.ProcessEnv = process.env
   let machine;
   try {
     machine = loadMachineConfig({ env });
-  } catch {
+  } catch (e) {
+    // Never the error's text: it can quote the hub's password.
+    console.error(`cost-front: ${machineConfigPath(env)} doesn't load (${(e as Error).name})`);
     return null;
   }
   for (const r of machine?.repos ?? []) {
@@ -198,7 +200,7 @@ export function checkoutOf(project: string, env: NodeJS.ProcessEnv = process.env
       const path = configIn(r.path);
       if (path && loadConfig({ path, env }).config.name === project) return r.path;
     } catch {
-      /* not this one */
+      // fallback: a repo whose config won't load is not this one
     }
   }
   return null;
@@ -245,7 +247,10 @@ export async function report(
 const readOrEmpty = (file: string) => {
   try {
     return readFileSync(file, "utf8");
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`cost-front: reading ${file} failed: ${message}`);
     return "";
   }
 };

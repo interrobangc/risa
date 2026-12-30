@@ -457,6 +457,20 @@ describe("answerStep", () => {
     expect(readRequests(r.p.requests)).toEqual([]);
   });
 
+  it("a yes given on a standing order is none of the user's, and routes no ship", () => {
+    const r = proposed();
+    const yes = { session: "backlog", word: { order: "p7" } };
+    expect(() => answerAsk(r.p.asks, r.id, "Tag v0.1.1", yes)).toThrow(/proposes a release/);
+    expect(getAsk(r.p.asks, r.id).answeredAt).toBeNull();
+    // One stored all the same, by whatever wrote it.
+    const file = join(r.p.asks, `${r.id}.json`);
+    const stored = { answer: "Tag v0.1.1", answeredAt: new Date(T0).toISOString(), onOrder: "p7" };
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), ...stored }));
+    tick(r, T0);
+    expect(r.g().state.tagProposal).toEqual({ notYet: ["ACME-1", "ACME-2"] });
+    expect(readRequests(r.p.requests)).toEqual([]);
+  });
+
   it('"Not yet" records the ids, and only a new fix brings the proposal back', () => {
     const r = proposed();
     answerAsk(r.p.asks, r.id, "Not yet");

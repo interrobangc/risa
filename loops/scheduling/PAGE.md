@@ -77,7 +77,7 @@ The base (config, shared), the doors of attention, backlog, build, fleet, jobs (
 
 ## The pause
 
-`pause.ts` is the hub's row, a machine's copy and when a pause lifts; `pause-command.ts` is `risa dispatch --pause` and `--resume`; `pause-words.ts` its words, with no imports. The dispatcher's state, lock and log are handed in as one value (`PauseHere`, `PausedDispatcher`), built in dispatch's `pause-here.ts` alone. Moved from dispatch (RISA-5075): no line of the deciding changed, and the row and the copy keep every byte.
+`pause.ts` is the hub's row, a machine's copy and when a pause lifts; `pause-command.ts` is `risa dispatch --pause` and `--resume`; `pause-words.ts` its words, with no imports. The dispatcher's state, lock and log are handed in as one value (`PauseHere`, `PausedDispatcher`), built in dispatch's `pause-here.ts` alone. A session pauses only on the user's word (RISA-5748): quoted with its date, no older than the last resume, or a standing order of theirs; who calls, and that the order holds, is handed in. Moved from dispatch (RISA-5075): no line of the deciding changed, and the row and the copy keep every byte.
 
 ## The lanes
 
