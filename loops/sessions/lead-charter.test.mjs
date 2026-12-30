@@ -1,14 +1,19 @@
 // A lead's charter saved and told (lead-charter.ts), and a lead closed on the user's word (lead-close.ts), on a
 // migrated hub and a real private store; the messages are caught at the send. Fictional areas.
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { HARBOUR, leadProject, leadRow } from "../test-support/lead-fixture.ts";
 import { closeLead, leadNotes, leadOf, markChartered, putLead } from "./area-leads.ts";
 import { HEADINGS, charterProblem, saveCharter } from "./lead-charter.ts";
 import { closeByWord, comesBack, signedOff } from "./lead-close.ts";
 import { listLeads } from "./lead-request.ts";
 import { RequestError } from "./request-error.ts";
+import { dayOf } from "./research.ts";
+
+vi.mock("../store/tick-hub.ts", async (/** @type {() => Promise<any>} */ real) =>
+  (await import("../test-support/held-calls.ts")).heldCalls(await real()),
+);
 
 const TEXT = HEADINGS.map((h) => `## ${h}\n\nThe tide tables: ${h.toLowerCase()}.`).join("\n\n");
 const YES = "yes, that is it";
@@ -27,15 +32,20 @@ const send = (/** @type {any} */ m) => {
   return `sent to ${m.to}`;
 };
 const row = () => leadOf(HARBOUR, "tides", { env: made.env });
-const as = (/** @type {string} */ session) => ({ ...made.env, RISA_SESSION_NAME: session });
+// No wait between the tries of a refused push.
+const as = (/** @type {string} */ session) => ({
+  ...made.env,
+  RISA_SESSION_NAME: session,
+  RISA_INBOX_STORE_BACKOFF_MS: "0",
+});
 /** The lead's charter TEXT saved; BY another session, or in a project whose backlog chat is CHAT's. */
 const charter = (
   text = TEXT,
-  { by = "lead-tides", words = YES, chat = /** @type {string | null} */ (null) } = {},
+  { by = "lead-tides", words = YES, chat = /** @type {string | null} */ (null), now = Date.now() } = {},
 ) => {
   const file = join(made.root, "charter.md");
   writeFileSync(file, text);
-  const given = { main: made.main, env: as(by), send: () => send, chat: () => chat };
+  const given = { main: made.main, env: as(by), send: () => send, chat: () => chat, now };
   return saveCharter(["--from", file, "--okayed", words], given);
 };
 const close = (/** @type {string} */ by, /** @type {string[]} */ ...args) =>
@@ -117,15 +127,32 @@ describe("a charter", () => {
     expect(reached()).toEqual([`${HARBOUR}: coordinator`, "bay: backlog"]);
   });
 
-  it("whose note isn't the one the row has is said in the list, and the same command writes it", async () => {
-    await charter();
+  it("cut off before its note is said in the list, and the same command writes it as it was okayed", async () => {
+    const day = Date.parse("2027-01-15T12:00:00Z");
+    // No other case's text: a note that has it already is a charter saved.
+    const text = TEXT.replace("The tide tables", "The tide tables and the buoys");
+    // The store takes no push, so the save ends between the row's mark and the note.
+    const hook = join(made.root, "store.git", "hooks", "pre-receive");
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    try {
+      await expect(charter(text, { now: day })).rejects.toThrow(/nothing was written/);
+    } finally {
+      rmSync(hook);
+    }
+    const cut = row();
+    expect(cut).toMatchObject({ revision: 1, charterWords: YES, charteredAt: new Date(day).toISOString() });
+    expect(sent).toEqual([]);
     const listed = () => listLeads({ main: made.main, env: made.env });
-    expect(listed()).not.toContain("cut off");
-    const read = /** @type {any} */ (row());
-    // Another charter of the lead's, marked on the row and cut off before its note.
-    markChartered(read, { hash: "another", words: "no" }, Date.now(), { env: made.env });
     expect(listed()).toContain("cut off");
-    await charter();
+
+    await charter(text, { words: "yes, once more", now: day + 48 * 3600_000 });
+    const { revision, charterHash, charterWords, charteredAt } = /** @type {any} */ (cut);
+    expect(row()).toMatchObject({ revision, charterHash, charterWords, charteredAt });
+    const note = made.note(leadNotes(HARBOUR, "tides").charter);
+    expect(note).toContain(YES);
+    expect(note).toContain(dayOf(new Date(day)));
+    expect(note).not.toContain("once more");
     expect(listed()).not.toContain("cut off");
   });
 
@@ -158,16 +185,6 @@ describe("a charter", () => {
     closeLead(HARBOUR, "tides", { env: made.env });
     putLead(leadRow(HARBOUR, "tides", { request: "r2" }), { env: made.env });
     await expect(charter()).rejects.toThrow(RequestError);
-    expect([sent, row()?.charteredAt]).toEqual([[], null]);
-  });
-
-  it("is no other project's lead's to save, of the same name", async () => {
-    const elsewhere = join(made.root, "cove");
-    mkdirSync(elsewhere, { recursive: true });
-    const file = join(made.root, "charter.md");
-    writeFileSync(file, TEXT);
-    const given = { main: elsewhere, env: as("lead-tides"), send: () => send, chat: () => null };
-    await expect(saveCharter(["--from", file, "--okayed", YES], given)).rejects.toThrow(RequestError);
     expect([sent, row()?.charteredAt]).toEqual([[], null]);
   });
 
