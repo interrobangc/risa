@@ -78,6 +78,38 @@ describe.skipIf(!SERVER)("two callers of the console's mailbox", () => {
     }
   });
 
+  it("a switch to off against a send and a take: no message is left waiting", async () => {
+    for (let i = 0; i < ROUNDS; i++) {
+      const project = await switchedProject(a);
+      const [sent, racing] = [envelope({ project }), envelope({ project })];
+      await OPS["console.send"](a, sent);
+      const [, taken] = await Promise.all([
+        OPS["console.switch"](a, { project, on: false }),
+        OPS["console.take"](b, takeAsk(project)),
+        OPS["console.send"](b, racing),
+      ]);
+      const got = new Set(taken.messages.map((/** @type {any} */ m) => m.id));
+      for (const e of [sent, racing])
+        expect((await OPS["console.lookup"](a, e)).state).toBe(got.has(e.id) ? "claimed" : "refused");
+    }
+  });
+
+  it("a send that found the project on is ended by the switch to off that waits for it", async () => {
+    const project = await switchedProject(a);
+    const e = envelope({ project });
+    let off = Promise.resolve(/** @type {any} */ (null));
+    await b.tx(async (/** @type {any} */ t) => {
+      // The send's own transaction, held open once it has written its row.
+      await OPS["console.send"]({ query: t.query.bind(t), tx: (/** @type {any} */ f) => f(t) }, e);
+      off = OPS["console.switch"](a, { project, on: false });
+      await expect
+        .poll(async () => (await t.query("select 1 from pg_locks where not granted")).length)
+        .toBeGreaterThan(0);
+    });
+    expect(await off).toEqual({ changed: true, ended: 1 });
+    expect((await OPS["console.lookup"](a, e)).state).toBe("refused");
+  });
+
   it("two names binding one conversation: one owner, told to both", async () => {
     for (let i = 0; i < ROUNDS; i++) {
       const conversation = `raced-${i}`;

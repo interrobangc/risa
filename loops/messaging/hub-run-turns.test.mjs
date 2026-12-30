@@ -197,7 +197,7 @@ describe("which table serves a conversation", () => {
 
 it("a project not switched on to phone chat stores nothing, whoever asks", async () => {
   const ask = appendAsk(`never-on-${process.pid}`, { to: 10, entries: [said("e1", "hot")] });
-  await expect(append(ask)).rejects.toThrow("isn't switched on to phone chat");
+  expect(await append(ask)).toEqual({ refused: "off" });
   expect(await logOf(ask.conversation)).toBeUndefined();
   expect(await turnsOf(ask.project)).toEqual([]);
   const bound = await db.query("select 1 from console_conversations where conversation = $1", [

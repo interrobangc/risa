@@ -7,6 +7,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Other changes
 
 - **A Codex session keeps its conversation through a restart:** once its driver was stopped or killed, all that was said afterwards on the same thread was missing from the console, until there was as much of it as before. A message it had been about to read when it was killed reaches it after all, and a half-written reply goes. A project does nothing (RISA-6043)
+- **`risa courier project <name> on|off|status`** switches one project's phone chat to the couriers and back, for the whole fleet, from any machine with the hub. Off ends the messages nobody had picked up as not delivered and leaves the picked-up ones; a run's publishing then ends with no fault. A message the courier brings is answered in the session's normal reply, and every other message from the console, a picked question card too, now by `risa message --reply`, by the coordinator as well, which filed a report. A project does nothing: none is on until it is switched (RISA-6067)
 
 ## v0.62.0
 

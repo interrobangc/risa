@@ -3,6 +3,9 @@
 //   risa courier run       the courier, until it is stopped: the machine's service unit runs this
 //   risa courier status    the unit, its release and the last beat; exit 1 when it should run and doesn't
 //   risa courier off|on    removes the unit until `on`; makes sure of it again
+//   risa courier project <name> on|off|status
+//                          whether that project's phone chat goes by the couriers, for the whole fleet, from any
+//                          machine with the hub; off ends the messages no session has picked up yet
 import { machineName } from "../config/machine-name.ts";
 import { machineHome } from "../config/machine.ts";
 import { courierState, turnCourierOff, turnCourierOn } from "../fleet/door.ts";
@@ -12,7 +15,7 @@ import { runCourier } from "../messaging/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { lockHolder, releaseLock, takeLock } from "../shared/pid-lock.ts";
 import { hereHub } from "../store/live-backend.ts";
-import { courierFacts } from "./courier-facts.ts";
+import { courierFacts, projectsHere } from "./courier-facts.ts";
 
 const log = (line: string) => console.log(`${new Date().toISOString()} ${line}`);
 
@@ -50,6 +53,39 @@ async function status(env: NodeJS.ProcessEnv): Promise<boolean> {
   return s.loaded;
 }
 
+const messages = (n: number) => (n === 1 ? "1 message" : `${n} messages`);
+
+/** WHAT done to PROJECT's phone chat, or told of it, and the exit. */
+async function project(name: string, what: string, env: NodeJS.ProcessEnv): Promise<number> {
+  const hub = hereHub(env);
+  if (what === "status") {
+    const { since, waiting } = await hub("console.switched", { project: name });
+    console.log(
+      `${name}: phone chat is ${since ? `on since ${since}` : "off"}, ${messages(waiting)} waiting to be picked up`,
+    );
+    return 0;
+  }
+  if (what === "off") {
+    const { changed, ended } = await hub("console.switch", { project: name, on: false });
+    console.log(
+      `${name}: phone chat ${changed ? "switched off" : "was off already: nothing changed"}` +
+        (ended ? `; ${messages(ended)} nobody had picked up ended as not delivered` : ""),
+    );
+    return 0;
+  }
+  // A mistyped name would be switched on for no one, and read as done.
+  const here = projectsHere({ env, log: console.error }).some((p) => p.project === name);
+  if (!here && !(await hub("backlog.state", { project: name })).rows) {
+    console.error(
+      `${name}: neither this machine's config nor the hub has a project of this name: nothing changed`,
+    );
+    return 1;
+  }
+  const { changed } = await hub("console.switch", { project: name, on: true });
+  console.log(`${name}: phone chat ${changed ? "switched on" : "was on already: nothing changed"}`);
+  return 0;
+}
+
 /** Each word of the command, and its exit. */
 const commands: Record<string, (env: NodeJS.ProcessEnv) => Promise<number>> = {
   run: async (env) => {
@@ -71,9 +107,17 @@ const commands: Record<string, (env: NodeJS.ProcessEnv) => Promise<number>> = {
 
 /** The command ARGV names, and its exit. */
 async function main([word = "", ...more]: string[], env: NodeJS.ProcessEnv): Promise<number> {
+  const [name = "", what = "", ...rest] = more;
+  if (word === "project" && name && ["on", "off", "status"].includes(what) && !rest.length)
+    try {
+      return await project(name, what, env);
+    } catch (e) {
+      console.error(`${name}: phone chat's switch can't be reached: ${e instanceof Error ? e.message : e}`);
+      return 1;
+    }
   const command = Object.hasOwn(commands, word) ? commands[word] : undefined;
   if (command && !more.length) return command(env);
-  console.error("usage: risa courier status|off|on|run");
+  console.error("usage: risa courier status|off|on|run, or risa courier project <name> on|off|status");
   return 2;
 }
 

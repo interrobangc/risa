@@ -251,6 +251,37 @@ it("a project not switched on has no row in either table, and its run files keep
   expect([await rowsOf(m), await logOf(scout.conversation)]).toEqual([[], undefined]);
 });
 
+it("switched off in mid-run it ends with no fault told, and on again all said meanwhile comes", async () => {
+  const m = await machine();
+  const scout = await talker(m, "scout", [typed("one")]);
+  const { held, open } = gate();
+  let holds = false;
+  let waiting = 0;
+  const { lines, called } = await m.start({
+    seam: async (on, op, args) => {
+      if (holds && op === "run_turns.append" && ++waiting) await held;
+      return call(on, op, args);
+    },
+  });
+  await soon(() => textsOf(m)).toEqual(["one"]);
+  holds = true;
+  scout.add(answer("two"));
+  await soon(() => waiting).toBeGreaterThan(0);
+  // The append is under way as the switch goes off.
+  await call(db, "console.switch", { project: m.project, on: false });
+  open();
+  const passes = () => called.filter((op) => op === "console.queued").length;
+  const before = passes();
+  await soon(passes).toBeGreaterThan(before + 2);
+  const appends = called.filter((op) => op === "run_turns.append").length;
+  await soon(passes).toBeGreaterThan(before + 8);
+  expect(called.filter((op) => op === "run_turns.append")).toHaveLength(appends);
+  expect(await textsOf(m)).toEqual(["one"]);
+  expect(lines.filter((l) => /isn't published|publishing failed|pass failed/.test(l))).toEqual([]);
+  await call(db, "console.switch", { project: m.project });
+  await soon(() => textsOf(m)).toEqual(["one", "two"]);
+});
+
 describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {
   /** A courier that kills itself once its first append with an answer in it is on the hub, before it hears so. */
   const DYING = `

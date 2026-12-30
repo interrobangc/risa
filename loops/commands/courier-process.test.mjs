@@ -5,9 +5,37 @@ import { describe, expect, it } from "vitest";
 import { askCourier } from "../messaging/door.ts";
 import * as chat from "../sessions/chat-run.ts";
 import { connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
 import { db, hub, machine, soon, stateOf, useCourierHub } from "../test-support/courier-fixture.ts";
 
 useCourierHub();
+
+describe.runIf(process.env.RISA_TEST_PG_URL)("risa courier project", () => {
+  it("switches one project on and off and says whether that changed anything; a name nobody knows stays off", async () => {
+    const m = await machine({ on: false });
+    const run = async (/** @type {string[]} */ ...args) => {
+      const p = m.spawnCourier([join(import.meta.dirname, "courier.ts"), "project", ...args]);
+      return { code: await p.code, out: p.out() };
+    };
+    const isOn = async (project = m.project) =>
+      (await OPS["console.switched"](db, { project })).since !== null;
+    expect(await run(m.project, "on")).toMatchObject({
+      code: 0,
+      out: expect.stringContaining("switched on"),
+    });
+    expect(await isOn()).toBe(true);
+    expect((await run(m.project, "on")).out).toContain("nothing changed");
+    const id = await m.send();
+    expect((await run(m.project, "status")).out).toContain("1 message waiting");
+    const off = await run(m.project, "off");
+    expect(off).toMatchObject({ code: 0, out: expect.stringContaining("1 message nobody had picked up") });
+    expect([await isOn(), (await stateOf(id)).state]).toEqual([false, "refused"]);
+    const typo = `${m.project}-typo`;
+    expect((await run(typo, "on")).code).toBe(1);
+    expect(await isOn(typo)).toBe(false);
+    expect((await run(m.project, "sideways")).code).toBe(2);
+  });
+});
 
 describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {
   it("stopped during a take settles it first and exits 0; a second one leaves the first alone", async () => {

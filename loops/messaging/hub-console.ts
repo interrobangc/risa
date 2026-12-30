@@ -16,8 +16,10 @@
 // - console.taken({ tokens, machine }): the ids each token claimed, but for those rejected. Reads only.
 // - console.reject, seen({ id, token }); console.unanswered({ ids, machine }); console.refuse({ id, machine, reason }).
 // - console.queued({ projects }): what waits in them, and which are switched on.
-// - console.expire(), console.switch({ project }), courier.beat({ machine, … }),
-//   courier.last({ machine }).
+// - console.expire(), courier.beat({ machine, … }), courier.last({ machine }).
+// - console.switch({ project, on }): the project's messages take this path (ON left out: they do), or no longer.
+//   Off, what still waits for it is refused in the same transaction; a claimed message stays as it is.
+// - console.switched({ project }): since when it is on, and what waits.
 import { HubOld, isoOrNull, migrationFiles, schemaOf } from "../store/hub-db.ts";
 import type { Db, Tx } from "../store/hub-db.ts";
 import { envelopeId, envelopeTime, parseEnvelope } from "./console-envelope.ts";
@@ -152,9 +154,13 @@ const beatRuns = async (t: Tx, { project, name }: Owner, but = ""): Promise<Cour
 /** The words a program without phone chat is refused with. */
 export const noChatWords = (program: string) => `${program} agents can't take chat yet`;
 
+/** What a message still waiting is refused with as its project is switched off. */
+const OFF_WORDS = "phone chat was switched off for this project before anyone picked it up";
+
 /** Why E's message can't be taken at all, or null. */
 async function refusal(t: Tx, e: ConsoleEnvelope): Promise<string | null> {
-  const [on] = await t.query("select 1 from console_projects where project = $1", [e.project]);
+  // Held until this send commits: a switch to off waits for it, and so finds its message among those it ends.
+  const [on] = await t.query("select 1 from console_projects where project = $1 for share", [e.project]);
   if (!on) return "this project doesn't take phone chat this way yet";
   if (e.text.length > MAX_CONSOLE_TEXT)
     return `too long: ${e.text.length} characters, and a message takes at most ${MAX_CONSOLE_TEXT}`;
@@ -432,17 +438,47 @@ async function queued(db: Db, a: any): Promise<Queued> {
   };
 }
 
-async function switchOn(db: Db, a: any): Promise<boolean> {
+/** CHANGED: it wasn't so before; ENDED: the messages that waited, refused by a switch to off. */
+export type Switched = { changed: boolean; ended: number };
+
+async function switchTo(db: Db, a: any): Promise<Switched> {
   need("console.switch", a, "project");
+  const on = a.on ?? true;
+  if (typeof on !== "boolean") throw new Error("console.switch: on is neither true nor false");
   await needConsole(db);
   return db.tx(async (t) => {
     const rows = await t.query(
-      "insert into console_projects (project) values ($1) on conflict (project) do nothing returning project",
+      on
+        ? "insert into console_projects (project) values ($1) on conflict (project) do nothing returning project"
+        : "delete from console_projects where project = $1 returning project",
       [a.project],
     );
-    await notify(t, rows);
-    return rows.length > 0;
+    // Whether or not it was on: a message may wait from before this operation ended them.
+    const ended = on
+      ? []
+      : await t.query(
+          `update console_mail set state = 'refused', reason = $2, ended_at = now()
+           where project = $1 and state = 'queued' returning project`,
+          [a.project, OFF_WORDS],
+        );
+    await notify(t, [...rows, ...ended]);
+    return { changed: rows.length > 0, ended: ended.length };
   });
+}
+
+/** SINCE: null: it is off. */
+export type SwitchState = { since: string | null; waiting: number };
+
+async function switched(db: Db, a: any): Promise<SwitchState> {
+  need("console.switched", a, "project");
+  await needConsole(db);
+  const [r] = await db.query(
+    `select (select switched_at from console_projects where project = $1) as since,
+       (select count(*)::int from console_mail where project = $1 and state = 'queued'
+          and sent_at > now() - make_interval(hours => $2)) as waiting`,
+    [a.project, WAIT_HOURS],
+  );
+  return { since: isoOrNull(r.since), waiting: r.waiting };
 }
 
 async function beat(db: Db, a: any): Promise<null> {
@@ -489,7 +525,8 @@ export const consoleOps = {
   "console.refuse": refuse,
   "console.expire": expire,
   "console.queued": queued,
-  "console.switch": switchOn,
+  "console.switch": switchTo,
+  "console.switched": switched,
   "courier.beat": beat,
   "courier.last": lastBeat,
 };

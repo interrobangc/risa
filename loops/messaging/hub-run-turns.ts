@@ -7,8 +7,8 @@
 //   its owner. Where the hub isn't at FROM, nothing is stored and the answer is `{ position }`, where it is. Else
 //   each entry goes in once, the messages a `mail` entry names are marked seen where its token claimed them, and the
 //   position is TO, which may be lower: a file that shrank is read again. END says TO is the file's end; only then
-//   is the conversation closed (CLOSEDAT: its run is over) or open again (none). It throws, nothing stored, where
-//   PROJECT isn't switched on to phone chat.
+//   is the conversation closed (CLOSEDAT: its run is over) or open again (none). A PROJECT that isn't switched on to
+//   phone chat is refused as `off`, nothing stored.
 // - run_turns.positions({ conversations }): of each that is a name's there, whose, how far it is stored, and by which
 //   run's file.
 //
@@ -55,7 +55,8 @@ export type AppendAsk = {
   beside?: boolean;
 };
 /** ADDED is there only when the append was made. */
-export type AppendAnswer = { position: number; added?: number } | { refused: "conversation"; owner: Owner };
+export type AppendAnswer =
+  { position: number; added?: number } | { refused: "conversation"; owner: Owner } | { refused: "off" };
 /** RUN: the launch whose file POSITION is of; null: nothing is stored. */
 export type LogPosition = {
   position: number;
@@ -120,7 +121,7 @@ async function append(db: Db, a: AppendAsk): Promise<AppendAnswer> {
   await needRunTurns(db);
   return db.tx(async (t) => {
     const [on] = await t.query("select 1 from console_projects where project = $1", [a.project]);
-    if (!on) throw new Error(`run_turns.append: ${a.project} isn't switched on to phone chat`);
+    if (!on) return { refused: "off" as const };
     const owner = await ownerOf(t, a, a.conversation);
     if (owner.project !== a.project || owner.name !== a.name)
       return { refused: "conversation" as const, owner };
