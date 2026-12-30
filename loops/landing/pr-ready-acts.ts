@@ -15,7 +15,7 @@
 //       ready: --what <as land was given it> --trunk <t> --subject <the merge's> [--tier <t>] [--why <reason>]
 //             [--number <pr>] [--repo <owner/name>] [--codex-off <what turned it off>] [--no-review]
 //             [--skeptic <id>]… [--synced] [--before <Codex's state at the last reading>]
-//       code: [--codex-clean <the head Codex's clean verdict is on>]
+//       code: [--codex-clean <the head Codex's clean verdict is on>] [--local: only a diff of docs is owed no review]
 //       merge: --number <pr> --repo <owner/name> --url <its> -- pr merge <arg>…
 //
 // A go names, beside pr-ready.ts's values, `number`, `repo` and `verdicts` (the lines to add to the
@@ -37,6 +37,7 @@ import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { LAND_ORDER, onOrder, orderRefusedIn } from "./on-order.ts";
 import { exitOf, gitIn, trimmed } from "./phase-run.ts";
 import { type Row, type Seen, mergePr, openPr, prReady } from "./pr-ready.ts";
+import { codexOffBy, nothingToReview } from "./review-need.ts";
 import { askReview, wordFor } from "./skeptic-word.ts";
 import { docsOnly } from "./trunk-drift.ts";
 
@@ -69,6 +70,7 @@ type Options = {
   synced: boolean;
   before: string;
   codexClean: string;
+  local: boolean;
   url: string;
 };
 
@@ -97,7 +99,8 @@ function readings(o: Options, topic: string) {
   };
   const review = (command: "code" | "credits", own: string, noted: string, at = tip()): Review => {
     const where = ["--dir", o.skepticDir, "--topic", own, "--tip", at];
-    const words = [...where, "--trunk", o.base, "--repo", o.main, "--docs", o.docs];
+    const words = [...where, "--trunk", o.base, "--repo", o.main];
+    if (o.local) words.push("--docs", o.docs);
     if (command === "credits") words.push(...o.skeptics.flatMap((id) => ["--id", id]));
     return { tip: at, byUser: o.byUser, noted, ask: () => askReview(command, words), say };
   };
@@ -112,7 +115,8 @@ function readings(o: Options, topic: string) {
   return {
     git,
     tip,
-    docsOnly: () => docsOnly(git, o.base, o.ref, o.docs),
+    // What a change is decides the reviews of a landing by PR; a local one asks as it always has (RISA-5872).
+    noneOwed: () => (o.local ? docsOnly(git, o.base, o.ref, o.docs) : nothingToReview(o.main, o.base, o.ref)),
     codeGate(noted: string, cleanOn: string) {
       const asked = review("code", topic, noted);
       const unread = o.row === "unread" ? `the PRD row couldn't be read (${o.rowWhy})` : "";
@@ -206,7 +210,8 @@ function runReady(o: Options): PhaseResult {
     },
     {
       tip: facts.tip,
-      docsOnly: facts.docsOnly,
+      noneOwed: facts.noneOwed,
+      offByChange: () => codexOffBy(o.main, o.base, o.ref),
       read,
       pause: () => sleepSync(seconds("RISA_LAND_HEAD_SLEEP", 2)),
       push() {
@@ -283,7 +288,7 @@ function main() {
       },
       ...{ "row-why": text, verdicts: text, what: text, trunk: text, subject: text, tier: text, why: text },
       ...{ number: text, repo: text, "codex-off": text, before: text, "codex-clean": text, url: text },
-      ...{ "by-user": flag, "no-review": flag, synced: flag },
+      ...{ "by-user": flag, "no-review": flag, synced: flag, local: flag },
       skeptic: { type: "string", multiple: true, default: [] },
     },
   });
@@ -303,8 +308,8 @@ function main() {
     const topic = hotfixOf(o.branch, config)?.topic ?? o.branch.slice(o.branch.indexOf("/") + 1);
     const facts = readings(o, topic);
     const prd = o.branch.startsWith(config.branches.prefixes.prd);
-    // A landing on an order asks for it whatever its diff: Markdown alone has no code review, but still its no.
-    return process.env[LAND_ORDER] || isTopicWave(prd, o.row, facts.docsOnly)
+    // A landing on an order asks for it whatever its diff: ordinary docs have no code review, but still its no.
+    return process.env[LAND_ORDER] || isTopicWave(prd, o.row, facts.noneOwed)
       ? facts.codeGate(o.verdicts, o.codexClean)
       : ({ outcome: "go", values: { verdicts: "" } } as const);
   };

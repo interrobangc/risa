@@ -80,6 +80,8 @@ export const GIT_REPO_VARS = [
   "GIT_ALTERNATE_OBJECT_DIRECTORIES",
   "GIT_NAMESPACE",
   "GIT_PREFIX",
+  // Not a repository's: a machine whose new repositories keep their refs in a table, where the fixtures read files (RISA-5967).
+  "GIT_DEFAULT_REF_FORMAT",
 ];
 
 /**

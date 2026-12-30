@@ -371,7 +371,7 @@ describe("review.sh over commits after Codex's approval", () => {
       env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh },
     });
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toMatch(/needs no Codex review: .*Markdown only/);
+    expect(r.stdout).toMatch(/needs no Codex review: .*ordinary docs/);
     expect(existsSync(gh)).toBe(false);
   });
 
@@ -385,6 +385,21 @@ describe("review.sh over commits after Codex's approval", () => {
     });
     expect(r.status, r.stderr).toBe(0);
     expect(JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "")).toMatchObject({ state: "not-needed" });
+    expect(existsSync(join(root, "gh.log"))).toBe(false);
+  });
+
+  it("a hotfix's Markdown that agents act on waits for no Codex, and is left to its code review (RISA-5872)", () => {
+    git("checkout", "-q", "-B", "hotfix/throwaway-y", base);
+    mkdirSync(join(repo, "skills/x"), { recursive: true });
+    const head = commit({ "skills/x/SKILL.md": "s\n" }, "skill");
+    const r = runGroup("bash", ["loops/landing/review.sh", "hotfix/throwaway-y", "--wait", "1", "--json"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: join(root, "gh.log") },
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "")).toMatchObject({ state: "not-needed" });
+    expect(r.stdout + r.stderr).toContain("skeptic record --kind code");
     expect(existsSync(join(root, "gh.log"))).toBe(false);
   });
 

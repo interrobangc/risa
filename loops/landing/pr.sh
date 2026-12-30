@@ -38,8 +38,8 @@
 # `review --again` does without waiting (a failed comment warns; the PR stays open),
 # says a push needs that review, and `review <topic> --wait` waits for the verdict.
 # A type turned off asks nothing: its code review gates it (`risa prompt skeptic
-# code`). Nor does a prd/ branch whose whole diff is Markdown (landing-lib.sh, docs_only, as
-# land's verdict skip): it says so in one line (RISA-4124).
+# code`). Nor does a change of docs or tooling alone (landing-lib.sh, review_need, as
+# land's gates): it says so in one line, and whether a code review gates it (RISA-4124, RISA-5872).
 #
 # Test seam: RISA_PR_THROWAWAY=1 (a branch with "throwaway" in its name
 # only) never pushes dev and measures the sync against origin/dev instead, so a
@@ -198,15 +198,18 @@ else
   url=$out
   echo "opened $url"
 fi
-# A branch whose whole diff is Markdown (landing-lib.sh, docs_only, the test land's
-# verdict skip uses) asks none: land lands it without a verdict (RISA-4124, RISA-5778).
-if docs_only "$drift_ref" "$ref"; then
-  echo "no Codex review: the diff against $drift_ref is Markdown only, which land lands without a verdict"
+# What the change is decides first (landing-lib.sh, review_need, the rule land's gates take): ordinary
+# docs and moves of the Risa pin are owed no review, prompts, skills, role docs and tooling the code
+# review alone (RISA-4124, RISA-5778, RISA-5872).
+owed=$(review_need "$drift_ref" "$ref")
+if [[ $owed == none ]]; then
+  echo "no review: the diff against $drift_ref is only ordinary docs or a move of the Risa pin, which land lands without one"
   exit 0
 fi
 # Which PR types ask Codex is the config's `codexReview`, every type by default
 # (codex-type.sh, RISA-4567); land's gate reads the same.
-if ! codex_asked; then
+if [[ $owed == code\ * ]] || ! codex_asked; then
+  [[ $owed != code\ * ]] || codex_why=${owed#code }
   echo "no Codex review: turned off by $codex_why; the code review gates it (\`${prd_cmd} prompt skeptic code\`, then \`${prd_cmd} skeptic run --kind code\`)"
   exit 0
 fi

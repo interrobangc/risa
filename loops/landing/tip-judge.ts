@@ -82,6 +82,8 @@ export type DriftFacts = {
   /** the branch's worktree is there */
   hasWorktree(): boolean;
   docsOnly(): boolean;
+  /** the branch's diff is owed no review (review-need.ts) */
+  noneOwed(): boolean;
   /** what the branch has past its last landing (landed.ts tail) */
   tail(): string;
   /** in the queue, the branch's place kept for its next landing: the refusal's words for it, or "" */
@@ -89,9 +91,9 @@ export type DriftFacts = {
 };
 
 /** How a sync-and-retry hint ends: on the PR path the synced tip must reach the PR and its review first (RISA-1600, RISA-3211). */
-export function landAgain(l: Tip, docsOnly: () => boolean): string {
+export function landAgain(l: Tip, noneOwed: () => boolean): string {
   if (l.path !== "pr") return "then land again";
-  if (l.row !== "unread" && isTopicWave(l.kind === "prd", l.row, docsOnly))
+  if (l.row !== "unread" && isTopicWave(l.kind === "prd", l.row, noneOwed))
     return "then land again: it pushes the synced tip itself, and its code gate names any review the synced tip needs";
   return `then \`${l.risa} pr ${l.what}\` to push the synced tip, \`${l.risa} review ${l.what} --wait\` for the new head, and land again`;
 }
@@ -102,12 +104,12 @@ export function landAgain(l: Tip, docsOnly: () => boolean): string {
  */
 export function driftRefusal(
   l: Tip,
-  f: Pick<DriftFacts, "hasWorktree" | "docsOnly" | "tail">,
+  f: Pick<DriftFacts, "hasWorktree" | "noneOwed" | "tail">,
   why: string,
   { cause = "drift", kept = "" }: { cause?: "drift" | "brake"; kept?: string } = {},
 ): PhaseResult {
   const moved = `${l.base} has moved since ${l.branch} last synced${why ? ` (${why})` : ""}`;
-  const tested = `${landAgain(l, f.docsOnly)}: the CI gate tests the synced tip`;
+  const tested = `${landAgain(l, f.noneOwed)}: the CI gate tests the synced tip`;
   const from = `and its worktree is gone`;
   const line = f.hasWorktree()
     ? `${moved}: run \`${l.risa} sync --force\` in ${l.home ?? l.worktree}, ${tested}`
@@ -274,7 +276,7 @@ export type EntryFacts = JudgeFacts & {
  * refuses at once, not after the wait and the head's sync (RISA-2723, RISA-2780).
  */
 export function judgeEntry(l: Tip, f: EntryFacts): PhaseResult {
-  const reviewed = () => !l.byUser && l.row !== "unread" && isTopicWave(l.kind === "prd", l.row, f.docsOnly);
+  const reviewed = () => !l.byUser && l.row !== "unread" && isTopicWave(l.kind === "prd", l.row, f.noneOwed);
   const ahead = f.ahead();
   for (const ref of ahead) {
     if (!f.mergeOf(ref).conflicts) continue;

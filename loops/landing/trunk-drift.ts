@@ -21,12 +21,14 @@ const lines = (text: string) => text.split("\n").filter(Boolean);
 /** Whether git finds no difference; ASK's no is an answer. */
 const same = (ask: GitIn, ...args: string[]) => ask("diff", "--quiet", ...args) !== null;
 
-/** Something changed in BASE...TIP and only docs; both sides of a rename are listed. */
-export function docsOnly(git: GitIn, base: string, tip: string, docs: string): boolean {
+/** The files BASE...TIP changes, both sides of a rename. */
+export const changedIn = (git: GitIn, base: string, tip: string): string[] =>
   // -z: git quotes a name with other than plain letters in it, and its `.md` then ends in a quote.
-  const files = must(git, "diff", "--name-only", "--no-renames", "-z", `${base}...${tip}`)
-    .split("\0")
-    .filter(Boolean);
+  must(git, "diff", "--name-only", "--no-renames", "-z", `${base}...${tip}`).split("\0").filter(Boolean);
+
+/** Something changed in BASE...TIP and only docs. */
+export function docsOnly(git: GitIn, base: string, tip: string, docs: string): boolean {
+  const files = changedIn(git, base, tip);
   const doc = new RegExp(docs);
   return files.length > 0 && files.every((file) => doc.test(file));
 }

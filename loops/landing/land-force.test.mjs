@@ -46,6 +46,11 @@ const brakeOn = (sha) => ({
     },
   ],
 });
+/** A green CI verdict on SHA, by commit. */
+const greenOn = (sha) => {
+  const ran = { runId: "11", tier: "components", ranTier: "components", kind: "green" };
+  return { [sha]: [{ id: 11, tier: "components", verdict: { version: 1, commit: sha, ...ran } }] };
+};
 const outOfCredits = {
   PR_COMMENTS: JSON.stringify([
     {
@@ -169,7 +174,7 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
   describe("--no-review on a code diff", () => {
     const coded = (context) => {
       const c = forced(context);
-      return { ...c, tip: c.onBranch({ "loops/own.sh": "own" }) };
+      return { ...c, tip: c.onBranch({ "web/own.ts": "own" }) };
     };
 
     it("is refused with neither, and on another action's go", async (context) => {
@@ -197,13 +202,13 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
 
       it("lands at its plain merge of dev, naming the carry; a no on the merged tip refuses", async (context) => {
         const { expect } = context;
-        const { record, seam, reviewed, goOn } = merged(context);
+        const { record, seam, reviewed, goOn, git } = merged(context);
         const go = goOn();
         const no = record({ action: "no-review", verdict: "no", why: "a real bug" });
         const refused = await seam(["--no-review", "--skeptic", go, "--skeptic", no]);
         expect(refused.status).not.toBe(0);
         expect(refused.stderr).toContain("a real bug");
-        const r = await seam(["--no-review", "--skeptic", go]);
+        const r = await seam(["--no-review", "--skeptic", go], greenOn(git("rev-parse", BRANCH)));
         expect(r.status, r.stdout + r.stderr).toBe(0);
         expect(r.stdout).toContain(
           `--no-review: skeptic ${go} go: the failure is unrelated, carried from ${reviewed.slice(0, 7)}`,
@@ -213,7 +218,7 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       it("refuses past a code commit of the branch's own", async (context) => {
         const { expect } = context;
         const { seam, onBranch, reviewed, goOn } = merged(context);
-        onBranch({ "loops/more.sh": "more" });
+        onBranch({ "web/more.ts": "more" });
         const r = await seam(["--no-review", "--skeptic", goOn()]);
         expect(r.status).not.toBe(0);
         expect(r.stderr).toContain(`judged ${reviewed.slice(0, 7)}`);
@@ -247,14 +252,14 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
         const c = coded(context);
         const { git, commit } = c;
         git("checkout", "-qb", "hotfix/throwaway-y");
-        commit({ "loops/fix.sh": "fix" }, "fix it");
+        commit({ "web/fix.ts": "fix" }, "fix it");
         git("checkout", "-q", "dev");
         const hot = git("rev-parse", "hotfix/throwaway-y");
         const hotLand = () =>
           c.run(
             "bash",
             ["loops/landing/land.sh", "hotfix/throwaway-y", "--pr", "--no-review", "-m", "fix(loops): c"],
-            { env: c.env({ PR_HEAD: hot, ...c.ciEnv(), ...outOfCredits }) },
+            { env: c.env({ PR_HEAD: hot, ...c.ciEnv(greenOn(hot)), ...outOfCredits }) },
           );
         const before = await hotLand();
         expect(before.status, before.stdout + before.stderr).not.toBe(0);

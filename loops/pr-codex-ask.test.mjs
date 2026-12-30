@@ -133,6 +133,16 @@ describe("landing/pr.sh's Codex ask", () => {
     expect(comments()).toEqual([]);
   });
 
+  it("asks nothing for tooling and a role doc alone, and names the code review that gates it (RISA-5872)", () => {
+    git("checkout", "-qb", "hotfix/throwaway-y");
+    commit({ "loops/x.sh": "2", "loops/docs/x.md": "2" }, "fix");
+    git("checkout", "-q", "dev");
+    const r = pr({}, "hotfix/throwaway-y");
+    expect(r.status, r.stderr).toBe(0);
+    expect(comments()).toEqual([]);
+    expect(r.stdout).toMatch(/no Codex review: turned off by .*tier none.*the code review gates it/);
+  });
+
   it("asks for a topic's PR", () => {
     rowFlags([]);
     branch({ "web/b.ts": "2" });
