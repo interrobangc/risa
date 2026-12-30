@@ -105,6 +105,17 @@ const FACTS: HookFacts = {
     runSubagentHandoff(raw, env);
   },
   storeTopic,
+  heavyCheck: (command, cwd, env) => {
+    if (env.RISA_LEASES === "off") return "";
+    const { heavyRefusal, projectAt }: typeof import("../testing/door.ts") = require("../testing/door.ts");
+    let name = "risa";
+    try {
+      name = toolCmd.prd;
+    } catch {
+      // fallback: a project with no config has the command by its own name; a broken one projectAt says
+    }
+    return heavyRefusal(command, projectAt(env, cwd, "context"), name);
+  },
   failedLine: (why) => {
     const { failedLine }: typeof import("./agent-job-result.ts") = require("./agent-job-result.ts");
     return failedLine(why);

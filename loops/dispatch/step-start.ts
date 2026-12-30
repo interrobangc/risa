@@ -103,6 +103,8 @@ function recordStart({ session, kind, topic }: Job, on: Opened | null, now: numb
     settingsFile: undefined,
     account: on?.account.name,
     accountAt: on ? new Date(now).toISOString() : undefined,
+    // The launch is out: the brake on the load waits for its start (machine-load.ts).
+    launchingAt: new Date().toISOString(),
   });
 }
 
@@ -197,6 +199,8 @@ export function actOnStart(job: Job, { read, account }: StartRead, door: StartDo
   // An earlier run's process and end go first: the record of a failed launch names no pid.
   door.writeRecord(session, { pid: undefined, started: undefined, ended: undefined, exit: undefined });
   const left = door.adopt(job, say);
+  // Known to have started nothing: no start waits on it.
+  if (left === "none") door.writeRecord(session, { launchingAt: undefined });
   launchedOn();
   if (left === "live") return up();
   launchFailed(job, launched, { left, fresh, spent, ordered, now }, door, say);
