@@ -2,7 +2,7 @@
 # Run a recorded claude session: an orchestrator, planner, slice, side agent,
 # backlog, hotfix, recovery, inbox, tender or coordinator session.
 #
-#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--interactive] [--topic <t>] [--auto] [--managed] [--headless [--resume] [--cli <program>]] [--alone start|rotation] -- <claude args…>
+#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--interactive] [--topic <t>] [--auto] [--managed] [--model-by asked|row] [--headless [--resume] [--cli <program>]] [--alone start|rotation] -- <claude args…>
 #   session.sh <name> --plain [--kind …] [--topic <t>] [--auto] [--managed] [--alone start|rotation] -- <command…>
 #
 # --plain: the args after -- are the whole command, run as given. The start claim, the record
@@ -20,7 +20,8 @@
 # Runs ${RISA_CLAUDE_BIN:-claude} with the args as this script's child, in
 # the foreground (the terminal stays the session's), and keeps
 # .loops/.sessions/<name>.json (sessions.ts): at start pid, kind, topic,
-# started, the command, the model (claude's --model, if given), remote (its --remote-control, as given;
+# started, the command, the model (claude's --model, if given), modelBy (--model-by: who chose it,
+# start-choice.ts; cleared on every start without it but a resume), remote (its --remote-control, as given;
 # claude gets it qualified, session-names.ts), dir (where it runs), auto and
 # managed (--managed: the dispatcher started it), session (a hotfix's Claude
 # conversation id, below), role (--role, a backlog kind's researcher or task:
@@ -261,7 +262,8 @@ die() {
 cd "$here" > /dev/null
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 # A stand-in claude never writes into a real checkout's records folder (RISA-2310): checked
-# before the log is opened, so the refusal leaves neither log nor record there.
+# before the log is opened, so the refusal leaves neither log nor record there. A hand-over asks the same
+# before it ends a session (record.ts standInRefusal).
 if [[ -n ${RISA_CLAUDE_BIN:-} ]]; then
   # P's real path, through its nearest existing ancestor when P doesn't exist yet.
   realish_dir() {
@@ -297,7 +299,7 @@ old_node_stop() {
 unset old_node
 name=${1:-}; (($#)) && shift
 [[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] -- <claude args…>, or --plain -- <command…>"
-kind="" topic="" role="" interactive=false alone="" auto=false managed=false headless=false resume=false plain=false cli=""
+kind="" topic="" role="" interactive=false alone="" model_by="" auto=false managed=false headless=false resume=false plain=false cli=""
 while (($#)); do
   case $1 in
     --kind) kind=${2:?--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator}; shift ;;
@@ -310,9 +312,10 @@ while (($#)); do
     --resume) resume=true ;;
     --plain) plain=true ;;
     --cli) cli=${2:?--cli <program>}; shift ;;
+    --model-by) model_by=${2:?--model-by asked|row}; shift ;;
     --alone) alone=${2:?--alone start|rotation}; shift ;;
     --) shift; break ;;
-    *) die "session.sh: unknown option $1 (--kind, --role, --interactive, --topic, --auto, --managed, --headless, --resume, --cli, --alone, then -- and claude's args; --plain, then -- and a whole command)" ;;
+    *) die "session.sh: unknown option $1 (--kind, --role, --interactive, --topic, --auto, --managed, --headless, --resume, --cli, --model-by, --alone, then -- and claude's args; --plain, then -- and a whole command)" ;;
   esac
   shift
 done
@@ -342,6 +345,9 @@ kind=$got_kind
 [[ -z $role || -n $got_role_kind ]] || die "session.sh: --role researcher|task, not $role"
 [[ -z $role || $got_role_kind == "$kind" ]] || die "session.sh: --role goes with a $got_role_kind session, not $kind"
 role_field="role=$role"
+[[ -z $model_by || $model_by == asked || $model_by == row ]] || die "session.sh: --model-by asked|row, not $model_by"
+! $plain || model_by=""
+model_by_field="modelBy=$model_by"
 ! $interactive || [[ $kind == backlog && $role != task ]] || die "session.sh: --interactive goes with a researcher or a backlog session, not ${role:-$kind}"
 # The mark, stated at every backlog kind's start; any other kind has none.
 interactive_field=interactive=
@@ -687,7 +693,7 @@ if $headless; then
     launch=(launch "$name" "$kind" --display "${display:-$name}" ${role:+--role "$role"} --interactive "$interactive")
     [[ -z $cli ]] || launch+=(--cli "$cli")
     # cli= first: the default program's launch clears another's, any other prints its own.
-    kept=(model="$model" remote="$remote" reopened= handedOff= cli= "$role_field" "$interactive_field" ${persona_field:+"$persona_field"})
+    kept=(model="$model" "$model_by_field" remote="$remote" reopened= handedOff= cli= "$role_field" "$interactive_field" ${persona_field:+"$persona_field"})
   fi
   printed=$(node "$bin/sessions/headless.ts" "${launch[@]}" -- ${mode[@]+"${mode[@]}"} "$@") || { opening_back; exit 1; }
   start_step "headless launch"
@@ -712,12 +718,12 @@ code=0
 if $plain; then plain_field=plain=true; cli_field=cli=; set -- "${plain_cmd[@]}"; else plain_field=plain=; cli_field=cli=$cli; set -- "${launch_args[@]}"; fi
 export -f bounded no_answer pid_tree start_now start_line start_step
 RISA_CLAIM_PID=$wrapper_pid drop_brief=$drop_brief start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
-  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= idleEnd= exit= bye= removing= lander= reopened= headless= sessionId= launchId= bgId= configDir= settingsFile= chat= "${20}" "${21}" ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" "${19}" &&
+  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= idleEnd= exit= bye= removing= lander= reopened= headless= sessionId= launchId= bgId= configDir= settingsFile= chat= "${20}" "${21}" "${22}" ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" "${19}" &&
   echo $$ > "${12}" && start_step record && { [[ -z $drop_brief ]] || rm -f "$drop_brief"; } && unset drop_brief && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
   export -nf bounded no_answer pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
-  shift 21 && export RISA_SESSION_PID=$$ &&
+  shift 22 && export RISA_SESSION_PID=$$ &&
   { [[ -z ${RISA_SESSION_TMP:-} ]] || export TMPDIR=$RISA_SESSION_TMP CLAUDE_CODE_TMPDIR=$RISA_SESSION_TMP; } && exec "$@"' _ \
-  "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$builder_field" "$cli_field" "$interactive_field" "$@" || code=$?
+  "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$builder_field" "$cli_field" "$interactive_field" "$model_by_field" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid && ! -e $pidfile ]]; then

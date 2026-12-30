@@ -42,15 +42,27 @@ function entryProgram(role: string, entry: NonNullable<Machine["agents"]>[string
   return program;
 }
 
+/** entryProgram's, but null for a refused entry where the program is SETTLED without it. */
+function entryOr(role: string, entry: NonNullable<Machine["agents"]>[string], settled: boolean) {
+  try {
+    return entryProgram(role, entry);
+  } catch (e) {
+    if (!settled || !(e instanceof Refusal)) throw e;
+    // fallback: the entry gives this start no model and no effort; the machine check names the fault
+    return null;
+  }
+}
+
 /**
  * The program a start of ROLE runs on. In order: the record's program; the asked model's; the
  * machine's entry for the role (its model's program, which must be its `cli` when it names one;
  * its `cli` alone); the default program. Throws a Refusal for a model no program runs, and for an
- * entry whose model isn't its `cli`'s.
+ * entry whose model isn't its `cli`'s where the entry decides: a program settled before it goes on without it.
  */
 export function programFor({ role, asked, recorded, machine }: ProgramAsk): ProgramChoice {
   const entry = role ? machine?.agents?.[role] : undefined;
-  const ofEntry = role && entry ? entryProgram(role, entry) : null;
+  const settled = !!recorded || !!asked;
+  const ofEntry = role && entry ? entryOr(role, entry, settled) : null;
   const ofAsked = asked ? programOfModel(asked) : null;
   const cli = recorded ? programOf(recorded) : (ofAsked ?? ofEntry ?? programOf(null));
   // A model named for another program than the one it stays on is no model for this start.

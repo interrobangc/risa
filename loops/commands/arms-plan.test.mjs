@@ -3,7 +3,7 @@
 // must print the same (what each refuses before it starts anything runs in-process, last): that the doors hand on alike is arms-starts.test.mjs's. The harness, its temp project and
 // markers are test-support/arms-record.ts's; the stubs are this file's: commands/new.sh (it makes the planner's folder),
 // prompt.sh, open-session.sh and session.sh (exit STUB_OPEN_EXIT), captain.ts (STUB_CAPTAIN=fail
-// fails) and planning/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
+// fails) and planning/planner-model.ts (a design-fable row; STUB_ROW=unread: none read), each printing or logging
 // what it was given. home.ts and machine.ts are the real ones (the front door imports the
 // machine module): the inbox keeper, the inbox model and the work switch come from a real machine
 // config per case (RISA_MACHINE_CONFIG). Each case checks what it did, read from the stubs' lines:
@@ -43,8 +43,6 @@ const RELEASE = "home/.risa/releases/v9.9.9";
 const RAN_CAPTAIN = ["sessions/captain.ts", "repo"];
 /** @type {[string, string]} */
 const RAN_BACKLOG_PROMPT = ["prompt.sh", "repo"];
-/** @type {[string, string]} */
-const RAN_MODEL = ["planning/planner-model.ts", "repo"];
 /** @type {[string, string]} */
 const RAN_NEW = ["commands/new.sh", "repo"];
 /** @type {[string, string]} */
@@ -115,14 +113,8 @@ const CAPTAIN = CAPTAIN_RUN.replace("\n", '\nif (process.argv[1]?.endsWith("/cap
     .join(", ")};\n`,
 );
 
-/** The planner's model: STUB_PLANNER (default fable); fail fails. */
-const PLANNER_RUN = NODE_STUB(`if (env.STUB_PLANNER === "fail") process.exit(1);
-console.log(env.STUB_PLANNER ?? "fable");
-`);
-/** Planning's door imports planner-model.ts too: the stub speaks only when it is the file started. */
-const PLANNER = PLANNER_RUN.replace("\n", '\nif (process.argv[1]?.endsWith("/planner-model.ts")) {\n').concat(
-  "}\nexport const plannerFlags = undefined, plannerModelFor = undefined;\n",
-);
+/** The planner's topic's row: a design-fable one; STUB_ROW=unread: it didn't read. */
+const ROW = `export const flagsOrNull = () => (process.env.STUB_ROW === "unread" ? null : ["design-fable"]);\n`;
 
 /** The stubs over TOOL's loops/, with the inbox keeper, the inbox store and what they import. */
 function stubTool(/** @type {string} */ tool) {
@@ -137,7 +129,7 @@ function stubTool(/** @type {string} */ tool) {
   put("sessions/open-session.sh", START);
   put("sessions/session.sh", START);
   put("sessions/captain.ts", CAPTAIN);
-  put("planning/planner-model.ts", PLANNER);
+  put("planning/planner-model.ts", ROW);
 }
 
 /** C's own setup, then the stubs in TOOL. */
@@ -225,6 +217,7 @@ const PLAN = [
     want: {
       code: 0,
       launch: ["session", "repo", "backlog", "sonnet"],
+      flags: ["--kind", "backlog", "--model-by", "asked"],
       ran: [RAN_CAPTAIN, RAN_BACKLOG_PROMPT],
     },
     args: ["plan", "--model", "sonnet"],
@@ -252,13 +245,13 @@ const PLAN = [
       code: 0,
       launch: ["hint", PLAN_P, "plan-p", "fable"],
       prompt: ["plan", "p"],
-      ran: [RAN_MODEL, RAN_NEW],
+      ran: [RAN_NEW],
     },
     args: ["plan", "p"],
   },
   {
     name: "a topic, its folder there",
-    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "fable"], ran: [RAN_MODEL] },
+    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "fable"], ran: [] },
     args: ["plan", "p"],
     setup: planDir,
   },
@@ -268,7 +261,7 @@ const PLAN = [
       code: 0,
       launch: ["hint", PLAN_P, "plan-p", "fable"],
       prompt: ["plan", "p", "SAM-12", "SAM-7"],
-      ran: [RAN_MODEL, RAN_NEW],
+      ran: [RAN_NEW],
     },
     args: ["plan", "p", "SAM-12", "OLD-7"],
     config: formerIds,
@@ -288,7 +281,7 @@ const PLAN = [
     want: {
       code: 0,
       launch: ["session", PLAN_P, "plan-p", "gpt-test"],
-      flags: ["--kind", "plan", "--topic", "p", "--headless", "--cli", "codex"],
+      flags: ["--kind", "plan", "--topic", "p", "--model-by", "asked", "--headless", "--cli", "codex"],
       ran: [RAN_NEW, ["prompt.sh", PLAN_P]],
       env: { RISA_OPEN_HERE: "1" },
     },
@@ -296,19 +289,35 @@ const PLAN = [
     env: () => ({ RISA_OPEN_HERE: "1" }),
   },
   {
-    name: "the planner's model failing",
-    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "opus"], ran: [RAN_MODEL, RAN_NEW] },
+    name: "the topic's row unread",
+    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "opus"], ran: [RAN_NEW] },
     args: ["plan", "p"],
-    env: () => ({ STUB_PLANNER: "fail" }),
+    env: () => ({ STUB_ROW: "unread" }),
+  },
+  {
+    name: "a planner that ran before on the model it was asked for",
+    want: {
+      code: 0,
+      launch: ["hint", PLAN_P, "plan-p", "haiku"],
+      flags: ["--model-by", "asked"],
+      ran: [RAN_NEW],
+    },
+    args: ["plan", "p"],
+    setup: (f) => {
+      const dir = join(f.repo, ".loops/.sessions");
+      mkdirSync(dir, { recursive: true });
+      const record = { kind: "plan", topic: "p", model: "haiku", modelBy: "asked" };
+      writeFileSync(join(dir, "plan-p.json"), JSON.stringify(record));
+    },
   },
   {
     name: "--open with a terminal stand-in",
     want: {
       code: 0,
       launch: ["session", PLAN_P, "plan-p", "fable"],
-      flags: ["--kind", "plan", "--topic", "p"],
+      flags: ["--kind", "plan", "--topic", "p", "--model-by", "row"],
       prompt: ["plan", "p", "SAM-3"],
-      ran: [RAN_MODEL, RAN_NEW, ["prompt.sh", PLAN_P]],
+      ran: [RAN_NEW, ["prompt.sh", PLAN_P]],
       env: { RISA_OPEN_HERE: "1" },
     },
     args: ["plan", "p", "SAM-3", "--open"],
@@ -319,9 +328,9 @@ const PLAN = [
     want: {
       code: 0,
       launch: ["session", PLAN_P, "plan-p", "fable"],
-      flags: ["--kind", "plan", "--topic", "p", "--headless"],
+      flags: ["--kind", "plan", "--topic", "p", "--model-by", "row", "--headless"],
       prompt: ["plan", "p", "SAM-3"],
-      ran: [RAN_MODEL, RAN_NEW, ["prompt.sh", PLAN_P]],
+      ran: [RAN_NEW, ["prompt.sh", PLAN_P]],
     },
     args: ["plan", "p", "--open", "SAM-3"],
   },
@@ -330,15 +339,15 @@ const PLAN = [
     want: {
       code: 3,
       launch: ["session", PLAN_P, "plan-p", "fable"],
-      flags: ["--kind", "plan", "--topic", "p", "--headless"],
-      ran: [RAN_MODEL, RAN_NEW, ["prompt.sh", PLAN_P]],
+      flags: ["--kind", "plan", "--topic", "p", "--model-by", "row", "--headless"],
+      ran: [RAN_NEW, ["prompt.sh", PLAN_P]],
     },
     args: ["plan", "p", "--open"],
     env: () => ({ STUB_OPEN_EXIT: "3" }),
   },
   {
     name: "the work switch off",
-    want: { code: 3, ran: [RAN_MODEL] },
+    want: { code: 3, ran: [] },
     args: ["plan", "p"],
     env: machine((f) => [{ path: f.repo, work: false }]),
   },
@@ -347,10 +356,7 @@ const PLAN = [
     want: {
       code: 0,
       launch: ["hint", PLAN_P, "plan-p", "fable"],
-      ran: [
-        ["planning/planner-model.ts", "repo/.loops/t"],
-        ["commands/new.sh", "repo/.loops/t"],
-      ],
+      ran: [["commands/new.sh", "repo/.loops/t"]],
     },
     args: ["plan", "p"],
     at: "wt",
@@ -370,7 +376,7 @@ const PLAN = [
     want: {
       code: 0,
       launch: ["session", PLAN_P, "plan-p", "fable"],
-      ran: [RAN_MODEL, RAN_NEW, ["prompt.sh", PLAN_P]],
+      ran: [RAN_NEW, ["prompt.sh", PLAN_P]],
       tool: RELEASE,
     },
     args: ["plan", "p", "--open"],

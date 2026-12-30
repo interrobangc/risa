@@ -32,5 +32,14 @@ export function scriptLoops(script: string): string {
  * Whether the release of WRAPPER (its session.sh) knows a mark, and so a named backlog prompt: both came with
  * RISA-5728. One that isn't there is no older release.
  */
-export const releaseMarks = (wrapper: string): boolean =>
-  !existsSync(wrapper) || readFileSync(wrapper, "utf8").includes("--interactive");
+export const releaseMarks = (wrapper: string): boolean => knows(wrapper, "--interactive");
+
+/** Whether the release of WRAPPER keeps who chose a session's model (RISA-5259): an older one refuses the option. */
+export const releaseModelBy = (wrapper: string): boolean => knows(wrapper, "--model-by");
+
+const knows = (wrapper: string, option: string): boolean =>
+  !existsSync(wrapper) || readFileSync(wrapper, "utf8").includes(option);
+
+/** session.sh's words for BY, who chose the model a line starts on, each after a space; "" for none, or where WRAPPER's release has no such option. */
+export const modelByWords = (wrapper: string, by: string | undefined): string =>
+  by && releaseModelBy(wrapper) ? ` --model-by ${by}` : "";

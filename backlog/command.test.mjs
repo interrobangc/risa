@@ -824,7 +824,6 @@ describe("backlog CLI: a broken project config", () => {
     const cfg = join(dir, "risa.json");
     writeFileSync(cfg, "{ not json");
     for (const [script, who] of [
-      ["../loops/planning/planner-model.ts", "planner-model"],
       ["../loops/planning/builder-topic.ts", "builder-topic"],
       ["../loops/landing/check-and-land.ts", "check-and-land"],
       ["../loops/commands/code-review-front.ts", "code-review"],

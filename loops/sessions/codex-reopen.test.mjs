@@ -46,7 +46,7 @@ const dead = { live: false, configDir: "/acct", transcript: true };
 
 describe("chooseCommand on a Codex record", () => {
   it("resumes a dead one through the runner, headless, with the resume prompt", () => {
-    const c = chooseCommand({ ...prd, record: codexRecord, headless: dead, programModel: "gpt-role" });
+    const c = chooseCommand({ ...prd, record: codexRecord, headless: dead });
     expect(c).toMatchObject({ mode: "resume", headless: true, session: "prd-t" });
     expect(c.command).toContain(`${WRAPPER} prd-t --headless --cli codex --resume -- "$(`);
     expect(c.command).toContain("RISA_AGENT_CLI=codex /o/loops/prompt.sh orchestrator t --resume");
@@ -60,7 +60,6 @@ describe("chooseCommand on a Codex record", () => {
       record: codexRecord,
       headless: dead,
       carryOn: true,
-      programModel: "m",
     });
     expect(c.mode).toBe("resume");
     expect(c.command).toContain(carryOnPrompt("prd", "t").slice(0, 30));
@@ -70,7 +69,6 @@ describe("chooseCommand on a Codex record", () => {
       record: codexRecord,
       headless: dead,
       carryOn: true,
-      programModel: "m",
     });
     expect(p.command).toContain(`${WRAPPER} plan-t --headless --cli codex --resume -- `);
   });
@@ -88,7 +86,8 @@ describe("chooseCommand on a Codex record", () => {
 
   it("starts a dead one with no thread fresh, on the role's model, else the record's", () => {
     const { sessionId: _s, ...noThread } = codexRecord;
-    const c = chooseCommand({ ...prd, record: noThread, headless: dead, programModel: "gpt-role" });
+    const role = { cli: "codex", model: "gpt-role" };
+    const c = chooseCommand({ ...prd, record: noThread, headless: dead, choose: () => role });
     expect(c).toMatchObject({ mode: "fresh", headless: true, session: "prd-t" });
     expect(c.command).toContain(`${WRAPPER} prd-t --headless --cli codex -- --model gpt-role "$(`);
     expect(c.command).toContain("RISA_AGENT_CLI=codex /o/loops/prompt.sh orchestrator t --resume");
@@ -96,6 +95,16 @@ describe("chooseCommand on a Codex record", () => {
     expect(chooseCommand({ ...prd, record: noThread, headless: dead }).command).toContain(
       "--cli codex -- --model gpt-old ",
     );
+  });
+
+  it("starts fresh on the program its model was chosen on, not the one it ran on, and never resumes for a named one", () => {
+    const { sessionId: _s, ...noThread } = codexRecord;
+    const choose = () => ({ cli: "claude", model: "fable", by: /** @type {const} */ ("row") });
+    const c = chooseCommand({ ...prd, record: noThread, headless: dead, choose });
+    expect(c.command).toContain("--headless -- --model fable ");
+    expect(c.command).not.toContain("codex");
+    const named = chooseCommand({ ...prd, record: codexRecord, headless: dead, choose, fresh: true });
+    expect(named).toMatchObject({ mode: "fresh" });
   });
 
   it("starts fresh a dead one whose rotation was cut short, and refuses a live one with no thread", () => {

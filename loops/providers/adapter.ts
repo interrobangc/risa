@@ -361,7 +361,7 @@ export interface Adapter {
   remoteName(args: string): string | null;
   /** The command a session starts as, for its record: the words it was given follow. */
   command(background: boolean, env?: NodeJS.ProcessEnv): string;
-  /** Why the program ENV finds is too old for what a launch gives it, or what kept it from being asked; neither: it will do. */
+  /** Why the program ENV finds is missing or too old for what a launch gives it, or what kept it from being asked; neither: it will do. */
   version(env?: NodeJS.ProcessEnv): { problem?: string; skipped?: string };
   /** The command line and the environment of a launch in the caller's terminal. */
   terminal(launch: Launch): TerminalLaunch;

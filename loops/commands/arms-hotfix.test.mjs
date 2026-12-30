@@ -130,7 +130,7 @@ const CASES = [
     name: "by the user, no fix, --model sonnet",
     want: {
       code: 0,
-      launch: [["hint", "sonnet", []]],
+      launch: [["hint", "sonnet", ["--model-by", "asked"]]],
       prompt: P("<the fix>"),
       made: true,
       sessions: BY_USER,
@@ -139,7 +139,13 @@ const CASES = [
   },
   {
     name: "--model=sonnet",
-    want: { code: 0, launch: [["hint", "sonnet", []]], prompt: P("Fix it"), made: true, sessions: BY_USER },
+    want: {
+      code: 0,
+      launch: [["hint", "sonnet", ["--model-by", "asked"]]],
+      prompt: P("Fix it"),
+      made: true,
+      sessions: BY_USER,
+    },
     args: ["hotfix", "x", "--by", "user", "--model=sonnet", "Fix it"],
   },
   {
@@ -380,7 +386,13 @@ const CASES = [
     name: "--model of another program's model, --open: started in the background on that program",
     want: {
       code: 0,
-      launch: [["session", "gpt-test", [...KIND, "--headless", "--cli", "codex", "--alone", "start"]]],
+      launch: [
+        [
+          "session",
+          "gpt-test",
+          [...KIND, "--model-by", "asked", "--headless", "--cli", "codex", "--alone", "start"],
+        ],
+      ],
       prompt: P("Fix it"),
       // Its program's own words: a model, and no permission mode.
       perm: "",

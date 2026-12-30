@@ -13,6 +13,7 @@ import { accountStatePath, accountsProgram, noteLogin, onOwnAccount } from "../p
 import { thisMachine } from "../store/live-backend.ts";
 import { HELPER_SESSION } from "./names.ts";
 import { forgetLogins, outWords, startHeld } from "./login-check.ts";
+import { ownProgram } from "../scheduling/door.ts";
 import type { Login, Logins } from "./login-check.ts";
 import { expiryAsks } from "./login-expiry.ts";
 import { stepDoor } from "./step-door.ts";
@@ -164,8 +165,10 @@ export function holdStarts(
 ) {
   for (const kind of ["prd", "plan", "hotfix"]) {
     // Kept for a kind on its own program while a topic of it opens on these accounts (RISA-5425).
-    if (facts.ownKinds[kind] && !(kind === "prd" && Object.values(facts.ownTopics ?? {}).includes(null)))
-      continue;
+    const here = Object.entries(facts.ownTopics ?? {}).some(
+      ([name, own]) => own === null && name.startsWith(`${kind}-`),
+    );
+    if (facts.ownKinds[kind] && !here) continue;
     const why = startHeld(logins, kind, kind === "hotfix" ? undefined : other);
     if (why) facts.loginHeld = { ...facts.loginHeld, [kind]: why };
   }
@@ -174,7 +177,9 @@ export function holdStarts(
     const r = records.find((x) => x.name === s.name)?.record;
     const kind = r?.kind;
     if (s.live || (kind !== "prd" && kind !== "plan")) continue;
-    s.loginHeld = onOwnAccount(r?.cli) ? null : startHeld(logins, kind, other, r?.account);
+    // One sure to start afresh (no `own`) is judged by the program its topic starts on now.
+    const own = s.own === undefined ? ownProgram(facts, kind, r?.topic) : onOwnAccount(r?.cli);
+    s.loginHeld = own ? null : startHeld(logins, kind, other, r?.account);
   }
 }
 
