@@ -88,7 +88,7 @@
     "fleet -> store": 19,
     "jobs -> config": 17,
     "landing -> attention": 11,
-    "landing -> backlog": 6,
+    "landing -> backlog": 7,
     "landing -> checks": 11,
     "landing -> commands": 1,
     "landing -> config": 61,

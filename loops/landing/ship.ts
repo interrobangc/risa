@@ -10,7 +10,7 @@
 //                                (a dry run skips it), with the facts it reads: lastShip, a
 //                                breaking commit since v<last> (tag-rules.ts
 //                                breakingSince), the item (backlog and archive) and whether
-//                                its id is among the subjects since v<last> (itemsBetween),
+//                                its id is among the subjects since v<last> (workBetween),
 //                                each up to --at, else the record's check tip=, else HEAD
 //                                (RISA-1877; an unresolvable sha refuses);
 //                                a refusal exits 2. A `--by user` from a backlog-kind

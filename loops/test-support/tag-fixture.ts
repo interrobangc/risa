@@ -35,8 +35,13 @@ export function repo() {
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
     return r.stdout;
   };
-  const commit = (at: number, msg: string) =>
-    git(at, ["commit", "-q", "--allow-empty", "--no-verify", "-m", msg]);
+  let made = 0;
+  /** A commit of a file of its own: a merge of empty ones brings nothing. */
+  const commit = (at: number, msg: string) => {
+    writeFileSync(join(main, `file-${++made}`), msg);
+    git(at, ["add", "-A"]);
+    git(at, ["commit", "-q", "--no-verify", "-m", msg]);
+  };
   commit(T0 - 10 * 24 * HOUR, "chore: start");
   git(T0, ["tag", "v0.1.0"]);
   const origin = join(dir, "origin.git");
@@ -57,9 +62,9 @@ export function repo() {
 }
 
 export const items = () => [
-  { id: "ACME-1", type: "bug", title: "Doses list empty" },
-  { id: "ACME-2", type: "feature", title: "Calendar export", notify: "acme-web" },
-  { id: "ACME-3", type: "feature", title: "A new report" },
+  { id: "ACME-1", type: "bug", title: "Doses list empty", status: "landed" },
+  { id: "ACME-2", type: "feature", title: "Calendar export", notify: "acme-web", status: "landed" },
+  { id: "ACME-3", type: "feature", title: "A new report", status: "landed" },
 ];
 export const config = { backlog: { idPrefix: "ACME" } };
 
