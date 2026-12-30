@@ -186,21 +186,22 @@ describe("an answer to the dispatcher's question", () => {
       holdTopic(
         about(ask),
         held,
-        () => null,
+        () => ({ lines: ["B-2 waits there"] }),
         (l) => lines.push(l),
       ),
     ).toBe(true);
+    expect(lines[1]).toBe("B-2 waits there");
     expect(held.rows[0].flags).toEqual(["lander", "hold"]);
     expect(
       holdTopic(
         about(ask),
         failed,
-        () => "no hub",
+        () => ({ failed: "no hub" }),
         (l) => lines.push(l),
       ),
     ).toBe(false);
     expect(failed.asks).toEqual([{ ...ask, answeredAt: null, doneAt: null, defaulted: false }]);
-    expect(lines[1]).toContain("flagging ebb hold failed (retried next tick): no hub");
+    expect(lines[2]).toContain("flagging ebb hold failed (retried next tick): no hub");
   });
 });
 

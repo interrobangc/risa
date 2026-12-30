@@ -669,6 +669,19 @@ case $kind in
     ;;
 esac
 
+# A hotfix's opening words, for its code review (hotfix-opening.ts, RISA-4768): kept by the start that holds the
+# claim, before the launch, so nothing that fails after it loses them; a launch that fails leaves nothing running,
+# and its words are taken back. The session itself never sees the variable.
+opening=${RISA_HOTFIX_OPENING:-} opening_kept=""
+if [[ -n $opening ]]; then
+  opening_kept=$(node "$bin/sessions/hotfix-opening.ts") || die "session.sh: not starting $name: the words it was opened with weren't kept for its review"
+fi
+unset RISA_HOTFIX_OPENING
+opening_back() {
+  [[ -z $opening_kept ]] || RISA_HOTFIX_OPENING=$opening node "$bin/sessions/hotfix-opening.ts" back ||
+    echo "session.sh: $name never started, but its opening words still stand for its review" >&2
+}
+
 # Headless: the background launch, then the record from what it printed, and done.
 if $headless; then
   if $resume; then
@@ -681,7 +694,7 @@ if $headless; then
     # cli= first: the default program's launch clears another's, any other prints its own.
     kept=(model="$model" "$model_by_field" remote="$remote" reopened= handedOff= cli= "$role_field" "$interactive_field" ${persona_field:+"$persona_field"})
   fi
-  printed=$(node "$bin/sessions/headless.ts" "${launch[@]}" -- ${mode[@]+"${mode[@]}"} "$@") || exit 1
+  printed=$(node "$bin/sessions/headless.ts" "${launch[@]}" -- ${mode[@]+"${mode[@]}"} "$@") || { opening_back; exit 1; }
   start_step "headless launch"
   [[ -z $drop_brief ]] || rm -f "$drop_brief"
   fields=()
@@ -714,6 +727,7 @@ RISA_CLAIM_PID=$wrapper_pid drop_brief=$drop_brief start_name=$start_name start_
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then
   echo "session.sh: $name never started; its record is left as it is" >&2
+  opening_back
 else
   rc=0
   node "$bin/sessions/sessions.ts" set "$name" --if-pid "$pid" ended="$(now_ms)" exit="$code" 2>/dev/null || rc=$?

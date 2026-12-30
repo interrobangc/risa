@@ -49,6 +49,7 @@
     "markPlanStart",
     "moveSkeptics",
     "namedSkepticDir",
+    "ordersText",
     "parseGoals",
     "pastRoundsQuestion",
     "pastRoundsYes",

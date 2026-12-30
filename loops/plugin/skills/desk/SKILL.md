@@ -69,7 +69,14 @@ Tell the user you passed it on.
 
 ## A rule for the preferences
 
-`risa backlog prefs pull --dir <checkout>`, an edit of the copy it pulls there, then `risa backlog prefs save -m "<subject>" --dir <checkout>` (one store commit), never a commit of the file. That is for preferences kept in the private store (`risa backlog prefs show` says where they are).
+`risa backlog prefs pull --dir <checkout>`, an edit of the copy it pulls there, then `risa backlog prefs save -m "<subject>" --dir <checkout>` (one store commit), never a commit of the file. That is for preferences kept in the private store (`risa backlog prefs show` says where they are); for those in the repo, edit the file on a branch, run the same save, which checks it, then commit.
+
+**Every order says what carries it,** at the end of its bullet, or the save refuses it:
+
+- `[risa: RISA-12]`: Risa should enforce it and doesn't yet. The item in Risa's backlog comes first, in a topic that isn't on hold.
+- `[code: <file>]`: code holds it already, in this project; `[code: risa:<file>]`, in Risa.
+- `[agents only: <why>]`: nothing but agents reading it can keep it. Open the why with `risa:` when it is about how Risa works, so that Risa's own reviewers read it too.
+- **Default on silence** ends in its dated note, so its mark goes on a nested line under it.
 
 ## Move the auto memory
 

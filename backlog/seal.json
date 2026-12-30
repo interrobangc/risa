@@ -47,7 +47,8 @@
     "topicItems",
     "topicState",
     "unfiledEntries",
-    "waitOnItem"
+    "waitOnItem",
+    "waitsOnHold"
   ],
   "temporary": {}
 }

@@ -25,7 +25,8 @@ const compileCache = useCompileCache();
 vi.setConfig({ testTimeout: scaledWait(90_000), hookTimeout: scaledWait(90_000) });
 
 const SCRIPTS = {
-  "loops/commands/new.sh": 'mkdir -p "$LOOPS/hotfix-$2"',
+  // A real worktree: a hotfix's opening words lie in its git folder. -f: an earlier test's may be gone unsaid.
+  "loops/commands/new.sh": 'git -C "$RISA_MAIN" worktree add -q -f --detach "$LOOPS/hotfix-$2"',
   "loops/sessions/session.sh": 'echo "$1" >> "$LOG/started"',
   "loops/prompt.sh": "echo prompt",
   // The tool's command (`pnpm prd dispatch …`): what starts the new dispatcher, and its environment's mark.

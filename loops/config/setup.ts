@@ -253,6 +253,8 @@ export function initFiles({
     "What the user has decided about how work runs here. A skeptic briefs from the never list below: keep its line's shape (the list, then a dated note in parentheses).",
     "",
     `- **Default on silence:** a recommended question takes its recommendation after 30 minutes unless answered (\`--defaults\`). Never (\`--waits\`): money, data loss or a change to existing data, a live deploy, a destructive step, a new dependency; and when unsure. (risa init, ${date})`,
+    // What carries the order, on a line of its own: the one above has to end in its date (NEVER_LINE).
+    "  - [code: risa:loops/review/review-rules.ts]",
     "",
   ];
   const planner = [

@@ -301,7 +301,9 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const wrapper = join(LOOPS_DIR, "sessions", "session.sh");
   const promptSh = join(LOOPS_DIR, "prompt.sh");
   const fixArgs = fix ? [fix] : [];
-  const inDir: Env = { ...env, PWD: dir };
+  // The fix text as it was given goes with the start, for the hotfix's review (RISA-4768): session.sh keeps it
+  // once it holds the claim, so another start's refused words never stand there.
+  const inDir: Env = { ...env, PWD: dir, RISA_HOTFIX_OPENING: given.fix };
   const prompt = (): string => {
     const r = spawnSync(promptSh, ["hotfix", name, ...fixArgs], {
       cwd: dir,
@@ -357,6 +359,11 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     return start(wrapper, [wrapper, ...sessionArgs([]), text], inDir, { runs: true });
   }
   // No --open: the session that asked carries on in it, so the item is its now.
+  try {
+    sessions.keepOpening(dir, given.fix);
+  } catch (e) {
+    die(`hotfix: ${session}'s words weren't kept for its review (${e instanceof Error ? e.message : e})`);
+  }
   claim();
   // On another program than the default one the line names it, and whose prompt it renders.
   const promptVars = Object.entries(program.promptEnv)

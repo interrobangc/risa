@@ -17,9 +17,9 @@ const SHELL_LINES = `stub_lines() {
 const script = (body: string) =>
   `#!/usr/bin/env bash\n${SHELL_LINES}\nstub_lines "$@" >> "$STUB_LOG"\n${body}\n`;
 
-/** commands/new.sh: the hotfix's folder in the main checkout's .loops, nothing else. */
+/** commands/new.sh: the hotfix's worktree in the main checkout's .loops, nothing else. */
 const NEW_SH = script(`main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-mkdir -p "$main/.loops/hotfix-$2"`);
+git -C "$main" worktree add -q -b "hotfix/$2" "$main/.loops/hotfix-$2"`);
 const SESSION_SH = script(
   `if [[ -n \${STUB_SESSION:-} ]]; then echo "session stub: no start" >&2; exit "$STUB_SESSION"; fi`,
 );
@@ -42,11 +42,12 @@ fs.appendFileSync(env.STUB_LOG, \`\${lines.join("\\n")}\\n\`);`;
  * item; older: filed's after a ready SAM-5 carrying the note; past: the ready SAM-5 and a landed
  * SAM-6 carrying it, beside the other; two: filed's and an in-progress SAM-8 carrying it; none: only
  * the other item),
- * set succeeds.
+ * set succeeds, or exits with STUB_SET.
  */
 const BACKLOG_STUB = `import * as fs from "node:fs";
 ${NODE_LINES}
 const [cmd, id] = process.argv.slice(2);
+if (cmd === "set" && env.STUB_SET) process.exit(Number(env.STUB_SET));
 const how = env.STUB_ITEM ?? "open";
 if (cmd === "show") {
   if (how === "fail") { console.error("backlog stub: no such item"); process.exit(1); }

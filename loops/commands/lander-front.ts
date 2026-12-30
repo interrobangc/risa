@@ -6,13 +6,19 @@
 //                             watch's sources (watch-sources.ts); a failed reading is one line and {}
 //   dispatcher(deps)          { running, why }: a live, ticking dispatcher on this machine
 //   dispatcherRunning(env, now)   the same, on values
+//   orders(deps)              the user's standing orders for a slice's review: this project's, and in Risa's
+//                             own the other projects' about how Risa works (order-facts.ts)
 //
-// Both are required: the lander's `main` throws without them.
+// All are required: the lander's `main` throws without the first two, a slice's review without the last.
 //
 //   node lander-front.ts step <topic> | do <topic> <kind> | tick [--drain <state>] [--dry-run] | <seam command> …
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { reading } from "../build/door.ts";
+import { configPath, loadConfig } from "../config/config.ts";
+import { ordersText } from "../review/door.ts";
+import { prefsText } from "../roles/door.ts";
+import { otherOrders } from "./order-facts.ts";
 import { isStuck, lockHolder, staleLimitS, stopText, tickAgeS } from "../dispatch/door.ts";
 import { landerMain as main, type LanderDeps as Deps } from "../build/door.ts";
 import { mainOrHere } from "../shared/checkout.ts";
@@ -77,8 +83,27 @@ export function dispatcherRunning(
 /** Whether a dispatcher runs here, for the lander's DEPS. */
 export const dispatcher = (deps: Pick<Deps, "env" | "now">) => dispatcherRunning(deps.env, deps.now());
 
-/** The lander's command line, with the two facts handed in: returns the exit. */
-export const run = (argv: string[], over: Partial<Deps> = {}) => main(argv, { watch, dispatcher, ...over });
+/**
+ * The user's standing orders, in the words the skeptics' briefs have. The project's own that can't be read
+ * are named among the unread, so a review still goes out.
+ */
+export function orders(deps: Pick<Deps, "env" | "mainDir" | "config">): string {
+  const config =
+    deps.config ?? loadConfig({ path: configPath(deps.env, deps.mainDir), env: deps.env }).config;
+  let own: string | null = null;
+  const unread: { project: string; why: string }[] = [];
+  try {
+    own = prefsText(config, deps.mainDir, { env: deps.env });
+  } catch (e) {
+    unread.push({ project: config.name, why: (e as Error).message });
+  }
+  const others = otherOrders(config, own ?? "", deps.env);
+  return ordersText(own, { ...others, unread: [...unread, ...others.unread] });
+}
+
+/** The lander's command line, with the three facts handed in: returns the exit. */
+export const run = (argv: string[], over: Partial<Deps> = {}) =>
+  main(argv, { watch, dispatcher, orders, ...over });
 
 if (isMain(import.meta.url))
   run(process.argv.slice(2)).then(

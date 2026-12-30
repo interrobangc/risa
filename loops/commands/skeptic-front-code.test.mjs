@@ -13,7 +13,7 @@ import {
   markLanded,
   recordVerdict,
 } from "../review/door.ts";
-import { writeRecord } from "../sessions/door.ts";
+import { keepOpening, writeRecord } from "../sessions/door.ts";
 import { orderRefusal } from "./review-facts.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { inProcess } from "../test-support/in-process.ts";
@@ -481,6 +481,34 @@ describe("rounds and the brief, in a repo", async () => {
     );
     git("checkout", "-q", "prd/t");
     expect(r.out).toContain("## Slice 1: THE-PATH");
+  });
+
+  it("a hotfix's brief has the words it was opened with, and the user's orders (RISA-4768, RISA-5776)", async () => {
+    git("checkout", "-q", "-b", "hotfix/lamp", "dev");
+    const tip = commit("lamp-fix.txt");
+    // The brief is of the branch checked out here, so its worktree stands beside it on none.
+    const worktree = join(repo, ".loops/hotfix-lamp");
+    git("worktree", "add", "-q", "--detach", worktree);
+    const partsOf = async () =>
+      JSON.parse(
+        (
+          await runAs(
+            {},
+            ...["brief", "code", "--topic", "hotfix-lamp", "--tip", tip, "--round", "1", "--parts"],
+            ...["--evidence", evidence("diff: /tmp/w.diff\n")],
+          )
+        ).out,
+      );
+    const cardOf = async () => (await partsOf()).find((p) => p.part === "card");
+    try {
+      expect(await cardOf()).not.toHaveProperty("opening");
+      keepOpening(worktree, "Only the lamp");
+      expect(await cardOf()).toMatchObject({ opening: true });
+      expect((await partsOf()).find((p) => p.part === "orders")).toMatchObject({ projects: [], unread: [] });
+    } finally {
+      git("worktree", "remove", "--force", worktree);
+      git("checkout", "-q", "prd/t");
+    }
   });
 
   it("round 2's brief carries the earlier round", async () => {

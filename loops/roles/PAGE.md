@@ -10,7 +10,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **A kind's prompt,** given that kind's facts: the whole text, or a fault and nothing, never half a prompt.
 - **A role's or a skill's doc,** whole or one section, with a project's additions, and the check of a project's own role docs.
 - **Persona and label,** given the names already worn.
-- **The preferences doc,** by its home: its text, and its copy pulled, saved and shown.
+- **The preferences doc,** by its home: its text, its copy pulled, saved and shown, and the orders in it, each with what carries it.
 - **Which role a prompt's text belongs to,** and which slice of a topic.
 - **The command,** the same answers for shell callers.
 
@@ -41,6 +41,8 @@ It reads its own Markdown, and the additions named in the config it is handed. *
 ## The preferences doc
 
 It came from backlog (`backlog/PAGE.md`, RISA-4799): its home in the private store or the repo, and its copy in a worktree. `risa backlog prefs` stays a word: `loops/commands/backlog-front.ts` runs it. These two files alone may import the store.
+
+**Its orders** (`orders.ts`, RISA-5777): each bullet at the left edge is one, and ends in what carries it: `[risa: <id>]`, `[code: <file>]` or `[agents only: <why>]`. `ordersIn` reads them, `aboutRisa` tells those about how Risa works, `unmarked` gives one without its mark. A save refuses an order with no mark, and asks the caller (`known`) whether what a new or changed one names is there: this area reads no backlog.
 
 ## The model of a session
 

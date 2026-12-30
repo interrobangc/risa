@@ -168,6 +168,7 @@ describe("the commands", () => {
     );
     expect(r.stderr).toBe("");
     expect(JSON.parse(r.stdout).find((p) => p.part === "card").card).toBe("answered");
+    expect(JSON.parse(r.stdout).map((p) => p.part)).toContain("orders");
   });
 
   it("a builder topic's plan brief judges its waves, and carries no model mark, slice size or slice rules; any other's does (RISA-4686)", () => {

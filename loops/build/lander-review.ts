@@ -9,7 +9,7 @@
 //   facts(wave, facts, deps)     each slice's newest verdict, as `facts.slices[n].review`; with
 //                                `--no-review` set and not landed, the code skeptic's go for the
 //                                topic branch's tip as `facts.codeGo` { ok, line, tip } (RISA-2525)
-//   reviewPrompt({ topic, n, head, item, criteria, diff })   the agent's prompt
+//   reviewPrompt({ topic, n, head, item, criteria, orders, diff })   the agent's prompt
 //   sliceCriteria(planText, n)   slice N's acceptance criteria in a plan, or null
 //   agentEnv(env, bin)           the agent's env: this release's bin first, the current account's folder
 //
@@ -78,8 +78,8 @@ export function sliceCriteria(planText: string, n: number): string | null {
 }
 
 /**
- * The review agent's prompt: the item, the slice's criteria, the diff command, the three
- * questions and the one ending.
+ * The review agent's prompt: the item, the slice's criteria, the diff command, the user's standing
+ * orders, the three questions and the one ending.
  */
 export function reviewPrompt({
   topic,
@@ -87,6 +87,7 @@ export function reviewPrompt({
   head,
   item,
   criteria,
+  orders,
   diff,
 }: {
   topic: string;
@@ -94,6 +95,8 @@ export function reviewPrompt({
   head: string;
   item: { id?: string | null; title?: string | null; notes?: string[] };
   criteria?: string | null;
+  /** The user's standing orders, as review's ordersText gives them. */
+  orders: string;
   diff: string;
 }) {
   const notes = (item.notes ?? []).filter(Boolean);
@@ -102,6 +105,7 @@ export function reviewPrompt({
     ["n", String(n)],
     ["head", head],
     ["diff", diff],
+    ["orders", orders],
     ["why_max", String(WHY_MAX)],
   ]);
   const on = new Set<string>();
@@ -122,6 +126,13 @@ export function reviewPrompt({
     on.add("criteria");
   }
   return fragmentText("review", wordsAt(new URL("./words.md", import.meta.url)), { values, on });
+}
+
+/** The user's standing orders, as the front's `orders` reads them. None handed in throws. */
+function ordersOf(deps: any): string {
+  if (typeof deps.orders !== "function")
+    throw new Error("the lander was handed no orders (deps.orders): its front hands them in");
+  return deps.orders(deps);
 }
 
 /** The item's note lines from `risa backlog show <id>` (its `- ` lines), at most 20. */
@@ -241,6 +252,7 @@ export const steps = {
       n: slice.n,
       head: step.head,
       item: { id: slice.id, title: slice.title, notes: itemNotes(deps, slice.id) },
+      orders: ordersOf(deps),
       criteria: plan ? sliceCriteria(plan, slice.n) : null,
       diff,
     });

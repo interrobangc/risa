@@ -99,7 +99,7 @@ export function restsOnNothing(
 
 /** What is left of TOPIC, in words: its open items and its plan's parts not built; what can't be read is said. */
 export function leftOf(topic: string, { p, handed }: Pick<StepFacts, "p" | "handed">): string {
-  const items = topicItemsNow(p.main, handed.sendNotices)(topic);
+  const items = topicItemsNow(p.main, handed)(topic);
   const open = items && itemsLeft(items);
   let parts = "its plan's parts can't be read";
   try {
