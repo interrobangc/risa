@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { configIn, loadConfig, planningStore } from "../config/config.ts";
+import { neverListIn } from "../config/never-list.ts";
 import { DocError, type PrefsReadOpts, prefsText, roleDoc } from "../roles/door.ts";
 import { SkepticError } from "./verdict-values.ts";
 
@@ -63,8 +64,7 @@ export function readRules(
   if (preferences === null) throw missing(prefsPath);
   const { file, text: fixes } = fixRules(config, root);
   if (fixes === null) throw missing(file);
-  const silence = preferences.split("\n").find((l: string) => l.includes("**Default on silence:**")) ?? "";
-  const never = /Never \(`--waits`\):\s*(.+?)\s*\([^()]*\d{4}-\d{2}-\d{2}\)\s*$/.exec(silence)?.[1];
+  const never = neverListIn(preferences);
   if (!never) throw new SkepticError(`${prefsPath} has no never list to brief from`, "never-list-missing");
   return {
     preferences: preferences.trim(),

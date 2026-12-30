@@ -316,6 +316,14 @@ describe("risa init", () => {
     expect(r.stdout).toContain("wrote docs/planner.md");
     expect(r.stdout).toMatch(/docs\/preferences\.md \(paths\.preferences\) has no never list/);
     expect(r.stdout).toMatch(/docs\/notes\.md: no role names it/);
+    // Read as the brief reads it: by the order's first line, whatever a later one says (RISA-5889).
+    const later =
+      "- **Default on silence:** later.\n- **Default on silence:** x. Never (`--waits`): money. (a, 2026-01-02)\n";
+    const second = fresh();
+    mkdirSync(join(second, "docs"));
+    writeFileSync(join(second, "docs/preferences.md"), later);
+    expect(run(second, args).stdout).toMatch(/has no never list/);
+    expect(() => readRules(second, () => ({ file: "x", text: "# X\n\nx\n" }))).toThrow(/no never list/);
     // A kept doc that reads for the brief needs no step.
     const good = fresh();
     mkdirSync(join(good, "docs"));
