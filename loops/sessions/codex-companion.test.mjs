@@ -362,7 +362,7 @@ describe("a claim a companion before this one left", CASE, () => {
     await c.end();
   });
 
-  it("is settled only once released, though its lock was left by the companion killed at that", async () => {
+  it("is handed over once it can be given back, its lock left by the companion killed at that (RISA-6043)", async () => {
     const main = testTempDir("cm-");
     const box = sessionMailbox(main, NAME);
     const { id } = createMessage(box, {
@@ -371,6 +371,9 @@ describe("a claim a companion before this one left", CASE, () => {
       text: SECRET,
       session: NAME,
     });
+    const sessions = join(main, ".loops", ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, `${NAME}.json`), JSON.stringify({ pid: 1, started: STARTED }));
     const startedMs = Date.now() - 1_000;
     const at = Date.now();
     const [claimed] = markDelivered(box, [id], at);
@@ -386,13 +389,18 @@ describe("a claim a companion before this one left", CASE, () => {
     });
     const text = { id: "t1", note: { ids: [id], at, who: null }, state: /** @type {const} */ ("held") };
     c.hear({ tell: "hello", session: NAME, pid: 1, startedMs, idle: false, due: false, texts: [text] });
-    await wait(() => logged.includes("mail claim not released"), "the refused release");
+    await wait(() => said.some((s) => s.say === "settled"), "the claim settled");
     await sleep(100);
-    expect(said.filter((s) => s.say === "settled")).toEqual([]);
+    // Its driver's own note is done with, and nothing is handed over while the lock stands.
+    expect(said.filter((s) => s.say === "take")).toEqual([]);
     const stale = (Date.now() - CLAIM_STALE_MS) / 1000 - 1;
     utimesSync(join(box, `.${id}.shown-${stampGen(claimed)}`), stale, stale);
-    await wait(() => said.some((s) => s.say === "settled"), "the claim settled");
-    expect(listMessages(box)[0].deliveredAt).toBeFalsy();
+    const taken = () => said.filter((s) => s.say === "take");
+    await wait(() => taken().length > 0, "the message handed over");
+    c.hear({ tell: "taken", id: taken()[0].id, via: "start" });
+    await wait(() => shown(listMessages(box)[0]), "the message shown");
+    await sleep(100);
+    expect(taken()).toMatchObject([{ text: expect.stringContaining(SECRET) }]);
     await c.end();
   });
 });

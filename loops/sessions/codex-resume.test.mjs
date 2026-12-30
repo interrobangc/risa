@@ -12,7 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMessage, sessionMailbox } from "../messaging/messages.ts";
 import { publishTurns } from "../messaging/turn-publish.ts";
@@ -454,23 +454,25 @@ describe("a Codex session's conversation on the hub (RISA-6043)", () => {
     expect(mailGiven().map((m) => m.params.threadId)).toEqual([next]);
   });
 
+  // NEXTN: the count its state holds, null for a broken one. UNSENT: whether its last turns are still in their file.
   it.each([
-    ["a count of an older release, which began again at 0, a turn of that count unsent", true],
-    ["a state that is broken, the turns file gone", false],
-  ])("is shown on after a driver that left %s", async (_how, isOlder) => {
-    const t = tender(`cellar-older-${isOlder}`);
+    ["the low count of an older release, which began again at 0", 1, false],
+    ["a broken state", null, false],
+    ["a broken state, and turns not yet sent", null, true],
+    ["a count past the clock, which was set back since", 2_000_000_000, false],
+  ])("is shown on after a driver that left %s", async (_how, nextN, isUnsent) => {
+    const t = tender(`cellar-left-${nextN}-${isUnsent}`);
     cue([first]);
     launched();
     await settled(1);
-    await t.scan();
+    if (!isUnsent) await t.scan();
     await end("SIGKILL");
-    await t.scan();
-    expect(existsSync(headlessFile("turns.jsonl"))).toBe(false);
-    if (isOlder) {
-      writeFileSync(headlessFile("state.json"), JSON.stringify({ ...driverState(), nextN: { [THREAD]: 1 } }));
-      const low = { run: THREAD, n: 0, role: "user", text: "unseen", at: new Date().toISOString() };
-      writeFileSync(headlessFile("turns.jsonl"), JSON.stringify(low) + "\n");
-    } else writeFileSync(headlessFile("state.json"), "{");
+    if (!isUnsent) await t.scan();
+    expect(existsSync(headlessFile("turns.jsonl"))).toBe(isUnsent);
+    const left = nextN === null ? "{" : JSON.stringify({ ...driverState(), nextN: { [THREAD]: nextN } });
+    writeFileSync(headlessFile("state.json"), left);
+    // Its companion was killed as it wrote the chat's file: that lock stands as the session is resumed.
+    mkdirSync(join(dirname(sessions), ".chat", NAME, "lock"), { recursive: true });
     cue([talk(THREAD, "turn-1", "carry on", "carry on", "Corked.")]);
     const r = resume("carry on");
     expect(r.status, r.stderr).toBe(0);
@@ -481,5 +483,6 @@ describe("a Codex session's conversation on the hub (RISA-6043)", () => {
       [THREAD, "user", "carry on"],
       [THREAD, "assistant", "Corked."],
     ]);
+    if (nextN) expect(driverState().nextN[THREAD]).toBeGreaterThan(nextN);
   });
 });

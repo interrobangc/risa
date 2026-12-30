@@ -1,5 +1,13 @@
 // driver.ts against the fake app-server (loops/test-support/fake-codex-app-server.ts) as `codex` on PATH.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../../test-support/test-limits.mjs";
@@ -16,7 +24,15 @@ import {
 import { fakeRecord } from "../../test-support/fake-codex-app-server.ts";
 import { driverRequest } from "./control.ts";
 import { sandboxDenial } from "./driver.ts";
-import { SOCKET_PATH_MAX, codexDraftFile, codexFileOf, codexTurnsFile, readDriverState } from "./files.ts";
+import { wrote } from "./wrote.ts";
+import {
+  SOCKET_PATH_MAX,
+  appendTurn,
+  codexDraftFile,
+  codexFileOf,
+  codexTurnsFile,
+  readDriverState,
+} from "./files.ts";
 import { codexFiles } from "../adapters/codex.ts";
 import { CARRY_ON_TEXT, MAX_BLIND_WAKES } from "./wake.ts";
 
@@ -324,6 +340,10 @@ describe("codex-driver", CASE, () => {
     await wait(() => own().length === 2);
     const [first, second] = own();
     expect([first.text, second.n]).toEqual(["build the slice", first.n + 1]);
+    /** @type {string[]} */ const said = [];
+    const read = wrote.turns(file, { from: 0, log: (l) => said.push(l) }).turns;
+    expect(read.slice(600).map((t) => t.n)).toEqual([first.n, second.n]);
+    expect(said).toEqual([expect.stringContaining("a line that isn't JSON, skipped")]);
     await stopIt(d);
     // Killed again and its turns taken by the publisher: what comes next is past what came before.
     rmSync(file);
@@ -337,6 +357,18 @@ describe("codex-driver", CASE, () => {
     // The hub's column holds it.
     expect(turnLines(d)[1].n).toBeLessThan(2 ** 31);
     await stopIt(d, again);
+  });
+
+  it("writes a turn again where its file was taken away as it was written", () => {
+    const file = join(testTempDir("ct-"), "turns.jsonl");
+    const turn = (n) => ({ run: "thread-fake-1", n, role: "user", text: "x", at: "2026-12-16T00:00:00Z" });
+    appendTurn(file, turn(0));
+    // The publisher's rename, between the open and the write: JSON.stringify comes in there.
+    let taken = 0;
+    const late = { ...turn(1), toJSON: () => (taken++ || renameSync(file, `${file}.aside`), turn(1)) };
+    appendTurn(file, late);
+    expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(turn(1))}\n`);
+    expect(taken).toBe(2);
   });
 
   it("names a session's driver files under the dir, the socket outside it when too long", () => {

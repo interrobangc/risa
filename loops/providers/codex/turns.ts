@@ -54,11 +54,14 @@ export function turnsOf({
   onDraft: () => void;
 }): { delta(p: AgentMessageDeltaNotification): void; completed(p: ItemCompletedNotification): void } {
   const turnsFile = codexTurnsFile(dirname(spec.state), spec.session);
-  /** The next turn number of RUN: the state's counter, begun at 0, or by the clock on a thread gone on with. */
+  /**
+   * The next turn number of RUN: the state's counter, begun at 0; on a thread gone on with, by the clock, or past the
+   * last number known where the clock was set back.
+   */
   const nextN = (run: string): number => {
     // Kept in memory (saved with the next turn), so the drafts before it have its number too.
     state.nextN ??= {};
-    return (state.nextN[run] ??= run === spec.threadId ? resumedAt() : 0);
+    return (state.nextN[run] ??= run === spec.threadId ? Math.max(resumedAt(), spec.nextN ?? 0) : 0);
   };
 
   // The draft (the header's): each agent item's text so far; the one last added to is written.

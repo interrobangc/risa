@@ -10,6 +10,7 @@ import {
   readSync,
   renameSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -54,6 +55,8 @@ export interface DriverSpec {
   chatFile?: string;
   /** A thread to resume (`thread/resume`) in place of a new one. */
   threadId?: string;
+  /** The least number a turn of that thread may take: past those its drivers are known to have given. */
+  nextN?: number;
   /** Each request's deadline, ms (default 60 s). */
   requestMs?: number;
   /** The `initialize` handshake's deadline, ms (default requestMs): app-server's spawn counts against it. */
@@ -191,13 +194,19 @@ export function tornEnd(fd: number): string {
   return size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== NEWLINE ? "\n" : "";
 }
 
-/** Appends TURN to FILE as one JSON line (the file is created, and kept across relaunches). */
+/**
+ * Appends TURN to FILE as one JSON line (the file is created, and kept across relaunches). Written again where the
+ * publisher took the file away meanwhile, as it may have been done reading: the hub keeps one of a number.
+ */
 export function appendTurn(file: string, turn: TurnLine): void {
-  const fd = openSync(file, "a+");
-  try {
-    appendFileSync(fd, `${tornEnd(fd)}${JSON.stringify(turn)}\n`);
-  } finally {
-    closeSync(fd);
+  for (let isThere = false; !isThere;) {
+    const fd = openSync(file, "a+");
+    try {
+      appendFileSync(fd, `${tornEnd(fd)}${JSON.stringify(turn)}\n`);
+      isThere = statSync(file, { throwIfNoEntry: false })?.ino === fstatSync(fd).ino;
+    } finally {
+      closeSync(fd);
+    }
   }
 }
 

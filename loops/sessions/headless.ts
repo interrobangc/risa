@@ -55,7 +55,7 @@ import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, RunnerState, Stopped } from "../providers/door.ts";
 import { companionOf, launchOf } from "./launch-facts.ts";
 import { keepInboxJob } from "./ended-jobs.ts";
-import { dropRun, processIdOf, reserveRun } from "./chat-run.ts";
+import { PAST_STALE_MS, dropRun, processIdOf, reserveRun } from "./chat-run.ts";
 import { takesPosts } from "./posts.ts";
 import { whileLaunching } from "./removal-hold.ts";
 import { START_ROUNDING_MS, processProbe, sleep, terminateTree } from "../shared/processes.ts";
@@ -187,11 +187,12 @@ function resume(name: string, words: string[]) {
   if (now.state === "unknown" && !program.can.hosted)
     throw new Refusal(`${name}: can't tell whether it is live: ${now.cause}`);
   const fields = program.resume(launched, prompt);
-  // The one it had may have gone with its former process.
+  // The one it had may have gone with its former process. That one's lock is waited out: the session runs by now, and
+  // a refusal here would leave it with no record.
   if (fields.chat)
     reserveRun(
       { sessions: defaultDir(), name, launch: record.launchId ?? record.sessionId },
-      { program: program.id },
+      { program: program.id, waitMs: PAST_STALE_MS },
     );
   const woken = kept(fields);
   if (record.kind === "inbox" && program.can.hosted) keepInboxJob(defaultDir(), name, woken, fields.guessed);

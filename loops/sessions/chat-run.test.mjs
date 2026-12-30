@@ -1,9 +1,9 @@
 // The run file (chat-run.ts): what a launch's hand, the courier and an end agree on. Sessions are
 // fictional; a live one's record names this test's own process.
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, utimesSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { withLock } from "../shared/lock.ts";
+import { STALE_MS, withLock } from "../shared/lock.ts";
 import { processOf } from "../shared/processes.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -13,6 +13,7 @@ import * as chat from "./chat-run.ts";
 import { readRecord, writeRecord } from "./record.ts";
 
 const MINUTE = 60_000;
+const CASE = { timeout: scaledWait(40_000) };
 const NOW = Date.now();
 const started = new Date(processOf(process.pid)?.startedMs ?? NOW).toISOString();
 
@@ -55,6 +56,32 @@ function inTurn() {
   chat.openTurn(s.run, "t1", NOW);
   return s;
 }
+
+describe("a run reserved while a killed session's lock stands (RISA-6043)", () => {
+  /** A lock made AGE ms ago, naming nobody. */
+  const lockOf = (s, age) => {
+    const lock = join(dirname(s.sessions), ".chat", "scout", "lock");
+    mkdirSync(lock);
+    const at = (Date.now() - age) / 1000;
+    utimesSync(lock, at, at);
+  };
+
+  it("needs no lock where its file is there", () => {
+    const s = scout();
+    const before = s.file();
+    lockOf(s, 0);
+    chat.atOnce(() => chat.reserveRun(s.run));
+    expect(s.file()).toEqual(before);
+  });
+
+  it("is made once that lock is stale, past the usual wait, where the wait allows it", CASE, () => {
+    const s = scout();
+    const other = { ...s.run, launch: "launch-2" };
+    lockOf(s, STALE_MS - 7_000);
+    chat.reserveRun(other, { waitMs: chat.PAST_STALE_MS });
+    expect(chat.readRun(other)).toMatchObject({ conversation: null });
+  });
+});
 
 describe("the launch a hook's event is from", () => {
   it("is a reserved one's first event, with no record written yet, and never a child's that inherited its environment", () => {
