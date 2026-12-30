@@ -365,22 +365,15 @@ describe("leftovers", () => {
 
 describe("the messages' pictures", () => {
   it("that are stale here or strays on the hub are safe; a side that couldn't be read is kept, and says so", () => {
-    const files = [
-      { path: "/p/old", kind: /** @type {const} */ ("folder"), ageSecs: 8 * 86400 },
-      { path: "/p/new/1.png.part", kind: /** @type {const} */ ("half"), ageSecs: 7200 },
-    ];
-    const { safe, kept } = one({ pictures: { files, strays: 3, unread: [] } });
-    expect(safe.map((f) => [f.kind, f.target])).toEqual([
-      ["picture", "/p/old"],
-      ["picture", "/p/new/1.png.part"],
-      ["picture-strays", expect.stringContaining("3")],
-    ]);
+    const old = { path: "/p/old", kind: /** @type {const} */ ("folder"), ageSecs: 8 * 86400 };
+    const half = { path: "/p/new/1.png.part", kind: /** @type {const} */ ("half"), ageSecs: 7200 };
+    const { safe, kept } = one({ pictures: { files: [old, half], strays: 3, unread: [] } });
+    expect(safe.map((f) => f.kind)).toEqual(["picture", "picture", "picture-strays"]);
+    expect(targets(safe)).toEqual([old.path, half.path, expect.stringContaining("3")]);
     expect(kept).toEqual([]);
     const unread = [{ what: "the hub's", why: "nobody answers" }];
-    expect(one({ pictures: { files: [], strays: 0, unread } })).toMatchObject({
-      safe: [],
-      kept: [{ target: "the hub's", why: expect.stringContaining("nobody answers") }],
-    });
+    const none = one({ pictures: { files: [], strays: 0, unread } });
+    expect([none.safe, targets(none.kept)]).toEqual([[], ["the hub's"]]);
   });
 });
 

@@ -1,5 +1,6 @@
 // Pictures sent with a phone message, whole (message-pictures, RISA-6059): the console's send at the courier's socket,
-// the hub, the courier's fetch and the files here, and the session's own hook, played by the test. The files are fictional.
+// the hub, the courier (with its real facts, `courier-facts.ts`), its fetch and the files here, and the session's own hook,
+// played by the test. The files are fictional.
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
