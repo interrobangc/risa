@@ -486,6 +486,8 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict, onPush
   // loser joins the winner's run of the commit, or moves the ref from where it now is.
   /** @type {Run | undefined} */ let run;
   /** @type {Run[]} */ let before;
+  /** Another call pushed the commit as this one read the ref. */
+  let met = false;
   for (let attempt = 1; ; attempt++) {
     const at = remoteSha(io, ref);
     if (at === null) return unknown(io, "GitHub can't be reached");
@@ -507,7 +509,8 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict, onPush
       `${sha}:refs/heads/${ref}`,
     ]);
     if (pushed.ok) {
-      if (!/Everything up-to-date/.test(pushed.err ?? "")) onPushed?.(ref);
+      met = /Everything up-to-date/.test(pushed.err ?? "");
+      if (!met) onPushed?.(ref);
       break;
     }
     if (attempt >= LEASE_TRIES || !LEASE_REJECTED.test(pushed.err ?? ""))
@@ -517,9 +520,9 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict, onPush
 
   if (!run) {
     io.log(`pushed ${sha.slice(0, 8)} to ${ref}`);
-    // A run going for the commit is no earlier request's: another call pushed it as this one read the ref.
+    // A run going for a commit another call just pushed is that call's, to join; else it is an earlier request's.
     const seen = new Set(
-      before.filter((r) => r.headSha !== sha || r.status === "completed").map((r) => r.databaseId),
+      before.filter((r) => !met || r.headSha !== sha || r.status === "completed").map((r) => r.databaseId),
     );
     run = await newRun(io, ref, sha, seen);
     if (!run) {

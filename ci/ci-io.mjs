@@ -158,7 +158,7 @@ export function runWaits(main = mainCheckout()) {
         mkdirSync(dir, { recursive: true });
         writeFileSync(file, "");
       } catch (e) {
-        console.log(`warning: could not note the wait for ${what}: ${/** @type {Error} */ (e).message}`);
+        console.error(`warning: could not note the wait for ${what}: ${/** @type {Error} */ (e).message}`);
       }
       return () => rmSync(file, { force: true });
     },
