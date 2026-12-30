@@ -28,7 +28,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A landing's static check tells the check queue how long it takes,** by its last runs in the project, so a short one no longer waits as if it took ten minutes (RISA-5869)
 - **`risa fleet prefer drop <id>…` takes several entries in one write,** and drops none when one can't be dropped (RISA-5894)
 - **A landing of a standing topic starts its checks up to two minutes sooner:** whether an earlier code review still covers the tip is asked of all the topic's old reviews at once, where each cost some twenty git commands, and the GitHub tests and Codex start before it is asked. `risa land` and `risa ready` ask the same, so they are as much quicker (RISA-5958)
-- **A landing's log says how long each slow step before its checks took,** and how much of the static check's time was the wait for its turn (RISA-5849)
+- **A landing's log says how long each slow step before its checks took,** and how much of the static check's time was the wait for its turn, however short (RISA-5849, RISA-5959)
 - **A wait on a commit's CI ends when its only run was cancelled,** saying so, where it waited for ever (RISA-5796); a note of a wait that can't be written or removed no longer hides its answer (RISA-5797)
 - **`risa wait any` no longer wakes for a job whose end was read with `risa job show`** (RISA-5933)
 - **A Codex finding is never filed twice because the backlog couldn't be read:** its thread stays open and the next call tries again (RISA-5800)
