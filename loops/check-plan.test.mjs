@@ -184,13 +184,19 @@ describe("Risa's own rules", () => {
     });
   });
 
-  it("a prompt's words ask for the tier its command does (RISA-2659)", () => {
+  it("a prompt's words beside code ask for the tier its command does (RISA-2659)", () => {
     const { tier } = risa.proposeTier(["loops/prompt.sh"]);
     expect(tier).toBe("unit");
-    expect(risa.proposeTier(["loops/roles/words/tidy.md"]).tier).toBe(tier);
-    expect(risa.keepsVerdict(["loops/roles/words/tidy.md"])).toBe(false);
+    expect(risa.proposeTier(["loops/roles/words/tidy.md", "loops/prompt.sh"]).tier).toBe(tier);
     for (const doc of ["loops/docs/planner.md", "plans/x-plan.md", "docs/context-map.json"])
       expect(risa.proposeTier([doc]).tier).toBe("none");
+  });
+
+  it("prompts' words, alone or with docs, ask for none, and keep no verdict from before them (RISA-6000)", () => {
+    const words = ["loops/roles/words/tidy.md", "loops/build/words.md"];
+    for (const diff of [words, [...words, "docs/check.md"]]) expect(risa.proposeTier(diff).tier).toBe("none");
+    expect(risa.keepsVerdict(words)).toBe(false);
+    expect(risa.syncTier(words, []).tier).toBe("unit");
   });
 
   it("the context map is docs: it asks for none and keeps a verdict (RISA-2444)", () => {

@@ -80,7 +80,8 @@
 //   tooling         paths that are tooling beyond the config's paths.tooling and the
 //                   core's own folders: a change only to tooling asks for no tier,
 //                   or the tier data's toolingTier when it sets one
-// A file's tier is the first that answers: docs (Markdown but a prompt's words, and the
+// A diff of prompts' words, alone or with docs, asks for none (promptsAlone, RISA-6000). Else
+// a file's tier is the first that answers: docs (Markdown but a prompt's words, and the
 // context map, isDocsFile: none, RISA-2444), a package.json's scripts
 // (none), the suite's rules, byPath, the browser harness, tooling (toolingTier, else
 // none), else the suite's tier. So a byPath rule wins over tooling: a project whose tooling is its
@@ -98,6 +99,7 @@ import {
   PROJECT_CONFIGS,
   isMarkdownDoc,
   pinMoveFiles,
+  promptsAlone,
   readPackages,
   scriptsOnlyFiles,
 } from "./package-diff.ts";
@@ -417,7 +419,7 @@ export function checkPlanFor(
    * @param packages both versions of each changed package.json; one missing here asks for the suite
    * @param unrun the changed browser specs that need no run: deleted, or vouched for elsewhere
    */
-  const proposeTier = (
+  const highestTier = (
     changed: string[],
     packages: PackageTexts = new Map(),
     unrun: string[] = [],
@@ -437,6 +439,15 @@ export function checkPlanFor(
     }
     return top;
   };
+
+  /**
+   * highestTier, but none for prompts' words alone (promptsAlone): the landing runs the tests that read them
+   * (landing/prompt-run.ts). A verdict from before such a change still ran without it (keepsVerdict, syncTier).
+   */
+  const proposeTier = (changed: string[], packages?: PackageTexts, unrun?: string[]): Proposal =>
+    promptsAlone(changed)
+      ? { tier: "none", reason: "prompts' words alone" }
+      : highestTier(changed, packages, unrun);
 
   /**
    * A wave's proposal under the wave cap. No waveTier, or a standing topic: the wave's
@@ -516,7 +527,7 @@ export function checkPlanFor(
      * browser harness doesn't, since a verdict ran it.
      */
     keepsVerdict: (changed: string[], packages: PackageTexts = new Map()) =>
-      proposeTier(
+      highestTier(
         changed.filter((f) => !ciLists.has(f)),
         packages,
       ).tier === "none",
@@ -532,7 +543,7 @@ export function checkPlanFor(
      */
     syncTier(brought: string[], touched: string[]) {
       const shared = new Set(touched);
-      return proposeTier(
+      return highestTier(
         brought.filter((f) => !ciLists.has(f) && (shared.has(f) || !isHarness(f))),
         new Map(),
         brought.filter((f) => !shared.has(f)),
@@ -867,6 +878,7 @@ export const SCRIPT_PARTS: [script: string, parts: string[]][] = [
       "shell-lib",
       "skeptic-word",
       "tip-acts",
+      "prompt-run",
       "tip-checks",
       "tip-gate",
       "tip-gate-acts",

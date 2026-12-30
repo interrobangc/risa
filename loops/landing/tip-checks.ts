@@ -6,7 +6,8 @@
 //   tooling   at tier none in the landing queue, a change check-plan's quick mode calls tooling runs the
 //             project's tooling tests (commands.toolingTests, else its check) on the tip, under a check
 //             lease (RISA-1585), unless a passing run of them is recorded for it. A tip that lacks the
-//             trunk answers `sync` first, so the tests run on the landing's merge (RISA-2813).
+//             trunk answers `sync` first, so the tests run on the landing's merge (RISA-2813). Prompts' words
+//             alone run the tests that read them (prompt-run.ts, RISA-6000).
 //
 // tip-acts.ts asks both in its own process.
 //
@@ -21,6 +22,7 @@ import { MAP_PATH, configPath, loadConfig, sharedNames } from "../config/config.
 import { runLogIn } from "../shared/run-log-path.ts";
 import { type Cause, type PhaseResult } from "./phase-result.ts";
 import { gitIn, trimmed } from "./phase-run.ts";
+import { promptRun } from "./prompt-run.ts";
 import { appendEvent } from "./run-log.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
@@ -104,8 +106,6 @@ export function checkRecord(line: string, f: RecordFacts): { mode: string; says:
   return covers ? { mode, says: "read" } : null;
 }
 
-/** What a tooling run's record (`<tree> <state> <command>`, tooling-record.ts) says of TREE and COMMAND. */
-export function runRecord(line: string, tree: string, command: string): "pass" | "capped" | null {
 /** Whether the check record of the worktree HOME says a full check passed on the commit at DIR, uncapped, or on its very tree. */
 export function fullCheckPassed(
   home: string,
@@ -127,6 +127,8 @@ export function fullCheckPassed(
   return read?.says === "read";
 }
 
+/** What a tooling run's record (`<tree> <state> <command>`, tooling-record.ts) says of TREE and COMMAND. */
+export function runRecord(line: string, tree: string, command: string): "pass" | "capped" | null {
   const m = /^\s*(\S+)\s+(\S+)\s+(.*?)\s*$/.exec(line.split("\n")[0] ?? "");
   if (!m || m[1] !== tree || m[3] !== command) return null;
   return m[2] === "pass" || m[2] === "capped" ? m[2] : null;
@@ -343,6 +345,8 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
     const dir = gitIn(o.home, "ignore")("rev-parse", "--absolute-git-dir");
     return dir ? recordLine(join(dir, name), warn) : "";
   };
+  const changed = () =>
+    git("diff", "--name-only", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ?? null;
   const commit = (ref: string) => ask("rev-parse", "-q", "--verify", `${ref}^{commit}`);
   const tree = () => git("rev-parse", `${o.tip}^{tree}`) ?? "";
   return toolingGate({
@@ -351,9 +355,13 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
     trunk: o.base,
     worktree: o.worktree,
     synced: o.synced,
-    changed: () => git("diff", "--name-only", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ?? null,
+    changed,
     tooling,
-    command: () => config.commands?.toolingTests ?? config.commands?.check ?? null,
+    command: () =>
+      promptRun(changed() ?? [], o.worktree, config.commands?.testFile) ??
+      config.commands?.toolingTests ??
+      config.commands?.check ??
+      null,
     ready: readyAt(o),
     record: {
       tip: o.tip,

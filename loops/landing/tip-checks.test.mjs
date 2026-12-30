@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
+import { promptRun, promptTests } from "./prompt-run.ts";
 import { checkRecord, contextChecks, contextGate, recordLine, runRecord, toolingGate } from "./tip-checks.ts";
 
 const TIP = "abcdef0123456789";
@@ -106,6 +107,44 @@ describe("a check recorded for the tip", () => {
     expect(runRecord("t capped pnpm test", "t", "pnpm test")).toBe("capped");
     for (const line of ["t fail pnpm test", "u pass pnpm test", "t pass other", ""])
       expect(runRecord(line, "t", "pnpm test")).toBeNull();
+  });
+});
+
+describe("the short run of prompts' words (RISA-6000)", () => {
+  const PROMPT = "loops/roles/words/tidy.md";
+  const GUARD = "loops/shared/prompt-text.test.mjs";
+
+  it("is the tests that read the words: the guards, those naming the file and those of a prompt", () => {
+    const tests = [
+      { file: GUARD, text: "" },
+      { file: "loops/sessions/role-prompts.test.mjs", text: "" },
+      { file: "loops/a.test.mjs", text: 'readFileSync(join(LOOPS, "roles/words/tidy.md"))' },
+      { file: "loops/b.test.mjs", text: "" },
+      { file: "loops/review/code-brief.test.mjs", text: "" },
+    ];
+    expect(promptTests(["loops/review/words.md"], tests)).toContain("loops/review/code-brief.test.mjs");
+    expect(promptTests([PROMPT], tests)).not.toContain("loops/review/code-brief.test.mjs");
+    expect(promptTests([PROMPT, "docs/x.md"], tests)).not.toContain("loops/b.test.mjs");
+    expect(promptTests([PROMPT], tests)).toEqual(
+      expect.arrayContaining([GUARD, "loops/sessions/role-prompts.test.mjs"]),
+    );
+    expect(promptTests(["docs/x.md"], tests)).toEqual([]);
+  });
+
+  it("is for a diff of words and docs alone, where the project runs a file and has such a test", () => {
+    const repo = testTempDir("prompt-run-");
+    runShort("git", ["init", "-q", repo]);
+    expect(promptRun([PROMPT], repo, "run")).toBe(null);
+    mkdirSync(join(repo, "loops/shared"), { recursive: true });
+    writeFileSync(join(repo, GUARD), "");
+    runShort("git", ["-C", repo, "add", "-A"]);
+    expect(promptRun([PROMPT, "docs/x.md"], repo, "run")).toBe(`run ${GUARD}`);
+    for (const [diff, testFile] of [
+      [[PROMPT, "loops/a.ts"], "run"],
+      [["docs/x.md"], "run"],
+      [[PROMPT], undefined],
+    ])
+      expect(promptRun(diff, repo, testFile)).toBe(null);
   });
 });
 

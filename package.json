@@ -38,6 +38,7 @@
     "contexts": "node loops/checks/context-report.ts",
     "times:missing": "node ci/test-times.mjs missing",
     "static": "node loops/checks/static-all.ts",
+    "check:prompts": "pnpm docs:budget && pnpm docs:headings && pnpm format:check && node loops/landing/prompt-run.ts",
     "check": "pnpm docs:budget && pnpm static && pnpm test"
   },
   "devDependencies": {
