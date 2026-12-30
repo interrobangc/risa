@@ -15,7 +15,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
   - `LINE_LEASE_MS`: how long a place lasts unrenewed.
 - **The load gate:** is the machine too busy to start more work. The caller hands in whether its work is small and the seconds it is expected to take:
   - `readLoadGate`: the reading; `sayGate` says it in a line for people, with the caller's words for what waits, `gateLine` in one for scripts;
-  - `loops/queueing/load-gate.sh`, the same for shell scripts, which source it: `load_gate` prints the reading, `load_gate_wait` waits for it. A caller whose work may be small names in `load_gate_module` a module of its own that says so.
+  - `loops/queueing/load-gate.sh`, the same for shell scripts, which source it: `load_gate` prints the reading, `load_gate_wait` waits for it, `load_ceiling_wait` only over the ceiling, a load so high that nothing starts. A caller whose work may be small names in `load_gate_module` a module of its own that says so.
 - **The lease commands,** the same door for other processes: `risa lease` and `loops/lease.sh`, whose path, words and `lease <N> <dir>` line projects rely on.
 - **Exit 75** on a refused turn, and on nothing else.
 - **The env contract,** below.

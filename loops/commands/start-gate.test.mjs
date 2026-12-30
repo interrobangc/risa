@@ -227,8 +227,9 @@ exec '${process.execPath}' "$@"
 
   // RISA-3314: a falling load opened one trend window after another, up to RISA_LOAD_WAIT.
   it("a slice start on a falling load goes ahead after one trend window", async () => {
-    let load = 90;
-    const fall = () => setLoad(`${load - 5} ${(load -= 0.1)} 9\n`);
+    // Under the ceiling of a machine of two cores (RISA-6117).
+    let load = 11;
+    const fall = () => setLoad(`${load - 5} ${(load -= 0.01)} 9\n`);
     fall();
     const falling = setInterval(fall, 100);
     try {
@@ -260,6 +261,29 @@ exec '${process.execPath}' "$@"
       expect(r.out).toMatch(/Gave up\b(?=.*after \d+s)(?=.*still 9\b)(?=.*over 4\b)(?=.*slice t-1 anyway)/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
+      quiet();
+      fresh("t-1");
+    }
+  });
+
+  // RISA-6117: nine slices of a wave started on a load that each only named, to 527 on 10 cores.
+  it("a slice start over the load's ceiling waits by default, on a rising load too, and starts once it is down", async () => {
+    setLoad("9000 8000 7000\n");
+    let s;
+    try {
+      s = start("commands/new.sh", ["slice", "t", "1"], { RISA_SLICE_LOAD_WAIT: "", RISA_LOAD_TREND: "1" });
+      await until(() => /waiting up to/.test(s.out()), "the busy line");
+      setLoad("9900 8900 7000\n");
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(s.out()).not.toMatch(/starting slice/);
+      expect(existsSync(join(loops, "t-1"))).toBe(false);
+      quiet();
+      const r = await s.done;
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toMatch(/load 8000\b(?=.*up to 1800s)(?=.*slice t-1\b)/);
+      expect(existsSync(join(loops, "t-1"))).toBe(true);
+    } finally {
+      await s?.stop();
       quiet();
       fresh("t-1");
     }

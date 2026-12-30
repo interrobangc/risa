@@ -19,6 +19,8 @@ export type Gate = {
   /** the threshold with RISA_LOAD_LANE=light, by the cores alone */
   light: number;
   cores: number;
+  /** the load over which nothing starts and no turn skips the wait, whatever RISA_LOAD_BUSY says */
+  ceiling: number;
   setting: boolean;
   small: boolean;
   expected: number | null;
@@ -36,6 +38,12 @@ type Env = Record<string, string | undefined>;
  * where the rise a check adds (about 22 there) ends near 42, short tests still under it.
  */
 export const LIGHT_BUSY_PER_CORE = 2;
+
+/**
+ * The load per core over which nothing starts, whatever is idle: a machine that far over slows all that runs on
+ * it (mmm stood at 527 on 10 cores once nine slices had started, each on a load it only named; RISA-6117).
+ */
+const CEILING_PER_CORE = 6;
 
 /** load: the 5-minute load (null when unreadable); env: the settings; small, expected: the caller's Work. */
 export function loadGate({
@@ -56,6 +64,7 @@ export function loadGate({
     threshold,
     light: LIGHT_BUSY_PER_CORE * cores,
     cores,
+    ceiling: CEILING_PER_CORE * cores,
     setting: set !== null,
     small,
     expected,
@@ -73,8 +82,9 @@ export function stateOf(g: Gate): string {
   return g.off ? "off" : g.load === null ? "unread" : g.busy ? "busy" : "ok";
 }
 
-/** G in one line for scripts (load-gate.sh's load_gate): "<busy|ok|off|unread> <load or -> <threshold> <cores>". */
-export const gateLine = (g: Gate): string => `${stateOf(g)} ${fmt(g.load)} ${fmt(g.threshold)} ${g.cores}`;
+/** G in one line for scripts (load-gate.sh's load_gate): "<busy|ok|off|unread> <load or -> <threshold> <cores> <ceiling>". */
+export const gateLine = (g: Gate): string =>
+  `${stateOf(g)} ${fmt(g.load)} ${fmt(g.threshold)} ${g.cores} ${fmt(g.ceiling)}`;
 
 /** G in one line for people; WAITS: what waits while it is busy, and for how long, in the caller's words. */
 export function sayGate(g: Gate, waits = ""): string {

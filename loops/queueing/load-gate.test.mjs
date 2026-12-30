@@ -112,6 +112,8 @@ describe("readLoadGate and the words", () => {
       env,
       encoding: "utf8",
     });
-    expect(r.stdout, r.stderr).toMatch(/^busy 9 4 \d+\n$/);
+    const [, , , cores, ceiling] = r.stdout.trim().split(" ").map(Number);
+    expect(ceiling).toBe(6 * cores);
+    expect(r.stdout, r.stderr).toMatch(/^busy 9 4 (\d+) \d+\n$/);
   });
 });

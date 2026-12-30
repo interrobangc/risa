@@ -19,11 +19,11 @@ afterAll(() => removeTemp(CACHE));
 /**
  * Run load_gate_wait with the 5-minute load NEXT(i) on poll i (1-minute: ONE(i); null: none);
  * from poll UNREAD on (when given), the file holds no load. ENV adds to the wait's env.
- * With START, check_gate runs instead, a light-lane check whose gate read START as it
+ * With START, check_gate runs instead, a check of LANE whose gate read START as it
  * started (check-run.sh's RISA_CHECK_GATE_START), its state in STATE. SETUP runs in the
  * shell once they are sourced.
  */
-function wait(next, one, { unread, env: more = {}, start, setup = "" } = {}) {
+function wait(next, one, { unread, env: more = {}, start, lane = "light", setup = "" } = {}) {
   const dir = testTempDir("load-trend");
   const file = join(dir, "load");
   const state = join(dir, "state");
@@ -31,7 +31,7 @@ function wait(next, one, { unread, env: more = {}, start, setup = "" } = {}) {
   const gate =
     start === undefined
       ? {}
-      : { RISA_CHECK_GATE: "light", RISA_CHECK_GATE_START: start, RISA_CHECK_STATE: state };
+      : { RISA_CHECK_GATE: lane, RISA_CHECK_GATE_START: start, RISA_CHECK_STATE: state };
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_")));
   const loads = one ? `$(( ${one("$i")} )) $(( ${next("$i")} )) 1` : `$(( ${next("$i")} ))`;
   const script = `
@@ -66,6 +66,86 @@ function wait(next, one, { unread, env: more = {}, start, setup = "" } = {}) {
     notes: read("notes"),
   };
 }
+
+// RISA-6117: over the ceiling a check waits, one on a slot another freed too, and a rising load doesn't end it.
+describe("the load's ceiling", () => {
+  const over = "busy 90 30 10 60";
+  // A check's own tick stands where the wait's is: here it moves the loads on.
+  const held = (next, one, more) => wait(next, one, { setup: "check_gate_beat() { tick; }", ...more });
+  it("holds a check that queued for its slot while the load is over it, rising or not", () => {
+    // 90, 100, 110, 120, then under 60.
+    const r = held(
+      (i) => `${i} < 4 ? 90 + 10 * ${i} : 50`,
+      (i) => `${i} < 4 ? 95 + 10 * ${i} : 40`,
+      {
+        start: over,
+        lane: "ceiling",
+      },
+    );
+    expect(r).toMatchObject({ waited: 60, gated: "", end: "50 40 0", on: "the 5-minute load 90, over 60" });
+  });
+
+  it("holds that check for nothing under it, busy as the load is", () => {
+    expect(
+      held(
+        () => "59",
+        () => "70",
+        { start: "busy 59 30 10 60", lane: "ceiling" },
+      ).waited,
+    ).toBe(0);
+  });
+
+  it("holds a check whose load climbed over it since its start, which then waits no more", () => {
+    const r = held(
+      (i) => `${i} < 2 ? 90 : 45`,
+      (i) => `${i} < 2 ? 95 : 44`,
+      { start: "ok 9 30 10 60" },
+    );
+    expect(r.waited).toBe(30);
+    expect(r.out).not.toContain("over 30");
+  });
+
+  it("ends on a 1-minute load under it on two polls, and at RISA_LOAD_WAIT whatever the load", () => {
+    expect(
+      held(
+        () => "90",
+        () => "20",
+        { start: over },
+      ).waited,
+    ).toBe(15);
+    const r = held(
+      () => "90",
+      () => "95",
+      { start: over, env: { RISA_LOAD_WAIT: "120" } },
+    );
+    expect(r.waited).toBe(120);
+    expect(r.out).toContain("starting the check's tests anyway");
+  });
+
+  it("waits on through an unread load, and holds no small check nor any with the gate off", () => {
+    expect(
+      held(
+        () => "90",
+        () => "95",
+        { start: over, unread: 2, env: { RISA_LOAD_WAIT: "90" } },
+      ).waited,
+    ).toBe(90);
+    expect(
+      held(
+        () => "90",
+        () => "95",
+        { start: "ok 90 30 10 60" },
+      ).waited,
+    ).toBe(0);
+    expect(
+      held(
+        () => "90",
+        () => "95",
+        { start: over, env: { RISA_LOAD_GATE: "off" } },
+      ).waited,
+    ).toBe(0);
+  });
+});
 
 describe("load_gate_wait's trend rule", () => {
   it("ends a wait on a load rising from its first reading after four polls, well inside the window (RISA-2714)", () => {

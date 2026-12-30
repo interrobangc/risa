@@ -3,7 +3,7 @@
 # and must never know is in PAGE.md. The poll is in the shell on purpose: it starts no Node (RISA-4594).
 # shellcheck shell=bash
 
-# load_gate → "<busy|ok|off|unread> <load> <threshold> <cores>" (load-gate.ts decides; busy is
+# load_gate → "<busy|ok|off|unread> <load> <threshold> <cores> <ceiling>" (load-gate.ts decides; busy is
 # the 5-minute load over RISA_LOAD_BUSY, default twice the cores); a missing or failing module
 # reads as unread (not busy). A caller whose work may be small names a module of its own in
 # load_gate_module, which says so to load-gate.ts and prints the same line.
@@ -11,7 +11,7 @@ load_gate() {
   local s out
   s=${load_gate_module:-"$loops_lib_dir/queueing/load-reading.ts"}
   out=$([[ -f $s ]] && node "$s" 2>/dev/null || true)
-  echo "${out:-unread - - -}"
+  echo "${out:-unread - - - -}"
 }
 
 # load_gate_wait WHAT: while the machine is busy, poll (RISA_LOAD_POLL, 15 s)
@@ -128,6 +128,55 @@ load_gate_wait() {
   load_waited=$(($(date +%s) - t0))
   load_end_read "$state" "$l" "$rising"
   echo "The load dropped to $l (threshold $thr) after ${load_waited}s: starting $what. $load_end_say"
+  return 0
+}
+
+# load_ceiling_wait WHAT MAX READING: while the load is over the ceiling (load-gate.ts), wait for at
+# most MAX seconds, then go ahead and say so. It is for what starts on a high load without
+# load_gate_wait: a slice start, a check on a slot another freed (RISA-6117). A load that rises
+# or stands still doesn't end it: over the ceiling that is the reason to wait. READING is load_gate's
+# line, for the ceiling; work it calls small, a gate turned off and a load that can't be read
+# at the start wait for nothing. The loads are read in the shell. It ends once the 5-minute load is
+# not over the ceiling, or the 1-minute one isn't on LOAD_UNDER_POLLS polls in a row, the other lagging.
+# Said again about once a minute. Sets what load_gate_wait sets, load_gated always empty. Always 0.
+load_ceiling_wait() {
+  local what=$1 max=$2 poll=${RISA_LOAD_POLL:-15} state l thr _c most t0 now said="" under=0 bl="" load_one="" load_five=""
+  load_waited=0 load_gated="" load_end="" load_end_say="" load_wait_on=""
+  [[ ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]] || return 0
+  read -r state l thr _c most <<< "$3"
+  [[ $most =~ ^[0-9]+([.][0-9]+)?$ && $state != off ]] || return 0
+  # Over its limit and not busy: small.
+  [[ $state != ok || ! $l =~ ^[0-9]+([.][0-9]+)?$ ]] || ! load_lt "$thr" "$l" || return 0
+  [[ $max =~ ^[0-9]+$ ]] || max=600
+  t0=$(date +%s)
+  load_read
+  while [[ -z $load_five && -n $said ]] || { [[ -n $load_five ]] && load_lt "$most" "$load_five"; }; do
+    [[ -z $load_five ]] || bl=$load_five
+    now=$(date +%s)
+    load_waited=$((now - t0))
+    if [[ -z $load_wait_on ]]; then
+      load_wait_on="the 5-minute load $bl, over $most"
+      echo "The machine is far too busy (5-minute load $bl, over $most, the most anything starts on): waiting up to ${max}s before $what…"
+      said=$now
+    elif ((now - said >= 60)); then
+      echo "Still waiting for the load before $what (5-minute load $bl, over $most), ${load_waited}s of at most ${max}s."
+      said=$now
+    fi
+    if [[ -n $load_one ]] && ! load_lt "$most" "$load_one"; then under=$((under + 1)); else under=0; fi
+    if ((under >= LOAD_UNDER_POLLS)); then break; fi
+    if ((load_waited >= max)); then
+      load_end_read busy "$bl" 0
+      echo "Gave up waiting for the load after ${load_waited}s (still $bl, over $most): starting $what anyway. $load_end_say"
+      return 0
+    fi
+    sleep "$poll"
+    [[ -z ${load_wait_tick-} ]] || $load_wait_tick
+    load_read
+  done
+  [[ -n $said ]] || return 0
+  load_waited=$(($(date +%s) - t0))
+  load_end_read ok "$load_five" 0
+  echo "The load is down after ${load_waited}s (over $most, the most anything starts on, before): starting $what. $load_end_say"
   return 0
 }
 

@@ -185,6 +185,8 @@ describe("a session's shell (RISA-6020)", () => {
     // A tool that only says something of itself.
     "pnpm exec tsc --showConfig",
     "xcodebuild -list",
+    "xcrun xcodebuild -list",
+    "xcrun simctl list devices",
     "./gradlew dependencies --configuration runtimeClasspath",
     "./gradlew -p app dependencies",
     // Files named one by one in another package.
@@ -210,6 +212,9 @@ describe("a session's shell (RISA-6020)", () => {
 
   it.each([
     ["pnpm typecheck", "risa job start -- pnpm typecheck"],
+    // A run on a simulator, by hand (RISA-6117).
+    ["xcodebuild test -scheme Lamp", "risa job start -- xcodebuild test -scheme Lamp"],
+    ["xcrun xcodebuild test -scheme Lamp", "risa job start -- xcrun xcodebuild test -scheme Lamp"],
     ["pnpm exec vitest run apps/web", "risa job start -- pnpm exec vitest run apps/web"],
     [
       "cd /work && pnpm exec tsc -b 2>&1 | tail -5",

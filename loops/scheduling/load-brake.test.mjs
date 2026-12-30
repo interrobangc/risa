@@ -5,7 +5,7 @@ import { loadBrake } from "./load-brake.ts";
 const T = Date.parse("2027-01-10T12:00:00Z");
 const CORES = 10;
 /** @type {(load: number) => any} */
-const gate = (load) => ({ busy: load > 20, load, threshold: 20, cores: CORES });
+const gate = (load) => ({ busy: load > 20, load, threshold: 20, cores: CORES, ceiling: 6 * CORES });
 /** The counters S seconds after T's, the CPU IDLE percent idle since. */
 const after = (/** @type {number} */ s, /** @type {number} */ idle) => ({
   idle: 5_000_000 + s * 1000 * CORES * (idle / 100),

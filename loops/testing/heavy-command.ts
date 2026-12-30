@@ -29,7 +29,7 @@ const DEEPEST = 8;
 const SHELL = /^(?:.*\/)?(?:ba|z|da)?sh$/;
 const RUNNER = /^(?:npx|bunx|pnpx)$/;
 const PACKAGER = /^(?:pnpm|npm|yarn|bun)$/;
-const BEFORE = /^(?:command|exec|eval|nohup|time|g?timeout|nice|env|caffeinate|xargs)$/;
+const BEFORE = /^(?:command|exec|eval|nohup|time|g?timeout|nice|env|caffeinate|xargs|xcrun)$/;
 /** A script's name that says it is a check, where its body doesn't. */
 const CHECK_NAME = /^(?:build|check|fmt|format|lint|static|test|typecheck)(?::|$)/;
 /** Of those, the ones that check only the files they are given. */

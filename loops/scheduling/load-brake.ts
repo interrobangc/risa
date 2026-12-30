@@ -3,15 +3,13 @@
 // lacking: mmm stood at 25 to 57 on 10 cores with a third of its CPU idle and memory free, and a lane waited an hour.
 //
 // Over the limit a start goes only on a reading of the CPU between two ticks, at least READ_LEAST_MS apart, with
-// IDLE_LEAST percent idle and memory not short. Held besides: over LOAD_ALONE_PER_CORE times the cores, whatever
+// IDLE_LEAST percent idle and memory not short. Held besides: over the gate's ceiling, whatever
 // is idle; on anything that can't be read; and after any session began to work on this machine since the reading
 // did, since each adds load: so one start a reading, whichever project's it was. (Two projects' dispatchers that
 // read in the same seconds can both start on one, before either session is recorded: accepted, as rare.) The
 // checks' own wait on the load is the gate's, and stays. The dispatcher hands in the readings and keeps the mark
 // (dispatch's machine-load.ts).
 
-/** The load per core over which nothing starts, whatever is idle. */
-export const LOAD_ALONE_PER_CORE = 6;
 /** The percent of the CPU that must have been idle. */
 export const IDLE_LEAST = 20;
 /** The least and the most time a reading spans: a lull is none, and an old one tells nothing of now. */
@@ -23,7 +21,14 @@ export type CpuMark = { at: number; idle: number; total: number; cores: number }
 /** Whether starts are held, its words (null: the load is under the limit), and the mark the next tick reads from. */
 export type Brake = { held: boolean; words: string | null; mark: CpuMark };
 /** The load gate's reading, as the brake asks it. */
-type Gate = { busy: boolean; off: boolean; load: number | null; threshold: number; cores: number };
+type Gate = {
+  busy: boolean;
+  off: boolean;
+  load: number | null;
+  threshold: number;
+  cores: number;
+  ceiling: number;
+};
 
 /** What the brake reads of the machine; null: it can't be told. */
 export type MachineReads = {
@@ -57,7 +62,7 @@ export function loadBrake(gate: Gate, was: CpuMark | undefined, now: number, mac
   const mark = { at: now, ...machine.cpu() };
   // Too young to read, it is read later; one a start came after is begun again.
   const young = was !== undefined && now >= was.at && now - was.at < READ_LEAST_MS;
-  const most = LOAD_ALONE_PER_CORE * gate.cores;
+  const most = gate.ceiling;
   // The most holds whatever limit the machine sets (RISA_LOAD_BUSY); a gate turned off holds nothing.
   if (gate.off || (gate.load !== null && !gate.busy && gate.load <= most))
     return { held: false, words: null, mark: young ? was : mark };
@@ -68,7 +73,7 @@ export function loadBrake(gate: Gate, was: CpuMark | undefined, now: number, mac
   if (gate.load > most)
     return {
       held: true,
-      words: `${load}, and over ${most}, ${LOAD_ALONE_PER_CORE} times the cores: no start`,
+      words: `${load}, and over ${most}, ${one(most / gate.cores)} times the cores: no start`,
       mark: next,
     };
   const idle = idleBetween(was, mark, lastStart);
