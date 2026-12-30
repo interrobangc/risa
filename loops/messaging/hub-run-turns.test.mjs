@@ -144,6 +144,7 @@ describe("which table serves a conversation", () => {
 
   it("is the new one from its first end on, but not while it grows in the old one alone after its close", async () => {
     const project = await switchedProject(db);
+    await db.query("update console_projects set switched_at = $2 where project = $1", [project, ago(DAY)]);
     const ask = appendAsk(project);
     const { conversation } = ask;
     const old = (/** @type {number} */ n, /** @type {string} */ at) =>
@@ -212,11 +213,19 @@ describe("which table serves a conversation", () => {
       text: "hot",
     };
     await call("turns.append", { machine: "galley", turns: [{ ...turn, at: ago(60_000) }] });
-    await append({ ...ask("spoken"), from: 10, to: 20 });
+    expect(await told("spoken")).toBe("session_turns");
+    // Once known it stays so, though the turns that told it are trimmed.
+    await db.query("delete from session_turns where project = $1", [project]);
+    await append({ ...ask("spoken"), from: 10, to: 20, closedAt: ago(0) });
     expect(await told("spoken")).toBe("session_turns");
     await append({ ...ask("filed"), entries: [{ ...said("e1", "hot"), at: ago(60_000) }] });
     expect(await told("filed")).toBe("session_turns");
+    await db.query("delete from run_turns where project = $1", [project]);
+    await append({ ...ask("filed"), from: 10, to: 20 });
+    expect(await told("filed")).toBe("session_turns");
     await append(ask("fresh"));
+    const now = { ...turn, session: "fresh", run: `fresh-${project}`, at: new Date().toISOString() };
+    await call("turns.append", { machine: "galley", turns: [now] });
     await append({ ...ask("fresh"), from: 10, to: 20 });
     expect(await told("fresh")).toBe("run_turns");
   });

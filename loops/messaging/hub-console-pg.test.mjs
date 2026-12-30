@@ -134,6 +134,29 @@ describe.skipIf(!SERVER)("two callers of the console's mailbox", () => {
     expect(log).toMatchObject({ position: 10, caughtUp: false });
   });
 
+  it("a turn from before the switch on, stored as the conversation's end is told: it isn't caught up, whichever is first", async () => {
+    for (let i = 0; i < ROUNDS; i++) {
+      const project = await switchedProject(a);
+      const ask = appendAsk(project, { to: 10, end: true, closedAt: new Date().toISOString(), remade: true });
+      const at = new Date(Date.now() - 60_000).toISOString();
+      const turn = {
+        project,
+        session: "scout",
+        run: ask.conversation,
+        n: 0,
+        role: "assistant",
+        text: "hot",
+        at,
+      };
+      await Promise.all([
+        OPS["run_turns.append"](a, ask),
+        OPS["turns.append"](b, { machine: "galley", turns: [turn] }),
+      ]);
+      const read = await OPS["run_turns.positions"](a, { conversations: [ask.conversation] });
+      expect(read[ask.conversation]).toMatchObject({ position: 10, caughtUp: false, closed: true });
+    }
+  });
+
   it("two names binding one conversation: one owner, told to both", async () => {
     for (let i = 0; i < ROUNDS; i++) {
       const conversation = `raced-${i}`;

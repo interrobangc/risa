@@ -1,6 +1,6 @@
 // The agents' conversations on the hub, as each machine's courier publishes them (realtime-chat-turns-2, RISA-5549):
 // the run_turns.* operations, which the store serves from messaging's door over db/migrations/NNN-run-turns.sql. The
-// one writer of run_turns and run_logs.
+// one writer of run_turns and run_logs, but for hub-console.ts and hub-turns.ts, which empty a caught_up_at.
 //
 // - run_turns.append({ project, name, machine, run, conversation, from, to, end, closedAt?, entries }): what was read
 //   of the conversation's file from byte FROM to TO, in one transaction. Another name's conversation is refused with
@@ -16,14 +16,13 @@
 // It notifies the channel `run_turns` with the project when a row came or the conversation was caught up, closed or
 // opened again. Both answer HubOld below the migration.
 import { createHash } from "node:crypto";
-import { HubOld, migrationFiles, schemaOf } from "../store/hub-db.ts";
+import { HubOld, schemaOf } from "../store/hub-db.ts";
 import type { Db, Tx } from "../store/hub-db.ts";
 import { markSeen, need, ownerOf } from "./hub-console.ts";
 import type { Owner } from "./hub-console.ts";
-import { KEEP_DAYS, storedText } from "./hub-turns.ts";
+import { KEEP_DAYS, judgeConversation, keepBefore, runTurnsSchema, storedText } from "./hub-turns.ts";
 
-/** The migration's number, found by name (it is renumbered at landing). */
-export const runTurnsSchema = () => migrationFiles().find((f) => f.name === "run-turns")?.n ?? Infinity;
+export { runTurnsSchema };
 
 /** Days a conversation's position is kept after its last append: far past its last turn. */
 const LOG_DAYS = 90;
@@ -126,6 +125,7 @@ async function beganBefore(t: Tx, conversation: string, project: string): Promis
      from console_projects p where p.project = $2`,
     [conversation, project],
   );
+  if (r.yes) await keepBefore(t, conversation, project);
   return r.yes;
 }
 
@@ -143,6 +143,7 @@ async function append(db: Db, a: AppendAsk): Promise<AppendAnswer> {
     const owner = await ownerOf(t, a, a.conversation);
     if (owner.project !== a.project || owner.name !== a.name)
       return { refused: "conversation" as const, owner };
+    if (a.end && a.remade) await judgeConversation(t, a.conversation);
     await t.query(
       `insert into run_logs (conversation, project, session, machine, run) values ($1, $2, $3, $4, $5)
        on conflict (conversation) do nothing`,

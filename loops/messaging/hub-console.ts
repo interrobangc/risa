@@ -155,8 +155,8 @@ const beatRuns = async (t: Tx, { project, name }: Owner, but = ""): Promise<Cour
 /** The words a program without phone chat is refused with. */
 export const noChatWords = (program: string) => `${program} agents can't take chat yet`;
 
-/** How long a switch to off waits for the sends and appends under way; then it fails, nothing changed. */
-const OFF_WAIT_MS = 10_000;
+/** How long a switch waits for the sends and appends under way; then it fails, nothing changed. */
+const SWITCH_WAIT_MS = 10_000;
 /** What a message still waiting is refused with as its project is switched off. */
 const OFF_WORDS = "phone chat was switched off for this project before anyone picked it up";
 
@@ -450,12 +450,10 @@ async function switchTo(db: Db, a: any): Promise<Switched> {
   if (typeof on !== "boolean") throw new Error("console.switch: on is neither true nor false");
   await needConsole(db);
   return db.tx(async (t) => {
-    if (!on) {
-      // Each send and append, an older release's too, has read this table and so holds it until it commits: none under
-      // way is missed below, and one that comes later finds the project off.
-      await t.exec(`set local lock_timeout = ${OFF_WAIT_MS}`);
-      await t.exec("lock table console_projects in access exclusive mode");
-    }
+    // Each send and append, an older release's too, has read this table and so holds it until it commits: none under
+    // way is missed below, and one that comes later finds the project as it is by then.
+    await t.exec(`set local lock_timeout = ${SWITCH_WAIT_MS}`);
+    await t.exec("lock table console_projects in access exclusive mode");
     const rows = await t.query(
       on
         ? "insert into console_projects (project) values ($1) on conflict (project) do nothing returning project"
