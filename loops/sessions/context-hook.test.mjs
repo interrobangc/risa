@@ -116,7 +116,10 @@ describe("the context watch on the facts it is handed", () => {
     const running = (/** @type {ReturnType<typeof turn>} */ t) =>
       readHeartbeats(join(t.root, ".heartbeat"), () => true).flatMap((h) => Object.keys(h.running ?? {}));
     const planner = turn("plan-acme", "plan", 1000, ask);
-    expect(JSON.parse(planner.output).hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(JSON.parse(planner.output).hookSpecificOutput).toMatchObject({
+      permissionDecision: "deny",
+      permissionDecisionReason: expect.stringContaining("Nobody watches"),
+    });
     expect(running(planner)).toEqual([]);
     const backlog = turn("backlog", "backlog", 1000, ask);
     expect(backlog.output).toBe("");
