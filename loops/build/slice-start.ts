@@ -27,23 +27,14 @@ import { handoffPath } from "./handoff.ts";
 import { Failure } from "./slice-git.ts";
 import { liveHeadless, liveId, stopSlice, where } from "./slice-live.ts";
 import { modelOf } from "./slice-model.ts";
-import { handoffMarker } from "./slice-name.ts";
 import { dropStored, leadingBrief } from "./start-brief.ts";
 
 const PROMPT = fileURLToPath(new URL("../prompt.sh", import.meta.url));
 
 /** The headless slice's first prompt: the brief (when given), the slice prompt, the addendum. Pure. */
-export function headlessPrompt({
-  prompt,
-  brief,
-  n,
-}: {
-  prompt: string;
-  brief?: string | null;
-  n: number | string;
-}) {
+export function headlessPrompt({ prompt, brief }: { prompt: string; brief?: string | null }) {
   const addendum = fragmentText("headless", wordsAt(new URL("./words.md", import.meta.url)), {
-    values: new Map([["marker", handoffMarker(n)]]),
+    values: new Map(),
     on: new Set(),
   });
   const parts = [];
@@ -168,7 +159,6 @@ function launch(
   const prompt = headlessPrompt({
     prompt: slicePromptText(w, topic, n, { continuing, rerun: brief.rerun, program: agent.cli }),
     brief: brief.text,
-    n,
   });
   // The continuing prompt waits for a slice slot: a rotation's successor may be up by now.
   refuseHeld();

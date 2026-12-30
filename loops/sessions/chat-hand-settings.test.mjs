@@ -1,5 +1,5 @@
-// Every Claude launch has the hand (chat-hand.sh) at the seven events of a conversation, once, beside the
-// hooks it had: gathered and made into settings as a real launch is. Nothing is started.
+// Every Claude launch has the hand (chat-hand.sh) at the seven events of a conversation, once, and the two
+// guards (launch-guard.sh), beside the hooks it had: gathered and made into settings as a real launch is. Nothing is started.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -32,11 +32,30 @@ const hands = (settings) =>
       return words.length ? [[event, words.join()]] : [];
     }),
   );
-/** SETTINGS' hooks without the hand. @param {any} settings */
+const isGuard = (/** @type {any} */ h) => h.command.includes("launch-guard.sh");
+/** SETTINGS' guards: event, matcher and word of each. @param {any} settings */
+const guards = (settings) =>
+  Object.entries(settings.hooks).flatMap(([event, entries]) =>
+    entries.flatMap((/** @type {any} */ e) =>
+      e.hooks
+        .filter(isGuard)
+        .map(
+          (/** @type {any} */ h) =>
+            `${event} ${e.matcher} ${/launch-guard\.sh" ([a-z]+)/.exec(h.command)?.[1]}`,
+        ),
+    ),
+  );
+const GUARDS = ["PreToolUse EnterWorktree worktree", "SessionStart compact compacted"];
+/** SETTINGS' hooks without the hand and the guards. @param {any} settings */
 const others = (settings) =>
   Object.fromEntries(
     Object.entries(settings.hooks)
-      .map(([event, entries]) => [event, entries.filter((/** @type {any} */ e) => !e.hooks.some(isHand))])
+      .map(([event, entries]) => [
+        event,
+        entries.filter(
+          (/** @type {any} */ e) => !e.hooks.some((/** @type {any} */ h) => isHand(h) || isGuard(h)),
+        ),
+      ])
       .filter(([, entries]) => entries.length),
   );
 
@@ -83,6 +102,7 @@ describe("the hand in a launch's settings", () => {
       const matchers = settings.hooks.PreToolUse.filter((/** @type {any} */ e) => e.hooks.some(isHand));
       expect(matchers.map((/** @type {any} */ e) => e.matcher)).toEqual(["AskUserQuestion"]);
       expect(hands(before)).toEqual({});
+      expect(guards(settings).sort()).toEqual(GUARDS);
       expect(others(settings)).toEqual(before.hooks);
     },
   );
@@ -99,7 +119,9 @@ describe("the hand in a launch's settings", () => {
     expect(read()).toEqual(settings);
     writeFileSync(
       file,
-      JSON.stringify(settings).replaceAll("/loops/sessions/chat-hand.sh", "-old/chat-hand.sh"),
+      JSON.stringify(settings)
+        .replaceAll("/loops/sessions/chat-hand.sh", "-old/chat-hand.sh")
+        .replaceAll("/loops/sessions/launch-guard.sh", "-old/loops/sessions/launch-guard.sh"),
     );
     mark();
     expect(read()).toEqual(settings);
@@ -109,14 +131,31 @@ describe("the hand in a launch's settings", () => {
     const { root, settings } = settingsOf("prd", true);
     const file = join(root, "settings.json");
     const own = { type: "command", command: "ring-the-bell" };
+    const script = { matcher: "compact", hooks: [{ type: "command", command: "sh tools/launch-guard.sh" }] };
     const Stop = settings.hooks.Stop.map((/** @type {any} */ e) =>
       e.hooks.some(isHand) ? { ...e, hooks: [own, ...e.hooks] } : e,
     );
-    writeFileSync(file, JSON.stringify({ ...settings, hooks: { ...settings.hooks, Stop } }));
-    markForPosts(file, takesPosts());
-    const commands = JSON.parse(readFileSync(file, "utf8")).hooks.Stop.flatMap(
-      (/** @type {any} */ e) => e.hooks,
+    writeFileSync(
+      file,
+      JSON.stringify({
+        ...settings,
+        hooks: { ...settings.hooks, Stop, SessionStart: [...settings.hooks.SessionStart, script] },
+      }),
     );
+    markForPosts(file, takesPosts());
+    const marked = JSON.parse(readFileSync(file, "utf8")).hooks;
+    // A project's own script of the guard's name isn't Risa's.
+    expect(marked.SessionStart).toContainEqual(script);
+    expect(
+      guards({
+        hooks: {
+          SessionStart: marked.SessionStart.filter(
+            (/** @type {any} */ e) => e.hooks[0].command !== script.hooks[0].command,
+          ),
+        },
+      }),
+    ).toEqual([GUARDS[1]]);
+    const commands = marked.Stop.flatMap((/** @type {any} */ e) => e.hooks);
     expect(commands.filter((/** @type {any} */ h) => h.command === own.command)).toHaveLength(1);
     expect(commands.filter(isHand)).toHaveLength(1);
   });

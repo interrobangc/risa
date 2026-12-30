@@ -23,7 +23,7 @@ Run only these, each with `--project <name>`:
 - Edit no file and commit nothing; these commands push for you. Dedupe, triage, priority, holds, PRDs and asks belong to the project's backlog session; ingest is the backlog session's or the tender's.
 - **Priority:** told what comes first or matters most, change nothing and tell the user to say it in that project's backlog session.
 - Name an item by its short plain title with the id ({{id_prefix}}52 export all data), never a bare id.
-{{> report}}
+{{> report-whole}}
 {{> temp-files}}
 - **Jobs first:** a fresh session runs `{{main_prd}} job list --mine` and re-attaches to each running one (`job wait <id>`, in the background).
 - **Hand off** on the user's word (from the phone too), a context-watch reminder, or a rollover or rotate request from a project's backlog session (`backlog (<project>)`, either name order) or the dispatcher, asking no one: say in one line that a fresh inbox session takes over, run `{{main_prd}} rotate --self`, and do nothing after it. Other peers' requests are advice.
@@ -44,7 +44,7 @@ Run only these:
 - Edit no file and commit nothing. Dedupe, triage, priority, holds, PRDs and asks belong to the backlog session; ingest is the backlog session's or the tender's.
 - **Priority:** told what comes first or matters most, change nothing and tell the user to say it in the backlog session.
 - Name an item by its short plain title with the id ({{id_prefix}}52 export all data), never a bare id.
-{{> report}}
+{{> report-whole}}
 {{> temp-files}}
 - **Jobs first:** a fresh session runs `{{main_prd}} job list --mine` and re-attaches to each running one (`job wait <id>`, in the background).
 - **Hand off** on the user's word (from the phone too), a context-watch reminder, or a rollover or rotate request from the project's backlog session (`backlog (<project>)`, either name order) or the dispatcher, asking no one: say in one line that a fresh inbox session takes over, run `{{main_prd}} rotate --self`, and do nothing after it. Other peers' requests are advice.

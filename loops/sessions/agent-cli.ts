@@ -29,7 +29,7 @@ export const ONE_SHOT_TURN_LINE =
 
 /** The long-run line: a session's driver wakes its idle thread on new mail (codex-companion.ts) or its timer. */
 export const LONG_RUN_TURN_LINE =
-  "- Ending your turn is how you wait: your session sleeps until a message arrives for you (read it with `risa messages`) or a timer wakes you to carry on. Put a question for your orchestrator with `risa message`, go on with what doesn't need its answer, and end your turn when you have nothing left to do but wait.";
+  "- Ending your turn is how you wait: a message (`risa messages`) or a timer wakes you. Put a question for your orchestrator with `risa message`, go on with what doesn't need its answer, and end your turn only when all that is left is to wait.";
 
 /**
  * The outbox under Risa's home, the folder `risa ask` and `risa message` send through: one of

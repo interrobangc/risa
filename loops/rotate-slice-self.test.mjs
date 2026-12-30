@@ -408,7 +408,7 @@ describe("rotate --self from a headless slice", () => {
       expect(
         prompt.startsWith("Fictional brief: the watch test is left.\n\nPROMPT slice w 2 --continue\n"),
       ).toBe(true);
-      expect(prompt).toContain("`Hand-off: slice 2`");
+      expect(prompt).toContain("risa rotate --self --brief <file>");
       const rec = readRec();
       expect(rec).toMatchObject({ kind: "slice", topic: "w", headless: "true" });
       expect(alive(rec.pid)).toBe(true);

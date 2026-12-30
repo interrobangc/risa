@@ -17,7 +17,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TS_HOOK_ARGS } from "../../shared/ts-hook-args.ts";
-import type { HandEvent, Launch, Posts } from "../adapter.ts";
+import type { GuardWord, HandEvent, Launch, Posts } from "../adapter.ts";
 import { claudeHome } from "./home.ts";
 
 type Env = Record<string, string | undefined>;
@@ -178,17 +178,38 @@ const HAND_EVENTS: readonly { on: string; word: HandEvent; matcher?: string }[] 
 /** Any release's hand, by its command. */
 const HAND_COMMAND = /\/chat-hand\.sh\b/;
 
+/** The guards' events, each on its one matcher. */
+const GUARD_EVENTS: readonly { on: string; word: GuardWord; matcher: string }[] = [
+  { on: "SessionStart", word: "compacted", matcher: "compact" },
+  { on: "PreToolUse", word: "worktree", matcher: "EnterWorktree" },
+];
+/** Any release's guard, by its folder, its script and its word: a project's own script of that name stays. */
+const GUARD_COMMAND = /\/loops\/sessions\/launch-guard\.sh"? (?:compacted|worktree)\b/;
+
+/** An event's ENTRIES without the hooks whose command is OURS: an entry may have others beside it, which stay. */
+const without = (entries: Settings[] | undefined, ours: RegExp): Settings[] =>
+  (entries ?? []).flatMap((e) => {
+    const kept = e.hooks?.filter((h: Settings) => !ours.test(String(h.command)));
+    return kept?.length === e.hooks?.length ? [e] : kept.length ? [{ ...e, hooks: kept }] : [];
+  });
+
+/** SETTINGS with POSTS' guards, once: an earlier release's in their place go. The other hooks stay. */
+export function withGuards(settings: Settings, { guard }: Posts): Settings {
+  const hooks = { ...settings.hooks };
+  for (const { on, word, matcher } of GUARD_EVENTS)
+    hooks[on] = [
+      ...without(hooks[on], GUARD_COMMAND),
+      { matcher, hooks: [{ type: "command", command: guard(word), timeout: 10 }] },
+    ];
+  return { ...settings, hooks };
+}
+
 /** SETTINGS with POSTS' hand at each of its events, once: an earlier release's in its place goes. The other hooks stay. */
 export function withHand(settings: Settings, { hand }: Posts): Settings {
   const hooks = { ...settings.hooks };
   for (const { on, word, matcher } of HAND_EVENTS) {
-    // Only the hand's own command goes: an entry may have others beside it.
-    const others = (hooks[on] ?? []).flatMap((e: Settings) => {
-      const kept = e.hooks?.filter((h: Settings) => !HAND_COMMAND.test(String(h.command)));
-      return kept?.length === e.hooks?.length ? [e] : kept.length ? [{ ...e, hooks: kept }] : [];
-    });
     const entry = { hooks: [{ type: "command", command: hand(word), timeout: 10 }] };
-    hooks[on] = [...others, matcher ? { matcher, ...entry } : entry];
+    hooks[on] = [...without(hooks[on], HAND_COMMAND), matcher ? { matcher, ...entry } : entry];
   }
   return { ...settings, hooks };
 }
@@ -223,12 +244,12 @@ export function launchSettings(launch: Launch, env: Env, { background }: { backg
       worktree: { ...settings.worktree, bgIsolation: "none" },
       crossSessionInbound: "accept",
     };
-  return posts ? withHand(takingPosts(settings, posts), posts) : settings;
+  return posts ? withGuards(withHand(takingPosts(settings, posts), posts), posts) : settings;
 }
 
 /**
  * The settings FILE of a session about to be resumed, rewritten to take posts (POSTS) where it was started
- * before they were taken, and to have this release's hand; every other key as it was, and one that has both is left alone. One that can't be read or written is a line on
+ * before they were taken, and to have this release's hand and guards; every other key as it was, and one that has both is left alone. One that can't be read or written is a line on
  * WARN, and its resume goes on.
  */
 export function markForPosts(
@@ -239,7 +260,7 @@ export function markForPosts(
   try {
     const settings: Settings = JSON.parse(readFileSync(file, "utf8"));
     const marked = Object.entries(posts.vars).every(([k, v]) => settings?.env?.[k] === v);
-    const next = withHand(marked ? settings : takingPosts(settings, posts), posts);
+    const next = withGuards(withHand(marked ? settings : takingPosts(settings, posts), posts), posts);
     if (JSON.stringify(next) !== JSON.stringify(settings))
       writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
   } catch (e) {

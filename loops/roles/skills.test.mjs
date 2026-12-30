@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DocError, SKILLS, SKILLS_DIR, knownRoles, roleDoc, skillExtras } from "./docs.ts";
+import { sectionOf } from "../shared/headings.ts";
 import { REASONS, ROLES } from "../sessions/request-store.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -81,6 +82,61 @@ it("the sessions skill gives the command that asks for each kind of session (RIS
   for (const flag of ["--interactive", "--now"]) expect(text).toContain(flag);
   const reasons = /--for ([a-z|]+)/.exec(text)?.[1] ?? "";
   expect(reasons.split("|").sort()).toEqual([...REASONS].sort());
+});
+
+// RISA-2482: a declared wait names its condition, which the command requires.
+it("every wait the waits skill shows how to declare names a condition", () => {
+  const watches = [...file("waits").matchAll(/job watch [^`]+/g)].map(([cmd]) => cmd);
+  expect(watches.length).toBeGreaterThan(0);
+  expect(watches.filter((cmd) => !/--(for|stop-for|stop-from)\b/.test(cmd))).toEqual([]);
+});
+
+// An item a fixes topic's session leaves untaken never stays triaged, or it restarts the topic (RISA-2759).
+it("the wave skill gives each way out for an item a fixes topic doesn't take", () => {
+  const part = sectionOf(file("wave"), "An item you don't take") ?? "";
+  for (const said of ["waits=<id>", "`risa job watch`", "`status=dropped"]) expect(part).toContain(said);
+  for (const heading of ["A fixes topic's wave", "A builder's fix topic"])
+    expect(sectionOf(file("wave"), heading), heading).toContain("_An item you don't take_");
+});
+
+// A topic blocked by another's work declares the wait, with both names, and tells its own session (RISA-2293).
+it("the waits skill has a blocked topic declare its wait on the commit", () => {
+  const cmd = /`(risa job watch --for commit:<text> [^`]*)`/.exec(file("waits"))?.[1] ?? "";
+  for (const flag of ["--tell orchestrator:<topic>", "--blocked", "--meanwhile"]) expect(cmd).toContain(flag);
+});
+
+// The Agent tool runs no shell, so a `$(…)` prompt would reach a slice's agent as text (RISA-1619).
+it("the wave skill briefs a slice's agent by a file, never a command in its prompt", () => {
+  const start = sectionOf(file("wave"), "Start the wave's slices") ?? "";
+  expect(start).toMatch(/Save `risa prompt slice <topic> <n>` to a file/);
+  expect(start).toMatch(/never `\$\(…\)`/);
+});
+
+// The lander's four states and its start, and no step of a wave among them (RISA-3385).
+it("the wave skill answers each state the lander reads, and takes a wave only at `back`", () => {
+  const part = sectionOf(file("wave"), "The lander") ?? "";
+  const at = (/** @type {RegExp} */ state) =>
+    part.split("\n").find((l) => l.startsWith("- ") && state.test(l)) ?? "";
+  expect(part).toContain("`risa lander state <topic>`");
+  expect(at(/`running` or `landing`/)).toMatch(/risa lander back <topic> --why/);
+  expect(at(/`landed`.*no later wave/)).toMatch(/risa status-trim <topic>/);
+  expect(at(/`landed` or no wave/)).toMatch(/risa lander start/);
+  expect(at(/^- \W*`back`/)).not.toBe("");
+  expect(part).toContain("`risa lander start <topic> --wave <n> --slices <n>:");
+  for (const step of ["risa watch", "git merge"]) expect(part).not.toContain(step);
+});
+
+// A bare `coordinator` matches every project's on the account (RISA-2390), so a name is always qualified.
+it.each(SKILLS)("the %s skill never sends to a bare role by SendMessage", (name) => {
+  for (const line of file(name).split("\n"))
+    expect(line).not.toMatch(/SendMessage (?:to )?(?:the )?`(?:coordinator|backlog)`/);
+});
+
+// A plain `prd list` reads the last fetched copy, which a planning session's can be far behind (RISA-2080).
+it.each(["planning", "wave"])("the %s skill decides on a registry fetched first", (name) => {
+  const lists = [...file(name).matchAll(/`risa backlog prd list[^`]*`/g)].map(([cmd]) => cmd);
+  expect(lists.length).toBeGreaterThan(0);
+  for (const cmd of lists) expect(cmd).toContain("--fetch");
 });
 
 it("the command refuses --extras for a role that is no skill", () => {

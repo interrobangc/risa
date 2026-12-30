@@ -301,7 +301,8 @@ export function usage(n: Names): string {
     session cancel <rN> [--why <text>]   withdraw a request the dispatcher hasn't started opening
 
     doc <role> [section]      a role's doc as its sessions read it (the generic doc, then the project's
-                              additions; or its replacement), or one section of it; no role: the roles
+                              additions; or its replacement), or one section of it; no role: the roles; planner --start: what a
+                              planner reads as it starts
     project-check             the project's own data through the core's readers (the config's paths, tier
                               data, check plan rules, CI lists, role docs, never list, gates, boundary);
                               one line per problem, exit 1 on any; the tooling tests and the check run it first
@@ -416,6 +417,7 @@ export function usage(n: Names): string {
     prompt skeptic plan --topic <t> --evidence <file> [--earlier <file>]   the one plan pass (Fable for a design
                               row, else Opus); --earlier on pass 2, only after a pass-1 redesign (pass 1's
                               redesign and its answer); prompt skeptic design refuses, naming the plan pass
+    prompt skeptic plan --topic <t> --checklist   what that pass judges a plan by, alone: read before writing one
     prompt skeptic code --topic <t> --tip <sha> --round 1|2 --evidence <file> [--earlier <file>]   a topic
                               wave's code review: the card, the plan's slice sections whole, git diff --stat
                               <trunk>...<tip>, at most 10 path hints (evidence lines "hint: file:line why");
@@ -658,7 +660,7 @@ export function usage(n: Names): string {
                               it): fast-forward, replay unshared backlog commits, or merge; never stops on the inbox
 
   prompt orchestrator|plan|slice <topic> [n|--auto]   the first prompt for a session (prompt backlog: no topic)
-                     backlog [--brief <file> | --no-brief | --guide [<task>]]: the backlog session's (--guide: its rules, or a task's)
+                     backlog [--brief <file> | --no-brief | --guide]: the backlog session's (--guide: its guide)
                      recover: the recovery agent (${n.prd} recover opens it)
                      tidy: the cleanup brief for a cheap session (haiku), repeated with /loop
                      skeptic ask|land|plan|stall|hard --evidence <file>: the brief for a fresh skeptic (hard: Fable)

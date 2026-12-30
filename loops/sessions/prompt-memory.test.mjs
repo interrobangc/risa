@@ -10,6 +10,7 @@ import { BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { writePrefs } from "../roles/prefs-home.ts";
 import { inboxStore, loadConfig } from "../config/config.ts";
+import { sectionOf } from "../shared/headings.ts";
 import { renderSections } from "../test-support/prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -111,19 +112,13 @@ describe("the backlog prompt's auto memory line", () => {
 });
 
 describe("the memory guide", () => {
-  it("is a task of its own, naming the commands of the move, listed by --guide", () => {
-    const cases = [
-      ["backlog", "--guide", "memory"],
-      ["backlog", "--guide"],
-      ["backlog", "--guide", "bogus"],
-    ];
-    const [guide, list, bogus] = renderSections(configPath, { cases, env, compileCache });
-    expect(guide.sections).toContain("guide-memory");
-    for (const command of ["prefs pull", "prefs save", "memory retire"])
-      expect(guide.text).toContain(command);
-    expect(list.text).toContain("`memory`");
-    expect(bogus.text).toContain("(exit 1)");
-    expect(bogus.stderr).toContain("memory");
+  it("is a section of the desk skill, naming the commands of the move, which the line points to", () => {
+    memory(ENTRIES);
+    const [, name] = /_([^_]+)_ in what risa doc desk prints/.exec(render().line) ?? [];
+    expect(name).toBeDefined();
+    const desk = readFileSync(new URL("../plugin/skills/desk/SKILL.md", import.meta.url), "utf8");
+    const guide = sectionOf(desk, name ?? "") ?? "";
+    for (const command of ["memory status", "memory retire"]) expect(guide).toContain(command);
   });
 });
 

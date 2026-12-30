@@ -5,6 +5,7 @@
 // `memoryNotice` is the backlog prompt's one line: entries still to move, or entries
 // that reached the store (or changed there) after the retirement.
 import { createHash } from "node:crypto";
+import { GUIDE_SECTION } from "../config/names.ts";
 import { machineName } from "../config/machine-name.ts";
 import { INDEX, copiesIn, memoryDir, parseStore, readLocal, safeOnly, storeOf, sync } from "./memory-copy.ts";
 import type { Files, Result as SyncResult } from "./memory-copy.ts";
@@ -15,7 +16,7 @@ export { MARKER };
 
 /** The command that retires, and the guide that says how to move the entries first. */
 export const RETIRE_COMMAND = "risa backlog memory retire";
-export const GUIDE_COMMAND = "risa prompt backlog --guide memory";
+export const GUIDE_COMMAND = "risa doc desk";
 
 type Env = Record<string, string | undefined>;
 type Config = Record<string, any>;
@@ -201,6 +202,12 @@ export function undo(
   };
 }
 
+/** The line of entries still to move, WHAT they are; PREFSFIRST: the preferences aren't in the private store yet. */
+export const moveLine = (what: string, prefsFirst: boolean) =>
+  prefsFirst
+    ? `auto memory: ${what} to move once the preferences are in the private store (they come first); then follow the guide (_${GUIDE_SECTION}_ in what ${GUIDE_COMMAND} prints) and run ${RETIRE_COMMAND}`
+    : `auto memory: ${what} to move: follow the guide (_${GUIDE_SECTION}_ in what ${GUIDE_COMMAND} prints), then run ${RETIRE_COMMAND}`;
+
 /**
  * The backlog prompt's line, or null, from the store's last fetched copies only: not
  * retired, the count of the memory file's entries to move (or its index's text), the
@@ -223,16 +230,14 @@ export function memoryNotice(
         .sort()
         .filter((name) => recorded[name] !== sha(files[name] as string));
       if (!late.length) return null;
-      return `auto memory: ${late.join(", ")} arrived or changed after the retirement: move ${late.length === 1 ? "it" : "them"} as the guide says (${GUIDE_COMMAND}), then run ${RETIRE_COMMAND} again`;
+      return `auto memory: ${late.join(", ")} arrived or changed after the retirement: move ${late.length === 1 ? "it" : "them"} as the guide says (_${GUIDE_SECTION}_ in what ${GUIDE_COMMAND} prints), then run ${RETIRE_COMMAND} again`;
     }
     const entries = Object.keys(files).filter((name) => name !== INDEX);
     if (!entries.length && !(files[INDEX] ?? "").trim()) return null;
     const what = entries.length
       ? `${entries.length} ${entries.length === 1 ? "entry" : "entries"}`
       : "the index";
-    if (prefsHome({ env, fetch: false }) !== "store")
-      return `auto memory: ${what} to move once the preferences are in the private store (they come first); then follow the guide (${GUIDE_COMMAND}) and run ${RETIRE_COMMAND}`;
-    return `auto memory: ${what} to move: follow the guide (${GUIDE_COMMAND}), then run ${RETIRE_COMMAND}`;
+    return moveLine(what, prefsHome({ env, fetch: false }) !== "store");
   } catch (e) {
     // fallback: the prompt's line is advisory; any failure prints none, said in one line
     console.error(

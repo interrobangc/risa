@@ -81,7 +81,7 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 - `role.ts`: the same as a process, for shell callers: every fact by argument, or a session's name.
 - `prefs-home.ts`, `prefs-copy.ts`: where the preferences doc lives, and its copy in a worktree.
 - `persona.ts`: the flavor packs, who a session is given the names already worn, its label, and its line, whose words are `persona.md`.
-- `prompt.ts`: a kind's prompt from its facts: the standing roles' (backlog and its guide, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix) and the topic roles' (planner, orchestrator, builder, slice).
+- `prompt.ts`: a kind's prompt from its facts: the standing roles' (backlog and its guide, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix) and the topic roles' (planner, orchestrator, builder, slice). A prompt holds who the session is, its rules and guards and when to open each skill; the steps are the skills' (`loops/plugin/skills`), and each kind has a word limit (`loops/commands/prompt-size.test.mjs`).
 - `compose.ts`: how a prompt is put together: its values, the sections it chose, and the rules several share.
 - `kinds/`: each kind's facts and the sections they turn on.
 - `words/`: each kind's words, and `shared.md`, the rules several print.

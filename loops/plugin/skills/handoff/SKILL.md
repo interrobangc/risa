@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: How to hand work to another session. Open it before you write a hand-off, rotate, act on the user's "hand off", or stop at a checkpoint with work left.
+description: How to hand work to another session, and how a researcher lays out notes. Open it before you write a hand-off or a research note, rotate, act on the user's "hand off", or stop at a checkpoint with work left.
 ---
 
 # Hand-offs
@@ -43,6 +43,28 @@ When the user says "hand off" (from the phone too), ask nothing: whether to writ
 2. **The user's directives first,** under a `## From the user` heading (from that message, or still standing from before): each line a quote, dated, never paraphrased; drop one they have since overridden. The next session carries them out before any poll.
 3. **Research worth keeping** goes to `risa research` (`edit` or `append` a topic). The brief names each note it rests on (`risa research show <topic>`) and never pastes one.
 4. **Say your last line, then run** `risa rotate --self --brief <that file>`, or `risa rotate --self` with no brief. A fresh session opens under the same name, model and Remote Control, and this one ends: do nothing after it.
+
+## A coordinator's hand-off
+
+It never rotates: no `risa rotate --self`, and no brief.
+
+1. Note each open thread, enough for a fresh coordinator to carry it on: `risa coordinator note "<text>"`.
+2. Run `risa bye --hand-off` and do nothing after it. It ends this session and opens a fresh coordinator, which reads the notes.
+3. If it lists open things instead, nothing was closed: settle them and run it again.
+
+## A researcher's hand-off
+
+When the user says so, or the context watch asks:
+
+1. **Write any open note first** (_A researcher's notes_).
+2. `risa rotate --self --brief-path` says where a brief goes. Write it there, the one file you write: what is in hand and the notes it rests on, by topic; never a note pasted.
+3. `risa rotate --self --brief <that file>`. A fresh researcher opens under the same name.
+
+### A researcher's notes
+
+- **Written** with `risa research append <topic> "<text>"` (or `--from <file>`, a file outside the repository) and `risa research edit <topic> --from <file>`. **Read** with `risa research list` and `risa research show <topic>`.
+- **A topic is an index note linking subpage notes.** The index `<topic>` holds a short summary and one line per subpage, naming it. Each subpage is its own note, `<topic>-<sub>` (lowercase words and dashes).
+- **Add a subpage** when a thread grows past a few paragraphs, and its line in the index in the same turn.
 
 ## At a checkpoint
 
