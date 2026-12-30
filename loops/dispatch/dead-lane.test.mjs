@@ -205,7 +205,11 @@ describe("the parked topics kept for the next tick (RISA-6014)", () => {
       deadLaneStep(p, pick(f).reasons, { now: NOW, facts: f, dryRun: false, out: () => {} });
     step(facts({ bye: NOW }));
     expect(readState(state).parkedLanes).toEqual(["a"]);
+    // Unknown for a tick, it is remembered, and marked as one that counts.
+    step({ ...facts({ unknown: true }), parkedLanes: ["a"] });
+    expect(readState(state)).toMatchObject({ parkedLanes: ["a"], parkedUnsure: ["a"] });
     step(facts({ live: true }));
     expect(readState(state).parkedLanes).toEqual([]);
+    expect(readState(state)).not.toHaveProperty("parkedUnsure");
   });
 });

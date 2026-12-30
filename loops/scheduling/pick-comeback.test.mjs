@@ -349,7 +349,7 @@ describe("lanes and parked worktrees", () => {
 
   describe("a parked worktree", () => {
     it.each([
-      ["on hold", facts({}, { garden: { flags: ["hold"], state: "hold" } })],
+      ["on hold", facts({}, { garden: { flags: ["hold"] } })],
       ["signed off", facts({ bye: NOW })],
       ["landed", facts({}, { landed: { garden: { sha: "aaaaaaaa" } } })],
       ["done, its worktree left", facts({}, { garden: { state: "done" } })],
@@ -377,10 +377,7 @@ describe("lanes and parked worktrees", () => {
       ["stopped on a usage limit", facts({ stalled: true })],
       ["being resumed", facts({ resuming: true })],
       ["whose wave the lander runs", facts({ lander: "running" })],
-      [
-        "on hold with its wave the lander's",
-        facts({ lander: "running" }, { garden: { flags: ["hold"], state: "hold" } }),
-      ],
+      ["on hold with its wave the lander's", facts({ lander: "running" }, { garden: { flags: ["hold"] } })],
       ["whose start failed and is tried again", facts(null, { codexFailed: { "prd-garden": "no" } })],
       ["of sessions nobody listed", { ...facts(), sessions: undefined }],
     ])("is not one that is %s", (_, f) => {
@@ -390,11 +387,35 @@ describe("lanes and parked worktrees", () => {
 
     it("keeps its hot files", () => {
       const hot = { hot: ["loops/fence.ts"] };
-      const p = pick(facts({}, { garden: { flags: ["hold"], state: "hold", ...hot }, orchard: hot }));
+      const p = pick(facts({}, { garden: { flags: ["hold"], ...hot }, orchard: hot }));
       expect(p.action).toBe("none");
       expect(p.reasons.find((r) => r.topic === "orchard")?.why).toContain(
         "shares loops/fence.ts with garden",
       );
+    });
+
+    it("frees its lane whatever else holds its reopen: a drain, a machine at its limit", () => {
+      const drain = { state: "limited", why: "the week is used up" };
+      const wait = { waitHolds: { garden: { line: "a wait" } } };
+      const ended = { selfEnded: "2027-01-15T02:00:00Z" };
+      const empty = { ...FIX, open: 0, waiting: 0, waitingIds: [] };
+      for (const f of [
+        facts(ended, { garden: FIX, ...wait, drain }),
+        facts({}, { garden: empty, drain }),
+        facts({}, { reopens: { "prd-garden": 2 }, asks: [ask], drain }),
+      ])
+        expect(parked(f)).toBe(true);
+      // One a drain alone keeps from its reopen still holds it.
+      expect(parked(facts({}, { drain }))).toBe(false);
+    });
+
+    it("counts again while git can't tell whether it landed, or ps whether somebody is in it, and still waits its turn after", () => {
+      const was = { parkedLanes: ["garden"] };
+      const landedUnread = { topics: { garden: "git gave no answer" } };
+      for (const f of [facts({}, { ...was, landedUnread }), facts({ unknown: true }, was)]) {
+        expect(lanesNow(f)).toMatchObject({ parked: new Set(), unsure: new Set(["garden"]) });
+        expect(pick(f).action).toBe("none");
+      }
     });
 
     it("holds none while its reopen waits on an answer", () => {
@@ -417,7 +438,21 @@ describe("lanes and parked worktrees", () => {
       expect(why(woke())).toContain("1 of 1 running");
       const free = woke({ prds: 2 });
       free.rows.push(row("pond", { state: "planned" }));
-      expect(pick(free)).toMatchObject({ action: "reopen", topic: "garden" });
+      expect(pick(free)).toMatchObject({ action: "reopen", topic: "garden", returns: true });
+      // Refused by this machine, it holds up nothing below it.
+      const refused = { garden: "the account is full" };
+      expect(pick({ ...free, refused })).toMatchObject({ action: "start", topic: "pond" });
+      expect(why({ ...free, refused })).toContain("the account is full");
+    });
+
+    it("keeps the lane it was given once its launch was tried, one ended idle too", () => {
+      const idleEnd = { at: "2027-01-15T02:00:00Z", items: [] };
+      for (const session of [{}, { idleEnd }]) {
+        const f = facts(session, { codexFailed: { "prd-garden": "no" }, words: { garden: "come back" } });
+        expect(parked(f)).toBe(false);
+        expect(pick(f)).toMatchObject({ action: "reopen", topic: "garden" });
+        expect(pick(f)).not.toHaveProperty("returns");
+      }
     });
 
     it("never goes over the fixes' share, nor beside a topic that runs alone", () => {

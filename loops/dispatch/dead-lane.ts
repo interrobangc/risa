@@ -141,14 +141,21 @@ export function actOnRests(
 /** The told key of one end: a later end of the same topic is another. */
 const restKey = ({ topic, at }: { topic: string; at: string }) => `rest:${topic}@${at}`;
 
-/** Keeps the PARKED topics in the state for the next tick's pick and a start by hand, WAS what it held. */
+/** Keeps the parked topics of LANES in the state for the next tick's pick and a start by hand, WAS what it held. */
 function keepParked(
-  parked: string[],
-  was: Pick<DispatchState, "parkedLanes">,
+  lanes: ReturnType<typeof lanesNow>,
+  was: Pick<DispatchState, "parkedLanes" | "parkedUnsure">,
   door: Pick<StepDoor, "update">,
 ) {
-  if (JSON.stringify(parked) !== JSON.stringify(was.parkedLanes ?? []))
-    door.update((s) => void (s.parkedLanes = parked));
+  const unsure = [...lanes.unsure];
+  const parked = [...lanes.parked, ...unsure];
+  if (JSON.stringify([parked, unsure]) === JSON.stringify([was.parkedLanes ?? [], was.parkedUnsure ?? []]))
+    return;
+  door.update((s) => {
+    s.parkedLanes = parked;
+    if (unsure.length) s.parkedUnsure = unsure;
+    else delete s.parkedUnsure;
+  });
 }
 
 /** Not while paused: the pick then gives no reasons, and the marks stay as they are. It never counts as acting. */
@@ -163,7 +170,7 @@ export const deadLaneStep: Step<{ reasons: Reason[]; read: PickFacts }> = {
     const rests = restsOnNothing(facts.g.facts, reasons);
     if (!facts.mode.dryRun) {
       const door = stepDoor(facts);
-      keepParked([...lanesNow(read).parked], was, door);
+      keepParked(lanesNow(read), was, door);
       actOnDeadLanes(lanes, { was, now }, door, say);
       if (landedUnread) tellUnread(facts, landedUnread, say);
       // Every mark still on a record keeps its key, one passed over this tick too.

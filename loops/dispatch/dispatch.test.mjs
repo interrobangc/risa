@@ -53,7 +53,8 @@ const dry = (extra) => result(["--dry-run"], extra);
 /** TOPIC's worktree with a session live in it: this process stands in, for ticks that act on nothing. */
 const laneAtWork = (topic) => {
   worktree(topic, `prd/${topic}`);
-  const record = { kind: "prd", topic, pid: process.pid, managed: true, started: new Date().toISOString() };
+  const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+  const record = { kind: "prd", topic, pid: process.pid, managed: true, started };
   mkdirSync(sessions, { recursive: true });
   writeFileSync(join(sessions, `prd-${topic}.json`), JSON.stringify(record));
 };

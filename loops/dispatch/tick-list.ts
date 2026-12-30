@@ -157,6 +157,9 @@ function claimsHere(t: Taken) {
 /** The account TOPIC's start opens on by name; with no start to come, the current one's. */
 const accountFor = (t: Taken) =>
   t.results.opens?.nameOf ?? (() => accountNameOf(need(t, "limits").acct.account, t.env));
+/** The account TOPIC's reopened session launches on. */
+const backOnFor = (t: Taken) =>
+  t.results.opens?.backOn ?? (() => accountNameOf(need(t, "limits").acct.account, t.env));
 /** Whether TOPIC's start has an account with room here; with no start to come, it has. */
 const roomFor = (t: Taken) => t.results.opens?.room ?? (() => ({ ok: true, why: null }));
 /** The keep-alive is on, and the inbox's home here. */
@@ -303,7 +306,12 @@ const PICK: Line<Taken, Results>[] = [
     takes(t) {
       const { fleet } = t.given;
       const target = need(t, "claims").claimsTarget;
-      const here = { machine: need(t, "lead").me, account: accountFor(t), room: roomFor(t) };
+      const here = {
+        machine: need(t, "lead").me,
+        account: accountFor(t),
+        room: roomFor(t),
+        backOn: backOnFor(t),
+      };
       const how = { resume: null, lanes: need(t, "claims").lanes, workOff: null };
       const project = target?.project ?? "";
       // The claims are read anew: another machine may have claimed since the tick's start, and its lane counts,
@@ -399,7 +407,8 @@ const BESIDE: Line<Taken, Results>[] = [
       const { rows, worktrees } = t.g.facts;
       const { me: machine, holds } = need(t, "lead");
       const here = { machine, lead: holds !== false, rows, worktrees, read: readOf(t) };
-      return { fleet: t.given.fleet, ...read, ...here, claimed: claimedNow(t), account: accountFor(t) };
+      const accounts = { account: accountFor(t), backOn: backOnFor(t) };
+      return { fleet: t.given.fleet, ...read, ...here, claimed: claimedNow(t), ...accounts };
     },
   },
   // On every machine, paused or not: a lost machine's topic work is on origin within a tick (RISA-4171).

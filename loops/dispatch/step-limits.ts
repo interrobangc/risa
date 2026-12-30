@@ -233,6 +233,8 @@ export type StartAccount = {
   modelHeld: (topic: string, kind: "prd" | "plan") => string | null;
   /** Its name, a planner's own where KIND says a plan; null when no account has room, or for a pinned one without a name here; where accounts aren't chosen, the current account's. */
   nameOf: (topic: string, kind?: "prd" | "plan") => string | null;
+  /** The name of the account a session of TOPIC's that is reopened launches on: its record's, else the one any launch takes. */
+  backOn: (topic: string) => string;
   /** Whether TOPIC's start has an account with room here, and why not. */
   room: (topic: string) => { ok: boolean; why: string | null };
   /** The one picked so far, none asked for now. */
@@ -338,6 +340,11 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
         const on = of(topic, kind);
         if (on && ("none" in on || "unlisted" in on)) return null;
         return openedOf(on)?.account.name ?? accountNameOf(acct.account, env);
+      },
+      backOn(topic) {
+        const recorded = (g.records ?? []).find((r) => r.name === `prd-${topic}`)?.record?.account;
+        const at = { main: p.main, kind: "prd" as const, current: acct.account, env };
+        return accountNameOf(opensAt({ ...at, recorded: recorded ? String(recorded) : null }), env);
       },
       room(topic) {
         const on = of(topic);

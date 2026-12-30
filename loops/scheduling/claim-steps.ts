@@ -53,7 +53,7 @@ export function applyClaims<F extends PickFacts>(
 export const RENEW_MS = 5 * 60_000;
 
 /**
- * Claim, then start. CHOICE: the pick's start or plan; anything else is no start. MAY: whether it
+ * Claim, then start. CHOICE: the pick's start or plan, or the return of a parked topic; anything else is no start. MAY: whether it
  * fits this machine (mayStartHere), asked first: a no starts nothing and writes no claim. CLAIM: claims the topic
  * in the store, returning the holder after the write; it throws when the store can't be reached, and nothing
  * starts then: the claim is the only lock between machines. WHOLE, on a no: nothing else would start here now
@@ -69,13 +69,13 @@ export function claimStep({
 }: {
   project: string;
   machine: string;
-  choice: { action: string; topic?: string | null } | null | undefined;
+  choice: { action: string; topic?: string | null; returns?: true } | null | undefined;
   may: (choice: { action: string; topic: string }) => StartHere;
   claim: ((topic: string) => { holder: Claim | null; over?: string }) | null;
 }): { start: boolean; why: string | null; whole?: true; fault?: true; lines: string[] } {
   const action = choice?.action;
-  if ((action !== "start" && action !== "plan") || !choice?.topic)
-    return { start: false, why: null, lines: [] };
+  const claims = action === "start" || action === "plan" || (action === "reopen" && choice?.returns);
+  if (!action || !claims || !choice?.topic) return { start: false, why: null, lines: [] };
   const topic = choice.topic;
   const name = claimName({ project, topic });
   const fits = may({ action, topic });

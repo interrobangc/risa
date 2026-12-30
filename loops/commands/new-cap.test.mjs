@@ -37,7 +37,16 @@ describe("a start at the cap", () => {
     const state = JSON.stringify({ parkedLanes: ["orchard"] });
     writeFileSync(join(root, ".loops", ".dispatch.json"), state);
     expect(prds().count).toBe(0);
-    writeRecord(sessions, "prd-orchard", { pid: process.pid, started: new Date().toISOString() });
+    // One the tick couldn't tell of counts, one ended idle too.
+    const unsure = JSON.stringify({
+      parkedLanes: ["orchard", "garden"],
+      parkedUnsure: ["orchard", "garden"],
+    });
+    writeFileSync(join(root, ".loops", ".dispatch.json"), unsure);
+    expect(prds().count).toBe(2);
+    writeFileSync(join(root, ".loops", ".dispatch.json"), state);
+    const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+    writeRecord(sessions, "prd-orchard", { pid: process.pid, started });
     expect(prds().count).toBe(1);
   });
 });

@@ -31,6 +31,9 @@ export function actOnReopen(
   // on, so a launch that fails or a session that dies after it is an ordinary death.
   const planned = choice.counted === false;
   if (planned) door.writeRecord(session, { lander: "opened", managed: true });
+  // A parked topic's return has its lane from here on, whether its launch comes up or not (RISA-6014).
+  if (choice.returns)
+    door.update((s) => void (s.parkedLanes = s.parkedLanes?.filter((t) => t !== choice.topic)));
   const r = door.reopen(choice.worktree as string);
   if (planned)
     return say(`  ${session}: ${r.ok ? r.said : `its launch failed (${r.said}); a later tick reopens it`}`);

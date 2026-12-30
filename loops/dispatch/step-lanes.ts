@@ -70,7 +70,7 @@ function branchMerged(
 /**
  * TARGET: the project on its store. LEAD: this machine leads it (or no lease is in use). CLAIMED: the topic this
  * tick starts or plans. ACCOUNT:
- * what a topic claimed again runs on.
+ * what a topic claimed again runs on. BACKON: the account a lane whose record names none runs on.
  */
 type Earlier = {
   fleet: FleetDigest | null;
@@ -84,6 +84,7 @@ type Earlier = {
   claimed: string | null;
   worktrees?: { name: string; branch: string; dir: string }[];
   account?: (topic: string) => string | null;
+  backOn?: (topic: string) => string;
 };
 
 /**
@@ -99,7 +100,19 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
   runs: () => true,
   fails: "said",
   step({ p, g, env, mode: { dryRun } }, earlier, say) {
-    const { fleet, target, claims, machine, lead, rows, claimed, worktrees = [], account, read } = earlier;
+    const {
+      fleet,
+      target,
+      claims,
+      machine,
+      lead,
+      rows,
+      claimed,
+      worktrees = [],
+      account,
+      backOn,
+      read,
+    } = earlier;
     if (!fleet?.laneStep || !fleet.renewIn || !fleet.landIn || !fleet.dropIn) return;
     const { renewIn, landIn, dropIn, claimIn, runningHere } = fleet;
     const now = g.facts.now;
@@ -122,17 +135,27 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
             planBranch: (t) => kinds.branch("plan", t),
           }).filter((t) => !held.has(t))
         : [];
-    /** The account TOPIC's lane runs on by its record; null: none written, or it can't be read (said). */
+    const unnamed = new Set(
+      claims.claims.filter((c) => c.project === project && !c.account).map((c) => c.topic),
+    );
+    /**
+     * The account TOPIC's lane runs on by its record; null: it can't be read (said), or none is written. A claim that
+     * names none either, as one parked does, gets the launch's own once it is a lane again, but for this tick's
+     * CLAIMED: its account went out with the claim.
+     */
     const accountOf = (topic: string) => {
+      if (topic === claimed) return null;
       try {
-        const on: unknown = readRecord(p.sessions, `prd-${topic}`)?.account;
-        return typeof on === "string" && on ? on : null;
+        const record = readRecord(p.sessions, `prd-${topic}`);
+        const on: unknown = record?.account;
+        if (typeof on === "string" && on) return on;
+        return record && unnamed.has(topic) ? (backOn?.(topic) ?? null) : null;
       } catch (e) {
         say(`fleet: prd-${topic}'s record unread: ${(e as Error).message}`);
         return null;
       }
     };
-    const parked = [...lanesNow(read).parked];
+    const parked = [...lanesNow(read).parked].filter((t) => t !== claimed);
     const { lines } = fleet.laneStep({
       project,
       machine,

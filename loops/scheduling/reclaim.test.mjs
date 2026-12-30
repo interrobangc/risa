@@ -254,6 +254,52 @@ describe("laneTick's re-claim", () => {
     expect(dropped).toEqual(["yeast-meter"]);
   });
 
+  it("takes a parked lane's claim off its account, and names the launch's own once somebody is in it, none being on its record", () => {
+    const { p, env } = checkout();
+    const { fleet } = fleetOf();
+    /** @type {any[]} */
+    const renewed = [];
+    fleet.renewIn = (/** @type {any} */ _store, /** @type {any} */ c) => (renewed.push(c), { written: 1 });
+    mkdirSync(join(p.loops, "dough-log"), { recursive: true });
+    mkdirSync(p.sessions, { recursive: true });
+    writeFileSync(
+      join(p.sessions, "prd-dough-log.json"),
+      JSON.stringify({ kind: "prd", topic: "dough-log" }),
+    );
+    const tick = (/** @type {boolean} */ live, /** @type {string | null} */ account, claimed = null) => {
+      renewed.length = 0;
+      const claim = { ...claims.claims[0], machine: "mac-a", account };
+      const read = {
+        rows: [{ topic: "dough-log", state: "running", flags: ["hold"] }],
+        worktrees: [wt("dough-log", "prd/dough-log")],
+        sessions: [{ name: "prd-dough-log", live, managed: true }],
+      };
+      laneTick(p, {
+        fleet,
+        target: { project: "bakery", store },
+        claims: { v: 1, claims: [claim] },
+        machine: "mac-a",
+        lead: false,
+        rows: read.rows,
+        read,
+        claimed,
+        env,
+        now: T,
+        dryRun: false,
+        worktrees: read.worktrees,
+        account: () => "personal",
+        backOn: () => "default",
+      });
+      return renewed.map((c) => c.account);
+    };
+    expect(tick(false, "default")).toEqual([null]);
+    expect(tick(false, null)).toEqual([]);
+    expect(tick(true, null)).toEqual(["default"]);
+    expect(tick(true, "default")).toEqual([]);
+    // On its way back this tick: the claim it was just given stands.
+    expect(tick(false, null, /** @type {any} */ ("dough-log"))).toEqual([]);
+  });
+
   it("on a dry run never calls claimIn and says it would have", () => {
     const { lines, claimed } = tickOf(true);
     expect(claimed).toEqual([]);

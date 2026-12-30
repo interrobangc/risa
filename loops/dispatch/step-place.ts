@@ -33,12 +33,14 @@ type Where = {
   account: StartAccount["nameOf"];
   /** Whether a topic's start has an account with room here (step-limits.ts). */
   room: StartAccount["room"];
+  /** The account a parked topic's session comes back on. */
+  backOn: StartAccount["backOn"];
   pickWithout: PickWithout;
   /** A test's hub call, for the checkout's report; null: the store's own. */
   hub?: HubCall | null;
 };
 
-/** What the claim made of the pick: whether its start or plan goes ahead here, and the choice now. */
+/** What the claim made of the pick: whether its start, plan or return goes ahead here, and the choice now. */
 export type Started = { start: boolean; choice: DispatchPick };
 
 /**
@@ -104,9 +106,12 @@ export function budgetLanes(
   return fleet.budgetsNow({ store, env })?.budgets.find((b) => b.account === account)?.lanes ?? null;
 }
 
-/** The choice a claim is made for: the pick's start or plan. Pure. */
+/** The choice a claim is made for: the pick's start or plan, or a parked topic's return, a start too. Pure. */
 export const candidateOf = ({ choice }: Pick<Next, "choice">): DispatchPick | null =>
-  (choice.action === "start" || choice.action === "plan") && choice.topic ? choice : null;
+  (["start", "plan"].includes(choice.action) || (choice.action === "reopen" && choice.returns)) &&
+  choice.topic
+    ? choice
+    : null;
 
 /** CHOICE once TOPIC doesn't start here, by WHY. Pure. */
 export function notStarted(choice: DispatchPick, topic: string, why: string): DispatchPick {
@@ -173,39 +178,46 @@ function otherWith({ others, unread }: Machines, tag: string): OtherWith {
  * the claim is dropped and nothing starts. A topic refused for a reason of its own doesn't hold up the rest
  * (RISA-5466): the pick is made again without it, until one starts, none is left, or the machine as a whole can
  * take none (its lane cap, the load, a hub that can't claim, a store no plan can be read from).
+ *
+ * A parked topic's return (RISA-6014) is claimed as a start is: this machine's cap, and the budget of the account its
+ * session launches on. Its worktree is here already, so neither the checkout nor its plan's tags are asked, and its
+ * claim stays this machine's when it is refused.
  */
 export const claimStartStep: Step<Where & { next: Next }, Started> = {
   name: "fleet",
   runs: ({ workOff, hubDown }) => !workOff && !hubDown,
   fails: "throws",
-  step(facts, { fleet, target, machine, account, room, next, pickWithout, hub = null }, say) {
+  step(facts, { fleet, target, machine, account, room, backOn, next, pickWithout, hub = null }, say) {
     const { p, g, env, mode } = facts;
     const { now } = g.facts;
     const { dryRun } = mode;
     const { choice } = next;
     const candidate = candidateOf(next);
     if (!candidate?.topic) return { start: false, choice };
-    // A dry run fetches and forwards nothing: it reads the claim as it would be made.
-    if (!dryRun) {
+    /** Why the checkout takes no new work now, asked once, before the first start or plan; null: it does. */
+    let checkout: string | null | undefined;
+    const checkoutHolds = (): string | null =>
+      checkout === undefined ? (checkout = askCheckout()) : checkout;
+    const askCheckout = (): string | null => {
+      // A dry run fetches and forwards nothing: it reads the claim as it would be made.
+      if (dryRun) return null;
       const fit = checkoutFit(p.main, branchKinds(loadConfig({ env }).config).trunk);
       const why = "why" in fit ? fit.why : null;
       const door = reportDoor(p, env, hub);
       tellCheckout(why, { now, machine, main: p.main }, door, readState(p.state).checkoutNotice, say);
       if (why !== null) {
         say(`checkout: ${why}: no new work here`);
-        return {
-          start: false,
-          choice: notStarted(choice, candidate.topic, `checkout: ${why}: no new work here`),
-        };
+        return `checkout: ${why}: no new work here`;
       }
       // The pick was made from the checkout as it stood: what the fast-forward brought (a topic done, a hold, a
       // dependency) isn't in it. Nothing is claimed on it; the next tick picks from the forwarded checkout.
       if ("forwarded" in fit && fit.forwarded) {
         const forwarded = "the checkout was just brought level with origin's trunk: picked again next tick";
         say(`checkout: ${forwarded}`);
-        return { start: false, choice: notStarted(choice, candidate.topic, forwarded) };
+        return forwarded;
       }
-    }
+      return null;
+    };
     const project = target?.project ?? "";
     let machines: Machines | undefined;
     const othersHave = (tag: string) =>
@@ -226,6 +238,8 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
     let [picked, trying]: [DispatchPick, DispatchPick] = [choice, candidate];
     for (;;) {
       const topic = trying.topic!;
+      const holds = trying.action === "reopen" ? null : checkoutHolds();
+      if (holds !== null) return ended({ start: false, choice: notStarted(picked, topic, holds) });
       const { start, why, whole, fault } = tryHere(trying);
       tried.push({ topic, why, whole, fault });
       if (start || !why) return ended({ start, choice: picked });
@@ -254,12 +268,13 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       });
     }
 
-    /** CANDIDATE, a start or plan, asked of this machine and claimed; WHOLE: a no to every topic. */
+    /** CANDIDATE, a start, a plan or a return, asked of this machine and claimed; WHOLE: a no to every topic. */
     function tryHere(
       candidate: DispatchPick,
     ): Pick<ReturnType<typeof claimStep>, "start" | "why" | "whole" | "fault"> {
       let started: ReturnType<typeof claimStep>;
       let written: Claim | null = null;
+      const returns = candidate.action === "reopen";
       try {
         const m = loadMachineConfig({ env });
         const at = new Date(now).toISOString();
@@ -271,7 +286,9 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
                   project,
                   topic,
                   machine,
-                  account: account(topic, candidate.action === "plan" ? "plan" : "prd"),
+                  account: returns
+                    ? backOn(topic)
+                    : account(topic, candidate.action === "plan" ? "plan" : "prd"),
                   at,
                 };
                 if (dryRun) return { holder: { ...ours, renewedAt: at, state: "running" as const } };
@@ -310,13 +327,17 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
           whole = true;
         }
         if (over) {
-          let dropped = "its claim dropped";
+          let dropped = returns ? "its claim counts on no account again" : "its claim dropped";
           try {
-            const got = fleet.dropIn(target.store, { project, topic: ours.topic, machine, by: machine });
+            const held = { project, topic: ours.topic, machine };
+            const got =
+              returns && fleet.renewIn
+                ? fleet.renewIn(target.store, { ...held, at: new Date(now).toISOString(), account: null })
+                : fleet.dropIn(target.store, { ...held, by: machine });
             // `false`: the hub gave no answer, and the claim may stand.
             if (got.written === false) throw new Error("the hub gave no answer");
           } catch (e) {
-            dropped = `dropping its claim failed (${wordsOf(e)})`;
+            dropped = `${returns ? "taking its claim off the account" : "dropping its claim"} failed (${wordsOf(e)})`;
             whole = true;
           }
           const line = `fleet: ${project}/${ours.topic} not started: ${over}; ${dropped}`;
