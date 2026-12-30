@@ -12,23 +12,21 @@ import { isMain } from "../shared/is-main.mjs";
 import type { CiIo } from "../testing/door.ts";
 import { checkIo, noCiWorkflow, proposedTier } from "./ci-check.ts";
 
-/** Whose it is, and why; FROM: the earlier commit whose green run made it, with nothing but docs since. */
-export type StaticBy = { github: boolean; why: string; from?: string };
+/** Whose it is, and why. */
+export type StaticBy = { github: boolean; why: string };
 
 type Asked = { tip: string; base: string; tier: string; staticTier: string };
 
 /** Whose the static check of TIP is, by the verdict that stands for it at TIER, the tier the landing asks for. */
 export function staticBy({ tip, base, tier, staticTier }: Asked, io: CiIo): StaticBy {
-  const here = (why: string, from?: string): StaticBy => ({ github: false, why, ...(from ? { from } : {}) });
+  const here = (why: string): StaticBy => ({ github: false, why });
   if (tier === "none") return here("the diff proposes no CI tier");
   const found = standingVerdict({ sha: tip, base, tier }, io);
   if (!found) return here("git or GitHub can't be read");
   if (runsStatic(found, tip, staticTier)) return { github: true, why: `the ${tier} run on GitHub makes it` };
   const v = found.verdict;
   if (!v) return here(`the ${found.need} run on GitHub doesn't make it`);
-  const why = `the GitHub verdict is carried from ${String(v.commit).slice(0, 7)}`;
-  const whole = v.kind === "green" && !found.carried && runsStatic(found, v.commit, staticTier);
-  return here(why, whole ? String(v.commit) : undefined);
+  return here(`the GitHub verdict is carried from ${String(v.commit).slice(0, 7)}`);
 }
 
 if (isMain(import.meta.url)) {
@@ -36,11 +34,13 @@ if (isMain(import.meta.url)) {
   const [base, tip, main] = ["--base", "--tip", "--main"].map((o) => argv[argv.indexOf(o) + 1]);
   if (!base || !tip || !main)
     throw new Error("usage: static-by.ts <branch> --base <ref> --tip <sha> --main <main>");
+  // Its log goes beside the answer, which is stdout's alone.
+  const io = { ...checkIo(), log: (line: string) => console.error(line) };
   const staticTier = staticTierOf();
   const answer: StaticBy = !staticTier
     ? { github: false, why: "the project's tier data names no staticTier" }
     : noCiWorkflow(main, tip)
       ? { github: false, why: "the project has no CI workflow" }
-      : staticBy({ tip, base, tier: proposedTier(), staticTier }, checkIo());
+      : staticBy({ tip, base, tier: proposedTier(), staticTier }, io);
   console.log(JSON.stringify(answer));
 }

@@ -11,7 +11,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tellBrakes } from "../../ci/brake-notice.mjs";
-import { runsStatic, standingVerdict, staticTierOf, verdictMeets } from "../../ci/ci-gate.mjs";
+import { atLeast, runsStatic, standingVerdict, staticTierOf, verdictMeets } from "../../ci/ci-gate.mjs";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { type CiIo, type CiRun, ciClient, ciEvidence, ciFiling } from "../testing/door.ts";
@@ -39,14 +39,14 @@ function blamedOf(lines: string[]): Blamed | null {
  * that stays is no pass: the tests never ran. The verdict is the one the landing's gate will read
  * (ci-gate.mjs standingVerdict), so a commit past a green one asks for a run only where the gate would:
  * none for docs, a lower tier for a sync (RISA-5751). With STATICTIER, whose run is to make the static
- * check on the tip, one is asked for all the same when a verdict turned up since that doesn't (RISA-5774).
+ * check on the tip, one that reaches it is asked for whatever the proposal or a carried verdict says (RISA-5774).
  */
 export async function ciCheck(
   {
     branch,
     tip,
     base,
-    tier: asked,
+    tier: proposed,
     noWorkflow,
     waitMin,
     staticTier = null,
@@ -61,6 +61,12 @@ export async function ciCheck(
   },
   io: CiIo,
 ): Promise<CheckAnswer> {
+  if (staticTier && noWorkflow)
+    return notRun(
+      "the static check was left to GitHub, and the project has no CI workflow: run the same call again",
+    );
+  // A proposal can change after the static check was left to the run: it still reaches that tier.
+  const asked = staticTier ? atLeast(proposed, staticTier) : proposed;
   if (noWorkflow) return passed("none needed: the project has no CI workflow");
   if (asked === "none")
     return passed(
@@ -170,6 +176,7 @@ if (isMain(import.meta.url)) {
   const noWorkflow = noCiWorkflow(main, tip);
   const tier = noWorkflow ? "none" : proposedTier();
   const staticTier = opts.has("--static") ? staticTierOf() : null;
+  if (opts.has("--static") && !staticTier) throw new Error("--static: the tier data names no staticTier");
   const result = await ciCheck(
     { branch, tip, base, tier, noWorkflow, waitMin: Number(minutes), staticTier },
     checkIo(),

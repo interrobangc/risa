@@ -19,7 +19,10 @@ const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
 const envFor = (root) => {
   const env = { ...process.env, RISA_LEASE_ROOT: join(root, "leases"), RISA_LEASE_POLL: "0.2" };
   for (const k of Object.keys(env))
-    if (/^RISA_(CHECK_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT|FREE_CORES)$/.test(k) || /_WAIT$/.test(k))
+    if (
+      /^RISA_(CHECK_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT|LEASE_RUN|FREE_CORES)$/.test(k) ||
+      /_WAIT$/.test(k)
+    )
       delete env[k];
   return env;
 };
@@ -66,6 +69,28 @@ describe("risa lease run", SLOW, () => {
     expect(cores).toBeGreaterThanOrEqual(1);
     expect(cores).toBeLessThanOrEqual(availableParallelism());
     expect(checkLeases(root)).toEqual([]);
+  });
+
+  it("under another still going runs at once with no second lease; under one that ended it takes its own", () => {
+    const root = testTempDir("lease-run-");
+    const listed = 'ls "$RISA_LEASE_ROOT/check"';
+    const inner = ["bash", RUN_SH, "run", "--wait", "1", "--", "bash", "-c", listed];
+    const nested = runGroup("bash", [RUN_SH, "run", "--", ...inner], { env: envFor(root), encoding: "utf8" });
+    expect([nested.status, nested.stdout.match(/^\d+$/gm)], nested.stderr).toEqual([0, ["1"]]);
+    const gone = runGroup("true", [], {}).pid;
+    const env = { ...envFor(root), RISA_LEASE_RUN: String(gone), RISA_FREE_CORES: "2" };
+    const own = runGroup("bash", inner.slice(1), { env, encoding: "utf8" });
+    expect([own.status, own.stdout.match(/^\d+$/gm)], own.stderr).toEqual([0, ["1"]]);
+  });
+
+  it("--in-group ends by the signal its command died on, its lease let go", () => {
+    const root = testTempDir("lease-run-");
+    const die = ["bash", "-c", "kill -KILL $$"];
+    const run = (/** @type {string[]} */ ...how) =>
+      runGroup("bash", [RUN_SH, "run", ...how, "--", ...die], { env: envFor(root) });
+    expect(run("--in-group").signal).toBe("SIGKILL");
+    expect(checkLeases(root)).toEqual([]);
+    expect(run().status).toBe(137);
   });
 
   // RISA-2254: lease.sh sources only lib.sh's top, so the stop's pid_tree must sit there too.

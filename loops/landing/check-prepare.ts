@@ -214,17 +214,12 @@ export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun 
       const lease = ["--no-pin", "lease", "run", "--label", "static check", "--", "bash", "-c", cmd];
       return command("static", a.risa, lease, env, true);
     };
-    let from = tips.at(-1);
-    let docs = passedStatic ? null : docsSince(a, from);
+    const from = tips.at(-1);
+    const docs = passedStatic ? null : docsSince(a, from);
     if (!passedStatic && !docs) {
       const by = await staticBy(a, checked.tip, staticFile);
       a.staticOnGithub = by.github;
       a.out(`check-and-land: static check: ${by.github ? "left to GitHub" : "on this machine"}: ${by.why}`);
-      // GitHub made it on an earlier commit of this merge base: only what came since is unchecked.
-      if (by.from && gitOut(a.dir, "merge-base", trunk, by.from)?.trim() === base) {
-        from = by.from;
-        docs = docsSince(a, from);
-      }
     }
     const here = !passedStatic && !a.staticOnGithub;
     const prettier = join(a.dir, "node_modules/.bin/prettier");

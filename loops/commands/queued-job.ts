@@ -12,7 +12,9 @@ type Env = Record<string, string | undefined>;
 
 const LEASE_RUN = fileURLToPath(new URL("../lease-run.sh", import.meta.url));
 
-/** The body of the script NAME in DIR's package.json, or the nearest one above it. */
+const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The body of the script NAME in DIR's package.json, or the nearest one above it; an unreadable one is said, its script's name still telling. */
 function scriptIn(dir: string, name: string): string | null {
   for (let at = dir; ; at = dirname(at)) {
     const file = join(at, "package.json");
@@ -20,8 +22,9 @@ function scriptIn(dir: string, name: string): string | null {
       try {
         const body = JSON.parse(readFileSync(file, "utf8")).scripts?.[name];
         return typeof body === "string" ? body : null;
-      } catch {
-        return null; // fallback: an unreadable package.json names no script; its name still tells
+      } catch (e) {
+        console.error(`job: ${file} can't be read, so its scripts aren't known: ${words(e)}`);
+        return null;
       }
     }
     if (dirname(at) === at) return null;
@@ -37,26 +40,44 @@ function projectAt(env: Env, cwd: string): HeavyProject {
     const c = loadConfig({ path, env }).config.commands ?? {};
     const whole = [c.check, c.quickCheck, c.staticCheck, c.projectTests, c.typecheck, c.lint, c.toolingTests];
     return { scriptOf, whole: whole.filter((w): w is string => typeof w === "string") };
-  } catch {
-    return { scriptOf, whole: [] }; // fallback: a config that doesn't load; the command's own words tell
+  } catch (e) {
+    console.error(`job: ${path} can't be read, so the project's own checks aren't known: ${words(e)}`);
+    return { scriptOf, whole: [] };
   }
+}
+
+/** What a lease gives its command: a check's, a load run's. */
+const HELD = ["RISA_LEASE_HELD", "RISA_FREE_CORES", "RISA_LEASE_RUN", "RISA_CHECK_STATE"];
+
+/**
+ * Drops from ENV the lease its caller runs under, for a job that may outlive it (one started, or run for
+ * no longer than a time given): such a job takes its own.
+ */
+export function leaveLease(env: Env): void {
+  for (const name of HELD) delete env[name];
 }
 
 /**
  * The command that runs RUN under a check lease when CMD, typed in CWD, is heavy; null when it isn't,
- * or when leases are off or its caller holds one: a second would wait on the first. RUN: CMD, or
- * what is run in its place.
+ * or when leases are off or its caller holds one that outlasts it: a second would wait on the first.
+ * RUN: CMD, or what is run in its place. It stays in the job's process group, so a stop reaches it.
  */
 export function queued(cmd: string[], run: string[], env: Env, cwd: string): string[] | null {
-  const held = env.RISA_LEASE_HELD || env.RISA_FREE_CORES || env.RISA_CHECK_STATE;
-  if (env.RISA_LEASES === "off" || held || !isHeavy(cmd, projectAt(env, cwd))) return null;
-  return [
-    "bash",
-    LEASE_RUN,
-    "run",
-    "--label",
-    cmd.join(" ").replace(/\s+/g, " ").slice(0, 120),
-    "--",
-    ...run,
-  ];
+  if (env.RISA_LEASES === "off" || HELD.some((name) => env[name]) || !isHeavy(cmd, projectAt(env, cwd)))
+    return null;
+  const label = cmd.join(" ").replace(/\s+/g, " ").slice(0, 120);
+  return ["bash", LEASE_RUN, "run", "--in-group", "--label", label, "--", ...run];
+}
+
+/** ARGS, a job's words, with a heavy follow-up (`--then`) under a check lease as its command is. */
+export function queuedThen(args: string[], env: Env, cwd: string): string[] {
+  const out = [...args];
+  for (let i = 0; i < out.length && out[i] !== "--"; i += out[i] === "--rearm" ? 1 : 2) {
+    const then = out[i + 1];
+    if (out[i] !== "--then" || !then) continue;
+    const cmd = ["bash", "-c", then];
+    const lease = queued(cmd, cmd, env, cwd);
+    if (lease) out[i + 1] = lease.map((w) => `'${w.replaceAll("'", "'\\''")}'`).join(" ");
+  }
+  return out;
 }

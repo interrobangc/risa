@@ -112,4 +112,16 @@ describe("machineBusy", () => {
     hold(1, dead);
     expect(machineBusy({ env, procs: () => [] })).toMatch(/^a check runs: fixture-5: /);
   });
+
+  it("reads a check of a repo pinned to a release that keeps its leases in its own checkout (RISA-5771)", () => {
+    const root = realpathSync(testTempDir("install-busy-"));
+    const repo = join(root, "fixture");
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: repo }] }));
+    const d = join(repo, ".loops", ".lease", "check", "1");
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, "name"), `worktree=older\ncheck=pnpm check\npid=${process.pid}\nstarted=1\n`);
+    const env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_LEASE_ROOT: "", RISA_CHECK_SLOTS: "" };
+    expect(machineBusy({ env, procs: () => [] })).toMatch(/^a check runs: older: /);
+  });
 });

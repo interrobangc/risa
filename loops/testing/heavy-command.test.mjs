@@ -5,6 +5,7 @@ import { commandsOf, isHeavy } from "./heavy-command.ts";
 const SCRIPTS = /** @type {Record<string, string>} */ ({
   lint: 'pnpm typegen && NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=8192" eslint .',
   "lint:files": "eslint --no-warn-ignored",
+  "format:check": "node scripts/format.mjs",
   typegen: "react-router typegen",
   typecheck: "pnpm -r --no-sort typecheck",
   test: "vitest run",
@@ -14,7 +15,12 @@ const SCRIPTS = /** @type {Record<string, string>} */ ({
   dev: "vite dev",
   loop: "pnpm loop",
 });
-const project = { scriptOf: (/** @type {string} */ name) => SCRIPTS[name] ?? null, whole: ["pnpm whole"] };
+/** @type {(name: string, dir: string | null) => string | null} */
+const scriptOf = (name, dir) => {
+  if (dir === "apps/web") return name === "build" ? "vite build" : name === "docs" ? "echo" : null;
+  return SCRIPTS[name] ?? null;
+};
+const project = { scriptOf, whole: ["pnpm whole"] };
 const heavy = (/** @type {string} */ text) => isHeavy(["bash", "-c", text], project);
 
 describe("a heavy command", () => {
@@ -40,6 +46,29 @@ describe("a heavy command", () => {
     "vite build",
     "pnpm exec vitest run a.test.ts; pnpm lint",
     "(pnpm exec tsc -b) 2>&1 | tail -5",
+    // What names no file: an option's value, a bare folder.
+    "pnpm exec vitest run --config vitest.config.mjs",
+    "pnpm exec vitest run --someday a.test.ts",
+    "pnpm exec vitest run a.test.ts components",
+    "pnpm exec eslint src/a.ts ci",
+    'pnpm exec vitest run "$FILES"',
+    "npm run --silent lint",
+    "pnpm run --filter @lamps/web build",
+    "pnpm exec --silent eslint .",
+    // In the folder it moved to.
+    "cd apps/web && pnpm build",
+    "cd apps && cd web && pnpm build",
+    "pnpm -C apps/web build",
+    'cd "$WEB" && pnpm build',
+    // Whole formatting.
+    "pnpm exec prettier --check .",
+    "npx prettier --write 'src/**/*.ts'",
+    "pnpm format:check",
+    'echo "$X"; pnpm lint',
+    "echo ${X:-a} && pnpm lint",
+    "echo $(pnpm lint)",
+    // Beside one that waits its turn itself.
+    "pnpm lint && risa lease run -- pnpm typecheck",
   ])("is %s", (text) => {
     expect(heavy(text)).toBe(true);
   });
@@ -57,7 +86,9 @@ describe("any other", () => {
     "pnpm test apps/web/a.test.tsx",
     "pnpm lint:files src/a.ts src/b.ts",
     "pnpm exec eslint src/a.ts > /tmp/out.txt",
-    "pnpm exec prettier --check .",
+    "pnpm exec prettier --check --ignore-unknown docs/a.md .github/ci.yml src/a.ts",
+    "pnpm exec eslint --config eslint.config.js --no-warn-ignored src/a.ts",
+    "cd apps/web && pnpm docs",
     "pnpm docs:budget",
     "pnpm dev",
     "pnpm install",

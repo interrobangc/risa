@@ -115,8 +115,11 @@ describe("scheduling's page", () => {
     // The time the store's git calls take their limit from (RISA-5694), which loads nothing itself.
     const deadline = resolve(HERE, "../shared/deadline.ts");
     expect(Array.from(loadedModules(deadline))).toEqual([deadline]);
+    // Where the machine's leases are and a path's real place (RISA-5771), which queueing lists them by.
+    const leases = ["shared/lease-root.ts", "shared/paths.ts"].map((f) => resolve(HERE, "..", f));
+    for (const f of leases) expect(Array.from(loadedModules(f))).toEqual([f]);
     const others = Array.from(loadedModules(resolve(HERE, "../store/hub-ops.ts"))).filter(
-      (f) => f !== deadline && !mailbox.includes(f),
+      (f) => f !== deadline && !leases.includes(f) && !mailbox.includes(f),
     );
     expect(others.length).toBeLessThanOrEqual(116);
   });

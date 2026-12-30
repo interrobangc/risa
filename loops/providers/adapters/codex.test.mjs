@@ -267,8 +267,8 @@ describe("worktreeGitdir", () => {
       return argv.filter((_, i) => argv[i - 1] === "--add-dir");
     };
     const planner = addedFor([join(main, ".loops"), join(main, ".git")]);
-    expect(planner.length).toBe(7);
     expect(realpathSync(planner.at(-1))).toBe(gitdir);
-    expect(addedFor([join(main, ".loops", ".lander")]).length).toBe(5);
+    const reviewer = addedFor([join(main, ".loops", ".lander")]);
+    expect(reviewer.filter((d) => existsSync(d)).map((d) => realpathSync(d))).not.toContain(gitdir);
   });
 });

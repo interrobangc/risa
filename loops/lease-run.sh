@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # risa lease run: run a stress or load script under a check lease (RISA-1485).
 #
-#   lease-run.sh run [--quiet] [--expect S] [--wait S] [--label L] -- cmd…
+#   lease-run.sh run [--quiet] [--in-group] [--expect S] [--wait S] [--label L] -- cmd…
 #
 # A flake hunt's 40 busy loops on 16 cores once took check leases from about a
 # minute to ten across every lane. So a load test takes a check lease first (it
@@ -15,6 +15,13 @@
 # and every process under the command get TERM, then KILL for any left after
 # RISA_LEASE_KILL_WAIT seconds (default 5), then the lease is released.
 # Exits with the command's code (143 on TERM, 130 on INT, 75 when no lease came).
+#
+# --in-group (RISA-5772, a job's): the command stays in the caller's process group, so the KILL that
+# ends a stopped job's group reaches it too, and one that died on a signal (exit 134, 137, 139 or 143)
+# ends this script by the same one, so the job's record says so.
+#
+# Under another lease run still going (RISA_LEASE_RUN, its pid) a run takes no second lease, which
+# would wait on the first: the command runs at once under that one. A --quiet run takes its own.
 #
 # --quiet (RISA-4065): a timing run gets a quiet machine of its own. Before its
 # take it marks itself a quiet run: while the 1-minute load is within
@@ -76,7 +83,7 @@ lease_run_stop() {
 
 lease_run_main() {
   set -euo pipefail
-  local cmd=${1:-help} wait="" label="" expect="" rc
+  local cmd=${1:-help} wait="" label="" expect="" in_group="" rc
   (($#)) && shift
   case $cmd in
     run) ;;
@@ -89,6 +96,7 @@ lease_run_main() {
       --label) label=${2:?--label L}; shift 2 ;;
       --expect) expect=${2:?--expect S}; shift 2 ;;
       --quiet) lease_quiet=1; shift ;;
+      --in-group) in_group=1; shift ;;
       --) shift; break ;;
       *) die "lease run: unknown argument $1 (the command goes after --)" ;;
     esac
@@ -96,6 +104,9 @@ lease_run_main() {
   (($#)) || die "lease run: give a command after --"
   [[ -z $wait || $wait =~ ^[0-9]+$ ]] || die "lease run: --wait takes whole seconds"
   [[ -z $expect || $expect =~ ^[0-9]+$ ]] || die "lease run: --expect takes whole seconds"
+  if [[ -z $lease_quiet && -n ${RISA_FREE_CORES:-} && ${RISA_LEASE_RUN:-} =~ ^[0-9]+$ ]] && kill -0 "$RISA_LEASE_RUN" 2>/dev/null; then
+    exec "$@"
+  fi
   [[ -z $expect ]] || export RISA_LEASE_EXPECT=$expect
   trap 'lease_run_stop; lease_release' EXIT
   trap 'lease_run_stop; exit 143' TERM
@@ -110,9 +121,9 @@ lease_run_main() {
     export RISA_QUIET_LOAD=$lease_quiet_load RISA_QUIET=$lease_quiet_ok
     export RISA_LEASE_QUIET_RUN=$$ # the command's own takes pass the hold
   fi
-  export RISA_FREE_CORES=$lease_cores
+  export RISA_FREE_CORES=$lease_cores RISA_LEASE_RUN=$$
   echo "Running under a check lease with RISA_FREE_CORES=$RISA_FREE_CORES: start no more workers than that." >&2
-  set -m # the command gets a process group of its own
+  [[ -n $in_group ]] || set -m # the command gets a process group of its own
   "$@" <&0 &
   lease_run_child=$!
   set +m
@@ -120,6 +131,12 @@ lease_run_main() {
   wait "$lease_run_child"
   rc=$?
   set -e
+  if [[ -n $in_group && $rc =~ ^(134|137|139|143)$ ]]; then
+    lease_run_stop
+    lease_release
+    trap - EXIT TERM INT
+    kill -"$((rc - 128))" $$
+  fi
   exit "$rc"
 }
 

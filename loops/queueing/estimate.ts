@@ -84,8 +84,10 @@ export function estimate(
   }
 
   const unsaid = [...holders, ...ahead].filter((l) => l.expect === null);
-  const asked = unsaid.length ? usual(unsaid) : [];
-  const usualOf = (l: Lease) => l.expect ?? asked[unsaid.indexOf(l)] ?? null;
+  // Another project's usual times aren't in this one's records.
+  const mine = unsaid.filter((l) => !l.project);
+  const asked = mine.length ? usual(mine) : [];
+  const usualOf = (l: Lease) => l.expect ?? asked[mine.indexOf(l)] ?? null;
   const source = (l: Lease) => (l.expect === null ? ` by recent ${l.kind}s` : "");
   let known = true;
 

@@ -11,7 +11,7 @@ import { JOB_USAGE, JobRefusal, jobCommand, jobOver, readRecord, runToExit } fro
 import { foregroundWait, keepsOneWait, startAgent } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { jobWatch } from "./job-watch.ts";
-import { queued } from "./queued-job.ts";
+import { leaveLease, queued, queuedThen } from "./queued-job.ts";
 
 const USAGE = `usage: risa job ${JOB_USAGE} | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [--blocked "<step>" --meanwhile "<work>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"`;
 
@@ -32,8 +32,17 @@ function isLanding(cmd: string[], env: NodeJS.ProcessEnv, cwd: string): boolean 
   }
 }
 
-function main(argv: string[]): number {
+/** Whether ARGV is a `run` that waits for its job to the end, so a lease its caller holds lasts as long. */
+function waitsToEnd(argv: string[]): boolean {
+  const words = argv.slice(0, argv.indexOf("--") < 0 ? undefined : argv.indexOf("--"));
+  return argv[0] === "run" && !words.includes("--timeout");
+}
+
+function main(given: string[]): number {
   const [env, cwd] = [process.env, process.cwd()];
+  const starts = given[0] === "start" || given[0] === "run" || given[0] === "agent";
+  if (starts && !waitsToEnd(given)) leaveLease(env);
+  const argv = starts ? [given[0]!, ...queuedThen(given.slice(1), env, cwd)] : given;
   const out = (s: string) => void process.stdout.write(s);
   if (argv[0] === "watch") return jobWatch(argv.slice(1), env, cwd, out);
   if (argv[0] === "agent") {
@@ -52,7 +61,9 @@ function main(argv: string[]): number {
       const wrapped = wrapTooling(cmd, env, cwd);
       const inQueue = queued(cmd, wrapped ?? cmd, env, cwd);
       if (inQueue)
-        console.error("a heavy check: it waits its turn for a check lease first (`risa lease holders`)");
+        console.error(
+          "a heavy check: it waits its turn for a check lease first (`risa status` names the holders)",
+        );
       return inQueue ?? wrapped;
     },
     // Its caller goes on working once the call returns, so that is when the landing holds its commit.

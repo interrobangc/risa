@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { asksDirOf, awaitingAsks, fromHere, listNotices, noticesDirOf } from "../attention/door.ts";
 import { loadConfig } from "../config/config.ts";
-import { dropStale, letGo, listLeases } from "../queueing/door.ts";
+import { dropStale, letGo, listLeases, whoseLease } from "../queueing/door.ts";
 import type { Lease } from "../queueing/door.ts";
 import type { ByeGiven } from "../sessions/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
@@ -71,9 +71,7 @@ export const byeGiven: ByeGiven<Lease> = {
   },
   // Another project's worktree of the same name isn't this session's; one its own process holds is, wherever.
   leases: (main, env) =>
-    listLeases({ main }, { kinds: LEASE_KINDS, env }).map((l) =>
-      l.project ? { ...l, worktree: `${l.project}/${l.worktree}` } : l,
-    ),
+    listLeases({ main }, { kinds: LEASE_KINDS, env }).map((l) => ({ ...l, worktree: whoseLease(l) })),
   release: (lease) => (lease.alive ? letGo(lease) : dropStale(lease.path)) ?? "gone",
   asks: (main, name, env) => openAsksOf(asksDirOf(main, env), name, thisMachine(env)),
   notices: (main, topic, name, env) =>

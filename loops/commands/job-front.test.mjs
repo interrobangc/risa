@@ -1,12 +1,12 @@
 // `risa job start` with a landing: which command is waited on until it says it has begun
 // (jobs/control.ts), on a stand-in `risa` that says so once a file is there.
 // Tests ./job-front.ts
-import { chmodSync, existsSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { dir, env, until, useJobs } from "../jobs/job-fixture.ts";
 import { readRecord, readRecords } from "../jobs/record.ts";
-import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
+import { alive, runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 
 useJobs();
 const FRONT = new URL("./job-front.ts", import.meta.url).pathname;
@@ -95,7 +95,7 @@ describe("a heavy command (RISA-5772)", () => {
       `#!/bin/bash\ncat "$RISA_LEASE_ROOT"/check/*/name 2>/dev/null\necho "ran $*"\nexit 3\n`,
     );
     chmodSync(vitest, 0o755);
-    const more = { RISA_LEASES: "", RISA_LEASE_ROOT: join(dir, "leases"), RISA_FREE_CORES: "", RISA_CHECK_STATE: "", RISA_LEASE_HELD: "" }; // prettier-ignore
+    const more = { RISA_LEASES: "", RISA_LEASE_ROOT: join(dir, "leases"), RISA_FREE_CORES: "", RISA_CHECK_STATE: "", RISA_LEASE_HELD: "", RISA_LEASE_RUN: "" }; // prettier-ignore
     return { vitest, more };
   };
 
@@ -119,5 +119,43 @@ describe("a heavy command (RISA-5772)", () => {
       const r = front(["run", "--", vitest, ...words], set);
       expect([r.status, r.stderr.includes("waits its turn"), /^check=/m.test(r.stdout)]).toEqual([3, false, false]); // prettier-ignore
     }
+  });
+
+  it("takes its own lease when it is started, or may outlive its wait, under its caller's (RISA-5772)", async () => {
+    const { vitest, more } = stand();
+    const under = { ...more, RISA_FREE_CORES: "2", RISA_LEASE_RUN: String(process.pid) };
+    front(["run", "--timeout", "60", "--", vitest, "run", "apps/web"], under);
+    front(["start", "--", vitest, "run", "apps/api"], under);
+    await until(() => readRecords(dir).every((r) => r.state === "failed"));
+    for (const r of readRecords(dir))
+      expect(readFileSync(join(dir, `${r.id}.log`), "utf8")).toMatch(/^check=/m);
+  });
+
+  it("is queued as a follow-up too, its words and the job's exit kept", () => {
+    const { vitest, more } = stand();
+    const r = front(
+      ["run", "--then", `echo "after $RISA_JOB_EXIT"; '${vitest}' run apps/web`, "--", "true"],
+      more,
+    );
+    expect(r.stdout).toMatch(/^check=/m);
+    expect(r.stdout).toContain("after 0");
+    expect(r.stdout).toContain("ran run apps/web");
+  });
+
+  it("that dies on a signal says so in its record, and one that ignores a stop is killed with its job", async () => {
+    const { vitest, more } = stand();
+    writeFileSync(vitest, "#!/bin/bash\nkill -KILL $$\n");
+    front(["run", "--", vitest, "run", "apps/web"], more);
+    expect(readRecords(dir)[0]).toMatchObject({ state: "failed", signal: "SIGKILL" });
+    const pid = join(dir, "stubborn");
+    writeFileSync(
+      vitest,
+      `#!/bin/bash\ntrap '' TERM\necho $$ > "${pid}.tmp"; mv "${pid}.tmp" "${pid}"\nwhile :; do sleep 0.1; done\n`,
+    );
+    const short = { ...more, RISA_JOB_KILL_GRACE: "0.5" };
+    const id = front(["start", "--", vitest, "run", "apps/web"], short).stdout.trim();
+    await until(() => existsSync(pid));
+    front(["stop", id], short);
+    await until(() => !alive(Number(readFileSync(pid, "utf8"))));
   });
 });

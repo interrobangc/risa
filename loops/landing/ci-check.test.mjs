@@ -161,6 +161,15 @@ describe("which run it reads", () => {
     expect(asked(w)).toHaveLength(1);
   });
 
+  it("a landing that left its static check to the run never passes with none (RISA-5774)", async () => {
+    const w = world({ verdicts: { 9: verdict({ runId: "9" }) } });
+    expect(await check(w, { tier: "none", staticTier: "unit" })).toMatchObject({ result: "passed" });
+    expect(asked(w)).toHaveLength(1);
+    expect(await check(world(), { noWorkflow: true, staticTier: "unit" })).toMatchObject({
+      result: "not-run",
+    });
+  });
+
   it("a run going at a higher tier is waited for, with no second one", async () => {
     const going = run({ status: "in_progress", headBranch: "ci/components/prd-t" });
     const w = world({
@@ -282,13 +291,13 @@ describe("whose the static check is (RISA-5774)", () => {
     expect(by(w, more).github).toBe(github);
   });
 
-  it("a verdict carried past docs leaves it here, naming the commit GitHub made it on", () => {
+  it("a verdict carried past docs leaves it here", () => {
     const carried = (kind) =>
       world({
         ...{ since: "docs/garden.md", runs: [run({ headSha: BEFORE })] },
         verdicts: { 1: verdict({ commit: BEFORE, kind }) },
       });
-    expect(by(carried("green"))).toMatchObject({ github: false, from: BEFORE });
+    expect(by(carried("green"))).toMatchObject({ github: false });
     expect(by(carried("file")).github).toBe(true); // a red isn't carried: a new run is due
   });
 

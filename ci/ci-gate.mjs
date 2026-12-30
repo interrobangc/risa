@@ -265,6 +265,9 @@ export async function gate(
   return decision.code;
 }
 
+/** TIER, or FLOOR where that is higher. @param {string} tier @param {string} floor */
+export const atLeast = (tier, floor) => (tierRank(tier) < tierRank(floor) ? floor : tier);
+
 /** The tier data's staticTier, for a caller that may not read the tiers itself (landing/static-by.ts). */
 export const staticTierOf = () => ciTiers().STATIC_TIER;
 
