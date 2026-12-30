@@ -1,6 +1,7 @@
 // Phone chat with a Codex session, whole: the phone's message on the hub, this machine's courier (`courier-facts.ts`), the session's real
 // driver and companion on the fake app-server, and its replies back on the hub. All of it is fictional.
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
@@ -13,6 +14,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { takeMark } from "../messaging/door.ts";
+import { LATE_LINE } from "../providers/codex/files.ts";
 import { closeRun } from "../sessions/chat-close.ts";
 import { noteStop } from "../sessions/chat-logs.ts";
 import * as chat from "../sessions/chat-run.ts";
@@ -25,7 +27,8 @@ import {
   startSession,
   wait,
 } from "../test-support/codex-session-fixture.ts";
-import { machine, soon, stateOf, useCourierHub } from "../test-support/courier-fixture.ts";
+import { OPS } from "../store/hub-ops.ts";
+import { db, machine, soon, stateOf, useCourierHub } from "../test-support/courier-fixture.ts";
 import { logOf, rowsOf } from "../test-support/talk-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
@@ -286,6 +289,30 @@ describe("a Codex launch that is over", CASE, () => {
     await soon(() => old.file()).toBeNull();
     expect((await logOf(old.conversation)).closed_at).toBeTruthy();
     expect(lines.join()).not.toContain("ENOENT");
+  });
+
+  it("in a project switched off goes, and resumed once it is on again it isn't told as all there", async () => {
+    const m = await machine();
+    const old = launched(m, 41, line("a1", "one"));
+    await m.session("scout");
+    let ahead = 0;
+    await m.start({ now: () => Date.now() + ahead });
+    await soon(async () => (await logOf(old.conversation))?.caught_up_at).toBeTruthy();
+    await OPS["console.switch"](db, { project: m.project, on: false });
+    // It answers a message it had, and ends.
+    appendFileSync(old.talk, `${JSON.stringify(line("a2", "said while off"))}\n`);
+    await soon(() => [old.file(), existsSync(old.talk)]).toEqual([null, false]);
+    await OPS["console.switch"](db, { project: m.project });
+    writeRecord(m.sessions, "scout", { cli: "codex", launchId: "codex-1", chat: 1, ended: undefined });
+    launched(m, 42, JSON.parse(LATE_LINE), line("a3", "three"));
+    await soon(() => rolesOf(m)).toEqual([
+      ["assistant", "one"],
+      ["assistant", "three"],
+    ]);
+    writeRecord(m.sessions, "scout", { ended: new Date().toISOString() });
+    ahead = 60_000;
+    await soon(() => old.file()).toBeNull();
+    expect(await logOf(old.conversation)).toMatchObject({ caught_up_at: null, closed_at: expect.any(Date) });
   });
 
   it("in a project not switched on goes with its conversation file at once", async () => {

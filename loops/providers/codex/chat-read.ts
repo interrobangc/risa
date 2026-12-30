@@ -6,7 +6,7 @@ import { HEAD_BYTES, clean, linesAfter } from "../log-lines.ts";
 import { saidHash } from "../said.ts";
 import type { LaunchLog, LogEntries, LogEntry, SaidAsk } from "../transcripts.ts";
 import { dropLost, lostBeside } from "./chat-lost.ts";
-import { codexChatFile, isCodexChatFile, messageIdOf, type ChatLine } from "./files.ts";
+import { LATE_LINE, codexChatFile, isCodexChatFile, messageIdOf, type ChatLine } from "./files.ts";
 
 /** LINE's message, or null where it can't be read as one. */
 function messageIn(line: string): ChatLine | null {
@@ -21,9 +21,21 @@ function messageIn(line: string): ChatLine | null {
   return words && (v?.role === "user" || v?.role === "assistant") ? (v as ChatLine) : null;
 }
 
+/** Whether LINE is no message but says that the conversation began before its file (chat-file.ts LATE_LINE). */
+const isLate = (line: string) => line.trim() === LATE_LINE;
+
+/** Whether FILE has its conversation from the start: its first line says where it doesn't, and one cut off tells nothing. */
+export function isWhole(file: string): boolean {
+  const { turns } = linesAfter(file, { maxBytes: 1, tail: true }, (line) => [
+    !isLate(line) && !!messageIn(line),
+  ]);
+  return turns[0] ?? true;
+}
+
 const idOf = ({ turn, item }: ChatLine) => `${turn}/${item}`;
 
 function entriesOf(line: string): LogEntry[] {
+  if (isLate(line)) return [];
   const m = messageIn(line);
   if (!m) {
     const id = createHash("sha256").update(line).digest("hex");

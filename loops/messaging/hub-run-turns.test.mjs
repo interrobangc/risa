@@ -171,7 +171,7 @@ describe("which table serves a conversation", () => {
     expect(await storeOf(conversation)).toBe("run_turns");
   });
 
-  it("is the old one for an open conversation once its project is off, until it is on and at the end again", async () => {
+  it("is the old one once its project is off, until it is on and at the end of a file that has it all", async () => {
     const project = await switchedProject(db);
     const ask = appendAsk(project, { to: 10, end: true });
     const over = appendAsk(project, { conversation: `over-${project}`, to: 10, end: true, closedAt: ago(0) });
@@ -181,10 +181,14 @@ describe("which table serves a conversation", () => {
     await call("console.switch", { project, on: false });
     expect(await append({ ...ask, from: 10, to: 20 })).toEqual({ refused: "off" });
     expect(await storeOf(ask.conversation)).toBe("session_turns");
-    expect(await storeOf(over.conversation)).toBe("run_turns");
+    expect(await storeOf(over.conversation)).toBe("session_turns");
     await call("console.switch", { project });
     expect(await storeOf(ask.conversation)).toBe("session_turns");
-    await append({ ...ask, from: 10, to: 20 });
+    await append({ ...ask, from: 10, to: 20, partial: true });
+    expect(await storeOf(ask.conversation)).toBe("session_turns");
+    await append({ ...ask, from: 20, to: 30 });
+    expect(await storeOf(ask.conversation)).toBe("run_turns");
+    await append({ ...ask, from: 30, to: 40, partial: true });
     expect(await storeOf(ask.conversation)).toBe("run_turns");
   });
 

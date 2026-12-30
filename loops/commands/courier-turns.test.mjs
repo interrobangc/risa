@@ -284,6 +284,26 @@ it("switched off in mid-run it ends with no fault told, and on again all said me
   await soon(async () => (await logOf(scout.conversation)).caught_up_at).not.toBeNull();
 });
 
+it("off and on again before the courier looks, an idle conversation is caught up again", async () => {
+  const m = await machine();
+  const scout = await talker(m, "scout", [typed("one")]);
+  await m.start();
+  const caughtUp = async () => (await logOf(scout.conversation))?.caught_up_at;
+  await soon(caughtUp).toBeTruthy();
+  await db.tx(async (/** @type {any} */ t) => {
+    // In one transaction: no pass sees it off.
+    const on = { ...db, query: t.query, tx: (/** @type {any} */ f) => f(t) };
+    await call(on, "console.switch", { project: m.project, on: false });
+    await t.query("select pg_sleep(0.01)");
+    await call(on, "console.switch", { project: m.project });
+    await t.query("update console_projects set switched_at = clock_timestamp() where project = $1", [
+      m.project,
+    ]);
+  });
+  await soon(caughtUp).toBeTruthy();
+  expect(await textsOf(m)).toEqual(["one"]);
+});
+
 describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {
   /** A courier that kills itself once its first append with an answer in it is on the hub, before it hears so. */
   const DYING = `

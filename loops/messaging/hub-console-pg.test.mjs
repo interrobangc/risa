@@ -107,7 +107,11 @@ describe.skipIf(!SERVER)("two callers of the console's mailbox", () => {
       off = OPS["console.switch"](a, { project, on: false });
       off.catch(() => {});
       const waits = "select pg_backend_pid() = any(pg_blocking_pids($1::int)) as yes";
-      await expect.poll(async () => (await t.query(waits, [pid]))[0].yes, { timeout: 8_000 }).toBe(true);
+      const waiting = expect
+        .poll(async () => (await t.query(waits, [pid]))[0].yes, { timeout: 8_000 })
+        .toBe(true);
+      // One that failed, or didn't wait, says so itself.
+      await Promise.race([waiting, off.then((r) => expect(r).toBe("still waiting"))]);
       await work({ ...b, query: t.query.bind(t), tx: (/** @type {any} */ f) => f(t) });
     });
     return off;

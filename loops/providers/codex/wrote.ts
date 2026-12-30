@@ -3,7 +3,7 @@
 // first lines name that.
 import { readFileSync } from "node:fs";
 import { lostBeside } from "./chat-lost.ts";
-import { discard, entriesAfter, launchLog, saidIn } from "./chat-read.ts";
+import { discard, entriesAfter, isWhole, launchLog, saidIn } from "./chat-read.ts";
 import { codexHome } from "./home.ts";
 import { clean, headOf, linesAfter } from "../log-lines.ts";
 import type { RunTurn, UsageLog, Written } from "../transcripts.ts";
@@ -86,6 +86,7 @@ export const wrote: Written = {
   // Of its launch's conversation file, not of the turns file.
   entries: entriesAfter,
   said: saidIn,
+  isWhole,
   discard,
   launchFile: codexChatFile,
   launchLog,

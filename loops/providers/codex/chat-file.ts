@@ -9,10 +9,10 @@
 // (chat-lost.ts), as no companion may be up to hear it. Whoever hears it or reads that looks for the message in the file
 // first, after longer than it is tried here (the publisher's SETTLE_MS). Of a text handed over it is told whether its
 // line got in the file (SAVED), which is where the hub learns that it was seen.
-import { appendFileSync, closeSync, openSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync } from "node:fs";
 import { saidHash } from "../said.ts";
 import { noteLost } from "./chat-lost.ts";
-import { messageIdOf, tornEnd, type ChatLine } from "./files.ts";
+import { LATE_LINE, messageIdOf, tornEnd, type ChatLine } from "./files.ts";
 import type { ItemCompletedNotification } from "./rpc.ts";
 import { messageOf } from "./turns.ts";
 
@@ -32,14 +32,19 @@ export interface ChatFile {
   close(): void;
 }
 
-/** The writer of FILE, which it makes at once: a reader never meets a missing one. */
+/**
+ * The writer of FILE, which it makes at once: a reader never meets a missing one. RESUMED: its thread had begun before,
+ * so a file that isn't there any more is begun with the word that it lacks the start (LATE_LINE).
+ */
 export function chatFileOf({
   file,
+  resumed,
   log,
   unsaved,
   saved,
 }: {
   file: string;
+  resumed: boolean;
   log: (event: string, data?: Record<string, unknown>) => void;
   unsaved: (u: Unsaved) => void;
   /** The text handed over under CLIENT is IN the file, or never will be. */
@@ -49,6 +54,7 @@ export function chatFileOf({
   const kept: Kept[] = [];
   let timer: NodeJS.Timeout | null = null;
   let failed = false;
+  let head = resumed && !existsSync(file) ? `${LATE_LINE}\n` : "";
 
   const late = (k: Kept) => Date.now() - k.since >= KEEP_MS;
   /** Appends K's line, unless its time is up by then: false. A last line a former write left torn is ended first: it costs itself alone. */
@@ -58,7 +64,8 @@ export function chatFileOf({
       const text = `${tornEnd(fd)}${k ? `${JSON.stringify(k.line)}\n` : ""}`;
       // Asked last: whatever came before may have taken long.
       if (k && late(k)) return false;
-      if (text) appendFileSync(fd, text);
+      if (head || text) appendFileSync(fd, head + text);
+      head = "";
       return true;
     } finally {
       closeSync(fd);

@@ -261,7 +261,7 @@ describe("what becomes of a claimed message", () => {
     expect([await state(old.id), await state(gone.id)]).toEqual(["expired", "none"]);
     const again = envelope({ project, id: gone.id, sentAt: at(-91 * 24 * HOUR) });
     expect((await call("console.send", again)).state).toBe("unknown");
-    expect(await call("console.queued", { projects: [project, "unswitched"] })).toEqual({
+    expect(await call("console.queued", { projects: [project, "unswitched"] })).toMatchObject({
       on: [project],
       rows: [],
     });

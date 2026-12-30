@@ -18,8 +18,8 @@
 // - console.queued({ projects }): what waits in them, and which are switched on.
 // - console.expire(), courier.beat({ machine, … }), courier.last({ machine }).
 // - console.switch({ project, on }): the project's messages take this path (ON left out: they do), or no longer.
-//   Off, what still waits for it is refused in the same transaction and its open conversations are no longer caught up
-//   in run_logs, so a reader goes back to session_turns; a claimed message stays as it is.
+//   Off, what still waits for it is refused in the same transaction and its conversations are no longer caught up in
+//   run_logs, so a reader goes back to session_turns; a claimed message stays as it is.
 // - console.switched({ project }): since when it is on, and what waits.
 import { HubOld, isoOrNull, migrationFiles, schemaOf } from "../store/hub-db.ts";
 import type { Db, Tx } from "../store/hub-db.ts";
@@ -412,14 +412,14 @@ async function expire(db: Db): Promise<number> {
 
 export type QueuedRow = { id: string; project: string; to: string; queuedAt: string };
 
-/** What waits in the projects asked for, and which of them have this mailbox switched on. */
-export type Queued = { on: string[]; rows: QueuedRow[] };
+/** What waits in the projects asked for, and which of them have this mailbox switched on, SINCE when each. */
+export type Queued = { on: string[]; since: Record<string, string>; rows: QueuedRow[] };
 
 async function queued(db: Db, a: any): Promise<Queued> {
   await needConsole(db);
   const asked = JSON.stringify(texts(a?.projects));
   const on = await db.query(
-    `select project from console_projects
+    `select project, switched_at from console_projects
      where project in (select jsonb_array_elements_text($1::text::jsonb)) order by project`,
     [asked],
   );
@@ -431,6 +431,7 @@ async function queued(db: Db, a: any): Promise<Queued> {
   );
   return {
     on: on.map((r) => r.project),
+    since: Object.fromEntries(on.map((r) => [r.project, new Date(r.switched_at).toISOString()])),
     rows: rows.map((r) => ({
       id: r.id,
       project: r.project,
@@ -469,12 +470,13 @@ async function switchTo(db: Db, a: any): Promise<Switched> {
            where project = $1 and state = 'queued' returning project`,
           [a.project, OFF_WORDS],
         );
-    if (!on) {
-      // What is said from now on is in session_turns alone. A closed conversation is whole here, and one resumed since
-      // is told by its later turns there.
+    // A hub between the two migrations has no run_logs yet.
+    const [{ there }] = await t.query("select to_regclass('run_logs') is not null as there");
+    if (!on && there) {
+      // What is said from now on is in session_turns alone, in a closed conversation too once it is resumed.
       const left = await t.query(
         `update run_logs set caught_up_at = null
-         where project = $1 and caught_up_at is not null and closed_at is null returning project`,
+         where project = $1 and caught_up_at is not null returning project`,
         [a.project],
       );
       if (left.length) await t.query("select pg_notify('run_turns', $1)", [a.project]);

@@ -146,6 +146,9 @@ export function codexAsideSession(file: string): string | null {
   return at > 0 && file.endsWith(".jsonl") ? file.slice(0, at) : null;
 }
 
+/** The first line of a conversation file made for a thread that had begun before: what was said until then isn't in it. */
+export const LATE_LINE = JSON.stringify({ late: true });
+
 /** The ext of a launch's conversation file, up to the launch's id. */
 const CHAT_EXT = "chat-";
 

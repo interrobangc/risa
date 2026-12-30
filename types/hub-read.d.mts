@@ -396,7 +396,8 @@ export interface CourierRow {
  * `caught_up_at`, else `session_turns`. But `session_turns` too while that row has a `closed_at` and `session_turns`
  * has a turn of the conversation (its `run`) with an `at` after it: someone resumed it by hand, outside Risa, and
  * only `session_turns` follows it until a run of Risa's holds it again. Switching a project off empties
- * `caught_up_at` of its open conversations, so they are read in `session_turns` until it is on and caught up again.
+ * `caught_up_at` of its conversations: each is read in `session_turns` until the project is on and all of it is in
+ * `run_turns`, which it never is where what was said meanwhile, or before the project was first on, is gone.
  */
 export interface RunTurnRow {
   seq: number;
@@ -414,8 +415,8 @@ export interface RunTurnRow {
 }
 
 /**
- * A conversation of `run_turns` (`fleet_read.run_logs`): CAUGHT_UP_AT is when its file was first read to the end, null
- * until then; CLOSED_AT the file's last write once its run was over and all of it read, null while a run holds it;
+ * A conversation of `run_turns` (`fleet_read.run_logs`): CAUGHT_UP_AT is when all of it was first here, null
+ * until then and again once its project was switched off; CLOSED_AT the file's last write once its run was over and all of it read, null while a run holds it;
  * PUBLISHED_AT the last time anything of it came. How far behind a live one is: `behindSince` in its courier's `runs`.
  */
 export interface RunLogRow {
