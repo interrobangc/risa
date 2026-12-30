@@ -1,7 +1,11 @@
 // `risa dispatch --pause` and `--resume`, for this project or, with --project, any project whose
 // digest is on the hub (dispatch-pause-hub, PRD _The command_).
 //
-//   pauseCommand({ pause, until, resume, project, main, at, env, now, ...opts })   { code, lines }
+//   pauseCommand({ pause, until, resume, project, caller, order, main, at, env, now, ...opts })   { code, lines }
+//
+// CALLER, a session, pauses only on the user's word: their quoted words, dated since the last resume
+// (pauseLacks), or ORDER, a standing order of theirs, whose holding the caller has checked. null: the
+// user's own terminal, which needs neither.
 //
 // The hub's row is written first, then the copy in the target's checkout on this machine (in its
 // dispatcher's state, which every reader reads and AT hands in). With the hub down a pause is
@@ -13,7 +17,6 @@
 import { CONFIG_NAME, backlogIds, configIn, loadConfig } from "../config/config.ts";
 import { join } from "node:path";
 import { checkoutHere } from "../messaging/door.ts";
-import { COORDINATOR } from "../sessions/door.ts";
 import { listHubRecords } from "../store/hub-kinds.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { thisMachine } from "../store/live-backend.ts";
@@ -41,9 +44,10 @@ const digestsOn = (opts: HubOpts): Map<string, any> =>
 /** Who gives the command: the calling session, as `risa report` names it. */
 const callerOf = (env: NodeJS.ProcessEnv) => env.RISA_SESSION_NAME || env.RISA_SESSION || BY_HAND;
 
-/** The coordinator's rule for a pause (loops/roles/words/coordinator.md _The dispatcher's pause_). */
-const COORDINATOR_RULE =
-  "never pause or stop the dispatcher on your own reading, only on the user's word given after its last resume, quoted with its date in the `--pause` why";
+/** How a session gives the user's standing order for a pause. */
+const BY_ORDER = "a standing order of theirs that covers it (--order <p-id>)";
+/** A session's rule for a pause, with both its forms. */
+const PAUSE_RULE = `a session pauses it only on the user's word given after its last resume, quoted with its date (--pause 'the user: "<their words>" (YYYY-MM-DD)'), or on ${BY_ORDER}`;
 
 /** YYYY-MM-DD of MS, local. */
 const dayOf = (ms: number) => {
@@ -53,11 +57,11 @@ const dayOf = (ms: number) => {
 };
 
 /**
- * What a coordinator's pause why lacks (RISA-2636): a quoted word (`"…"` or `“…”`) and a date
+ * What a session's pause why lacks (RISA-2636): a quoted word (`"…"` or `“…”`) and a date
  * (`YYYY-MM-DD`, an optional time) no earlier than RESUMED (ms; null: no resume). A date alone
  * compares by day. Null when it holds both.
  */
-export function coordinatorPauseLacks(why: string, resumed: number | null): string | null {
+export function pauseLacks(why: string, resumed: number | null): string | null {
   const lacks = [];
   if (!/"[^"]+"|“[^”]+”/.test(why)) lacks.push("quotes no word of the user's");
   const dates = [
@@ -88,6 +92,8 @@ export function pauseCommand({
   until = null,
   resume = false,
   project = null,
+  caller,
+  order = null,
   main,
   at,
   env = process.env,
@@ -98,6 +104,10 @@ export function pauseCommand({
   until?: string | null;
   resume?: boolean;
   project?: string | null;
+  /** The session that gives the command, or null: the user's own terminal. */
+  caller: string | null;
+  /** The user's standing order a pause is given on, already checked to hold for the project paused. */
+  order?: string | null;
   main: string;
   /** The dispatcher of the checkout at MAIN. */
   at: (main: string) => PausedDispatcher;
@@ -129,7 +139,7 @@ export function pauseCommand({
     );
   const checkout = other ? checkoutHere(project, env) : main;
   const p = checkout === null ? null : at(checkout);
-  const by = callerOf(env);
+  const by = caller ?? callerOf(env);
   const machine = thisMachine(env);
   const forWhom = other ? ` for ${project}` : "";
   const here = () => {
@@ -239,12 +249,13 @@ export function pauseCommand({
     return { code: 1, lines };
   }
 
-  if (by === COORDINATOR) {
-    const lacks = coordinatorPauseLacks(pause ?? "", p ? p.lastResume() : null);
-    if (lacks)
+  if (caller !== null && order === null) {
+    if (!p)
       return refuse(
-        `Dispatcher not paused${forWhom}: the coordinator's why ${lacks}. Its rule (loops/roles/words/coordinator.md): ${COORDINATOR_RULE}.`,
+        `Dispatcher not paused${forWhom}: it has no checkout on this machine, so its last resume can't be read and a quote can't be judged by it: pause it on a machine that has the project, or on ${BY_ORDER}.`,
       );
+    const lacks = pauseLacks(pause ?? "", p.lastResume());
+    if (lacks) return refuse(`Dispatcher not paused${forWhom}: the why ${lacks}; ${PAUSE_RULE}.`);
   }
 
   /** With the hub down another project is paused only where its dispatcher runs: here. */
@@ -267,12 +278,14 @@ export function pauseCommand({
     item = untilId(until, ids);
     if (!item) return refuse(`${project} not paused: --until takes one of its own item ids, not ${until}`);
   }
+  // One text for the hub's row, the log and the printed line, so each names the order.
+  const reason = order === null ? pause : `on the user's order ${order}${pause ? `: ${pause}` : ""}`;
   const set = {
     at: new Date(now).toISOString(),
-    why: pause || (item ? `until ${item} ships` : "paused by hand"),
+    why: reason || (item ? `until ${item} ships` : "paused by hand"),
     ...(item ? { until: item } : {}),
   };
-  const rest = `${item ? ` until ${item} ships` : ""}${pause ? `: ${pause}` : ""}`;
+  const rest = `${item ? ` until ${item} ships` : ""}${reason ? `: ${reason}` : ""}`;
   const paused = (...more: string[]) => {
     if (p) p.log([`paused${rest}`, ...more], now);
     return `Dispatcher paused${forWhom}${rest}${here()}.`;

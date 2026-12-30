@@ -69,6 +69,8 @@ const follow = (/** @type {string} */ name, /** @type {string} */ machine) =>
 const run = (/** @type {Partial<Parameters<typeof pauseCommand>[0]>} */ o) => {
   // A folder each: viaHub's quiet period after a down hub never hides the next call.
   const r = pauseCommand({
+    // The user's own terminal, unless a case names a session.
+    caller: null,
     main: join(root, "bakery"),
     env,
     now: NOW,
@@ -271,23 +273,64 @@ describe("with the hub down", () => {
   });
 });
 
-describe("a coordinator's pause (RISA-2636)", () => {
-  const log = () => pathsOf(join(root, "bakery"), env);
-  const as = (/** @type {string} */ session, /** @type {string} */ pause) =>
-    run({ pause, env: { ...env, RISA_SESSION_NAME: session } }).code;
+describe("a session's pause needs the user's word (RISA-2636, RISA-5748)", () => {
+  const resumedAt = (/** @type {string} */ at) =>
+    logEntry(pathsOf(join(root, "bakery"), env), ["resumed"], Date.parse(at));
   const said = (/** @type {string} */ day) => `the user: "hold the queue" (${day})`;
 
-  it("needs the user's quoted word dated no earlier than the last resume; another caller doesn't", () => {
-    const before = rows.size;
-    expect(as("coordinator", "x")).toBe(1);
-    expect(rows.size).toBe(before);
-    logEntry(log(), ["resumed"], Date.parse("2026-12-05T12:00:00Z"));
-    expect(as("coordinator", said("2026-12-04"))).toBe(1);
-    expect(as("coordinator", "the user said hold it (2026-12-06)")).toBe(1);
-    expect(onHub()).toBeUndefined();
-    expect(as("baker", said("2026-12-04"))).toBe(0);
-    expect(as("coordinator", "the user: “hold it” (2026-12-06 08:00)")).toBe(0);
-    expect(onHub()).toMatchObject({ by: "coordinator" });
+  it.each(["coordinator", "backlog", "a session nobody knows"])(
+    "%s quotes it, dated no earlier than the last resume, or writes nothing",
+    (caller) => {
+      const as = (/** @type {string} */ pause) => run({ pause, caller }).code;
+      const before = rows.size;
+      expect(as("x")).toBe(1);
+      expect(run({ pause: "", until: "BAK-4", caller }).code).toBe(1);
+      resumedAt("2026-12-05T12:00:00Z");
+      for (const why of [said("2026-12-04"), "the user said hold it (2026-12-06)", 'the user: "hold it"'])
+        expect(as(why)).toBe(1);
+      expect([rows.size, copy()]).toEqual([before, undefined]);
+      expect(as("the user: “hold it” (2026-12-06 08:00)")).toBe(0);
+      expect(onHub()).toMatchObject({ by: caller });
+    },
+  );
+
+  it("takes their standing order in its place, older than the resume, and names it in the pause and the log", () => {
+    resumedAt("2026-12-05T12:00:00Z");
+    const order = { caller: "backlog", order: "p7" };
+    for (const [o, why] of /** @type {const} */ ([
+      [{ pause: "" }, /p7/],
+      [{ pause: "the oven smokes" }, /p7.*the oven smokes/],
+      [{ pause: "", until: "BAK-4" }, /p7/],
+    ])) {
+      expect(run({ ...order, ...o }).code).toBe(0);
+      expect(onHub().why).toMatch(why);
+      const log = readFileSync(pathsOf(join(root, "bakery"), env).log, "utf8");
+      expect(log.slice(log.lastIndexOf("paused"))).toMatch(why);
+      run({ resume: true });
+    }
+  });
+
+  it("judges no quote for a project with no checkout here, whose last resume can't be read; an order passes", () => {
+    follow("orchard", "pantry");
+    const there = { project: "orchard", caller: "backlog" };
+    expect(run({ ...there, pause: said("2026-12-06") }).code).toBe(1);
+    expect(onHub("orchard")).toBeUndefined();
+    expect(run({ ...there, pause: "", order: "p7" }).code).toBe(0);
+  });
+
+  it("asks nothing of the user's own terminal", () => {
+    resumedAt("2026-12-05T12:00:00Z");
+    expect(run({ pause: "", caller: null }).code).toBe(0);
+  });
+
+  it("the parser takes --order with --pause alone", () => {
+    expect(parse(["--pause", "--order", "p7"])).toMatchObject({
+      pause: "",
+      order: "p7",
+    });
+    expect(() => parse(["--resume", "--order", "p7"])).toThrow("--order goes with --pause");
+    expect(() => parse(["--pause", "--resume", "--order", "p7"])).toThrow("--order goes with --pause");
+    expect(() => parse(["--pause", "--order", "hold it"])).toThrow("--order takes");
   });
 });
 
@@ -335,7 +378,8 @@ it(
   async () => {
     const { url, drop } = await freshHub(join(root, "hub"));
     onTestFinished(drop);
-    const child = { ...env, RISA_HUB_URL: url };
+    // Its own checkout, so no session of this machine's is found above the child.
+    const child = { ...env, RISA_HUB_URL: url, RISA_SESSION_NAME: "", RISA_MAIN: join(root, "bakery") };
     runGroup("git", ["init", "-q", join(root, "bakery")]);
     const call = (/** @type {string} */ op, /** @type {any} */ a) =>
       hubCall(op, a, { env: { ...process.env, RISA_HUB_URL: url } });
@@ -356,7 +400,7 @@ it(
     };
     const paused = dispatch("--pause", "frost", "--project", "orchard");
     expect(paused.status, paused.out).toBe(0);
-    expect(onRealHub()).toMatchObject({ why: "frost", by: "baker", machine: "galley" });
+    expect(onRealHub()).toMatchObject({ why: "frost", machine: "galley" });
     const resumed = dispatch("--resume", "--project", "orchard");
     expect(resumed.status, resumed.out).toBe(0);
     expect(onRealHub()).toBeUndefined();

@@ -162,7 +162,7 @@ const PAUSE_HEAD = `
   const env = process.env, now = AT * 1000;
   const { pauseCommand } = await first("dispatch/pause-here.ts", "dispatch/pause-command.ts");
   const { syncPause } = await first("dispatch/pause-here.ts", "dispatch/dispatch-pause.ts");
-  const command = (o) => pauseCommand({ main: base, env, now, hub, ...o });
+  const command = (o) => pauseCommand({ main: base, caller: null, env, now, hub, ...o });
   const sync = () => syncPause({ state, project: "fixture", machine: "galley", env, follower: true, opts: { hub, now } });
   const left = () => [state, rows].map((f) => fs.readFileSync(f, "utf8"));
 `;
