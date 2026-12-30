@@ -6,11 +6,13 @@ import { signalReport as signalWith } from "../attention/door.ts";
 import type { FilePorts } from "../attention/door.ts";
 import { appendEvent, readRunLog } from "../landing/door.ts";
 import { sendNotices } from "./backlog-notices.ts";
+import { orderItems } from "./order-facts.ts";
 import { send } from "./message-send.ts";
 
 export const reportPorts: FilePorts = {
   send,
   log: { read: readRunLog, append: appendEvent },
+  orderItems,
   notices: (list) => sendNotices(list, () => {}),
   released(commit, version, repo) {
     const args = ["-C", repo, "merge-base", "--is-ancestor", commit, `v${version}`];

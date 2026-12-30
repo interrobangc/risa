@@ -20,7 +20,7 @@ const IDENTITY = {
   GIT_COMMITTER_EMAIL: "t@example.com",
 };
 const STORE_FILE = `sample/${PREFS_FILE}`;
-const TASTE = "# Preferences\n\n- chose: tabs over spaces\n";
+const TASTE = "# Preferences\n\n- chose: tabs over spaces [agents only: taste]\n";
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
 /** @type {string} */ let root;
@@ -97,7 +97,7 @@ describe("backlog prefs, the store home", () => {
 
   it("saves an edit in one store commit with the given subject; an unchanged save makes none", () => {
     backlog(["prefs", "pull", "--dir", wt]);
-    const edited = `${TASTE}- chose: one store commit per save\n`;
+    const edited = `${TASTE}- chose: one store commit per save [agents only: taste]\n`;
     writeFileSync(local(), edited);
     const before = storeCommits();
     const r = backlog(["prefs", "save", "--dir", wt, "-m", "docs(prefs): a rule"]);
@@ -138,6 +138,109 @@ describe("backlog prefs, the store home", () => {
     mkdirSync(join(dir, "docs"), { recursive: true });
     writeFileSync(local(dir), "# Repo\n");
     expect(backlog(["prefs", "show"])).toMatchObject({ status: 0, out: TASTE.trim() });
+  });
+});
+
+describe("backlog prefs, what carries an order", () => {
+  const RULE = "- **Default on silence:** take it. Never (`--waits`): money. (a note, 2026-11-22)";
+  const CARRIER = "  - [code: risa:loops/review/review-rules.ts]";
+  /** Risa's own project, its backlog a file: B-1 waits in a held topic, B-2 in an open one, B-3 was dropped. */
+  const risaProject = () => {
+    const risa = join(root, "tool");
+    mkdirSync(risa);
+    git(risa, "init", "-q", "-b", "dev");
+    const { inbox: _inbox, ...own } = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    writeFileSync(
+      join(risa, "risa.json"),
+      JSON.stringify({ ...own, name: "tool", tool: { ...own.tool, self: true } }),
+    );
+    const item = (n, status, prd) =>
+      `### B-${n} · bug · Item ${n}\n\n- status: ${status}\n- prd: ${prd}\n- owner:\n- commit:\n\n`;
+    mkdirSync(join(risa, "plans"));
+    writeFileSync(
+      join(risa, own.paths.backlog),
+      `# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`jam\` | hold | — | — | x |\n| \`tea\` | — | — | — | x |\n\n## Items\n\n${item(1, "triaged", "jam")}${item(2, "triaged", "tea")}${item(3, "dropped", "jam")}`,
+    );
+    writeFileSync(env.RISA_MACHINE_CONFIG, JSON.stringify({ repos: [{ path: dir }, { path: risa }] }));
+  };
+
+  it("in the store: refused with every fault named and nothing written, saved once each is there", () => {
+    risaProject();
+    // An old order whose file has gone since: marked, unchanged, so not looked up again.
+    const old = "- **Old:** x [code: gone.ts]\n";
+    elsewhere().write(STORE_FILE, () => `${TASTE}${old}`, "seed prefs", { log: () => {} });
+    backlog(["prefs", "pull", "--dir", wt]);
+    const before = storeCommits();
+    const bad = [
+      "- **Unmarked:** a",
+      "- **Held:** b [risa: B-1]",
+      "- **Missing:** c [risa: B-9]",
+      "- **No file:** d [code: none.ts]",
+      "- **No file of Risa's:** e [code: risa:none.ts]",
+      "- **Another folder's:** f [code: ../sample/risa.json]",
+      `${RULE} [agents only: x]`,
+    ];
+    writeFileSync(local(), `${TASTE}${old}${bad.join("\n")}\n`);
+    const refused = backlog(["prefs", "save", "--dir", wt, "-m", "rules"]);
+    expect(refused.status).toBe(1);
+    const named = [
+      "Unmarked",
+      "Held",
+      "Missing",
+      "No file",
+      "No file of Risa's",
+      "Another folder's",
+      "Default on silence",
+    ];
+    expect([...refused.err.matchAll(/^ {2}"(.+?)"/gm)].map((m) => m[1])).toEqual(named);
+    expect(storeCommits()).toBe(before);
+
+    const good = [
+      "- **Item:** a [risa: B-2]",
+      "- **Dropped:** b [risa: B-3]",
+      "- **File:** c [code: risa.json]",
+      RULE,
+      CARRIER,
+    ];
+    writeFileSync(local(), `${TASTE}${old}${good.join("\n")}\n`);
+    const saved = backlog(["prefs", "save", "--dir", wt, "-m", "rules"]);
+    expect(saved.status, saved.err).toBe(0);
+    expect(storeCommits()).toBe(before + 1);
+  });
+
+  it("an unchanged copy with an unmarked order is refused too", () => {
+    elsewhere().write(STORE_FILE, () => `${TASTE}- **Old:** x\n`, "seed prefs", { log: () => {} });
+    backlog(["prefs", "pull", "--dir", wt]);
+    const r = backlog(["prefs", "save", "--dir", wt]);
+    expect(r.status).toBe(1);
+    expect(r.err).toContain('"Old"');
+  });
+
+  it("says no item can be looked up where no project on the machine is Risa's own", () => {
+    elsewhere().write(STORE_FILE, () => TASTE, "seed prefs", { log: () => {} });
+    writeFileSync(env.RISA_MACHINE_CONFIG, JSON.stringify({ repos: [{ path: dir }] }));
+    backlog(["prefs", "pull", "--dir", wt]);
+    writeFileSync(local(), `${TASTE}- **Item:** a [risa: B-2]\n`);
+    const r = backlog(["prefs", "save", "--dir", wt]);
+    expect(r.status).toBe(1);
+    expect(r.err).toContain("tool.self");
+  });
+
+  it("in the repo: checked against the doc at HEAD before it says to commit", () => {
+    mkdirSync(join(wt, "docs"), { recursive: true });
+    writeFileSync(local(), "- **Old:** x [code: gone.ts]\n");
+    git(wt, "add", ".");
+    git(wt, "commit", "-q", "-m", "prefs");
+    writeFileSync(local(), "- **Old:** x [code: gone.ts]\n- **New:** y\n");
+    const r = backlog(["prefs", "save", "--dir", wt]);
+    expect(r.status).toBe(1);
+    expect(r.err).toContain('"New"');
+    expect(r.err).not.toContain('"Old"');
+    writeFileSync(local(), "- **Old:** x [code: gone.ts]\n- **New:** y [code: risa.json]\n");
+    expect(backlog(["prefs", "save", "--dir", wt])).toMatchObject({
+      status: 0,
+      out: "the preferences are in the repo: commit docs/preferences.md on the branch",
+    });
   });
 });
 

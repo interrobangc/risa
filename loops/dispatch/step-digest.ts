@@ -65,7 +65,7 @@ function digestNow({ p, g, env, handed }: Facts, earlier: DigestEarlier, project
   const config = loadConfig({ env }).config;
   // The gather's one backlog read has the digest's items when it knew the step would build
   // (RISA-3734); read here only when it didn't (the lead just taken by this machine).
-  const read = g.closed ? g : readBacklogOf(p.main, { digest: true, sendNotices: handed.sendNotices });
+  const read = g.closed ? g : readBacklogOf(p.main, { digest: true, ...handed });
   const items = read.items ?? [];
   return fleet.digestOf({
     project,

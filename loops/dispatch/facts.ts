@@ -41,7 +41,7 @@ import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession } from "./end-session.ts";
 import { recordsNow, sessionFacts } from "./facts-sessions.ts";
-import type { Handed } from "./handed.ts";
+import type { BacklogHanded } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
 import { laneWaits, waitHolds } from "./live-work.ts";
 import { landedNow, noteUnread, topicOn } from "./landed-now.ts";
@@ -304,7 +304,7 @@ export function urgentItemsOf(
 /** The tick's backlog read; CLOSED, the ids of the items left out, only in a read that was the digest's too. */
 export type BacklogRead = { rows: any[]; items?: TickItem[]; blocked?: number; closed?: string[] };
 
-type BacklogHow = Pick<Handed, "sendNotices"> & { digest?: boolean; fetch?: boolean; open?: boolean };
+type BacklogHow = BacklogHanded & { digest?: boolean; fetch?: boolean; open?: boolean };
 
 /**
  * The one backlog read, in this process with no node child (RISA-4473, backlog/tick-read.ts): the
@@ -318,12 +318,12 @@ type BacklogHow = Pick<Handed, "sendNotices"> & { digest?: boolean; fetch?: bool
  */
 export function readBacklogOf(
   main: string,
-  { digest = false, fetch = false, open = false, sendNotices }: BacklogHow,
+  { digest = false, fetch = false, open = false, sendNotices, orderItems }: BacklogHow,
 ): BacklogRead {
   try {
     // MAIN's own config, not that of the folder the tick started in (RISA-4578).
     const config = loadConfig({ path: configPath(process.env, main) });
-    const handed = { env: process.env, planned: storeTopics, areas: areasIn };
+    const handed = { env: process.env, planned: storeTopics, areas: areasIn, orderItems };
     const { notices, ...read } = tickRead(config, main, { digest, fetch, open, ...handed });
     sendNotices(notices, () => {});
     return read;
@@ -391,7 +391,8 @@ export function gather(
     digest = () => false,
     narrow,
     sendNotices,
-  }: Pick<Handed, "sendNotices"> & {
+    orderItems,
+  }: BacklogHanded & {
     asks?: boolean;
     backlog?: boolean;
     digest?: (state: DispatchState, now: number) => boolean;
@@ -405,6 +406,7 @@ export function gather(
         digest: digest(readState(p.state), nowOf(env)),
         open: narrow !== undefined,
         sendNotices,
+        orderItems,
       })
     : { rows: [] };
   const { rows, items, blocked } = read;

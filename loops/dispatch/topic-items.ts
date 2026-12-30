@@ -4,18 +4,18 @@ import { topicItems } from "../../backlog/door.ts";
 import { configPath, loadConfig, planningStore } from "../config/config.ts";
 import { claimedOf } from "../scheduling/door.ts";
 import { storeFor } from "../store/private-store-write.ts";
-import type { Handed } from "./handed.ts";
+import type { BacklogHanded } from "./handed.ts";
 
 /** One topic's items that aren't archived; null when they can't be read. */
 export type TopicItems = (topic: string) => { id: string; status: string; owner?: string }[] | null;
 
 /** The reader of MAIN's topics, on its own config. A failed read is said in one line. SENDNOTICES sends what the backlog has to tell. */
 export const topicItemsNow =
-  (main: string, sendNotices: Handed["sendNotices"]): TopicItems =>
+  (main: string, { sendNotices, orderItems }: BacklogHanded): TopicItems =>
   (topic) => {
     try {
       const config = loadConfig({ path: configPath(process.env, main) });
-      const { items, notices } = topicItems(config, main, topic, { env: process.env });
+      const { items, notices } = topicItems(config, main, topic, { env: process.env, orderItems });
       sendNotices(notices);
       return items;
     } catch (e) {

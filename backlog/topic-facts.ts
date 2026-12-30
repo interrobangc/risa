@@ -16,6 +16,7 @@ import { checkFrozen, current, onHubNow, projectStore } from "./storage/homes.ts
 import { switchPath } from "./storage/store-home.ts";
 import { write } from "./storage/write.ts";
 import { by } from "./run.ts";
+import { waitsOnHold } from "./questions.ts";
 import type { BacklogRun } from "./run.ts";
 import type { Copy } from "./storage/homes.ts";
 import type { Areas } from "./topic-rows.ts";
@@ -97,6 +98,61 @@ export function refuseFiling(run: BacklogRun, preamble: string, items: Item[], c
 export function topicRefusal(run: BacklogRun, preamble: string, topic: string, copy: Copy): string | null {
   if (reg.parseRegistry(run.form, preamble).format !== "new") return null;
   return checks.filingRefusal(run.form, reg.rowsOf(run.form, preamble), archivedRows(run, copy), topic);
+}
+
+/** The orders that items carry, read once a run. */
+const ordersOf = (run: BacklogRun) =>
+  run.once("order items", () => run.orderItems({ config: run.config, env: run.env }));
+
+/** `project: "lead"` of each order ITEM carries, or "" for none. */
+const ordersNamed = (run: BacklogRun, item: Item): string =>
+  (ordersOf(run).items.get(item.id) ?? []).map((o) => `${o.project}: "${o.lead}"`).join("; ");
+
+/**
+ * Why one of ITEMS can't wait in its topic, or null: it carries an order of the user's, and the topic is
+ * on hold, where it would lie unseen; or whether it carries one can't be told. The orders are read only
+ * for an item in a held topic.
+ */
+export function heldOrderRefusal(run: BacklogRun, preamble: string, items: Item[]): string | null {
+  if (!items.length || reg.parseRegistry(run.form, preamble).format !== "new") return null;
+  const rows = reg.rowsOf(run.form, preamble);
+  for (const it of items) {
+    if (!waitsOnHold(it, rows)) continue;
+    const orders = ordersNamed(run, it);
+    if (orders)
+      return `${it.id} carries an order of the user's (${orders}), and ${it.prd} is on hold, where nothing picks it up: put it in a topic that isn't (${run.form.tool.backlog} set ${it.id} prd=<topic>)`;
+    const { unread } = ordersOf(run);
+    if (unread.length)
+      return `${it.prd} is on hold, and whether ${it.id} carries an order of the user's can't be told: not read: ${unread.join("; ")}. Try again once it can be, or put it in a topic that isn't on hold`;
+  }
+  return null;
+}
+
+/** Throws heldOrderRefusal's answer. */
+export function refuseHeldOrder(run: BacklogRun, preamble: string, items: Item[]): void {
+  const why = heldOrderRefusal(run, preamble, items);
+  if (why) throw new fmt.BacklogError(why);
+}
+
+/**
+ * The waiting ITEMS of TOPIC, just put on hold, that carry an order, a line each on stderr. The hold
+ * stands whatever this finds: orders that can't be read are said too.
+ */
+export function tellHeldOrders(run: BacklogRun, topic: string, items: Item[]): void {
+  try {
+    if (items.length)
+      for (const what of ordersOf(run).unread)
+        run.warn(`more items in ${topic}, now on hold, may carry an order of the user's: not read: ${what}`);
+    for (const it of items) {
+      const orders = ordersNamed(run, it);
+      if (orders)
+        run.warn(`${it.id} waits in ${topic}, now on hold, and carries an order of the user's (${orders})`);
+    }
+  } catch (e) {
+    run.warn(
+      `whether an item in ${topic}, now on hold, carries an order of the user's can't be told: ${e instanceof Error ? e.message : e}`,
+    );
+  }
 }
 
 /** Whether TOPIC is a fix topic that isn't open, in a project with no open one to name instead. */

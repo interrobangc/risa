@@ -99,7 +99,7 @@ export const landIdleStep: Step<{ drain: Drain; gates: RotationGates }> = {
     if (drain.state !== "normal") return false;
     const { p, g, env, mode } = facts;
     const { main, sessions } = p;
-    const claimed = claimedItemsOf(topicItemsNow(main, facts.handed.sendNotices));
+    const claimed = claimedItemsOf(topicItemsNow(main, facts.handed));
     const read = gatherLandIdle({
       main,
       env,

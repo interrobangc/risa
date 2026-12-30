@@ -33,6 +33,18 @@ export type ReadAreas = (main: string) => Areas | null;
 /** Why an item of the project at MAIN can't wait on WAITS, another area's id, or null: it may, or can't be told. */
 export type WaitRefusal = (main: string, waits: string) => string | null;
 
+/** An order of the user's that an item carries: the project whose preferences hold it, and its opening words. */
+export type OrderItem = { project: string; lead: string };
+
+/**
+ * The items that carry an order of the user's, by id, for the project of CONFIG, and what couldn't be read
+ * to tell (with any, an item not named may carry one too): asked only where an item meets a hold.
+ */
+export type OrderItems = (at: { config: Config; env: BacklogRun["env"] }) => {
+  items: ReadonlyMap<string, OrderItem[]>;
+  unread: string[];
+};
+
 /** What a read or the command is handed of other areas: which topics have a plan, and the repo's areas. */
 export interface Handed {
   planned: Planned;
@@ -54,6 +66,8 @@ export interface BacklogRun {
   areas: ReadAreas | null;
   /** Says what can't be waited on; null: not handed in, and any well-formed wait is taken. */
   waitRefusal: WaitRefusal | null;
+  /** Which items carry an order: read through `once`. Every run is given it, as any may file the queue. */
+  orderItems: OrderItems;
   config: Config;
   /** The environment its caller runs in: it finds the store's clones and the hub, and says who writes. */
   env: Record<string, string | undefined>;
@@ -156,6 +170,7 @@ export interface RunOpts extends Partial<Handed> {
   /** The folder it runs in: the project's main checkout is found from there, and a write's branch. */
   here: string;
   waitRefusal?: WaitRefusal;
+  orderItems: OrderItems;
   checkDrift?: boolean;
   hub?: BacklogRun["hub"];
   warn?: (line: string) => void;
@@ -171,6 +186,7 @@ export function newRun(
     planned,
     areas,
     waitRefusal,
+    orderItems,
     hub,
     warn = (line) => console.error(line),
   }: RunOpts,
@@ -207,6 +223,7 @@ export function newRun(
     planned: planned ?? null,
     areas: areas ?? null,
     waitRefusal: waitRefusal ?? null,
+    orderItems,
     config,
     env,
     form: formOf(config),

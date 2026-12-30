@@ -79,7 +79,7 @@ export const BUILDER_SLICES = "a topic is built by one builder or in slices, nev
 /** The worked-out states, as `prd list` prints them. */
 export const STATES = ["to-write", "planned", "running", "idle", "hold", "draft", "replan", "done"];
 /** Item statuses that mean "still to do" for a topic (doctor's "waiting items"). */
-export const WAITING = ["inbox", "triaged", "in-progress", "blocked"];
+export { WAITING } from "./questions.ts";
 
 const HEADER = ["PRD", "Flags", "After", "Hot files", "Doc and notes"];
 export const NONE = "—";

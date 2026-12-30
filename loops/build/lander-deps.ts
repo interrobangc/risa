@@ -63,6 +63,8 @@ export type Deps = {
     | Promise<Record<number, { action: string; since?: any }>>;
   /** Whether a dispatcher runs here; handed in by the front (no default: its readers throw with none). */
   dispatcher?: (deps: Deps) => { running: boolean; why: string };
+  /** The user's standing orders, for a slice's review; handed in by the front (no default: the review throws with none). */
+  orders?: (deps: Deps) => string;
   session?: (topic: string, n: number) => any;
   limitMark?: (topic: string, n: number) => boolean;
   asks?: (wave: any) => Record<string, any>;

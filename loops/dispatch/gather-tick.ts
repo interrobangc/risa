@@ -6,7 +6,7 @@ import { loadConfig } from "../config/config.ts";
 import { downSince } from "../store/hub-outage.ts";
 import { nowOf } from "./cadence.ts";
 import { gather } from "./facts.ts";
-import type { Handed } from "./handed.ts";
+import type { BacklogHanded } from "./handed.ts";
 import { hubOut } from "./loop.ts";
 import { readState, updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
@@ -62,7 +62,7 @@ export const outageBeat = (p: Paths, env: NodeJS.ProcessEnv) =>
 const outageLine = (e: { name?: string; message: string; backlog?: unknown }) =>
   e.backlog === true ? backlogOutageLine(e.message) : e.name === "HubOld" ? HUB_OLD_LINE : HUB_DOWN_LINE;
 
-type How = Pick<Handed, "sendNotices"> & {
+type How = BacklogHanded & {
   dryRun: boolean;
   env: NodeJS.ProcessEnv;
   /** Whether this tick builds the fleet digest, so the one backlog read brings its items too (RISA-3734). */
@@ -80,16 +80,16 @@ export type TickFacts = { g: StepFacts["g"]; hubDown: boolean };
  */
 export function gatherTick(
   p: Paths,
-  { dryRun, env, digest, backlogHub, sendNotices }: How,
+  { dryRun, env, digest, backlogHub, sendNotices, orderItems }: How,
   say: Say,
 ): TickFacts | null {
-  const narrow = topicItemsNow(p.main, sendNotices);
+  const narrow = topicItemsNow(p.main, { sendNotices, orderItems });
   const failed = (e: unknown) => {
     say(`nothing: couldn't gather the facts (${wordsOf(e)})`);
     return null;
   };
   try {
-    return { g: gather(p, env, { digest, narrow, sendNotices }), hubDown: false };
+    return { g: gather(p, env, { digest, narrow, sendNotices, orderItems }), hubDown: false };
   } catch (e) {
     const out = hubOut(e);
     const asksHub = out && asksOnHub(p.asks);
@@ -105,7 +105,10 @@ export function gatherTick(
       outageBeat(p, env);
     }
     try {
-      return { g: gather(p, env, { asks: !asksHub, backlog: !moved, narrow, sendNotices }), hubDown: true };
+      return {
+        g: gather(p, env, { asks: !asksHub, backlog: !moved, narrow, sendNotices, orderItems }),
+        hubDown: true,
+      };
     } catch (again) {
       return failed(again);
     }

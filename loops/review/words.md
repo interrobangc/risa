@@ -4,7 +4,7 @@ What a fresh skeptic is told: each part of a brief that the skeptics' briefs mod
 builds is a fragment here (prompt-text.ts documents the marks). Code fills in what it works out
 (the rules read from docs, the evidence, the card, the hints) and joins the parts in order with
 the blank lines between them. What stands between two parts is never printed. Every part may use
-`prd`, the tool's command, and `max_hints`, the most path hints a brief keeps.
+`prd` and `backlog`, the tool's commands, and `max_hints`, the most path hints a brief keeps.
 
 ## The parts every brief shares
 
@@ -36,6 +36,44 @@ The rules from the planner's doc (`what_to_ask`); a code review's (`code` on) un
 {{/code}}
 
 {{what_to_ask}}
+{{/fragment}}
+
+The user's standing orders (`ordersText`), in a plan's and a code review's brief and in the lander's review of
+a slice (`loops/build/words.md`): `own` on, and its value, the project's preferences whole; `others` on, and
+its value, the other projects' orders about how Risa works, by project; `unread` on, and its value, the
+projects whose orders couldn't be read, a line each. `plan` on for a plan's.
+
+{{fragment orders}}
+## The user's standing orders
+
+Work that breaks one, or builds what one rules out, is a finding: name the order's opening words and its project. What an order says doesn't matter is never a reason to stop the work.
+
+- **Its mark** (the brackets at its end) says what carries it. One marked `agents only` binds how agents work: judge the work by it only where the work changes that.
+- **Where two seem to conflict,** a project's own order holds for its own project, and one that says it replaces another does. Any other conflict is the user's: name both in the finding, {{#plan}}marked **your call**{{/plan}}{{^plan}}a follow-up and never a reason to stop the work{{/plan}}, and pick neither.
+- **Another project's private facts** are never quoted in a finding.
+
+### This project's
+
+{{#own}}
+{{own}}
+{{/own}}
+{{^own}}
+(it has none that could be read)
+{{/own}}
+{{#others}}
+
+### Other projects', on how Risa works
+
+{{others}}
+{{/others}}
+{{#unread}}
+
+### Not read
+
+These projects' orders couldn't be read, so say in your why line that they weren't judged by:
+
+{{unread}}
+{{/unread}}
 {{/fragment}}
 
 Every brief but a plan's: the fix topics' rules (`fixes` on: embedded; off: the line saying
@@ -187,6 +225,7 @@ Look only for these (the closed list):
 6. Over-testing minutiae.
 7. A commandment breach in new code. A new breach of _Global code_ rule 2 (one source of truth: logic or a fact duplicated, not read from its one place) or rule 7 (fail loudly: a failure swallowed, such as a catch that discards the error or returns an empty value with no trace) is a blocker. Any other breach is a follow-up, unless it also breaks a card promise, a real-run path or an older pin (then a blocker).
 8. **The slice rules' code checks** (below), {{#hotfix}}the hotfix against what it set out to fix: a test weakened, skipped or removed unasked (a snapshot or golden update included) is a blocker; an edit the fix doesn't need is a follow-up,{{/hotfix}}{{^hotfix}}{{#parts}}each part under _The plan's parts_ against its own section: a missed acceptance point, or a test weakened, skipped or removed without the part asking (an unasked snapshot or golden update included), is a blocker; edits outside the files the parts name are judged as those checks say,{{/parts}}{{^parts}}each slice against its own section, whatever its model: a missed acceptance criterion, or a test weakened, skipped or removed without the slice asking (an unasked snapshot or golden update included), is a blocker; edits outside the slice's named files are judged as those checks say,{{/parts}}{{/hotfix}} and a blocker on another running topic's hot file (listed below); a project's added check keeps the level it states.
+9. **The user's standing orders** (below): the diff breaks one, or builds what one rules out. A follow-up, unless it meets the bar for a blocker.
 
 Each finding takes one level:
 
@@ -201,6 +240,8 @@ Each finding takes one level:
 **A rare fault** blocks only if it loses data or a message, stops a live session, removes another machine's claim, opens a security hole or can't be undone. Any other fault that needs several rare events, or a name nobody would use, is a follow-up.
 
 **Always a follow-up,** unless it hides a blocker: a duplicate or late report, a missing log line, duplicated code, a weak test, an unexplained edit.
+
+**What a standing order says doesn't matter** is never a blocker, whatever another line here says.
 
 **From round 2 on,** block only for an earlier blocker still not fixed, a new blocker the fix caused, or a missed fault that would block even if rare.
 
@@ -228,6 +269,7 @@ Look only for these (the closed list); check the PRD and plan against each:
 {{^parts}}
 6. **A wrong model mark:** a `Model: sonnet` slice in a no-go area or failing one of Sonnet's four tests; an Opus slice whose `Opus because: <test number>: <evidence>` line doesn't hold: read the evidence against the test it names (the slice really changes how the no-go area works, the hot file is really one by its path, the done referee is really missing, the edit really can't be spelled out); one that fails no test is a Sonnet slice (the slice rules, `{{prd}} doc slice-rules`; `check-plan --plan` already refused a missing line).
 {{/parts}}
+7. **A broken order:** the plan breaks one of the user's standing orders (the preferences, `{{backlog}} prefs show`, and what a brief lists of other projects'), or builds what one rules out. The finding names the order's opening words and its project.
 {{/fragment}}
 
 The slice-size check beside the closed list (`SLICE_SIZE_RULE`): judgement only. Its counts and a
@@ -268,7 +310,7 @@ the tool can't read. `items` on for a fix topic's builder, whose landing has no 
 text of the items its parts name (`item_texts`, each an `item` or an `item-unread`) is the card. `fixes` on for a fix topic's plan.
 `itemless` on for a builder's landing with no PRD whose parts name none.
 `hotfix` on for a hotfix, which has no PRD either: its items are the card, else its commits'
-`messages`.
+`messages`; `opening` on, and its value, the words it was opened with.
 
 {{fragment card}}
 ## The card
@@ -301,6 +343,14 @@ This is a hotfix, with no card, no plan and no backlog item: its commits' messag
 
 Judge the code against what they say it fixes: a fix that misses it is a blocker.
 {{/items}}
+{{#opening}}
+
+**The words it was opened with:**
+
+{{opening}}
+
+What they put off limits is out of this fix: a fault there is a follow-up at most, unless this diff caused it.
+{{/opening}}
 {{/hotfix}}
 {{^hotfix}}
 {{#items}}

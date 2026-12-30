@@ -6,6 +6,7 @@ import { runMain as run } from "../dispatch/main.ts";
 import { sendNotices } from "./backlog-notices.ts";
 import { mainChatLive } from "./main-chat-live.ts";
 import { send } from "./message-send.ts";
+import { orderItems } from "./order-facts.ts";
 import { signalReport } from "./report-facts.ts";
 import { commandLineArgs } from "./route.ts";
 
@@ -13,6 +14,7 @@ import { commandLineArgs } from "./route.ts";
 export const HANDED: Parameters<typeof run>[0] = {
   send,
   sendNotices,
+  orderItems,
   signalReport,
   commandLineArgs: (line) => commandLineArgs(line),
   mainChatLive,
@@ -31,5 +33,5 @@ export const tick = (
 export const gather = (
   p: Parameters<typeof entry.gather>[0],
   env: NodeJS.ProcessEnv = process.env,
-  how?: Omit<Parameters<typeof entry.gather>[2], "sendNotices">,
-) => entry.gather(p, env, { ...how, sendNotices });
+  how?: Omit<Parameters<typeof entry.gather>[2], "sendNotices" | "orderItems">,
+) => entry.gather(p, env, { ...how, sendNotices, orderItems });

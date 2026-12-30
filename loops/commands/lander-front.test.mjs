@@ -1,14 +1,14 @@
 // The lander's front (lander-front.ts, RISA-5139): the lander runs only with the two facts the front
 // hands it, `risa lander` and the lander started by its old path both run the front, and the
 // dispatcher's answer is what it was on a lock and a state file written as the dispatcher writes them.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { main } from "../build/lander.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { dispatcher, dispatcherRunning, run } from "./lander-front.ts";
+import { dispatcher, dispatcherRunning, orders, run } from "./lander-front.ts";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const iso = (/** @type {number} */ t) => new Date(t).toISOString();
@@ -33,6 +33,27 @@ describe("the lander's two facts", () => {
     } finally {
       said.mockRestore();
     }
+  });
+});
+
+describe("the orders for a slice's review", () => {
+  it("are the project's own; one whose doc can't be read is named, and so is every other in Risa's own project", () => {
+    const main = testTempDir("lander-orders-");
+    const own = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const deps = (/** @type {object} */ more) => ({
+      mainDir: main,
+      env: { ...process.env, RISA_MACHINE_CONFIG: join(main, "machine.json") },
+      config: { ...own, inbox: undefined, ...more },
+    });
+    writeFileSync(join(main, "machine.json"), JSON.stringify({ repos: [{ path: join(main, "gone") }] }));
+    mkdirSync(join(main, "docs"));
+    writeFileSync(join(main, own.paths.preferences), "- **Mine:** OWN-ORDER\n");
+    expect(orders(deps({}))).toContain("OWN-ORDER");
+    expect(orders(deps({}))).not.toContain("- gone: ");
+    expect(orders(deps({ tool: { ...own.tool, self: true } }))).toContain("- gone: ");
+    rmSync(join(main, own.paths.preferences));
+    mkdirSync(join(main, own.paths.preferences));
+    expect(orders(deps({ name: "pond" }))).toContain("- pond: ");
   });
 });
 

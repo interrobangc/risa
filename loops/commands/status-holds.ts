@@ -48,7 +48,8 @@ export async function holdsPart(env: NodeJS.ProcessEnv, short = false): Promise<
   const { heldText, heldTopics } = await import("../../backlog/door.ts");
   const { configPath, loadConfig } = await import("../config/config.ts");
   const config = loadConfig({ path: configPath(readEnv, here), env: readEnv });
-  const { held, notices } = heldTopics(config, here, { env: readEnv });
+  const { orderItems } = await import("./order-facts.ts");
+  const { held, notices } = heldTopics(config, here, { env: readEnv, orderItems });
   if (notices.length) (await import("./backlog-notices.ts")).sendNotices(notices);
   return holdsText(held, heldText, short);
 }

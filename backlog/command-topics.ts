@@ -14,6 +14,7 @@ import {
   refuseUnknownAreas,
   registryFacts,
   sweep,
+  tellHeldOrders,
 } from "./topic-facts.ts";
 import type { Opts } from "./arguments.ts";
 import type { BacklogRun } from "./run.ts";
@@ -79,32 +80,42 @@ function list(run: BacklogRun, { opts }: Words): void {
     );
 }
 
+/** The waiting items of B in TOPIC, when its row, BEFORE a write and AFTER it, was put on hold by it. */
+const heldNow = (b: fmt.Backlog, topic: string, before: Row[], after: Row[]): fmt.Item[] => {
+  const held = (rows: Row[]) => !!rows.find((r) => r.topic === topic)?.flags.includes("hold");
+  return held(after) && !held(before)
+    ? b.items.filter((i) => i.prd === topic && reg.WAITING.includes(i.status))
+    : [];
+};
+
 /** `add <topic> [position] [flags=… after=… hot=… notes=…]` */
 function add(run: BacklogRun, { topic, pairs, opts }: Words): void {
   const p = listing.position(opts, { last: true });
   refuseUnknownAreas(run, pairs);
-  const reopened = write(
+  const { back: reopened, held } = write(
     run,
     "prd add",
-    (back) => ({ ids: [], text: `prd add ${topic}${back ? " (reopened from the archive)" : ""}` }),
+    ({ back }: { back: boolean; held: fmt.Item[] }) => ({
+      ids: [],
+      text: `prd add ${topic}${back ? " (reopened from the archive)" : ""}`,
+    }),
     (b, c) => {
       const rows = reg.rowsOf(run.form, b.preamble);
       const archived = archivedRows(run, c.copy);
       const back = reg.reopenRow(run.form, rows, archived, topic, pairs, p, { today: run.today() });
       const taken = archived.map((r) => r.topic);
-      b.preamble = reg.withRows(
-        run.form,
-        b.preamble,
-        back?.rows ?? reg.addRow(run.form, rows, topic, pairs, p, { today: run.today(), archived: taken }),
-      );
+      const next =
+        back?.rows ?? reg.addRow(run.form, rows, topic, pairs, p, { today: run.today(), archived: taken });
+      b.preamble = reg.withRows(run.form, b.preamble, next);
       if (back) {
         const a = c.archive();
         a.preamble = checks.withArchivedRows(run.form, a.preamble, back.archived);
       }
-      return back !== null;
+      return { back: back !== null, held: heldNow(b, topic, rows, next) };
     },
   );
   console.log(`${reopened ? "reopened" : "added"} ${topic}`);
+  tellHeldOrders(run, topic, held);
 }
 
 /** `show <topic>` */
@@ -169,12 +180,12 @@ function set(run: BacklogRun, { topic, pairs }: Words): void {
   if (!topic) throw new fmt.BacklogError(`usage: ${run.form.tool.backlog} prd set <topic> key=value…`);
   refuseUnknownAreas(run, pairs);
   // A lift with why= carries the lift's word in the commit, never on the row (RISA-1876).
-  write(
+  const { held } = write(
     run,
     "prd set",
-    (x: { lifted?: string | null } | undefined) => ({
+    (x: { lifted?: string | null; held: fmt.Item[] }) => ({
       ids: [],
-      text: `prd set ${topic}: ${x?.lifted ? `hold lifted: ${x.lifted}; ` : ""}${pairs.join(", ")}`,
+      text: `prd set ${topic}: ${x.lifted ? `hold lifted: ${x.lifted}; ` : ""}${pairs.join(", ")}`,
     }),
     (b, c) => {
       const rows = reg.rowsOf(run.form, b.preamble);
@@ -187,10 +198,14 @@ function set(run: BacklogRun, { topic, pairs }: Words): void {
       const why = checks.liftRefusal(run.form, row(rows), row(next), left);
       if (why) throw new fmt.BacklogError(why);
       b.preamble = reg.withRows(run.form, b.preamble, next);
-      return { lifted: checks.liftWord(row(rows), row(next), pairs) };
+      return {
+        lifted: checks.liftWord(row(rows), row(next), pairs),
+        held: heldNow(b, topic, rows, next),
+      };
     },
   );
   console.log(`updated ${topic}`);
+  tellHeldOrders(run, topic, held);
 }
 
 /** `move <topic> <position>` */
