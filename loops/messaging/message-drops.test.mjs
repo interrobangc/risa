@@ -13,7 +13,6 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope, verifyEnvelope } from "./envelope.ts";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { SESSION_KEEP_MS, pickup } from "./pickup.ts";
 import { RISA_SENDER, dropNotice, listMessages, mailboxDir, sessionMailbox } from "./messages.ts";
 import { KEEP_MS, drain, entries, put } from "./outbox.ts";
@@ -88,7 +87,7 @@ function home() {
     RISA_MESSAGES_DIR: join(dir, "box"),
   };
   const store = storeFor(remote, { env });
-  store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: quiet });
+  store.write("README.md", () => "the fixture store\n", "fixture", { log: () => {} });
   const run = () =>
     pickup({
       main,

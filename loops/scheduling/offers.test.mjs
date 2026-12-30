@@ -1,10 +1,10 @@
 // The fleet's queue (offers.ts): each project's lead, what its dispatcher picks next and its running claims by
-// machine, read from a store of file texts with the leads handed in. No hub, no git. All projects, machines
+// machine, read from a stand-in hub with the leads handed in. No git. All projects, machines
 // and topics are fictional.
-import { describe, expect, it } from "vitest";
-import { CLAIMS_FILE, renderClaims } from "./claim-rules.ts";
+import { afterAll, describe, expect, it } from "vitest";
 import { DIGEST_STALE_MS } from "./caps.ts";
 import { formatQueue, queueNow } from "./offers.ts";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-11-29T12:00:00.000Z");
 const MIN = 60_000;
@@ -39,38 +39,27 @@ const claim = (/** @type {string} */ project, /** @type {string} */ topic, /** @
   ...more,
 });
 
-/** A store over FILES (name to value). */
-const storeOf = (/** @type {Record<string, unknown>} */ files) => ({
-  names: () => Object.keys(files),
-  read: (/** @type {string} */ f) => (f in files ? JSON.stringify(files[f]) : null),
-});
-const store = /** @type {any} */ ({
-  names: () => ["bakery.status.json", "cellar.status.json", "orchard.status.json"],
-});
-store.read = (/** @type {string} */ f) =>
-  f === CLAIMS_FILE
-    ? renderClaims({
-        v: 1,
-        claims: /** @type {any} */ ([
-          claim("bakery", "dough-log"),
-          claim("bakery", "crust-gauge", { machine: "galley", renewedAt: ago(60 * MIN) }),
-          claim("bakery", "rye-sifter", { state: "landed" }),
-          claim("orchard", "pear-log"),
-        ]),
-      })
-    : storeOf({
-        "bakery.status.json": digest("bakery", { action: "start", topic: "oven-timer", why: null }),
-        "cellar.status.json": digest("cellar", { action: "none", topic: null, why: "nothing waits" }),
-        "orchard.status.json": digest(
-          "orchard",
-          { action: "start", topic: "cider-press", why: null },
-          DIGEST_STALE_MS + MIN,
-        ),
-      }).read(f);
+const rows = {
+  bakery: digest("bakery", { action: "start", topic: "oven-timer", why: null }),
+  cellar: digest("cellar", { action: "none", topic: null, why: "nothing waits" }),
+  orchard: digest("orchard", { action: "start", topic: "cider-press", why: null }, DIGEST_STALE_MS + MIN),
+};
+const claims = [
+  claim("bakery", "dough-log"),
+  claim("bakery", "crust-gauge", { machine: "galley", renewedAt: ago(60 * MIN) }),
+  claim("bakery", "rye-sifter", { state: "landed" }),
+  claim("orchard", "pear-log"),
+];
+/** The hub: the digests' rows and the claims. */
+const hub = (/** @type {string} */ op) =>
+  op === "claims.list" ? { v: 1, claims } : Object.entries(rows).map(([key, record]) => ({ key, record }));
+const store = {};
+const env = { HOME: tempDir("offers-") };
+afterAll(() => removeTemp(env.HOME));
 const leads = { bakery: { machine: "galley" }, inbox: { machine: "galley" } };
 
 describe("the fleet's queue", () => {
-  const { queue } = queueNow({ store, now: NOW, leads, env: {} });
+  const { queue } = queueNow({ store, now: NOW, leads, env, hub });
   const of = (/** @type {string} */ project) => queue.find((q) => q.project === project);
 
   it("names each project's lead, its next pick and its running claims by machine", () => {
@@ -87,9 +76,9 @@ describe("the fleet's queue", () => {
     expect(of("orchard")).toMatchObject({ next: null, claims: [{ topic: "pear-log", machine: "pantry" }] });
   });
 
-  it("is no project's line for the inbox lease, and none at all where no lease is in use", () => {
+  it("is no project's line for the inbox lease, and none at all where nobody leads", () => {
     expect(of("inbox")).toBeUndefined();
-    const alone = queueNow({ store, now: NOW, leads: null, env: {} }).queue;
+    const alone = queueNow({ store, now: NOW, leads: null, env, hub }).queue;
     expect(alone.every((q) => q.lead === null)).toBe(true);
   });
 

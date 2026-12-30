@@ -96,7 +96,7 @@ Tell the user you passed it on.
 
 ## The fleet
 
-Every project's digest is in the inbox store. For a question about another project, or about priorities across projects, a helper reads `risa fleet brief` first (it writes a new one only when something changed), then `risa fleet` for the live state, and gives you the points. Never rank on a stale digest without saying so.
+Every project's digest is on the hub. For a question about another project, or about priorities across projects, a helper reads `risa fleet brief` first (it writes a new one only when something changed), then `risa fleet` for the live state, and gives you the points. Never rank on a stale digest without saying so.
 
 - **The ask of a project that shares this backlog session** (your prompt names them): `risa answer <project>/<id> <option>` (`risa asks --done <project>/<id>` dismisses).
 - **Any other project's ask:** relay the user's answer with `risa fleet answer <project> <ask id> <option>` (`--done` dismisses).

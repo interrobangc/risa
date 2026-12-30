@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { entries, outboxDir } from "../messaging/outbox.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
 
@@ -59,7 +58,7 @@ function fleet() {
     RISA_MACHINE_KEY: join(dir, "alpha.key"),
   };
   const store = storeFor(remote, { env });
-  store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
+  store.write("README.md", () => "the fixture store\n", "fixture", { log: () => {} });
   const cli = (/** @type {string[]} */ args) => {
     const r = runGroup(process.execPath, [CLI, "message", ...args, "--main", sample], {
       cwd: sample,

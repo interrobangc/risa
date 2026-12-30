@@ -37,7 +37,6 @@ import {
 import type { HoldersWatch, SessionRecord } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { sharedOf } from "./shared-facts.ts";
-import { liveBackend } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
@@ -134,11 +133,10 @@ const routesOf = (here: Here, main: string, env: Env): RouteFacts => ({
 });
 
 /**
- * The machine whose running claim (the store's or the hub's: claimsNow) holds TOPIC of PROJECT, or null:
+ * The machine whose running claim on the hub (claimsNow) holds TOPIC of PROJECT, or null:
  * the one reader of "which machine runs this topic" for an address (sendFacts), the console's route
  * (consoleFacts) and a send's line. A stale claim still names its holder: a running claim is never taken
- * over, so its mail is that machine's. No store: null. Claims that can't be read throw (ClaimsError): each
- * caller names it.
+ * over, so its mail is that machine's. No store: null.
  */
 export function holderOf(
   topic: string,
@@ -248,7 +246,7 @@ function backlogOwned(sessions: string, env: Env): boolean {
 
 /**
  * A send's reader asked of CALL, the send's own hub call in this process (no child: RISA-4461): TOPIC's holder
- * by the claims, else PROJECT's lead by the leases; `lead: null` with no lease in use or on any failure.
+ * by the claims, else PROJECT's lead by the leases; `lead: null` with no store or on any failure.
  */
 async function readerHere(
   project: string,
@@ -257,8 +255,7 @@ async function readerHere(
   call: (op: string, args?: any) => any,
 ): Promise<{ holder: string } | { lead: string | null }> {
   try {
-    const store = here().store();
-    if (!store || liveBackend(store, "claims") !== "hub") return { lead: null };
+    if (!here().store()) return { lead: null };
     if (topic) {
       const { claims = [] } = (await call("claims.list", null)) ?? {};
       const holder = claims.find(
@@ -352,8 +349,6 @@ export function consoleFacts(
       );
     },
     claimed: (topic) => heldElsewhere(topic, here().self, here(), { env, hub, log, now }),
-    // By name, as the hub's errors are: the claims load on a call, a second copy under vitest.
-    claimsUnread: (e) => e instanceof Error && e.name === "ClaimsError",
     lead: () => leadFor(here().self, here(), { env, hub, log }),
   };
 }

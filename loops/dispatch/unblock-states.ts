@@ -147,7 +147,7 @@ function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet, status
     warnings: missing.length
       ? [
           ...asked.warnings,
-          `no fleet digest names ${missing.join(", ")} (the store ${fleet.store} couldn't be read, or that project writes none): their waits stay unknown`,
+          `no fleet digest names ${missing.join(", ")} (that project writes none, or its digest can't be read): their waits stay unknown`,
         ]
       : asked.warnings,
   };

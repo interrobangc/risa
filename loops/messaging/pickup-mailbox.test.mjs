@@ -385,7 +385,8 @@ describe("a moved checkout's outbox", () => {
     const stateDir = join(main, "state");
     const wake = { machine: "alpha", session: "slice-tarts-1", keep: true };
     put(message("the oven is free", wake), { dir: join(stateDir, "outbox") });
-    await pickupPass({ main, facts: pickupFacts, env, hub, stateDir, err: quiet });
+    const facts = { ...pickupFacts, where: () => ({ lead: true, holderOf: () => null }) };
+    await pickupPass({ main, facts, env, hub, stateDir, err: quiet });
     expect(await mail("slice-tarts-1")).toEqual(["m1 the oven is free"]);
   });
 

@@ -12,6 +12,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import {
   T0,
+  asks,
   calls,
   deadRecord,
   deadHeadless,
@@ -29,6 +30,8 @@ import {
   worktree,
 } from "./dispatch-fixture.mjs";
 import { digestOf } from "../fleet/fleet-digest.ts";
+import { listAsks } from "../attention/door.ts";
+import { runGroup } from "../test-support/test-temp.mjs";
 
 // The in-process readers' backlog read: down when `home.down` (the hub's outage).
 const home = vi.hoisted(() => ({ down: false }));
@@ -197,25 +200,41 @@ describe("a moved project's outage tick", () => {
   });
 });
 
-describe("a failed gather with the store's clone broken (RISA-5512)", () => {
-  const failing = { STUB_BACKLOG_EXIT: "1", STUB_BACKLOG_ERR: "backlog: couldn't make the store's clone" };
-  const unread = { unknown: "the clone has no HEAD", mend: "remove its folder" };
-  /** One tick whose facts can't be read, the marker's trouble UNREAD (null: it reads). */
-  const failed = (/** @type {typeof unread | null} */ why, opts = {}) =>
-    tick({ backlogHub: () => false, home: { ...homeHere, markerUnread: () => why }, ...opts }, failing);
-
-  it("starts the lead's notice, reports once it has lasted, and ends it when the marker reads", async () => {
-    await failed(unread, { dryRun: true });
-    expect(existsSync(stateFile()) ? dstate().leadNotice : undefined).toBeUndefined();
-    await failed(unread);
-    expect(dstate().leadNotice).toMatchObject({ told: false });
-    const since = dstate().leadNotice.since - 11 * 60_000;
-    writeFileSync(stateFile(), JSON.stringify({ ...dstate(), leadNotice: { since, told: false } }));
-    expect((await failed(unread)).lines.join("\n")).toContain("lead: reported");
-    expect(dstate().leadNotice.told).toBe(true);
-    await failed(null);
-    expect(dstate().leadNotice).toBeUndefined();
-  });
+describe("a private store on a machine with no hub set (RISA-1827)", () => {
+  it(
+    "starts nothing, says once that no hub is set, and reports it once it has lasted, naming hub.url",
+    async () => {
+      const { loadHome } = await import(scripts("dispatch/project-load.ts"));
+      const config = String(fixtureEnv.RISA_CONFIG);
+      const plain = readFileSync(config, "utf8");
+      const remote = join(root, "no-hub-store.git");
+      expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
+      writeFileSync(config, JSON.stringify({ ...JSON.parse(plain), inbox: { repo: remote, file: "x.md" } }));
+      const extra = { RISA_HUB_URL: "", RISA_INBOX_STORE: join(root, "no-hub-clones") };
+      try {
+        await loadHome({ ...process.env });
+        setRows([{ topic: "a", state: "planned" }]);
+        const own = { backlogHub: () => false, home: undefined, fleet: undefined };
+        const first = await tick(own, extra);
+        expect(first.lines.join("\n")).toMatch(/lead: .*no hub is set on this machine/);
+        expect(dstate().leadNotice).toMatchObject({ told: false });
+        const second = await tick(own, extra);
+        expect(second.lines.join("\n")).not.toMatch(/lead: .*no hub is set on this machine/);
+        const since = dstate().leadNotice.since - 11 * 60_000;
+        writeFileSync(stateFile(), JSON.stringify({ ...dstate(), leadNotice: { since, told: false } }));
+        expect((await tick(own, extra)).lines.join("\n")).toContain("lead: reported");
+        expect((await tick(own, extra)).lines.join("\n")).not.toContain("lead: reported");
+        const reports = listAsks(asks, { all: true }).filter((a) => a.text.includes("hub.url"));
+        expect(reports).toHaveLength(1);
+        expect(openCalls()).toEqual([]);
+        expect(calls("new")).toEqual([]);
+      } finally {
+        writeFileSync(config, plain);
+        await loadHome({ ...process.env });
+      }
+    },
+    scaledWait(60_000),
+  );
 });
 
 // The watchdog stopped a dispatcher that ticked all through an outage: its failed ticks wrote no

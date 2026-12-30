@@ -151,7 +151,6 @@ export function main(
     out?: (s: string) => void;
     err?: (s: string) => void;
     config?: Record<string, any>;
-    store?: any;
   } = {},
 ): number {
   const { env = process.env } = io;
@@ -190,7 +189,6 @@ export function main(
   try {
     const journal = journalOf({
       config,
-      store: io.store,
       env,
       root: opts.root || undefined,
       wait: opts.wait === "1",

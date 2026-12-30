@@ -16,7 +16,15 @@ import { answerAsk, createAsk, getAsk, settleDue } from "../attention/door.ts";
 import { archiveAsks } from "../attention/tidy.ts";
 import { storeHooks } from "../attention/asks-store.ts";
 import { HubDown } from "../store/hub-db.ts";
-import { root, repo, config, git, commit, usePreparedLandRepo } from "../test-support/land-fixture.mjs";
+import {
+  root,
+  repo,
+  config,
+  git,
+  commit,
+  useLandHub,
+  usePreparedLandRepo,
+} from "../test-support/land-fixture.mjs";
 import { askPort, askWaitCommand, asksDir } from "../commands/card-facts.ts";
 import { REFUSAL_CODE_PREFIX, finishPlan } from "./plan-finish.ts";
 import { markPlanStart, questionHash, recordVerdict, useRecord } from "../review/door.ts";
@@ -71,13 +79,16 @@ const checkout = (branch, files = {}) => {
   return wt;
 };
 const verdict = (v, ago) =>
-  recordVerdict(skeptics, {
-    kind: "plan",
-    verdict: v,
-    why: "read it",
-    topic: "throwaway-x",
-    now: Date.now() - ago,
-  });
+  recordVerdict(
+    { dir: skeptics, env },
+    {
+      kind: "plan",
+      verdict: v,
+      why: "read it",
+      topic: "throwaway-x",
+      now: Date.now() - ago,
+    },
+  );
 
 /** What each landing starts from, made once: the stub backlog committed, and store.git holding the plan. */
 const prepare = () => {
@@ -115,12 +126,13 @@ const startLanding = () => {
     config,
     JSON.stringify({ ...cfg, inbox: { repo: store, planning: true }, planning: { card: false } }, null, 2),
   );
-  markPlanStart(skeptics, "throwaway-x", Date.now() - 120 * MIN);
+  markPlanStart({ dir: skeptics, env }, "throwaway-x", Date.now() - 120 * MIN);
 };
 
 describe("finishing a store topic's plan", () => {
   // Here alone: the two describes below judge finishPlan in this process, with no repo.
   usePreparedLandRepo(prepare);
+  useLandHub();
   beforeEach(startLanding);
 
   it("its command: a refusal with its code, a go and a usage error", () => {

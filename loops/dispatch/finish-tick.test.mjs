@@ -1,6 +1,6 @@
 // The dispatcher's finish of a landed topic: finish.ts's pure finishPick, and
 // finishStep through dispatch.mjs on a throwaway main checkout (test-support/finish-fixture.ts).
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -15,6 +15,9 @@ import {
 } from "../test-support/finish-fixture.ts";
 import { failedKey, finishPick } from "./finish.ts";
 import { firstThatStands, stillFinishes, sureEnd } from "./step-finish.ts";
+import { ROOT } from "../test-support/test-backlog-files.mjs";
+import { freshHub, linkHubClients } from "../test-support/test-hub.ts";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -403,7 +406,18 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
       writeFileSync(hook, GAINS);
       const gained = join(c.root, "gained.md");
       writeFileSync(gained, `${PLAN}| 2 | 2 | todo | |\n`);
-      const env = { RISA_INBOX_STORE: join(c.root, "clones"), RISA_MACHINE_NAME: "galley" };
+      // Its lead and its claims are on the hub.
+      const hub = await freshHub(join(c.root, "hub"));
+      context.onTestFinished(hub.drop);
+      linkHubClients(c.root);
+      copyLoops(c.main, { roots: ["loops/store/hub-ops.ts"], shell: false });
+      cpSync(join(ROOT, "db", "migrations"), join(c.main, "db", "migrations"), { recursive: true });
+      const env = {
+        RISA_INBOX_STORE: join(c.root, "clones"),
+        RISA_MACHINE_NAME: "galley",
+        RISA_HUB_URL: hub.url,
+        HOME: join(c.root, "home"),
+      };
       const watched = { ...env, WRITER: writer, GAINED: gained, NODE_OPTIONS: `--import=${hook}` };
 
       const first = await c.dispatch(["--once"], watched);

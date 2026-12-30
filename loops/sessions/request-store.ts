@@ -161,8 +161,8 @@ function requestConfigOf(dir: string, env: NodeJS.ProcessEnv) {
   try {
     return loadConfig({ env }).config;
   } catch (e) {
-    // fallback: no project config found is no project, so its requests are the folder's
-    if (e instanceof ConfigError) return null;
+    // fallback: no project config there is no project, so its requests are the folder's; one that doesn't read throws
+    if (e instanceof ConfigError && e.code === "ENOENT") return null;
     throw e;
   }
 }

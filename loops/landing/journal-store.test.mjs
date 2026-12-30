@@ -8,13 +8,11 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { journalSchema } from "./hub-journal.ts";
 import { JournalDown, journalOf, landingPids } from "./journal-store.ts";
 
-const onHub = { read: (f) => (f === MARKER_FILE ? markerText(["claims"]) : null) };
 const CONFIG = {
   ...loadConfig({ path: FIXTURE_CONFIG, env: {} }).config,
   inbox: { repo: "/nowhere/store.git" },
@@ -85,7 +83,7 @@ describe("the journal on the hub", () => {
 
   it("steps, notes, gets, lists only this machine's records and drops them", async () => {
     const dir = testTempDir("journal-hub-dir-");
-    const j = journalOf({ config: CONFIG, store: onHub, env: envFor(url, dir), hub: true, retry: NO_RETRY });
+    const j = journalOf({ config: CONFIG, env: envFor(url, dir), hub: true, retry: NO_RETRY });
     expect(j.hub).toBe(true);
     j.step("slice/harbour/1", "merge", { path: "local", tip: "abc1234", pid: "4242" });
     j.note("slice/harbour/1", { report: "to-test.md" });
@@ -117,7 +115,6 @@ describe("the journal on the hub", () => {
     const dir = testTempDir("journal-down-");
     const j = journalOf({
       config: CONFIG,
-      store: onHub,
       env: envFor("postgres://fleet:secret@127.0.0.1:1/fleet", dir),
       hub: true,
       retry: NO_RETRY,
@@ -127,26 +124,10 @@ describe("the journal on the hub", () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 
-  it("a marker that can't be read or parsed throws JournalDown and writes no file", () => {
-    const dir = testTempDir("journal-marker-");
-    const env = envFor(url, dir);
-    const throws = {
-      read: () => {
-        throw new Error("store fetch failed");
-      },
-    };
-    const garbled = { read: (f) => (f === MARKER_FILE ? "{ not json" : null) };
-    for (const store of [throws, garbled]) {
-      expect(() => journalOf({ config: CONFIG, store, env, hub: true, retry: NO_RETRY })).toThrow(
-        JournalDown,
-      );
-    }
-    expect(readdirSync(dir)).toEqual([]);
-  });
-
-  it("a store with no marker gives the folder journal", () => {
-    const dir = testTempDir("journal-no-marker-");
-    const j = journalOf({ config: CONFIG, store: { read: () => null }, env: envFor(url, dir), hub: true });
+  it("a project with no private store gives the folder journal", () => {
+    const dir = testTempDir("journal-no-store-");
+    const { inbox: _, ...alone } = CONFIG;
+    const j = journalOf({ config: alone, env: envFor(url, dir), hub: true });
     expect(j.hub).toBe(false);
     j.step("slice/harbour/4", "merge");
     expect(existsSync(join(dir, "slice-harbour-4.json"))).toBe(true);
@@ -159,7 +140,7 @@ describe("the journal on the hub", () => {
       await db.query("delete from schema_migrations where n >= $1", [journalSchema()]);
     });
     const dir = testTempDir("journal-old-");
-    const j = journalOf({ config: CONFIG, store: onHub, env: envFor(url, dir), hub: true, retry: NO_RETRY });
+    const j = journalOf({ config: CONFIG, env: envFor(url, dir), hub: true, retry: NO_RETRY });
     expect(() => j.step("slice/harbour/3", "merge")).toThrow(JournalDown);
     expect(() => j.get("slice/harbour/3")).toThrow(JournalDown);
     expect(existsSync(join(dir, "slice-harbour-3.json"))).toBe(false);
@@ -167,11 +148,11 @@ describe("the journal on the hub", () => {
 });
 
 describe("the journal in the folder", () => {
-  it("is the hub's by default for a hub-backed store; with hub false, the folder's", () => {
+  it("is the hub's by default for a project with a private store; with hub false, the folder's", () => {
     const loops = testTempDir("journal-folder-");
     const env = { RISA_MACHINE_NAME: "galley", RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet" };
-    expect(journalOf({ config: CONFIG, store: onHub, env, root: loops }).hub).toBe(true);
-    const j = journalOf({ config: CONFIG, store: onHub, env, root: loops, hub: false });
+    expect(journalOf({ config: CONFIG, env, root: loops }).hub).toBe(true);
+    const j = journalOf({ config: CONFIG, env, root: loops, hub: false });
     expect(j.hub).toBe(false);
     j.step("slice/harbour/1", "push", { path: "pr", tip: "abc1234" });
     j.note("slice/harbour/1", { pid: "77" });

@@ -10,7 +10,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { listAsks } from "../attention/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { storeFor } from "../store/private-store-write.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { createMessage, listMessages } from "../messaging/messages.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { DEDUPE_MS, isDuplicate, reportHash, reportMessage, reportTarget } from "../attention/report.ts";
@@ -166,7 +165,7 @@ describe("the CLI", () => {
     const store = storeFor(remote, {
       env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(root, "store-clone") },
     });
-    store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
+    store.write("README.md", () => "the fixture store\n", "fixture", { log: () => {} });
     sample = project("sample");
     toolsmith = project("toolsmith", { self: true });
     lonely = project("lonely", { backlog: false, inbox: false });

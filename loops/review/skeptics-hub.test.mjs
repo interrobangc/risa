@@ -10,7 +10,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { MARKER_FILE, defaultHub, markerText } from "../store/live-backend.ts";
+import { defaultHub } from "../store/live-backend.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -167,9 +167,9 @@ describe("skeptic records on the hub", () => {
     runGroup("git", ["init", "-q", "--bare", "-b", "main", store]);
     clones = join(root, "clones");
     storeFor(store, { env: { RISA_INBOX_STORE: clones } }).writeFiles(
-      [MARKER_FILE],
-      () => ({ [MARKER_FILE]: markerText(["claims"]) }),
-      "the marker",
+      ["README.md"],
+      () => ({ "README.md": "the fixture store\n" }),
+      "fixture",
       { log: () => {} },
     );
     config = { ...FIXTURE, inbox: { repo: store } };
@@ -359,45 +359,11 @@ catch (e) { console.log(e.code ?? e.message); }
     expect(num(next.id)).toBeGreaterThan(200000);
   });
 
-  it.each([
-    [
-      "a marker read that throws",
-      () => {
-        throw new Error("the clone can't be read");
-      },
-    ],
-    ["a marker that can't be parsed", () => "{ not json"],
-  ])("%s refuses the record and writes no file", (_what, read) => {
-    const dir = join(testTempDir("skeptics-hub-marker-"), ".skeptic");
-    let code = null;
-    try {
-      recordVerdict({ ...placeOf(dir), store: { read } }, land());
-    } catch (e) {
-      code = e.code;
-    }
-    expect(code).toBe("store");
-    expect(existsSync(dir)).toBe(false);
-  });
-
-  it("no inbox store, or one with no marker, keeps the records in the folder", () => {
+  it("no inbox store keeps the records in the folder", () => {
     const { inbox: _inbox, ...storeless } = config;
-    for (const over of [{ config: storeless }, { store: { read: () => null } }]) {
-      const dir = join(testTempDir("skeptics-hub-folder-"), ".skeptic");
-      const r = recordVerdict({ ...placeOf(dir), ...over }, land());
-      expect(existsSync(join(dir, `${r.id}.json`))).toBe(true);
-    }
-  });
-
-  it("a marker that can't be read refuses, never a guess at the folder", () => {
-    const dir = join(testTempDir("skeptics-hub-marker-"), ".skeptic");
-    const read = () => {
-      throw new Error("the store is locked");
-    };
-    for (const store of [{ read }, { read: () => "not a marker" }])
-      expect(() => recordVerdict({ ...placeOf(dir), store }, land())).toThrow(
-        expect.objectContaining({ code: "store" }),
-      );
-    expect(existsSync(dir)).toBe(false);
+    const dir = join(testTempDir("skeptics-hub-folder-"), ".skeptic");
+    const r = recordVerdict({ ...placeOf(dir), config: storeless }, land());
+    expect(existsSync(join(dir, `${r.id}.json`))).toBe(true);
   });
 
   it("without the module that knows a hub-backed project, an inbox store refuses and none keeps the folder", () => {

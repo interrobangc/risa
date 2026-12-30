@@ -13,9 +13,6 @@
 //   in the same transaction, whichever machine writes first. Returns
 //   { holder, written } as the store wrappers do: holder with its fence, written the
 //   number of rows changed, null when none.
-// - claims.import(claims): replaces every row with a Claims value (the git file's, at the
-//   cutover), each claim given a new fence; returns { imported }.
-// - claims.export(): every claim as the git file holds them, without fences.
 // - messages.sync, untaken, taken, read, drop, sent, thread: the messages between sessions
 //   (loops/messaging/hub-messages.ts), as keys.publish, get, replace: the machines' public keys.
 // - mailbox.file, list, shown, done, move, summary: a machine's mailboxes, their state on the
@@ -110,7 +107,7 @@
 // one line: { ok: true, result } or { ok: false, error: { name, message, … } }.
 import { readFileSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CLAIMS_V, ClaimsError, claimTopic, drop, land, renew } from "../scheduling/claim-rules.ts";
+import { CLAIMS_V, claimTopic, drop, land, renew } from "../scheduling/claim-rules.ts";
 import type { Claim, Claims, Edit } from "../scheduling/claim-rules.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, iso, migrationFiles, schemaOf } from "./hub-db.ts";
 import type { Db, Tx } from "./hub-db.ts";
@@ -215,28 +212,6 @@ async function budgetFacts(t: Tx, kind: string, project: string, args: any) {
     [account, project],
   );
   return { elsewhere: Number(r.n) };
-}
-
-/** A whole Claims value, checked as the git file's reader checks it. */
-function claimsValue(v: any): Claims {
-  if (typeof v !== "object" || v === null || v.v !== CLAIMS_V || !Array.isArray(v.claims))
-    throw new ClaimsError(`claims.import: not a claims value (v: ${CLAIMS_V}, claims: [...])`);
-  return v;
-}
-
-async function importClaims(db: Db, claims: unknown) {
-  const { claims: list } = claimsValue(claims);
-  return db.tx(async (t) => {
-    await t.query("lock table claims in exclusive mode");
-    await t.query("delete from claims");
-    for (const c of list) await put(t, c, true);
-    return { imported: list.length };
-  });
-}
-
-async function exportClaims(db: Tx) {
-  const { claims } = await list(db);
-  return { v: CLAIMS_V, claims: claims.map(({ fence: _, ...c }) => c) };
 }
 
 /** The coordinator-notes migration's number, from the release's files (renumbered at landing). */
@@ -651,8 +626,6 @@ async function storeMoved(db: Db, a: any) {
 export const OPS = {
   "claims.list": list,
   "claims.edit": edit,
-  "claims.import": importClaims,
-  "claims.export": exportClaims,
   ...mailOps,
   ...turnsOps,
   ...consoleOps,
@@ -717,7 +690,10 @@ export async function runOp(
 ) {
   try {
     if (!Object.hasOwn(OPS, op)) throw new Error(`no hub operation ${JSON.stringify(op)}`);
-    if (!url) throw new HubDown("no hub: RISA_HUB_URL is empty");
+    if (!url)
+      throw new HubDown(
+        "no hub is set: hub.url in the machine config (~/.risa/machine.json), or RISA_HUB_URL",
+      );
     const kept = keep?.url === url ? keep?.db : undefined;
     if (keep?.db && !kept) await keep.db.end().catch(() => {});
     if (keep) keep.db = undefined;

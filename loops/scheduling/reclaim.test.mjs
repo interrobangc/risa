@@ -6,12 +6,13 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { laneStep, runningHere } from "./claim-steps.ts";
-import { parseClaims } from "./claim-rules.ts";
 import { pathsOf } from "../dispatch.mjs";
 import { laneTick } from "../dispatch/step-calls-fixture.ts";
-import { liveBackend, markerText, MARKER_FILE } from "../store/live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
+
+/** @type {import("./claim-rules.ts").Claims} */
+const NO_CLAIMS = { v: 1, claims: [] };
 
 const AT = "2026-11-29T12:00:00.000Z";
 const T = Date.parse(AT);
@@ -70,7 +71,7 @@ describe("laneStep's re-claim", () => {
     project: "bakery",
     machine: "mac-a",
     lanes: [],
-    claims: parseClaims(null),
+    claims: NO_CLAIMS,
     renew: () => {},
     land: () => {},
     drop: () => {},
@@ -123,11 +124,7 @@ describe("laneTick's re-claim", () => {
     const env = { HOME: main, RISA_CONFIG: join(main, "risa.json"), RISA_MACHINE_NAME: "mac-a" };
     return { p: pathsOf(main, env), env };
   };
-  /** The store stub: its marker lists KINDS (null: no marker). */
-  const storeOf = (/** @type {string[] | null} */ kinds) => ({
-    read: (/** @type {string} */ f) => (f === MARKER_FILE && kinds ? markerText(kinds) : null),
-    write: () => null,
-  });
+  const store = { read: () => null, write: () => null };
   /** The injected fleet: the claim writes recorded, claimIn's holder this machine. */
   const fleetOf = () => {
     /** @type {any[]} */
@@ -135,7 +132,6 @@ describe("laneTick's re-claim", () => {
     const fleet = {
       laneStep,
       runningHere,
-      liveBackend,
       renewIn: () => ({ holder: null, written: null }),
       landIn: () => ({ holder: null, written: null }),
       dropIn: () => ({ holder: null, written: null }),
@@ -186,12 +182,12 @@ describe("laneTick's re-claim", () => {
       },
     ],
   };
-  const tickOf = (/** @type {string[] | null} */ kinds, /** @type {boolean} */ dryRun) => {
+  const tickOf = (/** @type {boolean} */ dryRun) => {
     const { p, env } = checkout();
     const { fleet, claimed } = fleetOf();
     const lines = laneTick(p, {
       fleet,
-      target: { project: "bakery", store: storeOf(kinds) },
+      target: { project: "bakery", store },
       claims,
       machine: "mac-a",
       lead: false,
@@ -206,8 +202,8 @@ describe("laneTick's re-claim", () => {
     return { lines, claimed };
   };
 
-  it("with claims on the hub, claims again what runs here with no claim row, a held lane too", () => {
-    const { lines, claimed } = tickOf(["claims"], false);
+  it("claims again what runs here with no claim row, a held lane too", () => {
+    const { lines, claimed } = tickOf(false);
     expect(claimed).toEqual([
       { project: "bakery", topic: "oven-timer", machine: "mac-a", account: "personal", at: AT },
       { project: "bakery", topic: "flour-scale", machine: "mac-a", account: "personal", at: AT },
@@ -236,7 +232,7 @@ describe("laneTick's re-claim", () => {
     const tick = () =>
       laneTick(p, {
         fleet,
-        target: { project: "bakery", store: storeOf(["claims"]) },
+        target: { project: "bakery", store },
         claims: planning,
         machine: "mac-a",
         lead: false,
@@ -256,13 +252,8 @@ describe("laneTick's re-claim", () => {
     expect(dropped).toEqual(["yeast-meter"]);
   });
 
-  it("claims nothing with no marker or a marker without claims", () => {
-    expect(tickOf(null, false)).toEqual({ lines: [], claimed: [] });
-    expect(tickOf(["messages"], false)).toEqual({ lines: [], claimed: [] });
-  });
-
   it("on a dry run never calls claimIn and says it would have", () => {
-    const { lines, claimed } = tickOf(["claims"], true);
+    const { lines, claimed } = tickOf(true);
     expect(claimed).toEqual([]);
     expect(lines).toEqual([
       "fleet: would have claimed bakery/oven-timer again: the hub had no claim",

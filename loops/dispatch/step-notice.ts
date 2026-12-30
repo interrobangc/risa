@@ -184,8 +184,8 @@ export function tellCheckout(
 }
 
 /**
- * The lead's notice (RISA-5512): ANSWER unknown because the inbox store's marker can't be read here, which lasts
- * until someone mends it; null: that isn't so (a hub that can't say has its own notice). Its report names the
+ * The lead's notice (RISA-5512): ANSWER unknown because no hub is set on this machine, which lasts until
+ * someone mends it; null: that isn't so (a hub that can't say has its own notice). Its report names the
  * machine, the reason, the mend and what stops here meanwhile. Returns whether it filed.
  */
 export function tellLead(
@@ -197,7 +197,7 @@ export function tellLead(
 ): boolean {
   const text =
     answer &&
-    `${machine} can't tell which machine leads ${project}: ${answer.unknown}. To mend it, ${answer.mend}. Until then ${machine} reopens none of ${project}'s standing sessions that end, does no release chore, takes no mail that names no session, and starts no hotfix that takes no claim.`;
+    `${machine} can't tell which machine leads ${project}: ${answer.unknown}. To mend it, ${answer.mend}. Until then nothing of ${project}'s starts or lands on ${machine}; work already running there carries on.`;
   const words = { by: "lead", told: `${project}'s lead can't be told here` };
   return tellLasting("leadNotice", text, words, { now, prev }, door, say);
 }

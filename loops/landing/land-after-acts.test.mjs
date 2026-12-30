@@ -5,8 +5,18 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wr
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { branch, commit, config, git, repo, root, useLandRepo } from "../test-support/land-fixture.mjs";
+import {
+  branch,
+  commit,
+  config,
+  git,
+  repo,
+  root,
+  useLandHub,
+  useLandRepo,
+} from "../test-support/land-fixture.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
+import { journalOf } from "./journal-store.ts";
 import { LANDED_AS, reportBody } from "./land-report.ts";
 import { quarantineLines } from "./quarantine-drop.ts";
 
@@ -244,17 +254,26 @@ else console.log('[{"id":"B-1","status":"landed"}]');
     expect(r.stdout, r.stderr).toContain("Marked throwaway-x done in the PRD registry");
   });
 
-  it("a plan edited in the builder's worktree and not saved: the topic isn't marked done, and why is said", () => {
-    const raw = JSON.parse(readFileSync(config, "utf8"));
-    writeFileSync(
-      config,
-      JSON.stringify({ ...raw, inbox: { repo: "example/inbox", ...raw.inbox, planning: true } }),
-    );
-    const plan =
-      "# Plan: X\\n\\n## Status\\n\\n| Slice | Wave | State | Merge |\\n| - | - | - | - |\\n| 1 | 1 | merged | abc |";
-    commit(
-      {
-        "loops/commands/backlog-front.ts": `import { existsSync } from "node:fs";
+  describe("of a project with a private store", () => {
+    useLandHub();
+    /** cutOff's record, where this project's journal is. */
+    const cutOffOnHub = () => {
+      cutOff();
+      const { step, at: _at, branch: of, ...fields } = JSON.parse(readFileSync(journal(), "utf8"));
+      rmSync(journal());
+      journalOf({ config: JSON.parse(readFileSync(config, "utf8")) }).step(of, step, fields);
+    };
+    it("a plan edited in the builder's worktree and not saved: the topic isn't marked done, and why is said", () => {
+      const raw = JSON.parse(readFileSync(config, "utf8"));
+      writeFileSync(
+        config,
+        JSON.stringify({ ...raw, inbox: { repo: "example/inbox", ...raw.inbox, planning: true } }),
+      );
+      const plan =
+        "# Plan: X\\n\\n## Status\\n\\n| Slice | Wave | State | Merge |\\n| - | - | - | - |\\n| 1 | 1 | merged | abc |";
+      commit(
+        {
+          "loops/commands/backlog-front.ts": `import { existsSync } from "node:fs";
 const [a, b] = process.argv.slice(2);
 if (a === "plans" && b === "show") console.log("${plan}");
 else if (a === "plans" && existsSync(process.argv[process.argv.indexOf("--dir") + 1] + "/unread")) { console.error("no store"); process.exit(1); }
@@ -262,25 +281,26 @@ else if (a === "plans") console.log(existsSync(process.argv[process.argv.indexOf
 else if (a === "prd") console.log(b === "list" ? '[{"topic":"throwaway-x","flags":["builder"],"hot":[]}]' : "");
 else console.log('[{"id":"B-1","status":"landed"}]');
 `,
-      },
-      "a backlog with the topic's row and plan",
-    );
-    const home = join(repo, ".loops", "throwaway-x");
-    mkdirSync(home, { recursive: true });
-    writeFileSync(join(home, "edited"), "");
-    cutOff();
-    const r = run();
-    expect(r.stdout, r.stderr).toContain("Not marking throwaway-x done");
-    expect(r.stdout).toContain("flags=builder,done");
-    rmSync(join(home, "edited"));
-    writeFileSync(join(home, "unread"), "");
-    cutOff();
-    const unread = run().stdout;
-    expect(unread).toContain("can't be read (no store)");
-    expect(unread).not.toContain("Marked throwaway-x done");
-    rmSync(join(home, "unread"));
-    cutOff();
-    expect(run().stdout).toContain("Marked throwaway-x done");
+        },
+        "a backlog with the topic's row and plan",
+      );
+      const home = join(repo, ".loops", "throwaway-x");
+      mkdirSync(home, { recursive: true });
+      writeFileSync(join(home, "edited"), "");
+      cutOffOnHub();
+      const r = run();
+      expect(r.stdout, r.stderr).toContain("Not marking throwaway-x done");
+      expect(r.stdout).toContain("flags=builder,done");
+      rmSync(join(home, "edited"));
+      writeFileSync(join(home, "unread"), "");
+      cutOffOnHub();
+      const unread = run().stdout;
+      expect(unread).toContain("can't be read (no store)");
+      expect(unread).not.toContain("Marked throwaway-x done");
+      rmSync(join(home, "unread"));
+      cutOffOnHub();
+      expect(run().stdout).toContain("Marked throwaway-x done");
+    });
   });
 
   it("a quarantine list that comes with dev-sync is read then", async () => {

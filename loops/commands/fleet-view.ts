@@ -1,7 +1,7 @@
 // The fleet view's join (fleetOf): every project's digest and answers, the ranks, the ledger and the
-// budgets, read from the inbox store or the hub. It gathers the
+// budgets: the digests and the answers from the hub, the rest from the inbox store. It gathers the
 // store (this checkout's `inbox` repo, else findStoreRepo, as the message command's gather finds it),
-// every status file read through parseDigest, a line per file that doesn't read, and the machine
+// a line per digest or file that doesn't read, and the machine
 // config's repos with no inbox store. A module of its own, so backlog unblock reads the fleet without
 // loading the command, whose brief reaches a .ts module a project's node_modules copy can't load
 // (RISA-3573).
@@ -11,16 +11,15 @@ import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { CONFIG_NAME, ConfigError, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
-import { ANSWERS_SUFFIX, AnswerError, onHubAnswers, parseAnswers } from "../attention/door.ts";
+import { onHubAnswers } from "../attention/door.ts";
 import type { Answers } from "../attention/door.ts";
 import { BUDGET_FILE, LEDGER_FILE, RecordError, parseBudgets, parseLedger } from "../scheduling/door.ts";
 import type { Budgets, Ledger } from "../scheduling/door.ts";
-import { DigestError, STATUS_SUFFIX, digestsFromRows, parseDigest } from "../fleet/door.ts";
+import { digestsFromRows } from "../fleet/door.ts";
 import type { Digest } from "../fleet/door.ts";
 import type { Ranks } from "../../backlog/door.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { listRecords } from "../store/hub-records.ts";
-import { liveBackend } from "../store/live-backend.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -99,12 +98,8 @@ const digestsDown = (e: unknown) =>
 const answersDown = (e: unknown) =>
   new FleetError(`the hub is down, and the answers are read from it (${hubWhy(e)})`);
 
-/**
- * Every project's answers from the hub when the store's marker lists `answers`, else null
- * (the store's files are read). A hub that can't serve them: the FleetError answersDown gives.
- */
-function hubAnswers(store: ReturnType<typeof storeFor>, env: Env): Record<string, Answers> | null {
-  if (liveBackend(store, "answers") !== "hub") return null;
+/** Every project's answers from the hub. A hub that can't serve them: the FleetError answersDown gives. */
+function hubAnswers(env: Env): Record<string, Answers> {
   try {
     return onHubAnswers("answers.list", {}, { env: env as NodeJS.ProcessEnv, log: hubLog });
   } catch (e) {
@@ -113,20 +108,16 @@ function hubAnswers(store: ReturnType<typeof storeFor>, env: Env): Record<string
   }
 }
 
-/**
- * The digests' hub rows when the store's marker lists `digests`, else null (the store's
- * files are read). A hub that can't serve them: the FleetError digestsDown gives.
- */
-export function hubDigests(store: ReturnType<typeof storeFor>, env: Env) {
+/** The digests on the hub, with a line for each that doesn't read. A hub that can't serve them: the FleetError digestsDown gives. */
+export function hubDigests(
+  store: ReturnType<typeof storeFor>,
+  env: Env,
+  hub?: (op: string, args?: any) => any,
+) {
   try {
-    const listed = listRecords({
-      store,
-      markerKind: "digests",
-      kind: "digest",
-      env: env as NodeJS.ProcessEnv,
-      log: hubLog,
-    });
-    return "backend" in listed ? null : digestsFromRows(listed.rows);
+    return digestsFromRows(
+      listRecords({ store, kind: "digest", env: env as NodeJS.ProcessEnv, log: hubLog, hub }),
+    );
   } catch (e) {
     if (unserved(e)) throw digestsDown(e);
     throw e;
@@ -145,10 +136,9 @@ export type Fleet = {
 };
 
 /**
- * The fleet: the store's digests by project, a line per file that doesn't read, and the
- * machine config's repos with no inbox store. `store` null: there is none. With `digests`
- * on the hub, the digests are its rows (a bad one a line under its file's name), and a hub
- * that can't serve them throws a FleetError of one line.
+ * The fleet: the digests by project, a line per digest or file that doesn't read, and the
+ * machine config's repos with no inbox store. `store` null: there is none. A hub
+ * that can't serve the digests or the answers throws a FleetError of one line.
  */
 export function fleetOf({
   main,
@@ -168,36 +158,12 @@ export function fleetOf({
   const problems: string[] = [];
   const outside = outsideOf(env, problems);
   const repo = storeRepoFor(config, env);
-  const projects: Record<string, Digest> = {};
-  const answers: Record<string, Answers> = {};
-  if (!repo) return { store: null, projects, problems, outside, answers };
+  if (!repo) return { store: null, projects: {}, problems, outside, answers: {} };
   const store = storeFor(repo, { env });
   const names = store.names({ fetch });
-  const answersOnHub = hubAnswers(store, env);
-  if (answersOnHub) Object.assign(answers, answersOnHub);
-  for (const file of answersOnHub ? [] : names.filter((n) => n.endsWith(ANSWERS_SUFFIX))) {
-    try {
-      answers[file.slice(0, -ANSWERS_SUFFIX.length)] = parseAnswers(store.read(file, { fetch: false }), file);
-    } catch (e) {
-      if (!(e instanceof AnswerError)) throw e;
-      problems.push(e.message);
-    }
-  }
-  const onHub = hubDigests(store, env);
-  if (onHub) {
-    Object.assign(projects, onHub.digests);
-    problems.push(...onHub.problems);
-  }
-  for (const file of onHub ? [] : names.filter((n) => n.endsWith(STATUS_SUFFIX))) {
-    const text = store.read(file, { fetch: false });
-    if (text === null) continue;
-    try {
-      projects[file.slice(0, -STATUS_SUFFIX.length)] = parseDigest(text, file);
-    } catch (e) {
-      if (!(e instanceof DigestError)) throw e;
-      problems.push(e.message);
-    }
-  }
+  const answers = hubAnswers(env);
+  const { digests: projects, problems: unread } = hubDigests(store, env);
+  problems.push(...unread);
   const records: Pick<Fleet, "ranks" | "ledger" | "budgets"> = {};
   const { BacklogError, RANKS_FILE, parseRanks } = backlogDoor();
   for (const file of recordFiles(RANKS_FILE).filter((n) => names.includes(n))) {

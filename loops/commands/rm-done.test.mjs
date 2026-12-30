@@ -5,11 +5,13 @@
 // each on its own copy of the fixture built once, setting up only the topics it removes
 // (RISA-3998): run one after another they took 114 s in CI. What rm decides is build/rm-rules.test.mjs's and
 // rm-registry.test.mjs's, on values; a case here is one whole rm, asked all it can answer.
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { storeFor } from "../store/private-store-write.ts";
-import { CLAIMS_FILE, renderClaims } from "../scheduling/claim-rules.ts";
+import { connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
+import { ROOT } from "../test-support/test-backlog-files.mjs";
+import { freshHub, setClaims } from "../test-support/test-hub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, removeTemp, runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 import {
@@ -530,61 +532,74 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       state: "running",
     });
     /**
-     * A case's copy with TOPIC's merged worktree and a claims store: `fleet`, rm's env for it,
-     * `project`, `setClaims` and `claimed` (the claims file as rm leaves it on the store's remote).
+     * A case's copy with TOPIC's merged worktree, a store and a hub of its own holding CLAIMED's claims (by topic):
+     * `fleet`, rm's env for it, `project` and `claimed` (the hub's claims as rm leaves them).
      */
-    const claims = (/** @type {Context} */ context, /** @type {string} */ topic) => {
+    const claims = async (
+      /** @type {Context} */ context,
+      /** @type {string} */ topic,
+      /** @type {string[]} */ claimedTopics,
+    ) => {
       const b = box(context);
       b.commitOnDev({ "plans/backlog.md": REGISTRY, [`plans/${topic}-plan.md`]: plan(MERGED) });
       b.prdWorktree(topic);
+      // The hub's client and migrations, for the copy's own hub calls.
+      for (const dir of ["node_modules", "db"]) symlinkSync(join(ROOT, dir), join(b.main, dir));
       const remote = join(b.root, "claims-store.git");
       git(b.root, "init", "-q", "--bare", "-b", "main", remote);
       const raw = JSON.parse(readFileSync(b.env.RISA_CONFIG, "utf8"));
       const config = join(b.root, "fleet-risa.json");
       writeFileSync(config, JSON.stringify({ ...raw, inbox: { repo: remote } }));
-      // rm's reader and the fixture's writer share one clone: rm reads its last fetched copy.
+      const { url, drop } = await freshHub(join(b.root, "claims-hub"));
+      context.onTestFinished(drop);
+      await setClaims(
+        url,
+        claimedTopics.map((t) => claimOn(t, raw.name)),
+      );
       const fleet = {
         RISA_CONFIG: config,
         RISA_MACHINE_NAME: "galley",
         RISA_INBOX_STORE: join(b.root, "claims-clones"),
         HOME: join(b.root, "claims-home"),
+        RISA_HUB_URL: url,
       };
-      const store = storeFor(remote, { env: { ...b.env, ...fleet } });
       return {
         ...b,
         fleet,
         project: raw.name,
-        setClaims: (/** @type {string} */ text) =>
-          store.write(CLAIMS_FILE, () => text, "fixture claims", { log: () => {} }),
-        claimed: () => JSON.parse(store.read(CLAIMS_FILE)).claims.map((c) => c.topic),
+        claimed: async () => {
+          const db = await connect(url);
+          try {
+            return (await OPS["claims.list"](db, {})).claims.map((c) => c.topic);
+          } finally {
+            await db.end();
+          }
+        },
       };
     };
 
     it("drops this machine's running claim on a topic closed with only blocked items, never marking it done", async (context) => {
-      const { loops, run, flagsOf, fleet, project, setClaims, claimed } = claims(context, "prk");
-      setClaims(renderClaims({ v: 1, claims: [claimOn("prk", project), claimOn("fcl", project)] }));
+      const { loops, run, flagsOf, fleet, claimed } = await claims(context, "prk", ["prk", "fcl"]);
       const r = await run("commands/rm.sh", ["prk"], fleet);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("Not marking prk done: B-3 blocked");
       expect(existsSync(join(loops, "prk"))).toBe(false);
       expect(flagsOf("prk")).toEqual([]);
-      expect(claimed()).toEqual(["fcl"]);
+      expect(await claimed()).toEqual(["fcl"]);
     });
 
     it("keeps the claim of a topic it marks done, for the lane step to land", async (context) => {
-      const { run, flagsOf, fleet, project, setClaims, claimed } = claims(context, "fcl");
-      setClaims(renderClaims({ v: 1, claims: [claimOn("fcl", project)] }));
+      const { run, flagsOf, fleet, claimed } = await claims(context, "fcl", ["fcl"]);
       const r = await run("commands/rm.sh", ["fcl"], fleet);
       expect(r.status, r.stderr).toBe(0);
       expect(flagsOf("fcl")).toEqual(["done"]);
-      expect(claimed()).toEqual(["fcl"]);
+      expect(await claimed()).toEqual(["fcl"]);
     });
 
     it("drops a planner's claim with its plan worktree, and keeps it while the topic's own worktree is here", async (context) => {
-      const { main, loops, sessions, run, fleet, project, setClaims, claimed } = claims(context, "fcl");
+      const { main, loops, sessions, run, fleet, claimed } = await claims(context, "fcl", ["pfree", "fcl"]);
       const planner = (/** @type {string} */ topic) =>
         git(main, "worktree", "add", "-q", "--detach", join(loops, `plan-${topic}`), "dev");
-      setClaims(renderClaims({ v: 1, claims: [claimOn("pfree", project), claimOn("fcl", project)] }));
       for (const topic of ["pfree", "fcl"]) {
         planner(topic);
         const r = await run("commands/rm.sh", [`plan-${topic}`], { ...fleet, RISA_SESSIONS_DIR: sessions });
@@ -592,12 +607,14 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
         expect(existsSync(join(loops, `plan-${topic}`))).toBe(false);
       }
       // fcl's lane is still here (its prd worktree): its claim stays the lane's.
-      expect(claimed()).toEqual(["fcl"]);
+      expect(await claimed()).toEqual(["fcl"]);
     });
 
     it("removes the topic all the same when the claims can't be read, naming the unreleased claim", async (context) => {
-      const { loops, run, fleet, project, setClaims } = claims(context, "prkx");
-      setClaims("not json\n");
+      const { loops, run, fleet, project } = await claims(context, "prkx", ["prkx"]);
+      const db = await connect(fleet.RISA_HUB_URL);
+      await db.query("alter table claims rename to claims_away");
+      await db.end();
       const r = await run("commands/rm.sh", ["prkx"], fleet);
       expect(r.status, r.stderr).toBe(0);
       expect(existsSync(join(loops, "prkx"))).toBe(false);

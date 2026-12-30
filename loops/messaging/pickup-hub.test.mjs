@@ -24,10 +24,9 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { SESSION_KEEP_MS } from "./deliver-here.ts";
 import { KEY_WAIT_MS, PICKUP_SEC, pickup } from "./pickup.ts";
-import { BACKOFF_MAX_SEC, HEAD_SEC, WATCH_SEC, hubWatchStep, watch } from "./watcher.ts";
+import { BACKOFF_MAX_SEC, WATCH_SEC, hubWatchStep, watch } from "./watcher.ts";
 import { backlogMailbox, createMessage, listMessages, markDone, sessionMailbox } from "./messages.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -102,10 +101,10 @@ const untaken = async () =>
   (await db.query("select id from messages where taken_at is null order by id")).map((r) => r.id);
 
 /**
- * A project main (sample, with `inbox`) on MACHINE, a bare store holding MARKER (text, or none), a mailbox.
+ * A project main (sample, with `inbox`) on MACHINE, a bare store, a mailbox.
  * Its pickups read where the mail goes from WHERE (default: this machine alone, which leads).
  */
-function project(machine = "mac-a", /** @type {string | null} */ marker = markerText(["messages"])) {
+function project(machine = "mac-a") {
   const dir = realpathSync(testTempDir("message-pickup-hub-"));
   const remote = join(dir, "store.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
@@ -129,7 +128,6 @@ function project(machine = "mac-a", /** @type {string | null} */ marker = marker
     RISA_MESSAGES_WATCH_SEC: "0.2",
   };
   const store = storeFor(remote, { env });
-  if (marker !== null) store.write(MARKER_FILE, () => marker, "fixture marker", { log: quiet });
   const stateDir = join(dir, "state");
   const files = () => (existsSync(box) ? readdirSync(box).filter((f) => /^m\d+\.json$/.test(f)) : []);
   const run = (
@@ -409,14 +407,16 @@ describe("hubWatchStep", () => {
     expect(PICKUP_SEC).toBe(60);
   });
 
-  it("is due for the head check after 30 s", () => {
+  it("fetches the store at the start, on a listen and when told; one that failed again with the next pickup (RISA-1827)", () => {
     const s = started();
-    expect(hubWatchStep({}, { ...base, listening: "up", now: T }).head).toBe(true);
-    const early = hubWatchStep(s, { ...base, listening: "up", now: T + HEAD_SEC * 1000 - 1 });
-    expect(early.head).toBe(false);
-    expect(early.wait).toBe(1);
-    expect(hubWatchStep(s, { ...base, listening: "up", now: T + HEAD_SEC * 1000 }).head).toBe(true);
-    expect(HEAD_SEC).toBe(30);
+    const up = { ...base, listening: /** @type {const} */ ("up") };
+    const later = T + PICKUP_SEC * 1000;
+    expect(hubWatchStep(s, { ...up, now: later }).head).toBe(false);
+    expect(hubWatchStep(s, { ...up, now: T + 1, moved: true }).head).toBe(true);
+    const failed = { ...s, fetched: false };
+    const between = hubWatchStep(failed, { ...up, now: T + 1 });
+    expect(between.head).toBe(false);
+    expect(hubWatchStep(between.state, { ...up, now: later }).head).toBe(true);
   });
 
   it("doubles the wait after a lost connection, up to the cap", () => {
@@ -448,9 +448,11 @@ describe("the watcher on the hub", () => {
       writeFileSync(lock, `${process.pid}\n`);
       const term = process.listeners("SIGTERM");
       const exits = process.listeners("exit");
+      // This machine leads the project: a message naming no session is its.
+      const facts = { ...pickupFacts, where: () => ({ lead: true, holderOf: () => null }) };
       // The watcher's connection is the shared database; closing it must not close that.
       const opened = async () => ({ ...db, end: async () => {} });
-      const running = watch({ main: p.main, facts: pickupFacts, env: p.env, connect: opened, hub });
+      const running = watch({ main: p.main, facts, env: p.env, connect: opened, hub });
       try {
         // Let it start and listen before the send.
         await new Promise((r) => setTimeout(r, 500));

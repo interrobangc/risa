@@ -12,14 +12,11 @@ import { HubDown } from "../store/hub-db.ts";
 import { QueueDown, commit, enter, lineInFile, place, queueLive } from "./land-line.ts";
 import { NOTE_MAX, noteText } from "./land-note.ts";
 import { main } from "./land-queue-cli.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("./land-queue-cli.ts", import.meta.url));
 
-const fakeStore = (files) => ({ read: (f) => files[f] ?? null });
-const onHub = fakeStore({ [MARKER_FILE]: markerText(["claims"]) });
 const BASE = loadConfig({ path: FIXTURE_CONFIG, env: {} }).config;
 const withStore = { ...BASE, inbox: { repo: "/nowhere/store.git" } };
 const PROJECT = "fixture";
@@ -36,7 +33,7 @@ describe("the coordinator's note", () => {
 
 describe("the line as landing asks for it", () => {
   const env = { RISA_LAND_QUEUE_POLL: "0.05", RISA_MACHINE_NAME: "galley", RISA_SESSION_NAME: "loop-1" };
-  const live = { project: PROJECT, env, config: withStore, store: onHub };
+  const live = { project: PROJECT, env, config: withStore };
 
   it("a leave the hub never answers retries, then names the entry and the command that removes it", async () => {
     let tries = 0;
@@ -51,7 +48,6 @@ describe("the line as landing asks for it", () => {
       env,
       call: unreachable,
       config: withStore,
-      store: onHub,
       out: () => {},
       err: (l) => err.push(l),
       retry: { sleep: () => {} },
@@ -72,7 +68,6 @@ describe("the line as landing asks for it", () => {
       env,
       call: fake,
       config: withStore,
-      store: onHub,
       out: (l) => out.push(l),
       err: (l) => err.push(l),
       retry: { sleep: () => {} },
@@ -114,7 +109,6 @@ describe("the line as landing asks for it", () => {
         env: { ...env, RISA_LAND_QUEUE_POLL: "15", RISA_LAND_HUB_WAIT: "10" },
         call: async () => answer(++tries),
         config: withStore,
-        store: onHub,
         out: () => {},
         err: (l) => err.push(l),
         retry: { sleep: (ms) => void (t += ms), now: () => t },
@@ -181,7 +175,6 @@ describe("the line as landing asks for it", () => {
         return down();
       },
       config: withStore,
-      store: onHub,
       out: () => {},
       err: (l) => err.push(l),
     });
@@ -192,37 +185,26 @@ describe("the line as landing asks for it", () => {
     const never = (op) => {
       throw new Error(`the hub was called: ${op}`);
     };
-    const messagesOnly = fakeStore({ [MARKER_FILE]: markerText(["messages"]) });
-    expect(queueLive({ config: BASE, store: onHub, env: {} })).toBe(false);
-    expect(queueLive({ config: withStore, store: messagesOnly, env: {} })).toBe(false);
-    expect(queueLive({ config: withStore, store: onHub, env: {} })).toBe(true);
-    for (const [config, store] of [
-      [BASE, onHub],
-      [withStore, messagesOnly],
-    ]) {
-      const off = { project: PROJECT, env: {}, call: never, config, store };
-      expect(await enter({ ...off, branch: "prd/rye", machine: "galley", log: never })).toEqual({ id: null });
-      expect(await place({ ...off, id: 1 })).toBe("head");
-      const out = [];
-      expect(
-        await main(["enter", "--branch", "prd/rye"], {
-          env: {},
-          call: never,
-          config,
-          store,
-          out: (l) => out.push(l),
-          err: () => {},
-        }),
-      ).toBe(0);
-      expect(out).toEqual([]);
-    }
+    expect(queueLive({ config: BASE, env: {} })).toBe(false);
+    expect(queueLive({ config: withStore, env: {} })).toBe(true);
+    const off = { env: {}, call: never, config: BASE };
+    const none = { ...off, project: PROJECT };
+    expect(await enter({ ...none, branch: "prd/rye", machine: "galley", log: never })).toEqual({ id: null });
+    expect(await place({ ...none, id: 1 })).toBe("head");
+    const out = [];
+    const entered = await main(["enter", "--branch", "prd/rye"], {
+      ...off,
+      out: (l) => out.push(l),
+      err: () => {},
+    });
+    expect([entered, out]).toEqual([0, []]);
   });
 
   it("lists the entries in order with kind, machine and hot mark; an empty queue; no hub", async () => {
     const call = lineInFile(joinPath(testTempDir("land-line-"), "queue.json"));
-    const run = async (argv, config = withStore, store = onHub) => {
+    const run = async (argv, config = withStore) => {
       const out = [];
-      const code = await main(argv, { env, call, config, store, out: (l) => out.push(l), err: () => {} });
+      const code = await main(argv, { env, call, config, out: (l) => out.push(l), err: () => {} });
       return { code, out };
     };
     expect(await run(["list"])).toEqual({

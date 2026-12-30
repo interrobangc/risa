@@ -3,25 +3,13 @@
 // requests and the skeptic's records (review/record-store.ts).
 import { loadConfig } from "../config/config.ts";
 import { targetOf } from "../fleet/door.ts";
-import { MARKER_FILE, liveBackend, parseMarker } from "./live-backend.ts";
 
 /**
- * Whether CONFIG's project store serves claims from the hub.
- * STRICT (the journal's and the skeptic's records'): a store with no read function, or no
- * marker, is not on the hub, but a marker git can't read (RISA-4669) or text that can't be parsed
- * throws; not strict, both read as not on the hub (liveBackend).
+ * Whether CONFIG's project keeps its records on the hub: it has a private store. A machine with no hub set is
+ * one that can't reach it, never a project working alone. Throws on a config that can't be read.
  */
-export function servedFromHub({
+export const servedFromHub = ({
   config,
-  store,
   env = process.env,
-  strict = false,
-}: { config?: Record<string, any>; store?: any; env?: NodeJS.ProcessEnv; strict?: boolean } = {}): boolean {
-  const cfg = config ?? loadConfig({ env }).config;
-  const target = targetOf(cfg, env);
-  if (!target) return false;
-  const s = store ?? target.store;
-  if (!strict) return liveBackend(s, "claims") === "hub";
-  if (typeof s?.read !== "function") return false;
-  return parseMarker(s.read(MARKER_FILE, { fetch: false, strict: true })).kinds.includes("claims");
-}
+}: { config?: Record<string, any>; env?: NodeJS.ProcessEnv } = {}): boolean =>
+  targetOf(config ?? loadConfig({ env }).config, env) !== null;

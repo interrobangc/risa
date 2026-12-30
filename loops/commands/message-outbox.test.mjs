@@ -26,7 +26,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { verifyEnvelope } from "../messaging/envelope.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { MARKER_FILE, QUIET_MS, defaultHub, markerText } from "../store/live-backend.ts";
+import { QUIET_MS, defaultHub } from "../store/live-backend.ts";
 import { consoleTo, send, sendResult } from "./message-send.ts";
 import { MAX_QUEUED, MAX_TEXT, MessageError, consoleSig } from "../messaging/messages.ts";
 import { KEEP_MS, drain, entries, outboxDir, put } from "../messaging/outbox.ts";
@@ -96,14 +96,9 @@ const record = (at = new Date().toISOString(), text = "the proofer is fixed") =>
 });
 
 /**
- * A sender (bakery, with `inbox`) on mac-a, a bare store that knows faraway (no checkout of it here),
- * and MARKER in the store (its text, or none). Returns the CLI runner and the store probes.
+ * A sender (bakery, with `inbox`) on mac-a, and a bare store that knows faraway (no checkout of it here). Returns the CLI runner and the store probes.
  */
-function sender(
-  /** @type {string | null} */ marker,
-  /** @type {(remote: string) => string[]} */ repos = () => [],
-  ownInbox = true,
-) {
+function sender(/** @type {(remote: string) => string[]} */ repos = () => [], ownInbox = true) {
   const dir = testTempDir("message-outbox-sender-");
   const remote = join(dir, "store.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
@@ -135,7 +130,6 @@ function sender(
   };
   const store = storeFor(remote, { env });
   store.write("faraway.md", () => "# faraway\n", "fixture faraway", { log: () => {} });
-  if (marker !== null) store.write(MARKER_FILE, () => marker, "fixture marker", { log: () => {} });
   const head = () => execFileSync("git", ["rev-parse", "main"], { cwd: remote, encoding: "utf8" }).trim();
   const run = (/** @type {string} */ text, extra = {}, /** @type {string[]} */ args = []) =>
     spawnSync(process.execPath, [CLI, "message", "faraway", text, "--main", main, ...args], {
@@ -144,32 +138,6 @@ function sender(
     });
   return { env, main, remote, run, head, outbox: outboxDir(env), state: join(home, ".risa") };
 }
-
-describe("send with no marker", () => {
-  it("queues one signed entry in the outbox all the same, writing no store queue or mailbox", () => {
-    const s = sender(null);
-    const before = s.head();
-    /** @type {string[]} */
-    const logged = [];
-    const r = sendResult({
-      main: s.main,
-      project: "faraway",
-      text: "tell me when the fix ships",
-      env: { ...s.env, RISA_HUB_URL: DEAD },
-      log: (l) => logged.push(l),
-    });
-    expect(r).toMatchObject({ route: "outbox", reader: { lead: null }, queued: true });
-    const [entry, ...rest] = entries({ dir: s.outbox });
-    expect(rest).toEqual([]);
-    expect(entry).toMatchObject({
-      to: "faraway",
-      text: "tell me when the fix ships",
-      sig: expect.any(String),
-    });
-    expect(s.head()).toBe(before);
-    expect(existsSync(s.env.RISA_MESSAGES_DIR)).toBe(false);
-  });
-});
 
 /**
  * NODE_OPTIONS preloading a module that writes a line per Node started to a file: the extra
@@ -187,9 +155,9 @@ function nodeStarts() {
   return { env: { NODE_OPTIONS: `--import ${hook}` }, count };
 }
 
-describe("send with messages in the marker", () => {
+describe("a send over the hub", () => {
   it("leaves the store's queue file untouched; the hub holds the row and the outbox the entry until it's taken", async () => {
-    const s = sender(markerText(["messages"]));
+    const s = sender();
     const before = s.head();
     const nodes = nodeStarts();
     const r = s.run("the oven timer is back", nodes.env);
@@ -218,8 +186,8 @@ describe("send with messages in the marker", () => {
     expect(entries({ dir: s.outbox })).toEqual([]);
   });
 
-  it("names the project's lead in its line and its result where the claims are on the hub", async () => {
-    const s = sender(markerText(["claims", "messages"]));
+  it("names the project's lead in its line and its result", async () => {
+    const s = sender();
     await leadScene(hub, { project: "faraway", machine: "mac-b" });
     const r = sendResult({
       main: s.main,
@@ -233,7 +201,8 @@ describe("send with messages in the marker", () => {
   });
 
   it("with the hub unreachable queues it in the outbox; a later drain with the hub back inserts it", async () => {
-    const s = sender(markerText(["messages"]));
+    const s = sender();
+    const before = s.head();
     const r = sendResult({
       main: s.main,
       project: "faraway",
@@ -243,7 +212,9 @@ describe("send with messages in the marker", () => {
     });
     expect(r).toMatchObject({ route: "outbox", reader: { lead: null }, queued: true });
     const [entry] = entries({ dir: s.outbox });
-    expect(entry).toMatchObject({ to: "faraway", text: "the glaze recipe changed" });
+    expect(entry).toMatchObject({ to: "faraway", text: "the glaze recipe changed", sig: expect.any(String) });
+    expect(s.head()).toBe(before);
+    expect(existsSync(s.env.RISA_MESSAGES_DIR)).toBe(false);
     expect(await hubIds(hub)).not.toContain(entry.id);
 
     const back = drain({ dir: s.outbox, env: s.env, log: () => {}, now: Date.now() + QUIET_MS + 1000 });
@@ -253,7 +224,7 @@ describe("send with messages in the marker", () => {
   });
 
   it("refuses a send past MAX_QUEUED outbox entries for the project, writing nothing", () => {
-    const s = sender(markerText(["messages"]));
+    const s = sender();
     const at = new Date().toISOString();
     for (let i = 0; i < MAX_QUEUED; i++) put(record(at), { dir: s.outbox });
     const r = s.run("one too many", { RISA_HUB_URL: DEAD });
@@ -263,7 +234,7 @@ describe("send with messages in the marker", () => {
   });
 
   it("refuses a text over MAX_TEXT, writing nothing", () => {
-    const s = sender(markerText(["messages"]));
+    const s = sender();
     expect(() =>
       send({ main: s.main, project: "faraway", text: "x".repeat(MAX_TEXT + 1), env: s.env, log: () => {} }),
     ).toThrow(MessageError);
@@ -301,7 +272,7 @@ function peerCheckout(
 
 describe("the signed send, messages on the hub", () => {
   it("signs the record with the published key; a changed to or session no longer verifies", async () => {
-    const s = sender(markerText(["messages"]));
+    const s = sender();
     const r = s.run("the starter needs feeding", {}, ["--to", "coordinator"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
@@ -318,7 +289,7 @@ describe("the signed send, messages on the hub", () => {
   });
 
   it("publishes the machine key once over two sends", async () => {
-    const s = sender(markerText(["messages"]));
+    const s = sender();
     const env = { ...s.env, RISA_MACHINE_NAME: "mac-c", RISA_MACHINE_KEY: join(s.state, "mac-c.key") };
     /** @type {string[]} */
     const ops = [];
@@ -336,7 +307,7 @@ describe("the signed send, messages on the hub", () => {
   });
 
   it("sends when the key's folder can't be written, writing no published marker (RISA-3759)", async () => {
-    const s = sender(markerText(["messages"]));
+    const s = sender();
     const keys = join(s.state, "sealed");
     mkdirSync(keys, { recursive: true });
     const env = { ...s.env, RISA_MACHINE_NAME: "mac-e", RISA_MACHINE_KEY: join(keys, "mac-e.key") };
@@ -355,7 +326,7 @@ describe("the signed send, messages on the hub", () => {
   });
 
   it("sends to its own project, on this machine, through the outbox and files no mailbox", () => {
-    const s = sender(markerText(["messages"]));
+    const s = sender();
     const r = sendResult({
       main: s.main,
       project: "bakery",
@@ -374,7 +345,7 @@ describe("the signed send, messages on the hub", () => {
 
   it("sends to a same-machine peer with no inbox store through the outbox, filing no mailbox", () => {
     const peer = peerCheckout("pantry");
-    const s = sender(markerText(["messages"]), () => [peer]);
+    const s = sender(() => [peer]);
     const r = sendResult({
       main: s.main,
       project: "pantry",
@@ -388,7 +359,7 @@ describe("the signed send, messages on the hub", () => {
   });
 
   it("sends from a project with no inbox store of its own through the outbox, filing no mailbox", () => {
-    const s = sender(markerText(["messages"]), (remote) => [peerCheckout("pantry", remote)], false);
+    const s = sender((remote) => [peerCheckout("pantry", remote)], false);
     const r = sendResult({
       main: s.main,
       project: "bakery",
@@ -403,7 +374,7 @@ describe("the signed send, messages on the hub", () => {
 
   it("sends to a same-machine peer whose own inbox is the live store signed through the outbox", async () => {
     let peer = "";
-    const s = sender(markerText(["messages"]), (remote) => [(peer = peerCheckout("pantry", remote))]);
+    const s = sender((remote) => [(peer = peerCheckout("pantry", remote))]);
     send({ main: s.main, project: "pantry", text: "the yeast is low", env: s.env, log: () => {} });
     const [entry] = entries({ dir: s.outbox });
     expect(entry).toMatchObject({ to: "pantry", text: "the yeast is low" });
@@ -415,10 +386,7 @@ describe("the signed send, messages on the hub", () => {
     const dir = testTempDir("message-outbox-other-store-");
     const pantryStore = join(dir, "pantry.git");
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", pantryStore]);
-    const s = sender(markerText(["messages"]), () => [
-      peerCheckout("pantry", pantryStore),
-      peerCheckout("cellar"),
-    ]);
+    const s = sender(() => [peerCheckout("pantry", pantryStore), peerCheckout("cellar")]);
     const before = s.head();
     for (const project of ["pantry", "cellar"])
       send({ main: s.main, project, text: "the yeast is low", env: s.env, log: () => {} });
@@ -428,14 +396,14 @@ describe("the signed send, messages on the hub", () => {
   });
 
   it("sends to a peer by its config name where its store name sends (RISA-2429)", () => {
-    const s = sender(markerText(["messages"]), (remote) => [peerCheckout("pantry", remote, "larder.md")]);
+    const s = sender((remote) => [peerCheckout("pantry", remote, "larder.md")]);
     for (const project of ["larder", "pantry"])
       send({ main: s.main, project, text: `the yeast is low (${project})`, env: s.env, log: () => {} });
     expect(entries({ dir: s.outbox }).map((e) => e.to)).toEqual(["larder", "larder"]);
   });
 
   it("republishes the machine key once the hub or the key changes after a publish (RISA-2434)", async () => {
-    const s = sender(markerText(["messages"]));
+    const s = sender();
     const env = { ...s.env, RISA_MACHINE_NAME: "mac-d", RISA_MACHINE_KEY: join(s.state, "mac-d.key") };
     /** @type {string[]} */
     const ops = [];
@@ -479,7 +447,7 @@ describe("the signed send, messages on the hub", () => {
   });
 
   it("signs a console message queued for another machine and keeps its console HMAC", async () => {
-    const s = sender(markerText(["messages"]));
+    const s = sender();
     const consoleKey = Buffer.alloc(32, 7);
     const fields = {
       id: "console-oven-1",

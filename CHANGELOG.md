@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A coordinator's hand-off is its own call:** the context watch gives it what to weigh from 250k of context, tells it at 325k to hand off at the next safe point, and holds it to no hard limit (it was 60k/90k/110k). A project with `roles.coordinator.context` in its config takes it out, or keeps its own `soft` and `urgent`; a `hard` there does nothing now (RISA-5877, RISA-4767)
+- **A private store needs the hub:** claims, messages, digests, machine records and the answers given from another machine are now read and written only on the hub (Postgres); the copies in the store's git repo are read by nothing, and neither is its marker `fleet-live.json`. A fleet whose five kinds are on the hub already does nothing. One with a private store (`inbox.repo`) and no hub starts nothing, and its dispatcher says so, naming `hub.url`: set one up with `risa db setup` first (`risa doc hub`). One whose claims, digests, machine records or answers are still in git moves them with `risa db cutover` of v0.60.0 before it upgrades. A project with no private store does nothing (RISA-1827, RISA-5496)
+- **`risa db cutover` is gone, and `risa db clear marker` is new:** once every project and machine runs this release, `risa db clear <kind>` removes the files an older release left in the store, and `marker` its marker; it refuses while one runs an older release. In `hub.md` (`risa doc hub`) the heading "The cutover" is now "The claims and the lead" and "Clearing the old files": a project whose own docs name it changes them (RISA-1827, RISA-5511)
+
 ### Other changes
 
 - **A slice's session that goes on reads the plan as saved now:** `risa slice <topic> <n> --restart`, and a hand-over, bring the worktree's copy of a store topic's plan up first. Where it can't be (the store away, edits of its own in the copy, or no such slice in the saved plan) the copy is left as it was: a restart is refused, exit 3, and the session it would have ended goes on; a hand-over, a rerun or `--continue`, whose old session is gone, starts all the same, its session told first. A restart whose session's record doesn't say when it started, or can't be read, stops nothing. The check's format of a plan copy and a pull of it no longer write over each other, nor does a trim, a card or the lander. The stop of a Codex session never ends the one that replaced it. A project does nothing (RISA-5744, RISA-5768, RISA-5822)
@@ -17,10 +23,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **The fleet brief reads the newest of the user's words:** the ledger's entries still in force, newest first, where it was cut to its oldest (RISA-5884)
 - **In away mode `risa answer --settled` on a card is refused again,** never filed as an acceptance (RISA-5823)
 - **A hotfix in a terminal whose pid file is gone when it ends** no longer reads as never started, so its opening words stay for its review (RISA-5893)
-
-### Changes a project may need to act on
-
-- **A coordinator's hand-off is its own call:** the context watch gives it what to weigh from 250k of context, tells it at 325k to hand off at the next safe point, and holds it to no hard limit (it was 60k/90k/110k). A project with `roles.coordinator.context` in its config takes it out, or keeps its own `soft` and `urgent`; a `hard` there does nothing now (RISA-5877, RISA-4767)
 
 ## v0.60.0
 
