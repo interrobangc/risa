@@ -35,13 +35,18 @@ describe("ciMet", () => {
     expect(ciMet(SHA, readers({ findTrunkVerdict: () => found("brake") }))).toMatch(/brake/);
   });
 
-  it("is met by a completed run with no verdict by its conclusion, not by a cancelled one", () => {
-    expect(
-      ciMet(SHA, readers({ commitRuns: () => [run({ status: "completed", conclusion: "failure" })] })),
-    ).toMatch(/failure/);
-    expect(
-      ciMet(SHA, readers({ commitRuns: () => [run({ status: "completed", conclusion: "cancelled" })] })),
-    ).toBeNull();
+  it("is met by a completed run with no verdict by its conclusion, by a cancelled one only when no other ran (RISA-5796)", () => {
+    const failure = run({ status: "completed", conclusion: "failure" });
+    const cancelled = run({
+      status: "completed",
+      conclusion: "cancelled",
+      createdAt: "2026-06-01T11:00:00Z",
+    });
+    const met = (/** @type {any[]} */ runs) => ciMet(SHA, readers({ commitRuns: () => runs }));
+    expect(met([failure])).toMatch(/failure/);
+    expect(met([cancelled, failure])).toMatch(/failure/);
+    expect(met([cancelled])).toMatch(/cancelled/);
+    expect(met([cancelled, run({ status: "queued" })])).toBeNull();
   });
 
   it("is not met by a skipped run, nor while another run on the sha is pending (RISA-2015)", () => {

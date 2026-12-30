@@ -4,7 +4,8 @@
 //   node ci/wait-check.ts <sha>    prints the result and exits 0 once it has; else exits 1
 //
 // A requested run's verdict, else the trunk's own run's, else a completed run that is neither
-// cancelled nor skipped (its conclusion), only once no run on the sha is still pending (RISA-2015).
+// cancelled nor skipped (its conclusion), only once no run on the sha is still pending (RISA-2015). Where
+// all that ran was cancelled, that is the result: no other run is coming (RISA-5796).
 import { spawnSync } from "node:child_process";
 import { isMain } from "../loops/shared/is-main.mjs";
 import { realIo } from "./ci-io.mjs";
@@ -18,7 +19,9 @@ const short = (sha: string) => sha.slice(0, 8);
  * `commitRuns` (every run on the commit). The result is the verdict, or the newest
  * completed run's conclusion that is neither cancelled nor skipped (a skipped run says
  * nothing of the commit's checks), and only when no run on the sha is still pending
- * (RISA-2015); null while none is, while one is pending, or GitHub can't be read.
+ * (RISA-2015). With no such run, a cancelled one is the result, said as that: a landing that ends early
+ * cancels its run, and a wait on it would never end (RISA-5796). Null while no run is over, while one is
+ * pending, or GitHub can't be read.
  */
 export function ciMet(
   sha: string,
@@ -42,11 +45,14 @@ export function ciMet(
   if (trunk.verdict) return verdictOf(trunk, "trunk run");
   const runs = (commitRuns(sha) ?? []).filter((r) => r.headSha === sha);
   if (runs.some((r) => r.status !== "completed")) return null;
-  const run = runs
-    .filter((r) => r.status === "completed" && r.conclusion !== "cancelled" && r.conclusion !== "skipped")
-    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+  const newest = runs
+    .filter((r) => r.conclusion !== "skipped")
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const run = newest.find((r) => r.conclusion !== "cancelled") ?? newest[0];
   if (!run) return null;
-  return `run ${run.conclusion || "completed"} on ${short(sha)}, no verdict${run.url ? ` ${run.url}` : ""}`;
+  const said = `run ${run.conclusion || "completed"} on ${short(sha)}, no verdict`;
+  const again = run.conclusion === "cancelled" ? ": ask for a new run" : "";
+  return `${said}${again}${run.url ? ` ${run.url}` : ""}`;
 }
 
 /** SHA whole, a short one looked up in this folder's repo; null when it names no commit here. */
