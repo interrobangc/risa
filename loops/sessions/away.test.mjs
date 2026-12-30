@@ -8,6 +8,7 @@ import { withHand } from "../providers/claude/settings.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { HUB_STATE, inQuietPeriod } from "../store/live-backend.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runShort, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -22,8 +23,9 @@ import {
   refreshAway,
   setAway,
 } from "./away.ts";
+import { takesPosts } from "./posts.ts";
+import { writeRecord } from "./record.ts";
 
-const HAND = new URL("./chat-hand.ts", import.meta.url).pathname;
 const T0 = Date.parse("2026-12-29T22:00:00.000Z");
 const by = { machine: "galley", project: "bakery", session: "backlog" };
 const root = tempDir("away-");
@@ -166,14 +168,25 @@ it("the guard goes by the copy, inside its hook's own time limit, with a hub tha
   try {
     const home = testTempDir("away-silent-");
     const port = /** @type {import("node:net").AddressInfo} */ (silent.address()).port;
-    const env = { ...process.env, HOME: home, RISA_HUB_URL: `postgres://u:p@127.0.0.1:${port}/none` };
+    const RISA_HUB_URL = `postgres://u:p@127.0.0.1:${port}/none`;
     const dir = join(home, ".risa");
     refreshAway({ hub: () => [{ key: "fleet", record: on(T0) }], dir });
-    // The hook as a session's settings have it, ended at the limit they give it (longer on a loaded machine).
-    const { hooks } = withHand({}, /** @type {any} */ ({ hand: (/** @type {string} */ word) => word }));
+    const sessions = join(home, ".sessions");
+    mkdirSync(sessions);
+    const RISA_SESSION_PID = String(process.pid);
+    writeRecord(sessions, "backlog", { kind: "backlog", pid: process.pid });
+    // The hook as a session's settings start it, ended at the limit they give it: a no that comes later is none.
+    const { hooks } = withHand({}, takesPosts());
     const [{ command, timeout }] = hooks.PreToolUse[0].hooks;
-    const r = runShort(process.execPath, [HAND, "hook", command], {
-      ...{ encoding: "utf8", env, limit: scaledWait(timeout * 1000) / 1000 },
+    const r = runShort("sh", ["-c", command], {
+      ...{ encoding: "utf8", limit: timeout },
+      // No link to a release, whose own hand would run.
+      env: childEnv({
+        ...{ HOME: home, RISA_HUB_URL, PATH: process.env.PATH, RISA_CONTEXT_LINK: "" },
+        ...{ RISA_SESSION_NAME: "backlog", RISA_SESSIONS_DIR: sessions, RISA_SESSION_PID },
+        // The wait a real hook has, not the tests' longer one.
+        RISA_HUB_CONNECT_SECS: "",
+      }),
       input: JSON.stringify({
         ...{ session_id: "c1", hook_event_name: "PreToolUse", tool_name: "AskUserQuestion" },
         ...{ tool_use_id: "t1", tool_input: {} },
