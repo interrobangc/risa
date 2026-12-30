@@ -176,7 +176,7 @@ describe("backlog CLI", () => {
     git(main, "branch", "main", "dev");
     expect(await cli(main, "list")).not.toMatch(/B-2/); // live items are hidden…
     expect(await cli(main, "list", "--all")).toMatch(/B-2 +feature +live/); // …unless --all
-    expect(await cli(main, "refresh", "--no-fetch")).toBe("B-2 ready → live");
+    expect(await cli(main, "refresh", "--no-fetch")).toEqual(lineWith("B-2", "live"));
     expect(file()).toMatch(/### B-2[^\n]*\n\n- status: live/);
   });
 

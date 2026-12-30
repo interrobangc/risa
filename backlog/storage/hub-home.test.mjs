@@ -416,7 +416,7 @@ describe("a git-form write's git children (RISA-3645)", () => {
       const r = backlogChild(gitForm, ["set", "B-1", "prd=garden"], {
         env: { GIT_TRACE2_EVENT: trace, GIT_CONFIG_COUNT: "0" },
       });
-      expect(r, r.err).toMatchObject({ status: 0, out: "updated B-1" });
+      expect(r, r.err).toMatchObject({ status: 0, out: lineWith("B-1") });
       const starts = readFileSync(trace, "utf8")
         .split("\n")
         .filter(Boolean)

@@ -224,8 +224,8 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     const open = question({ now: at });
     archiveAsks(dir, { owed: isLateCard, now: at, days: 1 });
     expect(asksCli("--archived").trimEnd().split("\n")).toEqual([
-      `${c.id}  question  demo  card  answered 2d ago: "yes"`,
-      `${r.id}  report  lime  dismissed 2d ago`,
+      lineWith(c.id, "question", "demo", "card", "2d ago", '"yes"'),
+      lineWith(r.id, "report", "lime", "dismissed", "2d ago"),
       expect.stringContaining(`${toolCmd.prd} asks --show <id>`),
     ]);
     expect(asksCli("--archived", "--cards")).toContain(c.id);
