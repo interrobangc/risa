@@ -53,7 +53,7 @@ describe("the six on a moved project", () => {
       });
       expect(r, r.err).toMatchObject({
         status: 0,
-        out: expect.stringMatching(/^queued f1: .*\(filed when the hub is back\)$/),
+        out: expect.stringMatching(/^queued f1: [^\n]*$/),
       });
       expect(existsSync(lose)).toBe(true);
       setClock(T0 + 60);

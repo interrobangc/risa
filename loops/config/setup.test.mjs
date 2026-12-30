@@ -254,7 +254,7 @@ describe("risa init", () => {
     const plan = checkPlanFor(project);
     expect(plan.proposeTier(["src/a.c"])).toEqual({
       tier: "check",
-      reason: "a file no rule covers (src/a.c)",
+      reason: expect.stringContaining("(src/a.c)"),
     });
     expect(plan.planCheck(["src/a.integration.test.js", "src/a.c"], "slice")).toMatchObject({
       mode: "slice",

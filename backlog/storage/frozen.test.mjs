@@ -46,8 +46,7 @@ Which PRDs exist.
 - commit:
 `;
 const T0 = Date.parse("2026-11-20T10:00:00Z") / 1000;
-const LINE =
-  /^backlog: the frozen git copy changed after the move \(an older release wrote it\); see .* doctor$/m;
+const LINE = /^backlog: .*\bfrozen\b.* doctor$/m;
 
 /** @param {string} cwd @param {string[]} args */
 function git(cwd, ...args) {

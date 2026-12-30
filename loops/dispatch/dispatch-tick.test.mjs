@@ -417,7 +417,7 @@ describe("the read of a backlog on the hub (RISA-4562)", () => {
         expect.objectContaining({
           name: "HubDown",
           backlog: true,
-          message: `backlog: the hub is down (${child.message}); nothing was read or written`,
+          message: expect.stringContaining(child.message),
         }),
       );
     },

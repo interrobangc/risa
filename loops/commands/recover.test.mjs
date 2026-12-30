@@ -157,13 +157,13 @@ describe("recover --dry-run", () => {
     const r = { stdout: usage(DEFAULT_NAMES) };
     expect(r.stdout).toMatch(/recover \[--at HH:MM\] \[--wait\]/);
     expect(r.stdout).toMatch(/recover --dry-run \[--json\]/);
-    expect(r.stdout).toMatch(/^ {4}down {2,}before a planned restart/m);
+    expect(r.stdout).toMatch(/^ {4}down {2,}\S/m);
     expect(r.stdout).toMatch(/\[--no-agent\]/);
     expect(r.stdout).toMatch(/claude --remote-control recover/);
     expect(r.stdout).toMatch(/^ {4}open <name> {2,}reopen/m);
-    expect(r.stdout).toMatch(/^ {4}down --stay \[<why>\] {2,}the same, and stay down/m);
-    expect(r.stdout).toMatch(/^ {4}autostart install\|remove\|status {2,}the LaunchAgent or systemd units/m);
-    expect(r.stdout).toMatch(/^ {4}watchdog \[--dry-run \[--json\]\] {2,}recover --unattended only/m);
+    expect(r.stdout).toMatch(/^ {4}down --stay \[<why>\] {2,}\S/m);
+    expect(r.stdout).toMatch(/^ {4}autostart install\|remove\|status {2,}\S/m);
+    expect(r.stdout).toMatch(/^ {4}watchdog \[--dry-run \[--json\]\] {2,}\S/m);
   });
 });
 

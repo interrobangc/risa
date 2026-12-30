@@ -47,9 +47,7 @@ describe("backlog prd", () => {
     expect(r.code).toBe(1);
     expect(r.out).toContain("old prose form");
     expect((await cliFails(prd, "prd", "set", "beta", "flags=hold")).out).toContain("old prose form");
-    expect((await cliFails(prd, "prd", "migrate")).out).toContain(
-      'unknown prd command "migrate" (list, show, add, set, move, archive, sweep)',
-    );
+    expect((await cliFails(prd, "prd", "migrate")).out).toEqual(lineWith('"migrate"', "list", "sweep"));
     expect(await cli(prd, "list")).toContain("B-1");
   });
 

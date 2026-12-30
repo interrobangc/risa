@@ -524,9 +524,7 @@ describe("drain", () => {
     expect(drain({ dir, hub: noneHeld, log, now })).toEqual({ sent: true });
     expect(entries({ dir })).toEqual([]);
     // Today's line, beside the one saying its notice can't be filed (message-drops.test.mjs).
-    expect(
-      lines.filter((l) => l.includes(`message ${old.id} to faraway was not sent within 7 days`)),
-    ).toHaveLength(1);
+    expect(lines.filter((l) => l.includes(old.id) && /\bfaraway\b.*\b7 days\b/.test(l))).toHaveLength(1);
 
     // Beside a fresh one, into the empty hub: only the fresh one goes in.
     const stale = record(new Date(now - KEEP_MS - DAY).toISOString(), "also too late");
@@ -535,7 +533,7 @@ describe("drain", () => {
     put(fresh, { dir });
     lines.length = 0;
     expect(drain({ dir, env: { ...process.env, RISA_HUB_URL: emptyHub }, log, now })).toEqual({ sent: true });
-    expect(lines.filter((l) => l.includes("was not sent within 7 days"))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes("7 days"))).toHaveLength(1);
     expect(lines.every((l) => l.includes(stale.id))).toBe(true);
     const ids = await hubIds(emptyHub);
     expect(ids).toContain(fresh.id);

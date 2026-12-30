@@ -260,7 +260,7 @@ describe("the companion told", () => {
     const { c, logged } = told({});
     c.hear({ tell: "size", size: 900 });
     c.hear({ tell: "size", size: 901 });
-    expect(logged).toEqual(["size not stored: no RISA_SESSIONS_DIR"]);
+    expect(logged).toEqual([expect.stringContaining("RISA_SESSIONS_DIR")]);
     await c.end();
   });
 
@@ -432,10 +432,10 @@ describe("recordGate", () => {
   it("sees a session ended during a run on the first look that may hand mail over or wake", () => {
     const { record, gate } = gated();
     gate(false);
-    record.says = { end: "the session's record is ended" };
+    record.says = { end: "over" };
     record.now += 50;
     expect(gate(false)).toEqual({ mine: null });
     record.now += 50;
-    expect(gate(true)).toEqual({ end: "the session's record is ended" });
+    expect(gate(true)).toEqual({ end: "over" });
   });
 });

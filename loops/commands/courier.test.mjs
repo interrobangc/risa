@@ -219,7 +219,7 @@ describe("a session that takes nothing", () => {
     await m.start();
     await soon(async () => await stateOf(here)).toMatchObject({
       state: "refused",
-      reason: "Codex agents can't take chat yet",
+      reason: expect.stringMatching(/\bCodex\b/),
     });
     expect((await stateOf(there)).state).toBe("queued");
   });

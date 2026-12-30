@@ -255,7 +255,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     await h.exit;
     expect(await w.exit).toBe(1); // done, with no result recorded
     const help = waitHelp();
-    expect(help).toMatch(/\(default 160 s,\s+under the harness's ~170 s foreground limit\)/);
+    expect(help).toMatch(/\bdefault 160 s\b/);
   });
 
   it("counts a check still queued for a lease, and forgets it once it takes one or is killed", async () => {

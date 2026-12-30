@@ -747,7 +747,7 @@ describe("session wait rides out a dropped hub connection (RISA-4282)", () => {
   };
   const dropped = [
     new HubDown("the hub at postgres://hub dropped the connection: write ECONNRESET"),
-    new RequestsDown("steady's session requests are on the hub, and the hub can't be asked", {
+    new RequestsDown("steady's requests can't be read", {
       cause: new HubDown("the hub at postgres://hub doesn't answer: CONNECT_TIMEOUT hub:5432"),
     }),
     new HubDown("the hub at postgres://hub doesn't answer: connect ECONNREFUSED 127.0.0.1:5432"),

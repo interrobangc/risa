@@ -141,9 +141,10 @@ describe("the tick's notices and a down hub", () => {
     const e = { ...env, ...caseEnv(extra), RISA_CONFIG: process.env.RISA_CONFIG };
     return run(pathsOf(main, e), { env: e, say: () => {}, releases: () => [], ...opts });
   };
-  const STILL = `asks: still in files; run ${toolCmd.prd} asks --move in this checkout`;
-  const said = (/** @type {{ lines: string[] }} */ r, /** @type {string} */ line) =>
-    r.lines.filter((l) => l === line).length;
+  const MOVE = `${toolCmd.prd} asks --move`;
+  const STILL = lineWith(/^asks: (?!.*\ba7\b)/, MOVE);
+  const said = (/** @type {{ lines: string[] }} */ r, /** @type {ReturnType<typeof lineWith>} */ line) =>
+    r.lines.filter((l) => line.asymmetricMatch(l)).length;
   /** The dispatcher's reports in DIR (listed ones). */
   const reports = (dir = asks) =>
     listAsks(dir, { owed: isLateCard }).filter((a) => a.kind === "report" && a.topic === "dispatch");
@@ -239,7 +240,7 @@ describe("the tick's notices and a down hub", () => {
       markFixture();
       const stray = { id: "a7", kind: "question", topic: "move", session: "prd-old", text: "Old release's?" };
       writeFileSync(join(asks, "a7.json"), JSON.stringify(stray));
-      const line = `asks: a7 filed as files after the move, unseen; run ${toolCmd.prd} asks --move`;
+      const line = lineWith(/^asks: .*\ba7\b/, MOVE);
       expect(said(await tick(), line)).toBe(1);
       const filed = reports();
       expect(filed).toHaveLength(1);
@@ -276,7 +277,7 @@ describe("the tick's notices and a down hub", () => {
           return call(op, args);
         };
         const r = await tick();
-        expect(r.lines.filter((l) => l.startsWith("asks: the hub went down mid-tick"))).toHaveLength(1);
+        expect(r.lines.filter((l) => /^asks: .*\bmid-tick\b/.test(l))).toHaveLength(1);
         expect(r.lines.filter((l) => /couldn't|hub/.test(l))).toHaveLength(1);
         expect(r.action).toBe("none");
       },

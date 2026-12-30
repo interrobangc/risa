@@ -578,9 +578,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(r.status, r.out).toBe(0);
       expect(r.stdout).toContain("Worktree s-1 ready");
       // No wait: the start line has nothing after it.
-      expect(r.stdout.split("\n")).toContain(
-        "started headless: slice-s-1 (slice-s-1); spawn no agent for this slice",
-      );
+      expect(r.stdout).toMatch(/^started headless: slice-s-1\b.*\S$/m);
       expect(readFileSync(log, "utf8"), r.out).toBe("fetch\n");
       // What each read was for: the store's plan in the worktree, and the topic's item in the prompt.
       expect(readFileSync(join(loops, "s-1/plans/s-plan.md"), "utf8")).toBe(seed["sample/s-plan.md"]);

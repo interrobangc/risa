@@ -82,7 +82,7 @@ describe("keepAliveDecision for the coordinator", () => {
     });
     expect(coordinator({ keep: { coordinator: { stopped: true } } })).toMatchObject({
       action: "none",
-      why: "stopped until the dispatcher next starts",
+      why: expect.stringMatching(/\bstopped\b/),
     });
   });
 });

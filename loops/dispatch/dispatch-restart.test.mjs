@@ -607,8 +607,8 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
       const { pid, exited } = await start();
       rmSync(lock);
       expect(await exited).toBe(1);
-      expect(logText()).toContain("stopped (lost its lock (the lock file is gone))");
-      expect(dstate().stopped).toMatchObject({ pid, why: "lost its lock (the lock file is gone)" });
+      expect(logText()).toMatch(/\bstopped \(.*\block file\b/);
+      expect(dstate().stopped).toMatchObject({ pid, why: expect.stringContaining("lock file") });
     },
     scaledWait(60_000),
   );

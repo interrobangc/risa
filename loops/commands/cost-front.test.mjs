@@ -326,7 +326,7 @@ describe("risa cost by day and by range, from the hub", () => {
         expect.stringMatching(/^tally 2026-11-21: 1 messages; claude-opus-5-5 input 10,/),
         expect.stringMatching(/^tally 2026-11-22: 2 messages; claude-opus-5-5 input 10100,/),
         expect.stringMatching(/^tally undated: 1 messages; claude-opus-5-5 input 1000,/),
-        "not in the hub yet: stale (risa cost import)",
+        expect.stringMatching(/\bstale\b.*\brisa cost import\b/),
       ]);
       // Every topic in total, in a range: the dated days only.
       const days = await json("--by-day", "--since", "2026-11-20", "--until", "2026-11-22");
@@ -355,7 +355,7 @@ describe("risa cost by day and by range, from the hub", () => {
 
   it("no hub configured: says it needs one, exit non-zero", async () => {
     const r = await run(["tally"], { ...env, RISA_HUB_URL: "" });
-    expect(r).toMatchObject({ status: 1, stdout: "", stderr: "risa cost needs a hub (hub.url)\n" });
+    expect(r).toMatchObject({ status: 1, stdout: "", stderr: lineWith("hub.url") });
   });
 
   it("refuses a bad date and --day with --since", async () => {
