@@ -165,7 +165,9 @@ import {
   waitedSessionLive,
 } from "../sessions/door.ts";
 import { askHub, hereHub, unserved } from "../store/live-backend.ts";
+import { heldHub } from "../store/hub-worker.ts";
 import { StoreError } from "../store/private-store-read.ts";
+import { withHeldHub } from "../store/tick-hub.ts";
 import { cliTo, heldOf, isMainBacklog, namelessTest, readerOf, readerTest } from "./message-facts.ts";
 import { consoleTo, reply, sendResultHere, sentList, threadLines } from "./message-send.ts";
 import { pickupFacts, pickupFactsFor, heldHere } from "./pickup-facts.ts";
@@ -338,7 +340,8 @@ async function message(argv: string[], main: string) {
     // The shape first, so a bad one exits 1 before the config is read.
     const raw = readFileSync(0, "utf8");
     parseConsole(raw);
-    console.log(consoleTo(main, raw));
+    // Its hub calls over one connection, not a Node each (RISA-6081).
+    console.log(withHeldHub(heldHub, () => consoleTo(main, raw)));
     return;
   }
   // The sender's session: --session, else callerSession's (RISA_SESSION_NAME, the launchers'

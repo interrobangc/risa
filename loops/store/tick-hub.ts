@@ -1,6 +1,7 @@
 // The hub calls of a dispatcher's tick, all on one connection (RISA-5272): withHeldHub holds a hub
 // (hub-worker.ts) while FN runs, and a call made through here meanwhile goes over it in place of a Node
-// of its own (hub.ts hubCall). Outside a tick a call is hubCall's. The thread keeps one connection for the
+// of its own (hub.ts hubCall). holdHub holds one for a process that lives on: the message watcher's (RISA-5302).
+// Outside either a call is hubCall's. The thread keeps one connection for the
 // whole process, so nobody but the tick may drop it while the tick runs: what holds a hub for a
 // command of its own takes heldOrOwn(). Both are handed hub-worker.ts's heldHub: the hub's child, which
 // loads this by live-backend.ts, never needs that module.
@@ -36,16 +37,24 @@ function fresh(held: Held): Held {
   };
 }
 
-/** Runs FN with one hub, HOLD's, held for every call made in it, dropped as FN ends or throws; inside an open one, FN shares that. */
-export function withHeldHub<T>(hold: () => Held, fn: () => T): T {
-  if (open) return fn();
+/** Holds one hub, HOLD's, for every call this process makes until the answer is called, which drops it; one is open: that stays. */
+export function holdHub(hold: () => Held): () => void {
+  if (open) return () => {};
   const held = fresh(hold());
   open = held;
+  return () => {
+    open = null;
+    held.drop();
+  };
+}
+
+/** Runs FN with one hub, HOLD's, held for every call made in it, dropped as FN ends or throws; inside an open one, FN shares that. */
+export function withHeldHub<T>(hold: () => Held, fn: () => T): T {
+  const drop = holdHub(hold);
   try {
     return fn();
   } finally {
-    open = null;
-    held.drop();
+    drop();
   }
 }
 
