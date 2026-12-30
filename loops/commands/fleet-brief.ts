@@ -45,8 +45,8 @@ export const PROMPT_ITEMS = 40;
 /** The prompt's size cap. */
 export const PROMPT_MAX_BYTES = 100 * 1024;
 
-/** The ledger's share of it: the newest entries that fit in this many characters. */
-export const LEDGER_MAX_CHARS = 24_000;
+/** The ledger's share of it: the newest entries that fit in this many bytes. */
+export const LEDGER_MAX_BYTES = 24_000;
 
 /** A digest older than this is stale (the fleet view's line). */
 const STALE_MS = 45 * 60_000;
@@ -195,9 +195,10 @@ const cutText = (t: string | null, n: number | null) =>
   t === null || n === null || t.length <= n ? t : part("cut-text", { text: t.slice(0, n) });
 
 /**
- * The ledger for the prompt: the entries still in force, newest first, whole ones up to MAX characters, and how many
- * older ones were left out. The file lists the oldest first, so cutting its text kept only those (RISA-5884). A text
- * that is no ledger is given as it is, cut.
+ * The ledger for the prompt: the entries still in force, newest first, whole ones, its JSON up to MAX bytes in all, and
+ * how many older ones were left out. The file lists the oldest first, so cutting its text kept only those (RISA-5884).
+ * A newest entry too long for MAX by itself has its words cut, marked `cut`. A text that is no ledger is given as it
+ * is, cut.
  */
 function ledgerFor(text: string | null, max: number): { json: string | null; left: number } {
   if (text === null) return { json: null, left: 0 };
@@ -210,15 +211,21 @@ function ledgerFor(text: string | null, max: number): { json: string | null; lef
     if (!(e instanceof RecordError)) throw e;
     return { json: cutText(text, max), left: 0 };
   }
+  const [open, between, close] = ['{"prefs":[', ",\n", "]}"];
   const rows: string[] = [];
-  let used = 0;
+  let room = max - bytes(open + close);
   for (const { id, scope, at, text: words } of live) {
-    const row = JSON.stringify({ id, scope, at, text: words });
-    if (rows.length && used + row.length > max) break;
-    used += row.length;
+    let row = JSON.stringify({ id, scope, at, text: words });
+    for (let keep = words.length; !rows.length && keep && bytes(row) > room;) {
+      keep = Math.floor(keep * 0.9);
+      row = JSON.stringify({ id, scope, at, text: `${words.slice(0, keep)}…`, cut: true });
+    }
+    const size = bytes(row) + (rows.length ? bytes(between) : 0);
+    if (size > room) break;
+    room -= size;
     rows.push(row);
   }
-  return { json: `{"prefs":[${rows.join(",\n")}]}`, left: live.length - rows.length };
+  return { json: `${open}${rows.join(between)}${close}`, left: live.length - rows.length };
 }
 
 /**
@@ -277,7 +284,7 @@ export function briefPrompt({
     const record = (name: string, text: string | null) =>
       part(name, { json: text?.trimEnd() ?? "" }, text === null ? [] : ["given"]);
     parts.push(record("ranks", cutText(ranksText, lim.text)), "");
-    const ledger = ledgerFor(ledgerText, Math.min(lim.text ?? LEDGER_MAX_CHARS, LEDGER_MAX_CHARS));
+    const ledger = ledgerFor(ledgerText, Math.min(lim.text ?? LEDGER_MAX_BYTES, LEDGER_MAX_BYTES));
     parts.push(record("ledger", ledger.json), "");
     const prev = cutText(previous, lim.text);
     parts.push(part("previous", { previous: prev?.trimEnd() ?? "" }, prev === null ? [] : ["given"]), "");

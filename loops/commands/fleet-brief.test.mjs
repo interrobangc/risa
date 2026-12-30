@@ -13,6 +13,7 @@ import {
   BRIEF_FILE,
   LEDGER_FILE,
   PROMPT_ITEMS,
+  LEDGER_MAX_BYTES,
   PROMPT_MAX_BYTES,
   RANKS_FILE,
   basisOf,
@@ -192,11 +193,22 @@ describe("briefPrompt", () => {
     const ledgerText = JSON.stringify({ v: 1, seq: 400, prefs });
     const long = briefPrompt({ digests, ledgerText, now: NOW });
     expect(Buffer.byteLength(long)).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
-    const given = [...long.matchAll(/"text":"Order (\d+): (?:flour )+end"/g)].map((m) => Number(m[1]));
-    expect(given.slice(0, 2)).toEqual([400, 398]);
-    expect(given.length).toBeGreaterThan(20);
-    expect(long).not.toContain("Order 399:");
-    expect(long).toContain(`${399 - given.length} older ones still in force are left out`);
+    const prefsIn = (/** @type {string} */ prompt) =>
+      JSON.parse(/^\{"prefs":\[[^]*?\]\}$/m.exec(prompt)?.[0] ?? "null").prefs;
+    const given = prefsIn(long);
+    const inForce = prefs.filter((p) => !p.droppedAt).reverse();
+    expect(given.length).toBeGreaterThan(0);
+    expect(given.map((/** @type {any} */ p) => p.text)).toEqual(
+      inForce.slice(0, given.length).map((p) => p.text),
+    );
+    expect(long).toContain(String(inForce.length - given.length));
+    // One too long by itself is cut, and says so; it takes no more than the ledger's share.
+    const huge = [prefs[0], { ...prefs[1], text: '"é'.repeat(PROMPT_MAX_BYTES) }];
+    const one = prefsIn(
+      briefPrompt({ digests, ledgerText: JSON.stringify({ v: 1, seq: 2, prefs: huge }), now: NOW }),
+    );
+    expect(one).toEqual([expect.objectContaining({ id: "p2", cut: true })]);
+    expect(Buffer.byteLength(JSON.stringify(one))).toBeLessThanOrEqual(LEDGER_MAX_BYTES);
     // It no longer costs the projects their item lists.
     expect(long).toContain("Sweep shelf 40");
   });
