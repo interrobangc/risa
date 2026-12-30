@@ -158,6 +158,29 @@ export type Digest = {
   cut: string[];
 };
 
+/** An ask as a digest holds it. */
+export const digestAsk = (a: any): Record<string, any> => ({
+  id: a.id,
+  kind: a.kind,
+  // Whether it is a card, which `fleet answer` judges by in away mode.
+  card: a.card === true,
+  topic: a.topic ?? null,
+  session: a.session ?? null,
+  text: cap(a.text, ASK_TEXT_CAP),
+  options: a.options ?? [],
+  recommended: a.recommended ?? null,
+  askedAt: a.askedAt ?? null,
+  defaultAt: a.defaultAt ?? null,
+  answer: a.answeredAt
+    ? {
+        text: a.answer ?? null,
+        at: a.answeredAt,
+        defaulted: a.defaulted === true,
+        settled: a.settled === true,
+      }
+    : null,
+});
+
 /**
  * The digest from the tick's facts. Pure.
  *   facts: the pick's facts (rows, asks, paused, drain, caps); choice: the pick; usage: the
@@ -214,25 +237,7 @@ export function digestOf({
       waiting: r.waiting ?? 0,
       ...(r.held ? { held: { date: r.held.date ?? null, why: r.held.why ?? null } } : {}),
     }));
-  const asks = (facts.asks ?? []).map((a: any) => ({
-    id: a.id,
-    kind: a.kind,
-    topic: a.topic ?? null,
-    session: a.session ?? null,
-    text: cap(a.text, ASK_TEXT_CAP),
-    options: a.options ?? [],
-    recommended: a.recommended ?? null,
-    askedAt: a.askedAt ?? null,
-    defaultAt: a.defaultAt ?? null,
-    answer: a.answeredAt
-      ? {
-          text: a.answer ?? null,
-          at: a.answeredAt,
-          defaulted: a.defaulted === true,
-          settled: a.settled === true,
-        }
-      : null,
-  }));
+  const asks = (facts.asks ?? []).map(digestAsk);
   const open = (items ?? []).filter((i) => !CLOSED.has(i.status));
   const counts: Record<string, number> = {};
   for (const i of open) counts[i.status] = (counts[i.status] ?? 0) + 1;

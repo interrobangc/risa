@@ -73,6 +73,8 @@ export function readsOf(facts: {
     return { refused: `${session} is a ${record.role}, and starts from the brief in its prompt: ${SERVES}` };
   const standing = prefs ? [["backlog", "prefs", "show"]] : [];
   const messages = ["messages"];
+  // Whether question dialogs are off, before anything it would ask.
+  const away = ["away"];
   const jobs = ["job", "list", "--mine"];
   if (kind === "coordinator") {
     const state = [
@@ -80,7 +82,7 @@ export function readsOf(facts: {
       ["backlog", "prd", "list", "--pending"],
     ];
     return {
-      reads: [["coordinator", "--notes"], messages, jobs, ...state, ...standing],
+      reads: [["coordinator", "--notes"], away, messages, jobs, ...state, ...standing],
       closing: `Read \`${toolCmd.prd} fleet prefs\` when a message must be checked against it, or before a row moves.`,
     };
   }
@@ -89,7 +91,15 @@ export function readsOf(facts: {
     const kept = notes.includes(NOTES) ? [["research", "show", NOTES]] : [];
     const own = notes.filter((n) => n !== NOTES);
     return {
-      reads: [["asks", "--short"], ...relay, jobs, ...standing, ...kept, ["prompt", "backlog", "--guide"]],
+      reads: [
+        away,
+        ["asks", "--short"],
+        ...relay,
+        jobs,
+        ...standing,
+        ...kept,
+        ["prompt", "backlog", "--guide"],
+      ],
       ...(own.length
         ? {
             closing: `Before you act for one project, read its notes: \`${toolCmd.prd} research show <note>\` (${own.join(", ")}).`,
@@ -97,12 +107,12 @@ export function readsOf(facts: {
         : {}),
     };
   }
-  if (kind === "hotfix") return { reads: [messages, jobs, ["doc", "hotfix"], ...standing] };
+  if (kind === "hotfix") return { reads: [away, messages, jobs, ["doc", "hotfix"], ...standing] };
   if (kind === "plan") {
     const row = ["backlog", "prd", "show", topicOfName(session, "plan") ?? session];
     // `backlog show` prints one item.
     const shown = items.map((id) => ["backlog", "show", id]);
-    return { reads: [messages, jobs, row, ["doc", "planner", "--start"], ...standing, ...shown] };
+    return { reads: [away, messages, jobs, row, ["doc", "planner", "--start"], ...standing, ...shown] };
   }
   return {
     refused: `${session} has no start reading (${kind ? `its kind is ${kind}` : "no record"}): ${SERVES}`,

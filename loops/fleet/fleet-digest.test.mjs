@@ -152,6 +152,7 @@ describe("digestOf", () => {
     expect(d.asks[0]).toEqual({
       id: "a7",
       kind: "question",
+      card: false,
       topic: "pantry",
       session: "prd-pantry",
       text: "Which shelf takes the jars?",

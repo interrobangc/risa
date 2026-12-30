@@ -18,7 +18,7 @@ import {
   sameStandingReport,
   validateAsk,
 } from "./ask-record.ts";
-import type { Ask, AskInput, StandingReport } from "./ask-record.ts";
+import type { Answerer, Ask, AskInput, StandingReport } from "./ask-record.ts";
 import { clock } from "./ask-text.ts";
 import { askNamed, storeFor } from "./asks-store.ts";
 import type { AsksAt } from "./asks-store.ts";
@@ -148,7 +148,8 @@ const relayStep = (id: string, by: string | null | undefined) => {
  * Answer a question by an option's number (1-based) or by text; returns the ask. BY: the
  * caller's role ("coordinator", "backlog"), which names the way on in a --settled refusal.
  * COORDINATED: the caller is a live coordinator, or the backlog session while one is live: it settles
- * the coordinator's own questions (coordinatorsOwn), marked or not.
+ * the coordinator's own questions (coordinatorsOwn), marked or not. ACCEPTEDBY, AWAYBY: the
+ * session that answers a card, or another question, while away mode is on; the caller judged it may.
  */
 export function answerAsk(
   at: AsksAt,
@@ -160,7 +161,15 @@ export function answerAsk(
     settled,
     by,
     coordinated = false,
-  }: WriteOpts & { settled?: boolean; by?: string | null; coordinated?: boolean } = {},
+    acceptedBy,
+    awayBy,
+  }: WriteOpts & {
+    settled?: boolean;
+    by?: string | null;
+    coordinated?: boolean;
+    acceptedBy?: Answerer;
+    awayBy?: Answerer;
+  } = {},
 ): Ask {
   const text = String(reply ?? "").trim();
   const name = askNamed(at, id);
@@ -189,7 +198,14 @@ export function answerAsk(
         throw new AskError(
           `${id} ${needsUser(ask) ? "is marked as needing the user" : ask.card === true ? "is a card" : "waits for the user"}: it can't be settled; ${relayStep(id, by)}`,
         );
-      return { ...ask, answer, answeredAt: nowIso(now), ...(settled ? { settled: true } : {}) };
+      return {
+        ...ask,
+        answer,
+        answeredAt: nowIso(now),
+        ...(settled ? { settled: true } : {}),
+        ...(acceptedBy ? { acceptedBy } : {}),
+        ...(awayBy ? { awayBy } : {}),
+      };
     },
     { lockWaitMs },
   );

@@ -14,6 +14,7 @@ import type { KeepOpenFacts } from "./keep-alive.ts";
 import { settleLeftStep } from "./launch-left.ts";
 import type { FleetDigest, homeModule } from "./project-load.ts";
 import { askStep, hotfixStep, reopenDeadStep } from "./step-act.ts";
+import { awayStep } from "./step-away.ts";
 import { answeredStep, dueDefaultsStep, fallbackStep, keptAnswersStep, tidyAsksStep } from "./step-asks.ts";
 import { jobsStep, landerTickStep, pickupStep } from "./step-children.ts";
 import { claimedStep, claimsStep, ranksStep } from "./step-claims.ts";
@@ -345,6 +346,8 @@ const digestTakes = (t: Taken) => {
 
 /** Beside the pick, never in its way: the store's records, the lanes, and the sessions that are up. */
 const BESIDE: Line<Taken, Results>[] = [
+  // Each machine's own copy, whoever leads.
+  { name: "away mode", step: awayStep, takes: ({ given: { hub } }) => ({ hub }) },
   {
     // Before the digest, whose last one says what an earlier lead told. Not read this tick (its config didn't
     // load): nothing is known to have changed, and what an earlier lead told is still taken over.

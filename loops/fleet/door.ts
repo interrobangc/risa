@@ -38,6 +38,7 @@ export {
   askTextOf,
   charterOf,
   digestBuilds,
+  digestAsk,
   digestOf,
   digestStep,
   digestsFromRows,

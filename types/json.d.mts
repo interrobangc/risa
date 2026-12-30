@@ -157,6 +157,8 @@ export interface FleetDigest {
   asks?: {
     id: string;
     kind: "question" | "report";
+    /** Whether it is a topic's card; absent from an older release's digest. */
+    card?: boolean;
     topic: string | null;
     askedAt: string | null;
     text: string;

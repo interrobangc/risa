@@ -15,11 +15,20 @@ describe("cardSection and readCard", () => {
   it("round-trip the id, the state and a multi-paragraph text with a numbered list", () => {
     const ask = { id: "a12", kind: "question", topic: "demo", text: TEXT, askedAt: "", answer: 'Go "now"' };
     const prd = `${PRD}\n${cardSection(ask)}\n## Later\n\nmore\n`;
-    expect(readCard(prd)).toEqual({ id: "a12", state: "answered", answer: 'Go "now"', text: TEXT });
+    expect(readCard(prd)).toEqual({
+      id: "a12",
+      state: "answered",
+      answer: 'Go "now"',
+      acceptedBy: null,
+      text: TEXT,
+    });
+    const acceptedBy = { project: "bakery", session: "taster" };
+    expect(readCard(cardSection({ ...ask, acceptedBy }))).toMatchObject({ answer: 'Go "now"', acceptedBy });
     expect(readCard(`${PRD}\n${cardSection(ask, { unwaited: true })}`)).toEqual({
       id: "a12",
       state: "not waited",
       answer: null,
+      acceptedBy: null,
       text: TEXT,
     });
     expect(readCard(PRD)).toBeNull();

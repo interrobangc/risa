@@ -3,12 +3,12 @@
 // one whose config sets `tool.self`) has any: its main one brings the user their questions, an extra one the user
 // asked for may read, answer and dismiss one it names. A researcher's and a task's records are of the kind `backlog`
 // too, so a record is judged by its role.
-import { AskError, listAsks } from "../attention/door.ts";
+import { AskError, awaitsAnswer, getAsk, listAsks } from "../attention/door.ts";
 import type { Ask, AsksAt } from "../attention/door.ts";
 import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { digestsNow } from "../fleet/door.ts";
 import { isLateCard } from "../planning/door.ts";
-import { CAPTAIN_SESSION, factsPaths, readRecord, sessionPidFor } from "../sessions/door.ts";
+import { awayNow, CAPTAIN_SESSION, factsPaths, readRecord, sessionPidFor } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { storeFor } from "../store/private-store-write.ts";
 
@@ -74,6 +74,20 @@ export function answerAt(word: string, settles: boolean, reading: Reading): { at
       `${word}: ${project}'s coordinator settles its questions, never this chat: bring it to the user, or ask \`${toolCmd.prd} message ${project} --to coordinator "<text>"\``,
     );
   }
+  return found;
+}
+
+/**
+ * askAt for a dismissal: while away mode is on, another project's question that waits on the user is theirs to end, as
+ * no session's answer to one stands for theirs.
+ */
+export function dismissAt(word: string, reading: Reading): { at: AsksAt; id: string } {
+  const found = askAt(word, reading);
+  if (typeof found.at === "string") return found;
+  const ask = getAsk(found.at, found.id);
+  const { env = process.env } = reading;
+  if (ask && awaitsAnswer(ask) && awayNow({ env }).row?.on)
+    throw new AskError(`${word}: away mode is on, and this question waits for the user: it isn't dismissed`);
   return found;
 }
 

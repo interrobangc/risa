@@ -45,6 +45,7 @@
     "askNamed",
     "askOrMessage",
     "askState",
+    "askedOf",
     "asksConfigOf",
     "asksDirOf",
     "asksIn",

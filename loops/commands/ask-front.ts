@@ -131,7 +131,9 @@
 //                                     a triager settles it (`settled: true`, listed as decided for
 //                                     you), refused on a question marked as needing the user, save
 //                                     the dispatcher's stuck and context ones, which the coordinator
-//                                     settles (and the backlog session while a coordinator is live)
+//                                     settles (and the backlog session while a coordinator is live).
+//                                     In away mode a card takes the answer of the session named to
+//                                     accept cards alone (away-answer.ts)
 //
 // The directory is RISA_ASKS_DIR (prd.sh sets the main checkout's
 // .loops/.asks). `ask` takes --session <name> (default RISA_SESSION, else
@@ -185,13 +187,25 @@
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
-import { AskError, answerAsk, askNamed, hubOut, queueEntries, waitAsk } from "../attention/door.ts";
+import {
+  AskError,
+  answerAsk,
+  askNamed,
+  getAsk,
+  hubOut,
+  queueEntries,
+  resolveReply,
+  waitAsk,
+} from "../attention/door.ts";
+import type { Ask, AsksAt } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { kindOfName } from "../roles/door.ts";
-import { COORDINATOR } from "../sessions/door.ts";
+import { COORDINATOR, factsPaths } from "../sessions/door.ts";
+import type { ProjectSession } from "../sessions/door.ts";
 import { dirOf, fail, nowOf } from "./ask-args.ts";
 import { askerHeadless, pushLabel, whoIsLiveIn, windowsOf } from "./ask-facts.ts";
 import { asks } from "./asks-front.ts";
+import { AwayRefusal, awayMarks } from "./away-answer.ts";
 import { answerAt } from "./shared-asks.ts";
 
 /** `ask --wait`: attention/listen.ts waitAsk with this command's own helpers. */
@@ -220,7 +234,7 @@ const callerRole = (name: string | undefined) =>
  * `settled`), refused on a question marked as needing the user, save the dispatcher's stuck and context
  * ones from the coordinator, or from the backlog session while a coordinator is live.
  */
-function answer(argv: string[]) {
+async function answer(argv: string[]) {
   const settled = argv.includes("--settled");
   const [word, ...words] = argv.filter((w) => w !== "--settled");
   if (!word || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text> [--settled]`);
@@ -228,11 +242,52 @@ function answer(argv: string[]) {
   const { at, id } = answerAt(word, settled, { dir });
   const by = callerRole(process.env.RISA_SESSION_NAME);
   const coordinated = settled && (by === "coordinator" || (by === "backlog" && whoIsLiveIn(dir).coordinator));
-  const a = answerAsk(at, id, words.join(" "), {
+  const reply = words.join(" ");
+  const ask = getAsk(at, id);
+  // The marks of a session's answer in away mode, in another project's queue too; a card not its to answer is refused here.
+  const marks = ask
+    ? awayMarks({
+        main: factsPaths(dir).main,
+        env: process.env,
+        card: ask.card === true,
+        answer: resolveReply(ask.options, reply.trim()),
+      })
+    : {};
+  if (ask && marks.acceptedBy && (await acceptQueued(dir, at, ask, reply, marks.acceptedBy))) return;
+  const a = answerAsk(at, id, reply, {
     now: nowOf(),
+    ...marks,
     ...(settled ? { settled, by, coordinated } : {}),
   });
-  console.log(`${askNamed(at, a.id)} ${settled ? "settled" : "answered"}: ${a.answer}`);
+  const how = settled ? "settled" : marks.acceptedBy ? "accepted" : "answered";
+  console.log(`${askNamed(at, a.id)} ${how}: ${a.answer}`);
+}
+
+/**
+ * Files the acceptance of card ASK, kept at AT, where the user's own answers to its project wait, and says so; false:
+ * nowhere, in a project with no inbox store.
+ */
+async function acceptQueued(
+  dir: string,
+  at: AsksAt,
+  ask: Ask,
+  reply: string,
+  by: ProjectSession,
+): Promise<boolean> {
+  const { fileAcceptance } = await import("./fleet-verbs.ts");
+  const { FleetError } = await import("./fleet-view.ts");
+  const name = askNamed(at, ask.id);
+  try {
+    const project = typeof at === "string" ? null : at.project;
+    const n = fileAcceptance({ main: factsPaths(dir).main, env: process.env }, ask, reply, by, project);
+    if (n === null) return false;
+    const words = resolveReply(ask.options, reply.trim());
+    console.log(`${name} accepted: ${words} (entry ${n}: the dispatcher applies it within about a tick)`);
+    return true;
+  } catch (e) {
+    if (e instanceof FleetError) fail(`${name}: ${e.message}`);
+    throw e;
+  }
 }
 
 /** `ask`: filing loads the review's, landing's and planning's rules, which a list or an answer never asks (RISA-5323). */
@@ -251,10 +306,10 @@ const [cmd, ...argv] = process.argv.slice(2);
 try {
   if (cmd === "ask") await ask(argv);
   else if (cmd === "asks") await asks(argv);
-  else if (cmd === "answer") answer(argv);
+  else if (cmd === "answer") await answer(argv);
   else fail(`ask.mjs: unknown command ${cmd ?? ""} (ask, asks, answer)`);
 } catch (e) {
-  if (e instanceof AskError) fail(e.message);
+  if (e instanceof AskError || e instanceof AwayRefusal) fail(e.message);
   // A hub out of reach or too old ends in one line, not a trace (`asks` adds the asks queued here).
   if (hubOut(e)) fail(`${(e as Error).message}${cmd === "asks" ? queuedHere() : ""}`);
   throw e;

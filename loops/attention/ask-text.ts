@@ -5,7 +5,7 @@ import { age } from "../shared/age.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { span } from "../shared/span.ts";
 import { awaitsAnswer, decidedForYou, inProject } from "./ask-record.ts";
-import type { Ask, Owed } from "./ask-record.ts";
+import type { Answerer, Ask, Owed } from "./ask-record.ts";
 
 /** One line of at most max characters (whitespace folded, an ellipsis when cut). */
 export function shorten(text: string, max: number = 100): string {
@@ -65,13 +65,15 @@ const DECIDED_WHY: Record<ReturnType<typeof decidedHow>, string> = {
   unanswered: "no answer came",
 };
 
+const byWhom = ({ project, session }: Answerer) => `${project}/${session}`;
+
 /**
  * An answered ask's answer, for `asks --show`; "" when formatAsk already says it (one decided
  * for you, RISA-3094) or it has no answer.
  */
 export const answeredLine = (ask: Ask, now: number = Date.now()): string =>
   ask.answeredAt && !decidedForYou(ask)
-    ? `\n    → answered "${ask.answer}" at ${clock(ask.answeredAt)}, ${age(ask.answeredAt, now)} ago`
+    ? `\n    → ${ask.acceptedBy ? `accepted by ${byWhom(ask.acceptedBy)} (away mode)` : `answered${ask.awayBy ? ` by ${byWhom(ask.awayBy)} (away mode)` : ""}`} "${ask.answer}" at ${clock(ask.answeredAt)}, ${age(ask.answeredAt, now)} ago`
     : "";
 
 /**
@@ -122,7 +124,8 @@ export function formatArchived(asks: Ask[], now: number = Date.now()): string {
       : a.doneAt
         ? `dismissed ${age(a.doneAt, now)} ago`
         : "open";
-    return `${a.id}  ${a.kind}  ${a.topic}${a.card ? "  card" : ""}  ${end}`;
+    const accepted = a.acceptedBy ? `, accepted by ${byWhom(a.acceptedBy)} (away mode)` : "";
+    return `${a.id}  ${a.kind}  ${a.topic}${a.card ? "  card" : ""}  ${end}${accepted}`;
   });
   return [...lines, `(${toolCmd.prd} asks --show <id> prints one in full)`].join("\n");
 }

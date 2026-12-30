@@ -3,14 +3,22 @@
 import { fenceReader } from "../shared/headings.ts";
 /**
  * A `## Card` section as read back: the ask's id, its state, the answer the state line
- * names (null for "not waited") and the quoted text.
+ * names (null for "not waited"), the session that accepted it in the user's place while
+ * they were away (null: the user answered) and the quoted text.
  */
 export interface Card {
   id: string;
   state: "answered" | "not waited";
   answer: string | null;
+  acceptedBy: Acceptor | null;
   text: string;
 }
+
+/** The session that accepted a card while away mode was on (RISA-5788). */
+export type Acceptor = { project: string; session: string };
+
+/** An acceptor as the state line and the prompts name it. */
+export const acceptorText = ({ project, session }: Acceptor) => `${project}/${session}`;
 
 /** The section's heading. */
 const HEADING = "## Card";
@@ -23,12 +31,12 @@ export const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** The `## Card` section for ASK, ending in a newline. */
 export function cardSection(
-  ask: { id: string; text: string; answer?: string | null },
+  ask: { id: string; text: string; answer?: string | null; acceptedBy?: Acceptor | null },
   { unwaited = false }: { unwaited?: boolean } = {},
 ): string {
   const state = unwaited
     ? `Ask ${ask.id} · not waited (${NO_CARD_WAIT})`
-    : `Ask ${ask.id} · answered: "${oneLine(ask.answer ?? "")}"`;
+    : `Ask ${ask.id} · answered: "${oneLine(ask.answer ?? "")}"${ask.acceptedBy ? ` · accepted by ${acceptorText(ask.acceptedBy)} (away mode)` : ""}`;
   const quote = ask.text
     .replace(/\s+$/, "")
     .split("\n")
@@ -96,7 +104,9 @@ export function readCard(prd: string): Card | null {
   const stateAt = body.findIndex((l) => l.trim() !== "");
   if (stateAt < 0) return null;
   const line = body[stateAt].trim();
-  const answered = /^Ask (a\d+) · answered: "(.*)"$/.exec(line);
+  const answered = /^Ask (a\d+) · answered: "(.*)"(?: · accepted by ([^\s/]+)\/(\S+) \(away mode\))?$/.exec(
+    line,
+  );
   const waitless = /^Ask (a\d+) · not waited \(no-card-wait\)$/.exec(line);
   if (!answered && !waitless) return null;
   const text = body
@@ -106,8 +116,14 @@ export function readCard(prd: string): Card | null {
     .replace(/^\s*\n/, "")
     .replace(/\s+$/, "");
   return answered
-    ? { id: answered[1], state: "answered", answer: answered[2], text }
-    : { id: waitless![1], state: "not waited", answer: null, text };
+    ? {
+        id: answered[1],
+        state: "answered",
+        answer: answered[2],
+        acceptedBy: answered[3] ? { project: answered[3], session: answered[4] } : null,
+        text,
+      }
+    : { id: waitless![1], state: "not waited", answer: null, acceptedBy: null, text };
 }
 
 /** PRD with its `## Card` section replaced by SECTION, or SECTION appended; the rest byte for byte. */

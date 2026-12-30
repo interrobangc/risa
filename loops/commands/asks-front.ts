@@ -36,7 +36,7 @@ import {
 import type { Ask } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { isLateCard } from "../planning/door.ts";
-import { coordinatorLiveIn, factsPaths, fromOrchestrator } from "../sessions/door.ts";
+import { awayNow, coordinatorLiveIn, factsPaths, fromOrchestrator } from "../sessions/door.ts";
 import { age } from "../shared/age.ts";
 import { daysOf, dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import {
@@ -50,7 +50,16 @@ import {
   windowsOf,
 } from "./ask-facts.ts";
 import { onHeldHub } from "./held-hub.ts";
-import { askAt, chatOf, markAt, ownBeside, sharedAsks, sharingNow, unreadLine } from "./shared-asks.ts";
+import {
+  askAt,
+  chatOf,
+  dismissAt,
+  markAt,
+  ownBeside,
+  sharedAsks,
+  sharingNow,
+  unreadLine,
+} from "./shared-asks.ts";
 
 /** What the tidy retires a report on. Landing loads here, on a tidy or a review: a list or a watch needs none of it. */
 const retiredBy = async (dir: string) => (await import("../landing/door.ts")).tidyFacts(factsPaths(dir).main);
@@ -110,7 +119,7 @@ export async function asks(argv: string[]) {
       .filter(Boolean);
     const lines = words.flatMap((word) => {
       try {
-        const { at, id } = askAt(word, { dir });
+        const { at, id } = dismissAt(word, { dir });
         return dismissAsks(at, [id], { now: nowOf() }).lines;
       } catch (e) {
         if (!(e instanceof AskError)) throw e;
@@ -121,7 +130,7 @@ export async function asks(argv: string[]) {
     return;
   }
   if (opts.done != null) {
-    const { at, id } = askAt(opts.done, { dir });
+    const { at, id } = dismissAt(opts.done, { dir });
     const a = dismissAsk(at, id, { now: nowOf() });
     console.log(`${askNamed(at, a.id)} dismissed`);
     return;
@@ -178,6 +187,7 @@ export async function asks(argv: string[]) {
       ...relayTimes(),
       label: (a) => askerLabel(dir, a.session),
     });
+    if (!opts.json) sayAway();
     // Ranked by what each ask itself says: no session or row of another project is read.
     const theirs = shared.flatMap((s) => {
       if ("unread" in s) return [];
@@ -237,6 +247,19 @@ function unreadOf(ours: ReturnType<typeof ownBeside>, shared: Awaited<ReturnType
 /** One ask in full, with its answer or its end. */
 const wholeAsk = (a: Ask, now: number): string =>
   `${formatAsk(a, isLateCard, now)}${answeredLine(a, now)}${a.doneAt && !a.answeredAt ? `\n    (dismissed ${age(a.doneAt, now)} ago)` : ""}${a.archived ? "\n    (archived)" : ""}`;
+
+/** The relay's first line while away mode is on; a switch that can't be read is said, and the relay goes on. */
+function sayAway() {
+  try {
+    const { row } = awayNow();
+    if (row?.on)
+      console.log(
+        `Away mode is on since ${row.since}: show none of these in a dialog, push only one marked push, and leave the rest for the user's return.\n`,
+      );
+  } catch (e) {
+    console.error(`warning: away mode couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
 
 /**
  * `asks --full` and `asks --show <id>` (RISA-1703): leave out the reports the state has moved

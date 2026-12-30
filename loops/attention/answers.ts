@@ -4,7 +4,13 @@
 // `<project>.answers.json` (`<project>` the peers module's storeNameOf):
 //
 //   { v: 1, seq, answers: [{ n, id, askedAt, kind, reply, by: { machine, project, session },
-//     at, applied }] }
+//     at, applied, acceptedBy?, sessionAskedAt?, awayBy? }] }
+//
+// `acceptedBy` and `awayBy` (RISA-5788) are the session it was filed by while away mode was on: the first when
+// that session is the one named to accept cards. An entry with neither, the user's or an older release's, is
+// applied as it always was; one with `awayBy` alone is refused on a card, whatever the digest said it was.
+// Either keeps the ask's time in `sessionAskedAt` and leaves `askedAt` null: an older release's dispatcher, which
+// would take the answer for the user's own, finds another ask's time there and applies nothing.
 //
 // `kind` is `answer` or `done` (dismiss); `applied` is null until the home dispatcher has
 // tried the entry, then `{ at, ok, line }`. Entries are added from anywhere (addAnswer,
@@ -27,6 +33,7 @@
 // line, its quiet period); a hub that can't serve is the step's failed-read line, nothing
 // applied, and nothing stands in for it. onHubAnswers is that call, for the command too.
 import { AskError } from "./ask-record.ts";
+import type { Answerer } from "./ask-record.ts";
 import { answerAsk, dismissAsk, getAsk } from "./asks.ts";
 import { span } from "../shared/span.ts";
 import { HubDown } from "../store/hub-db.ts";
@@ -59,12 +66,18 @@ export type Entry = {
   by: By;
   at: string;
   applied: Applied | null;
+  acceptedBy?: Answerer;
+  sessionAskedAt?: string;
+  awayBy?: Answerer;
 };
 export type Answers = { v: 1; seq: number; answers: Entry[] };
 export type Mark = { n: number } & Applied;
 
 /** The store file of PROJECT's answers. */
 export const answersFileFor = (project: string) => `${project}${ANSWERS_SUFFIX}`;
+
+/** When the ask that entry E answers was asked. */
+export const askedOf = (e: Pick<Entry, "askedAt" | "sessionAskedAt">) => e.sessionAskedAt ?? e.askedAt;
 
 const iso = (now?: number) => new Date(now ?? Date.now()).toISOString();
 
@@ -115,7 +128,13 @@ export function addAnswer(
     by,
     now,
     project,
-  }: { id: string; kind: "answer" | "done"; reply?: string | null; by: By; now?: number; project?: string },
+    acceptedBy,
+    awayBy,
+  }: Pick<Entry, "id" | "kind" | "by" | "acceptedBy" | "awayBy"> & {
+    reply?: string | null;
+    now?: number;
+    project?: string;
+  },
 ): Answers {
   const name = project ?? digest?.project ?? "the project";
   if (!digest)
@@ -141,8 +160,11 @@ export function addAnswer(
     if (ask.answer) throw new AnswerError(`${name} ${id} is already answered: ${ask.answer.text}`);
     if (!text) throw new AnswerError("an answer needs an option number or some text");
   }
+  const bySession = Boolean(acceptedBy || awayBy);
+  if (bySession && !ask.askedAt)
+    throw new AnswerError(`when ${name} ${id} was asked can't be told: it waits for the user`);
   const at = now ?? Date.now();
-  const waiting = answers.answers.find((e) => e.id === id && e.askedAt === ask.askedAt && !e.applied);
+  const waiting = answers.answers.find((e) => e.id === id && askedOf(e) === ask.askedAt && !e.applied);
   if (waiting)
     throw new AnswerError(
       `${waiting.kind === "done" ? "a dismiss" : `an answer ("${waiting.reply}")`} for ${name} ${id} already waits to be applied: written by ${byText(waiting.by)} ${span(at - Date.parse(waiting.at))} ago`,
@@ -157,16 +179,22 @@ export function addAnswer(
       {
         n: seq,
         id,
-        askedAt: ask.askedAt ?? null,
+        askedAt: bySession ? null : (ask.askedAt ?? null),
+        ...(bySession ? { sessionAskedAt: ask.askedAt } : {}),
         kind,
         reply: kind === "answer" ? text : null,
         by,
         at: iso(at),
         applied: null,
+        ...(acceptedBy ? { acceptedBy } : {}),
+        ...(awayBy ? { awayBy } : {}),
       },
     ],
   };
 }
+
+const isAnswerer = (v: any): v is Answerer =>
+  typeof v?.project === "string" && !!v.project && typeof v?.session === "string" && !!v.session;
 
 /**
  * Applies each entry of ANSWERS not yet applied to the asks in ASKSDIR, through answerAsk
@@ -194,10 +222,10 @@ export function applyAnswers(
       mark(false, `no ask ${e.id}`);
       continue;
     }
-    if (ask.askedAt !== e.askedAt) {
+    if (ask.askedAt !== askedOf(e)) {
       mark(
         false,
-        `${e.id} here was asked at ${ask.askedAt}, not ${e.askedAt}: another ask, so nothing was applied`,
+        `${e.id} here was asked at ${ask.askedAt}, not ${askedOf(e)}: another ask, so nothing was applied`,
       );
       continue;
     }
@@ -212,9 +240,26 @@ export function applyAnswers(
         mark(true, `${e.id} answered: ${ask.answer}`);
         continue;
       }
+      // Only the session that wrote the entry can have accepted by it.
+      const accepted =
+        isAnswerer(e.acceptedBy) &&
+        e.acceptedBy.project === e.by?.project &&
+        e.acceptedBy.session === e.by?.session
+          ? e.acceptedBy
+          : undefined;
+      if (ask.card === true ? (e.awayBy || e.acceptedBy) && !accepted : e.acceptedBy) {
+        mark(
+          false,
+          ask.card === true
+            ? `${e.id} is a card, and away mode was on: only the session named to accept cards answers one, so it waits for the user`
+            : `${e.id} is no card, so it can't be accepted as one`,
+        );
+        continue;
+      }
+      const by = accepted ? { acceptedBy: accepted } : { awayBy: e.awayBy };
       mark(
         true,
-        `${e.id} answered: ${answerAsk(asksDir, e.id, e.reply ?? "", { now, lockWaitMs: 500 }).answer}`,
+        `${e.id} answered: ${answerAsk(asksDir, e.id, e.reply ?? "", { now, lockWaitMs: 500, ...by }).answer}`,
       );
     } catch (err) {
       if (!(err instanceof AskError)) throw err;
