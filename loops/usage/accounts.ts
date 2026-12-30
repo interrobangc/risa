@@ -10,10 +10,25 @@
 //   readAccounts({ folders, accounts, now, staleMs })
 //       that for each of ACCOUNTS over every folder: a folder named twice is read once, an empty one
 //       skipped, one that isn't there has none; readings under a program's own account are left out.
+//   lastLimits({ folders, asked })
+//       every account the readings or ASKED name, a program's own too: each limit's last figure, however old
+//       and though its reset has passed (the hub's table of limits; placement asks readAccounts)
+//   nextAsked(before, windows, { account, now })
+//       what an account's program said of its limits when asked, after what it said before
 import { join } from "node:path";
 import { isOwnAccount } from "../providers/door.ts";
+import type { InputWindow, LimitName, LimitsAnswer } from "../providers/door.ts";
+import { finite } from "../shared/finite.ts";
 import { timeOf } from "../shared/time-of.ts";
-import { mergeReadings, readReadings, stallEnd, stallHolds, usageDirOf } from "./limits.ts";
+import {
+  mergeReadings,
+  nextReading,
+  readReadings,
+  sameReset,
+  stallEnd,
+  stallHolds,
+  usageDirOf,
+} from "./limits.ts";
 import type { Merged, Reading } from "./limits.ts";
 
 /**
@@ -117,5 +132,81 @@ export function readAccounts({
   const all = [...new Set(folders)].flatMap((dir) => (dir ? read(dir) : []));
   return new Map(
     accounts.map((key) => [key, accountReading(isOwnAccount(key) ? [] : all, key, { now, staleMs })]),
+  );
+}
+
+/** What an account's program said of its limits, asked with no session: as readings, the one of Fable's own weekly limit apart, which no session reports. */
+export type Asked = { own: Reading; fable: Reading };
+
+/** BEFORE, then WINDOWS as ACCOUNT's program answered at NOW: one it didn't give keeps its last figure, and one restated the time it changed. Pure. */
+export function nextAsked(
+  before: Asked | null | undefined,
+  windows: LimitsAnswer["windows"],
+  { account, now }: { account: string | null; now: number },
+): Asked {
+  const { five_hour: fiveHour, weekly: sevenDay, "weekly:fable": fable } = windows;
+  const next = (was: Reading | undefined, given: Partial<Record<"fiveHour" | "sevenDay", InputWindow>>) =>
+    nextReading(was, { windows: given }, { session: "asked", pid: null, now, account });
+  return {
+    own: next(before?.own, { ...(fiveHour && { fiveHour }), ...(sevenDay && { sevenDay }) }),
+    fable: next(before?.fable, fable ? { sevenDay: fable } : {}),
+  };
+}
+
+/** A limit's last figure, its times in ms: when it was read, and when it last changed. */
+export type LastFigure = { percent: number; resetsAt: number | null; at: number; changedAt: number };
+
+/**
+ * The window NAME's last figure in READINGS: the one that changed last, whatever its reset (after a change of
+ * login the former one's may be later), then the higher percent, then the later read. One with no time of its
+ * change counts as changed first. Read when any reading last held that figure: another may have confirmed it since.
+ */
+function lastFigure(readings: readonly Reading[], name: "fiveHour" | "sevenDay"): LastFigure | null {
+  const all = readings.flatMap((r) => {
+    const w = r?.windows?.[name];
+    const [percent, at] = [finite(w?.percent), timeOf(w?.at)];
+    if (!w || percent === null || at === null) return [];
+    const resetsAt = w.resetsAt == null ? null : timeOf(w.resetsAt);
+    return [{ percent, resetsAt, at, changedAt: timeOf(w.changedAt) }];
+  });
+  const [last] = all.sort(
+    (a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0) || b.percent - a.percent || b.at - a.at,
+  );
+  if (!last) return null;
+  const same = all.filter((f) => f.percent === last.percent && sameReset(f.resetsAt, last.resetsAt));
+  return { ...last, at: Math.max(...same.map((f) => f.at)), changedAt: last.changedAt ?? last.at };
+}
+
+/**
+ * Each account's last figures by limit, over FOLDERS and ASKED (by account key): of a session's figure and an
+ * asked one, that which changed last (not mergeReadings, whose order by reset is placement's). READ: a folder's readings (tests).
+ */
+export function lastLimits({
+  folders,
+  asked,
+  read = readReadings,
+}: {
+  folders: readonly (string | null | undefined)[];
+  asked: ReadonlyMap<string | null, Asked>;
+  read?: (dir: string) => Reading[];
+}): Map<string | null, Partial<Record<LimitName, LastFigure>>> {
+  const byAccount = new Map<string | null, Reading[]>([...asked].map(([key, { own }]) => [key, [own]]));
+  for (const r of [...new Set(folders)].flatMap((dir) => (dir ? read(dir) : [])))
+    for (const one of [r, ...(Array.isArray(r.left) ? r.left : [])]) {
+      const key = one?.account ?? null;
+      const mine = byAccount.get(key);
+      if (mine) mine.push(one);
+      else byAccount.set(key, [one]);
+    }
+  return new Map(
+    [...byAccount].map(([key, readings]) => {
+      const fable = asked.get(key)?.fable;
+      const figures = {
+        five_hour: lastFigure(readings, "fiveHour"),
+        weekly: lastFigure(readings, "sevenDay"),
+        "weekly:fable": fable ? lastFigure([fable], "sevenDay") : null,
+      };
+      return [key, Object.fromEntries(Object.entries(figures).filter(([, f]) => f))];
+    }),
   );
 }

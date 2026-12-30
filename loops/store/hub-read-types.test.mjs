@@ -44,6 +44,8 @@ const ROW_TYPES = {
   couriers: "CourierRow",
   run_turns: "RunTurnRow",
   run_logs: "RunLogRow",
+  provider_usage: "ProviderUsageRow",
+  provider_usage_history: "ProviderUsageHistoryRow",
 };
 
 const phone = envelope();
@@ -527,6 +529,41 @@ const EXPECTED = {
       published_at: "set",
     },
   ],
+  // Read at T1, its reset long past: a figure of a window that is over has no rate.
+  provider_usage: [
+    {
+      machine: "galley",
+      provider: "claude",
+      account: "crew",
+      login: "0123456789abcdef",
+      name: "five_hour",
+      window_minutes: 300,
+      percent: 12.5,
+      resets_at: T1,
+      changed_at: T0,
+      read_at: T1,
+      problem: null,
+      seen_at: "seen",
+      window_started_at: "2026-12-01T04:05:00.000Z",
+      burn_per_hour: null,
+      runs_out_at: null,
+      lasts: null,
+    },
+  ],
+  provider_usage_history: [
+    {
+      seq: 1,
+      machine: "galley",
+      provider: "claude",
+      account: "crew",
+      login: "0123456789abcdef",
+      name: "five_hour",
+      percent: 12.5,
+      resets_at: T1,
+      changed_at: T0,
+      read_at: T1,
+    },
+  ],
 };
 
 /** The timestamp columns, a string through JSON, normalized to ISO; `seen_at` (set by the tender's clock) only checked as a timestamp. */
@@ -543,6 +580,10 @@ const TIMES = [
   "console_sent_at",
   "added_at",
   "updated_at",
+  "resets_at",
+  "changed_at",
+  "read_at",
+  "window_started_at",
 ];
 /** Phone chat's times, by the hub's own clock: only checked as timestamps. */
 const SET = [
@@ -678,6 +719,25 @@ describe("the hub read types and reader", () => {
       to: 40,
       end: true,
       entries: [{ entry: "entry-1", block: 0, role: "assistant", text: "it is hot", at: BAKED }],
+    });
+    await OPS["provider_usage.put"](db, {
+      machine: "galley",
+      accounts: [
+        {
+          provider: "claude",
+          account: "crew",
+          login: account.fingerprint,
+          limits: [
+            {
+              name: "five_hour",
+              minutes: 300,
+              problem: null,
+              figure: { percent: 12.5, resetsAt: T1, changedAt: T0, readAt: T1 },
+            },
+          ],
+        },
+      ],
+      now: T1,
     });
     await OPS["turns.draft"](db, {
       machine: "galley",

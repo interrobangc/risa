@@ -26,9 +26,10 @@ import { nightlyIfDue } from "../store/db-dump.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { readAccounts, staleMsOf, usageFolder } from "../usage/door.ts";
 import { rankScan } from "./ask-rank-scan.ts";
+import { providerUsageScan } from "./provider-usage-scan.ts";
 import { tryArgs, tryRanked } from "./state-tender-try.ts";
 
-/** The real scanners. The turn publisher's cursors and the processes' account folders are kept for their life: one set per tender. KEEP false: a scan that writes nothing on this machine. */
+/** The real scanners. The turn publisher's cursors, the processes' account folders and what the accounts' programs said of their limits are kept for their life: one set per tender. KEEP false: a scan that writes nothing on this machine. */
 export function scanners({ keep = true } = {}): Scanners {
   const cursors = new Map<string, Cursor>();
   const refused = new Set<string>();
@@ -65,6 +66,7 @@ export function scanners({ keep = true } = {}): Scanners {
         refused,
       }),
     ranked: rankScan,
+    usage: keep ? providerUsageScan() : async () => {},
     call: (db, op, args) => (OPS as Record<string, (db: any, args: any) => Promise<any>>)[op](db, args),
     nightly: (o) => nightlyIfDue(o),
   };
