@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.64.1
+
 ### Other changes
 
 - **Parked worktrees give up their place:** a worktree nobody is in holds no lane and waits its turn when it comes back, and a parked worktree counts in no budget, claim or digest (RISA-6014, RISA-6066)
