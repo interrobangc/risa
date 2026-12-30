@@ -412,7 +412,12 @@ describe("lanes and parked worktrees", () => {
     it("counts again while git can't tell whether it landed, or ps whether somebody is in it, and still waits its turn after", () => {
       const was = { parkedLanes: ["garden"] };
       const landedUnread = { topics: { garden: "git gave no answer" } };
-      for (const f of [facts({}, { ...was, landedUnread }), facts({ unknown: true }, was)]) {
+      const held = { garden: { flags: ["hold"] } };
+      for (const f of [
+        facts({}, { ...was, landedUnread }),
+        facts({}, { ...was, ...held, landedUnread }),
+        facts({ unknown: true }, was),
+      ]) {
         expect(lanesNow(f)).toMatchObject({ parked: new Set(), unsure: new Set(["garden"]) });
         expect(pick(f).action).toBe("none");
       }

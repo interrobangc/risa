@@ -21,7 +21,7 @@ import {
   startAccountOf,
   worktreeOf,
 } from "../scheduling/door.ts";
-import { programFor } from "../sessions/door.ts";
+import { programFor, readRecord } from "../sessions/door.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { readReadings } from "../usage/door.ts";
 import { accountStateAt, accountsNow, autoSwapOf, drainOf, swapOf } from "./drain-reading.ts";
@@ -342,7 +342,8 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
         return openedOf(on)?.account.name ?? accountNameOf(acct.account, env);
       },
       backOn(topic) {
-        const recorded = (g.records ?? []).find((r) => r.name === `prd-${topic}`)?.record?.account;
+        // Read now: the lane accounts' step may have moved it this tick.
+        const recorded = readRecord(p.sessions, `prd-${topic}`)?.account;
         const at = { main: p.main, kind: "prd" as const, current: acct.account, env };
         return accountNameOf(opensAt({ ...at, recorded: recorded ? String(recorded) : null }), env);
       },

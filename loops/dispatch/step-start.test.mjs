@@ -246,8 +246,10 @@ describe("a reopen", () => {
       parkedLanes: ["flow"],
       codexFailed: { "prd-ebb": expect.any(String) },
     });
-    // Not launched at all: still parked.
-    expect(reopen({ returns: true }, { midCall: true }, was()).state).toEqual(was());
+    expect(down.calls).toEqual(["supersede", "reopen", "writeRecord"]);
+    // Not launched at all: still parked, and the machine's slot is given back.
+    const not = reopen({ returns: true }, { midCall: true }, was());
+    expect([not.state, not.calls]).toEqual([was(), ["supersede", "writeRecord"]]);
   });
 
   it("waits while the session it supersedes is mid-call", () => {

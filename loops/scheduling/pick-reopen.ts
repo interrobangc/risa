@@ -125,7 +125,7 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
     };
     /** WHY, for an orchestrator known gone (no lander, resume or rotation fills it) that nothing here brings back: its topic holds no lane. */
     const rests = (text: string): string => {
-      if (w.kind === "prd" && gone.has(w.topic)) parked.add(w.topic);
+      if (w.kind === "prd" && gone.has(w.topic) && !unread) parked.add(w.topic);
       return text;
     };
     // Parked at the last tick, or ended idle: its lane may have gone to another since, so once what parked it has
@@ -139,10 +139,10 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
     // Neither landed nor not: a reopen, the closer's too, could start a finished topic again, and none is called down.
     // The user's hold keeps its own words, but for a done row.
     const onHold = flags(row).includes("hold") && !finished;
-    const unread = w.kind === "prd" && !!unreadWhy(w.topic) && !s?.live && !s?.unknown && !onHold;
+    const unread = w.kind === "prd" && !!unreadWhy(w.topic) && !s?.live && !s?.unknown;
     if (returning && !unread) parked.add(w.topic);
     else if (rested && !s?.live && (unread || s?.unknown)) unsure.add(w.topic);
-    if (unread) why = `${unreadWhy(w.topic)}: ${what} isn't live, and isn't reopened till it can`;
+    if (unread && !onHold) why = `${unreadWhy(w.topic)}: ${what} isn't live, and isn't reopened till it can`;
     else if (finished) why = staysDown("done; its worktree is left over");
     // The user's brake (or the answer "hold the topic"): a dead session stays down, the closer of a
     // done lander wave included (RISA-2571).

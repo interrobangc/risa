@@ -37,6 +37,10 @@ describe("a start at the cap", () => {
     const state = JSON.stringify({ parkedLanes: ["orchard"] });
     writeFileSync(join(root, ".loops", ".dispatch.json"), state);
     expect(prds().count).toBe(0);
+    // One ended idle whose launch failed on its way back has its lane.
+    const failed = { ...JSON.parse(state), codexFailed: { "prd-garden": "no" } };
+    writeFileSync(join(root, ".loops", ".dispatch.json"), JSON.stringify(failed));
+    expect(prds().count).toBe(1);
     // One the tick couldn't tell of counts, one ended idle too.
     const unsure = JSON.stringify({
       parkedLanes: ["orchard", "garden"],

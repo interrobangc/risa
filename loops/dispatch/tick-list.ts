@@ -299,6 +299,12 @@ const PICK: Line<Taken, Results>[] = [
     }),
     as: "next",
   },
+  // Before the claim: a parked topic's return is claimed on the account its session launches on after the move.
+  {
+    name: "lane accounts",
+    step: laneAccountsStep,
+    takes: (t) => ({ fleet: t.given.fleet, acct: need(t, "limits").acct }),
+  },
   {
     // On every machine: the claim is the only lock. No store, or placement off: the start goes ahead unclaimed.
     name: "claim start",
@@ -392,11 +398,6 @@ const BESIDE: Line<Taken, Results>[] = [
     name: "unblock",
     step: unblockStep,
     takes: (t) => ({ home: Boolean(t.given.home), holds: need(t, "lead").holds }),
-  },
-  {
-    name: "lane accounts",
-    step: laneAccountsStep,
-    takes: (t) => ({ fleet: t.given.fleet, acct: need(t, "limits").acct }),
   },
   {
     name: "lane claims",

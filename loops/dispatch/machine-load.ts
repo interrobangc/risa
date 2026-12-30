@@ -4,9 +4,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { loadMachineConfig } from "../config/machine.ts";
-import { READ_MOST_MS } from "../scheduling/door.ts";
 import type { CpuMark, MachineReads } from "../scheduling/door.ts";
-import { readRecords, sessionsDirOf } from "../sessions/door.ts";
+import { launchOut, readRecords, sessionsDirOf } from "../sessions/door.ts";
 import type { SessionRecord } from "../sessions/door.ts";
 
 /** One core's counters, in ms since the boot. */
@@ -55,17 +54,9 @@ export function memoryShort(
 /** The kinds of session that do a topic's work. */
 const WORKERS = new Set(["prd", "plan", "hotfix"]);
 
-/**
- * When RECORD's session began (epoch ms; 0: never), or null while the dispatcher's launch of it is out: marked
- * (`launchingAt`, step-start.ts) before it, its start written once it is up. One cut off holds no longer than a
- * reading may span.
- */
-function startOf(record: SessionRecord, now: number): number | null {
-  const at = (value: unknown) => Date.parse(String(value)) || 0;
-  const [started, launching] = [at(record.started), at(record.launchingAt)];
-  // A start is known to the second.
-  return launching >= started + 1000 && now - launching < READ_MOST_MS ? null : started;
-}
+/** When RECORD's session began (epoch ms; 0: never), or null while the dispatcher's launch of it is out. */
+const startOf = (record: SessionRecord, now: number): number | null =>
+  launchOut(record, now) ? null : Date.parse(String(record.started)) || 0;
 
 /**
  * When the last working session of a project of this machine (its config's repos, and the one with SESSIONS)

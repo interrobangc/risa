@@ -266,13 +266,19 @@ describe("laneTick's re-claim", () => {
       join(p.sessions, "prd-dough-log.json"),
       JSON.stringify({ kind: "prd", topic: "dough-log" }),
     );
-    const tick = (/** @type {boolean} */ live, /** @type {string | null} */ account, claimed = null) => {
+    const tick = (
+      /** @type {boolean} */ live,
+      /** @type {string | null} */ account,
+      claimed = null,
+      unknown = false,
+    ) => {
       renewed.length = 0;
       const claim = { ...claims.claims[0], machine: "mac-a", account };
       const read = {
         rows: [{ topic: "dough-log", state: "running", flags: ["hold"] }],
         worktrees: [wt("dough-log", "prd/dough-log")],
-        sessions: [{ name: "prd-dough-log", live, managed: true }],
+        sessions: [{ name: "prd-dough-log", live, managed: true, ...(unknown ? { unknown } : {}) }],
+        parkedLanes: ["dough-log"],
       };
       laneTick(p, {
         fleet,
@@ -296,6 +302,8 @@ describe("laneTick's re-claim", () => {
     expect(tick(false, null)).toEqual([]);
     expect(tick(true, null)).toEqual(["default"]);
     expect(tick(true, "default")).toEqual([]);
+    // Nobody can tell: it goes back on no account without a claim.
+    expect(tick(false, null, null, true)).toEqual([]);
     // On its way back this tick: the claim it was just given stands.
     expect(tick(false, null, /** @type {any} */ ("dough-log"))).toEqual([]);
   });

@@ -17,10 +17,13 @@ function empty(sessions: string, topic: string): boolean {
 
 /** Each such topic with a worktree in LOOPS, MAIN's, once. SESSIONS: the records' folder. */
 export function parkedHere(main: string, loops: string, sessions: string): string[] {
-  const { parkedLanes: parked = [], parkedUnsure: unsure = [] } = readState(pathsOf(main).state);
+  const state = readState(pathsOf(main).state);
+  const { parkedLanes: parked = [], parkedUnsure: unsure = [], codexFailed = {} } = state;
+  // One whose launch failed on its way back has its lane, though its record still says it ended idle.
+  const tried = (topic: string) => Object.hasOwn(codexFailed, `prd-${topic}`);
   return [
     ...new Set([
-      ...idleDownTopics(sessions, loops).map(({ topic }) => topic),
+      ...idleDownTopics(sessions, loops).flatMap(({ topic }) => (tried(topic) ? [] : [topic])),
       ...parked.filter((topic) => existsSync(join(loops, topic)) && empty(sessions, topic)),
     ]),
   ].filter((topic) => !unsure.includes(topic));

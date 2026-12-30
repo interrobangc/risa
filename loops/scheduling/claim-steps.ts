@@ -52,8 +52,16 @@ export function applyClaims<F extends PickFacts>(
 /** A live lane's claim is renewed this often. */
 export const RENEW_MS = 5 * 60_000;
 
+type Choice = { action?: string; topic?: string | null; returns?: true };
+/** Whether CHOICE goes ahead only on a claim: the pick's start or plan, or a parked topic's return, a start too. */
+export const claimsFirst = <C extends Choice>(
+  choice: C | null | undefined,
+): choice is C & { action: string; topic: string } =>
+  !!choice?.topic &&
+  (choice.action === "start" || choice.action === "plan" || (choice.action === "reopen" && !!choice.returns));
+
 /**
- * Claim, then start. CHOICE: the pick's start or plan, or the return of a parked topic; anything else is no start. MAY: whether it
+ * Claim, then start. CHOICE: the pick's; one that claimsFirst doesn't name is no start. MAY: whether it
  * fits this machine (mayStartHere), asked first: a no starts nothing and writes no claim. CLAIM: claims the topic
  * in the store, returning the holder after the write; it throws when the store can't be reached, and nothing
  * starts then: the claim is the only lock between machines. WHOLE, on a no: nothing else would start here now
@@ -69,14 +77,12 @@ export function claimStep({
 }: {
   project: string;
   machine: string;
-  choice: { action: string; topic?: string | null; returns?: true } | null | undefined;
+  choice: Choice | null | undefined;
   may: (choice: { action: string; topic: string }) => StartHere;
   claim: ((topic: string) => { holder: Claim | null; over?: string }) | null;
 }): { start: boolean; why: string | null; whole?: true; fault?: true; lines: string[] } {
-  const action = choice?.action;
-  const claims = action === "start" || action === "plan" || (action === "reopen" && choice?.returns);
-  if (!action || !claims || !choice?.topic) return { start: false, why: null, lines: [] };
-  const topic = choice.topic;
+  if (!claimsFirst(choice)) return { start: false, why: null, lines: [] };
+  const { action, topic } = choice;
   const name = claimName({ project, topic });
   const fits = may({ action, topic });
   if (fits.ok !== true)

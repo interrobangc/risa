@@ -1,13 +1,15 @@
 // Claim, then start, as a step of the tick (fleet-reconciler, RISA-1333), on every machine with work on: the
 // pick's start or plan is asked of this machine (scheduling's mayStartHere), claimed on the project's store, and
 // started only on a claim this machine holds. The claim is the only lock between machines. Scheduling decides.
+import { dirname, join } from "node:path";
 import { branchKinds, loadConfig } from "../config/config.ts";
-import { laneCapOf, loadMachineConfig, tagsOf } from "../config/machine.ts";
+import { laneCapOf, loadMachineConfig, machineConfigPath, tagsOf } from "../config/machine.ts";
 import { checkoutFit } from "../fleet/door.ts";
 import { PlanUnread, publishedPlan as publishedText } from "../planning/door.ts";
-import { claimStep, mayStartHere, needsOf } from "../scheduling/door.ts";
+import { claimStep, claimsFirst, mayStartHere, needsOf } from "../scheduling/door.ts";
 import type { Claims, OtherWith, Pick as DispatchPick, PickFacts } from "../scheduling/door.ts";
-import { runningLanes } from "../sessions/door.ts";
+import { runningLanes, writeRecord } from "../sessions/door.ts";
+import { withLock } from "../shared/lock.ts";
 import type { FleetDigest } from "./project-load.ts";
 import { readState } from "./state.ts";
 import type { Target } from "./step-claims.ts";
@@ -108,10 +110,7 @@ export function budgetLanes(
 
 /** The choice a claim is made for: the pick's start or plan, or a parked topic's return, a start too. Pure. */
 export const candidateOf = ({ choice }: Pick<Next, "choice">): DispatchPick | null =>
-  (["start", "plan"].includes(choice.action) || (choice.action === "reopen" && choice.returns)) &&
-  choice.topic
-    ? choice
-    : null;
+  claimsFirst(choice) ? choice : null;
 
 /** CHOICE once TOPIC doesn't start here, by WHY. Pure. */
 export function notStarted(choice: DispatchPick, topic: string, why: string): DispatchPick {
@@ -181,7 +180,8 @@ function otherWith({ others, unread }: Machines, tag: string): OtherWith {
  *
  * A parked topic's return (RISA-6014) is claimed as a start is: this machine's cap, and the budget of the account its
  * session launches on. Its worktree is here already, so neither the checkout nor its plan's tags are asked, and its
- * claim stays this machine's when it is refused.
+ * claim stays this machine's when it is refused. Under a cap the count and its launch's mark, which counts as a lane,
+ * are one step, under a lock every project of this machine takes: two projects' returns never share the last place.
  */
 export const claimStartStep: Step<Where & { next: Next }, Started> = {
   name: "fleet",
@@ -275,6 +275,12 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       let started: ReturnType<typeof claimStep>;
       let written: Claim | null = null;
       const returns = candidate.action === "reopen";
+      const session = `prd-${candidate.topic}`;
+      let slot = false;
+      const slotBack = () => {
+        if (slot) writeRecord(p.sessions, session, { launchingAt: undefined });
+        slot = false;
+      };
       try {
         const m = loadMachineConfig({ env });
         const at = new Date(now).toISOString();
@@ -299,20 +305,32 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
                 return got;
               }
             : null;
+        const cap = laneCapOf(m);
+        const fits = (action: string, topic: string) =>
+          mayStartHere({
+            cap,
+            running: runningLanes(m, { now }),
+            needs: () => (action === "start" ? needs(topic) : []),
+            has: tagsOf(m),
+            othersHave,
+            account: action === "start" ? room(topic) : null,
+          });
         // A plan takes no lane and has no plan text yet: only a start is held by the cap, a tag or an account.
-        const may = ({ action, topic }: { action: string; topic: string }) =>
-          action === "plan"
-            ? ({ ok: true } as const)
-            : mayStartHere({
-                cap: laneCapOf(m),
-                running: runningLanes(m, { now }),
-                needs: () => (action === "start" ? needs(topic) : []),
-                has: tagsOf(m),
-                othersHave,
-                account: action === "start" ? room(topic) : null,
-              });
+        const may = ({ action, topic }: { action: string; topic: string }) => {
+          if (action === "plan") return { ok: true } as const;
+          const file = machineConfigPath(env);
+          if (!returns || cap === null || dryRun || !file) return fits(action, topic);
+          const taken = () => {
+            const got = fits(action, topic);
+            slot = got.ok;
+            if (slot) writeRecord(p.sessions, session, { launchingAt: new Date(now).toISOString() });
+            return got;
+          };
+          return withLock(join(dirname(file), ".lane-place.lock"), taken, { what: "the machine's lanes" });
+        };
         started = claimStep({ project, machine, choice: candidate, may, claim });
       } catch (e) {
+        slotBack();
         say(`fleet: ${wordsOf(e)}; no claim, so nothing starts`);
         return { start: false, why: `its claim couldn't be made (${wordsOf(e)})`, whole: true, fault: true };
       }
@@ -349,6 +367,7 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
           };
         }
       }
+      if (!started.start) slotBack();
       for (const l of started.lines) say(dryRun ? l.replace(/^fleet: claimed/, "fleet: would claim") : l);
       return started;
     }

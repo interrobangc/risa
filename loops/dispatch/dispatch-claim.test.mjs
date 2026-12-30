@@ -324,6 +324,41 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
       expect(r.started?.choice.why).toContain("the machine's lane cap is full (1 of 1)");
     });
 
+    it("never shares a machine's last lane with another project's: the first one's launch counts from its check on", () => {
+      const root = realpathSync(tempDir("dispatch-claim-two-"));
+      const file = join(root, "machine.json");
+      const mains = ["bakery", "cellar"].map((name) => join(root, name));
+      writeFileSync(file, JSON.stringify({ lanes: 1, repos: mains.map((path) => ({ path })) }));
+      const record = (/** @type {string} */ main) => join(main, ".loops", ".sessions", "prd-oven-timer.json");
+      for (const main of mains) {
+        mkdirSync(join(main, ".loops", ".sessions"), { recursive: true });
+        const dead = { kind: "prd", topic: "oven-timer", managed: true, started: "2026-11-30T09:00:00Z" };
+        writeFileSync(record(main), JSON.stringify(dead));
+      }
+      const env = { ...ENV, RISA_MACHINE_CONFIG: file };
+      const run = (/** @type {string} */ main, /** @type {any} */ holder = (/** @type {any} */ c) => c) => {
+        const claimIn = (/** @type {unknown} */ _s, /** @type {any} */ c) => ({ holder: holder(c) });
+        return stepOn(main, { fleet: { claimIn }, next, env }).started;
+      };
+      const out = (/** @type {string} */ main) =>
+        "launchingAt" in JSON.parse(readFileSync(record(main), "utf8"));
+      // Its claim refused, the place is given back.
+      expect(run(mains[0], (/** @type {any} */ c) => ({ ...c, machine: "pantry" }))?.start).toBe(false);
+      expect(out(mains[0])).toBe(false);
+      expect(run(mains[0])?.start).toBe(true);
+      const second = run(mains[1]);
+      expect(second?.start).toBe(false);
+      expect(second?.choice.why).toContain("the machine's lane cap is full (1 of 1)");
+      expect(out(mains[1])).toBe(false);
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    it("is claimed after the tick's move of the lanes' accounts, so on the one its session launches on", () => {
+      const at = (/** @type {string} */ name) => LIST.findIndex((l) => l.name === name);
+      expect(at("lane accounts")).toBeGreaterThan(at("pick"));
+      expect(at("claim start")).toBeGreaterThan(at("lane accounts"));
+    });
+
     it("over its account's budget takes its claim off the account, never drops it, and the next topic starts", () => {
       const at = new Date(NOW).toISOString();
       const claim = { project: "bakery", topic: "oven-timer", machine: "galley", account: "backup" };

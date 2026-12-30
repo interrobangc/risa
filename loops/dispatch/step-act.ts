@@ -25,8 +25,10 @@ export function actOnReopen(
   say: Say,
 ) {
   const session = choice.session as string;
+  /** A return that isn't launched gives the machine's slot back (step-place.ts). */
+  const slotBack = () => choice.returns && door.writeRecord(session, { launchingAt: undefined });
   // A live claude the dead record no longer names is ended first (RISA-1249).
-  if (!door.supersede(session, say)) return;
+  if (!door.supersede(session, say)) return void slotBack();
   // A lander topic's closer (counted: false): marked `opened` as it is taken, managed from now
   // on, so a launch that fails or a session that dies after it is an ordinary death.
   const planned = choice.counted === false;
@@ -47,6 +49,7 @@ export function actOnReopen(
     topic: planTopic ?? (choice.topic as string),
   };
   if (!r.ok) {
+    slotBack();
     const count = countFailed(who, `its reopen failed (${r.said})`, door);
     say(`  ${session}: its launch failed (${r.said}), counted as a death (${count} of ${MAX_REOPENS})`);
     return;

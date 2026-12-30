@@ -133,18 +133,21 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
             rows,
             prdBranch: (t) => kinds.branch("prd", t),
             planBranch: (t) => kinds.branch("plan", t),
-          }).filter((t) => !held.has(t))
+          }).filter((t) => !held.has(t) && t !== claimed)
         : [];
+    const { parked: atRest, unsure } = lanesNow(read);
+    const parked = [...atRest].filter((t) => t !== claimed);
     const unnamed = new Set(
       claims.claims.filter((c) => c.project === project && !c.account).map((c) => c.topic),
     );
     /**
      * The account TOPIC's lane runs on by its record; null: it can't be read (said), or none is written. A claim that
      * names none either, as one parked does, gets the launch's own once it is a lane again, but for this tick's
-     * CLAIMED: its account went out with the claim.
+     * CLAIMED: its account went out with the claim. One nobody can tell of keeps the claim as it is: back in its
+     * account's budget it goes by a claim alone.
      */
     const accountOf = (topic: string) => {
-      if (topic === claimed) return null;
+      if (topic === claimed || unsure.has(topic)) return null;
       try {
         const record = readRecord(p.sessions, `prd-${topic}`);
         const on: unknown = record?.account;
@@ -155,7 +158,6 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
         return null;
       }
     };
-    const parked = [...lanesNow(read).parked].filter((t) => t !== claimed);
     const { lines } = fleet.laneStep({
       project,
       machine,

@@ -143,6 +143,7 @@ export const dropIn = onCall(claimsModule, "dropIn");
 const claimStepsModule = (): typeof import("./claim-steps.ts") => require("./claim-steps.ts");
 export const applyClaims = onCall(claimStepsModule, "applyClaims");
 export const claimStep = onCall(claimStepsModule, "claimStep");
+export const claimsFirst = onCall(claimStepsModule, "claimsFirst");
 export const laneStep = onCall(claimStepsModule, "laneStep");
 export const runningHere = onCall(claimStepsModule, "runningHere");
 
