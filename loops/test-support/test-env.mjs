@@ -40,6 +40,7 @@ export const TEST_TOOL_ROOT = fileURLToPath(new URL("../..", import.meta.url)).r
 export const SESSION_VARS = [
   "RISA_SESSION",
   "RISA_SESSION_PID",
+  "RISA_SESSION_ID",
   "RISA_SESSION_NAME",
   "RISA_SESSIONS_DIR",
   "RISA_ASKS_DIR",

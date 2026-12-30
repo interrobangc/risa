@@ -162,10 +162,34 @@ describe("run", () => {
     expect(ready).toBe(true);
     expect(rows.map((r) => [r.kind, r.key, r.fact])).toEqual([
       ["session", "4207", SESSION("busy").fact],
-      ["tender", "tender", TENDER.fact],
+      ["tender", "tender", { ...TENDER.fact, scanAgeMs: expect.any(Number) }],
     ]);
     for (const r of rows) expect(Date.parse(r.expiresAt) - Date.parse(r.seenAt)).toBe(TTL_SEC * 1000);
     expect(existsSync(join(home, ".risa", LOCK_FILE))).toBe(false);
+  });
+
+  it("facts kept over a failed scan are published again with the age of the scan that made them", async () => {
+    let clock = Date.parse("2026-12-29T20:00:00.000Z");
+    let round = 0;
+    /** @type {number[]} */
+    const ages = [];
+    await run(stubScanners(), {
+      env: envFor(testTempDir("state-tender-run-")),
+      connect: shared,
+      now: () => clock,
+      rounds: 3,
+      collect: () => {
+        // The third scan works again.
+        if (++round === 2) throw new Error("no process table");
+        return FACTS;
+      },
+      sleep: async () => {
+        clock += PUBLISH_SEC * 1000;
+        ages.push((await listFacts(db, { machine: "galley", kind: "tender" })).rows[0].fact.scanAgeMs);
+      },
+    });
+    ages.push((await listFacts(db, { machine: "galley", kind: "tender" })).rows[0].fact.scanAgeMs);
+    expect(ages).toEqual([0, PUBLISH_SEC * 1000, 0]);
   });
 
   it("with the hub down publishes nothing, doesn't throw, and publishes once connect succeeds", async () => {

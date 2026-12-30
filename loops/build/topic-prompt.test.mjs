@@ -30,6 +30,7 @@ const ROWS = {
   steady: "standing",
   run: "standing, lander",
   lamp: "builder",
+  taken: "builder",
   smudged: "builder",
   bare: "builder",
   "fixes-lamp": "standing, builder",
@@ -50,6 +51,7 @@ beforeAll(() => {
       ...files,
       "plans/T-prd.md": "# PRD: T\n",
       "plans/lamp-prd.md": CARD('Ask a12 · answered: "Go"'),
+      "plans/taken-prd.md": CARD('Ask a13 · answered: "Go" · accepted by bakery/taster (away mode)'),
       "plans/smudged-prd.md": CARD("Answered, somehow"),
       "plans/bare-prd.md": "# PRD: bare\n",
       "plans/unrowed-plan.md": PARTS,
@@ -148,6 +150,11 @@ describe("the builder", () => {
     expect(sections).toContain("card");
     expect(text).toContain("**What it does:** lights a `lamp` & {{more}}.\n\n**Won't do:** wicks.");
     expect(said).toEqual([]);
+  });
+
+  it("is told which session accepted its card, and of none where the user answered", async () => {
+    expect((await session("taken")).text).toContain("bakery/taster");
+    expect((await session("lamp")).text).not.toContain("bakery/taster");
   });
 
   it("is sent to a card that can't be read, which stderr says too, and has none where its PRD has none", async () => {

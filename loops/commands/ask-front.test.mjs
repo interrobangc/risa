@@ -1276,7 +1276,7 @@ describe("ask --card with many dead headless records (RISA-3422)", () => {
   }, scaledWait(60_000));
   afterAll(() => dropHub());
 
-  it("a filing reads `claude agents --json` only for the go-between, at most once, in two hub calls; a refused second card in one", () => {
+  it("a filing reads `claude agents --json` only for the go-between, at most once, in three hub calls (the last: who accepts cards while away); a refused second card in one", () => {
     // The hub form, as a session files it: the folder marked on a live hub, beside its records.
     const main = mkdtempSync(join(root, "main-"));
     const asks = join(main, ".loops", ".asks");
@@ -1366,7 +1366,7 @@ require("node:module").syncBuiltinESMExports();
     const first = fileCard("t");
     expect(first.r.status, first.r.stderr).toBe(0);
     expect(first.claude).toBe(0);
-    expect(first.ops, first.r.stderr).toEqual(["asks.list", "asks.create"]);
+    expect(first.ops, first.r.stderr).toEqual(["asks.list", "asks.create", "records.list"]);
     // A headless go-between moved by the daemon: one read decides it is live.
     headless("backlog", "backlog");
     const second = fileCard("u");
@@ -1375,7 +1375,7 @@ require("node:module").syncBuiltinESMExports();
       "The backlog session relays it to the user: send no PushNotification unless a wait on it prints one.",
     );
     expect(second.claude).toBe(1);
-    expect(second.ops, second.r.stderr).toEqual(["asks.list", "asks.create"]);
+    expect(second.ops, second.r.stderr).toEqual(["asks.list", "asks.create", "records.list"]);
     // A second card while t's waits: refused on the one list, before any probe.
     const again = fileCard("t");
     expect(again.r.status, again.r.stdout + again.r.stderr).toBe(1);

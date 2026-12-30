@@ -19,6 +19,7 @@ import {
 import { cardFormatPath } from "../landing/plan-finish.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
+const TASTER = { project: "bakery", session: "taster" };
 const T0 = Date.parse("2026-11-20T09:00:00Z");
 const TEXT = "**Build:** the sweep skips land-*, pr-* branches.\n\n**Won't do:** a new flag.";
 const PRD = "# PRD: demo\n\n## Problem\n\nNo sweep.\n\n";
@@ -77,6 +78,13 @@ describe("the gate over each state of the card", () => {
   const reason = (/** @type {any} */ v) => (v.ok ? "ok" : v.reason);
   const said = { answer: "Go", answeredAt: iso(T0) };
 
+  it("refuses a section that doesn't name who accepted the card", () => {
+    const ask = card({ ...said, acceptedBy: TASTER });
+    const { acceptedBy: _, ...bare } = ask;
+    expect(verifyCard(attached(ask), gate).ok).toBe(true);
+    expect(verifyCard(attached(bare), gate).ok).toBe(false);
+  });
+
   it.each([
     ["answered with a go", { ...said }, false, /^ok$/],
     [
@@ -86,6 +94,8 @@ describe("the gate over each state of the card", () => {
       /is unanswered: wait for the user's answer \(`wait for a1`\)/,
     ],
     ["answered with a steer", { ...said, answer: "Steer: smaller" }, false, /which is no go/],
+    ["accepted in away mode", { ...said, acceptedBy: TASTER }, false, /^ok$/],
+    ["answered by a session in away mode", { ...said, awayBy: TASTER }, false, /not by the user/],
     ["defaulted", { ...said, defaulted: true }, false, /was defaulted, not answered by the user/],
     ["dismissed unanswered", { doneAt: iso(T0) }, false, /was dismissed unanswered/],
     ["a report", { ...said, kind: "report" }, false, /a report, not a question/],

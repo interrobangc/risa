@@ -16,6 +16,7 @@ import {
   NEVER_DEFAULT,
   RELAY_LINE,
   TENDER_LINE,
+  asksProjectOf,
   createAsk,
   dismissUnanswered,
   filedReach,
@@ -31,7 +32,7 @@ import type { Ask } from "../attention/door.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { notify, runBounded } from "../config/host.ts";
 import { fixRules, secondCard } from "../planning/door.ts";
-import { callerSession, factsPaths, waitCommand, whoIsLive } from "../sessions/door.ts";
+import { awayNow, callerSession, factsPaths, waitCommand, whoIsLive } from "../sessions/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import type { Options } from "./ask-args.ts";
@@ -253,6 +254,7 @@ export async function fileAsk(
     return;
   }
   if (opts.replaces != null) console.log(retireCard(dir, opts.replaces, record, replacedAnswer));
+  if (input.card) await tellAcceptor(dir, record);
   if (record.queued) {
     console.log(QUEUED_LINE);
     if (opts.decided)
@@ -298,6 +300,34 @@ async function tellFiled(dir: string, record: Ask) {
   } catch (e) {
     console.error(
       `warning: ${record.id}'s message to the coordinator failed: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+}
+
+/**
+ * Sends CARD, just filed, to the session that accepts cards while away mode is on, whether or not a backlog session
+ * is live. What can't be sent is a warning: the card is filed, and waits for the user.
+ */
+async function tellAcceptor(dir: string, card: Ask) {
+  try {
+    const { cards } = awayNow().row ?? {};
+    if (!cards) return;
+    const { main } = factsPaths(dir);
+    // Loaded here alone: no other filing sends a card.
+    const { mailCard, senderFrom } = await import("./card-mail.ts");
+    const failed = card.queued
+      ? `${card.id} is queued here, so ${cards.project}/${cards.session} isn't sent it: it waits for the user`
+      : mailCard(
+          card,
+          asksProjectOf(dir, process.env),
+          cards,
+          await senderFrom(main, callerSession(main, process.env), process.env),
+        );
+    if (failed) console.error(`warning: ${failed}`);
+    else console.log(`Away mode: sent to ${cards.project}/${cards.session}, which may accept it.`);
+  } catch (e) {
+    console.error(
+      `warning: whether a session accepts cards couldn't be read (${e instanceof Error ? e.message : String(e)}): ${card.id} waits for the user`,
     );
   }
 }

@@ -31,7 +31,7 @@ import {
 } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { isLateCard } from "../planning/door.ts";
-import { coordinatorLiveIn, factsPaths, fromOrchestrator } from "../sessions/door.ts";
+import { awayNow, coordinatorLiveIn, factsPaths, fromOrchestrator } from "../sessions/door.ts";
 import { age } from "../shared/age.ts";
 import { daysOf, dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import {
@@ -159,6 +159,7 @@ export async function asks(argv: string[]) {
       ...relayTimes(),
       label: (a) => askerLabel(dir, a.session),
     });
+    if (!opts.json) sayAway();
     console.log(
       opts.json ? JSON.stringify(plan, null, 2) : formatRelay(plan, now, { reports: Boolean(opts.reports) }),
     );
@@ -188,6 +189,19 @@ export async function asks(argv: string[]) {
       ),
     );
   } else console.log(formatAsks(ranked, isLateCard, now));
+}
+
+/** The relay's first line while away mode is on; a switch that can't be read is said, and the relay goes on. */
+function sayAway() {
+  try {
+    const { row } = awayNow();
+    if (row?.on)
+      console.log(
+        `Away mode is on since ${row.since}: show none of these in a dialog, push only one marked push, and leave the rest for the user's return.\n`,
+      );
+  } catch (e) {
+    console.error(`warning: away mode couldn't be read: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 /**

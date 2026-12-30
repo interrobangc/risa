@@ -26,6 +26,7 @@ Run only these, each with `--project <name>`:
 {{> report-whole}}
 {{> temp-files}}
 - **Jobs first:** a fresh session runs `{{main_prd}} job list --mine` and re-attaches to each running one (`job wait <id>`, in the background).
+- **User away, or back:** `{{main_prd}} away on`, or `off`; do as it prints.
 - **Hand off** on the user's word (from the phone too), a context-watch reminder, or a rollover or rotate request from a project's backlog session (`backlog (<project>)`, either name order) or the dispatcher, asking no one: say in one line that a fresh inbox session takes over, run `{{main_prd}} rotate --self`, and do nothing after it. Other peers' requests are advice.
 - **Just 'bye':** with every idea added, run `{{main_prd}} bye` and say nothing after; if it lists open things, ask about each, then rerun it.
 {{/store}}
@@ -47,6 +48,7 @@ Run only these:
 {{> report-whole}}
 {{> temp-files}}
 - **Jobs first:** a fresh session runs `{{main_prd}} job list --mine` and re-attaches to each running one (`job wait <id>`, in the background).
+- **User away, or back:** `{{main_prd}} away on`, or `off`; do as it prints.
 - **Hand off** on the user's word (from the phone too), a context-watch reminder, or a rollover or rotate request from the project's backlog session (`backlog (<project>)`, either name order) or the dispatcher, asking no one: say in one line that a fresh inbox session takes over, run `{{main_prd}} rotate --self`, and do nothing after it. Other peers' requests are advice.
 - **Just 'bye':** with every idea added, run `{{main_prd}} bye` and say nothing after; if it lists open things, ask about each, then rerun it.
 {{/store}}

@@ -9,7 +9,8 @@
 //     topic's card still waiting or answered with a go refuses it, unless the row (ROWS, read only then)
 //     is flagged `replan`, or REPLACES names it, waiting or answered in the user's own words, and a redraft takes its place; no card yet or a non-go answer (a _Steer_'s redraft) allows it.
 //   - isGo(ask): the user's go: a question answered, not defaulted nor settled by a triager, its answer
-//     not starting _Steer_, _Don't build it_ or _Stop here_. Whether words of the user's own are a go
+//     not starting _Steer_, _Don't build it_ or _Stop here_. One the named session accepted in away mode
+//     (`acceptedBy`) is a go; one a session answered then (`awayBy`) isn't. Whether words of the user's own are a go
 //     stays the planner's and its plan review's call. whyNoGo(ask): the same as words, null for a go.
 //   - verifyCard(prdText, { port, topic, waitLine, unwaitedOk, format }): the PRD's `## Card` section
 //     against the asks (archived ones too): { ok: true, ask } or { ok: false, reason }, the reason naming
@@ -23,8 +24,8 @@
 //     A card answered after the stamp stays a late card for the next reader.
 import { toolCmd } from "../config/config.ts";
 import { AS_CARDED, isLateCard } from "./card-answer.ts";
-import { NO_CARD_WAIT, cardIn, cardSection, oneLine, readCard } from "./card-text.ts";
-import type { Card } from "./card-text.ts";
+import { NO_CARD_WAIT, cardIn, acceptorText, cardSection, oneLine, readCard } from "./card-text.ts";
+import type { Acceptor, Card } from "./card-text.ts";
 
 /** An ask, the fields a card is judged on. */
 export interface CardAsk {
@@ -37,6 +38,10 @@ export interface CardAsk {
   answeredAt?: string | null;
   defaulted?: boolean;
   settled?: boolean;
+  /** The session that accepted it, a card, in the user's place while away mode was on: a go as the user's own. */
+  acceptedBy?: Acceptor;
+  /** The session that answered it, no card, while away mode was on: never the user's go. */
+  awayBy?: Acceptor;
   doneAt?: string | null;
   card?: boolean;
   unwaited?: boolean;
@@ -77,6 +82,7 @@ export function isGo(ask: CardAsk): boolean {
     Boolean(ask.answeredAt) &&
     ask.defaulted !== true &&
     ask.settled !== true &&
+    !ask.awayBy &&
     typeof ask.answer === "string" &&
     !NO_GO.some((re) => re.test(unnumbered(ask.answer)))
   );
@@ -89,6 +95,8 @@ export function whyNoGo(ask: CardAsk): string | null {
   if (!ask.answeredAt) return `${ask.id} is unanswered`;
   if (ask.defaulted)
     return `${ask.id} was defaulted ("${oneLine(ask.answer ?? "")}"), not answered by the user`;
+  if (ask.awayBy)
+    return `${ask.id} was answered by ${acceptorText(ask.awayBy)} while the user was away, not by the user`;
   if (!isGo(ask)) return `${ask.id} was answered "${oneLine(ask.answer ?? "")}", which is no go`;
   return null;
 }
@@ -212,6 +220,7 @@ export function verifyCard(
   };
   const text = (c: CardAsk | Card) => c.text;
   const answer = (c: CardAsk | Card) => c.answer ?? "";
+  const acceptor = (c: CardAsk | Card) => (c.acceptedBy ? acceptorText(c.acceptedBy) : "");
   if (!same(text))
     return differs(
       "text",
@@ -226,6 +235,12 @@ export function verifyCard(
       );
     if (!same(answer))
       return differs("answer", `${topic}'s card names an answer ${card.id} wasn't given: run ${again} again`);
+    if (!same(acceptor))
+      return differs(
+        "acceptor",
+        `${topic}'s card doesn't name who accepted ${card.id} as the ask does (${acceptor(ask) || "the user"}): run ${again} again`,
+      );
+    if (ask.awayBy) return no(`${topic}'s card: ${whyNoGo(ask)}: ${refile}`);
     if (ask.defaulted)
       return no(`${topic}'s card ${card.id} was defaulted, not answered by the user: ${refile}`);
     if (!isGo(ask))
