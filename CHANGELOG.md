@@ -4,6 +4,16 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A send says when it can't tell who leads:** its line reads `lead: not known: <why>` where the store or the hub couldn't be read, no longer `none yet`; and a console's message for the backlog or the coordinator then goes over the hub, where it was filed on a machine whose session might never see it. A project does nothing (RISA-5465, RISA-5447)
+- **`risa session mark` run again tells a session that wasn't told of its mark,** once; and a session past its hand-over's grace is marked only where its process is seen to run. The main backlog session is told that a hand-over left a session unmarked only where one did, and once (RISA-5755, RISA-5756, RISA-5764)
+- **A message to a topic named like a researcher's old name reaches the topic's orchestrator,** and the refusal of such an old name no longer takes it for the researcher's (RISA-5761, RISA-5762)
+- **A project whose store name isn't only small letters, digits and single hyphens has a backlog note of its own:** two such names could share one. The main backlog session's prompt names it. A project does nothing (RISA-5843)
+- **A change of a shared backlog chat is told once where the lead moves to another machine midway** (RISA-5844)
+
+## v0.61.0
+
 ### Changes a project may need to act on
 
 - **A coordinator's hand-off is its own call:** the context watch gives it what to weigh from 250k of context, tells it at 325k to hand off at the next safe point, and holds it to no hard limit (it was 60k/90k/110k). A project with `roles.coordinator.context` in its config takes it out, or keeps its own `soft` and `urgent`; a `hard` there does nothing now (RISA-5877, RISA-4767)
@@ -13,11 +23,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
-- **A send says when it can't tell who leads:** its line reads `lead: not known: <why>` where the store or the hub couldn't be read, no longer `none yet`; and a console's message for the backlog or the coordinator then goes over the hub, where it was filed on a machine whose session might never see it. A project does nothing (RISA-5465, RISA-5447)
-- **`risa session mark` run again tells a session that wasn't told of its mark,** once; and a session past its hand-over's grace is marked only where its process is seen to run. The main backlog session is told that a hand-over left a session unmarked only where one did, and once (RISA-5755, RISA-5756, RISA-5764)
-- **A message to a topic named like a researcher's old name reaches the topic's orchestrator,** and the refusal of such an old name no longer takes it for the researcher's (RISA-5761, RISA-5762)
-- **A project whose store name isn't only small letters, digits and single hyphens has a backlog note of its own:** two such names could share one. The main backlog session's prompt names it. A project does nothing (RISA-5843)
-- **A change of a shared backlog chat is told once where the lead moves to another machine midway** (RISA-5844)
 - **A lead can be put in charge of one area:** ask the backlog session for one. It is opened by the coordinator (`risa session request lead <area> --brief <file>`), agrees a charter with you in one short talk (`risa session charter`), works through the coordinator and reaches you through the backlog session. It comes back after a crash, a restart or a usage limit, its mail kept, until its own `risa bye` or `risa session close lead-<area> --by "<your words>"`; `risa session leads` lists them. It needs the hub and a private store. Close any lead before going back to an older release, which doesn't know the role. A project does nothing (RISA-1427)
 - **A slice's session that goes on reads the plan as saved now:** `risa slice <topic> <n> --restart`, and a hand-over, bring the worktree's copy of a store topic's plan up first. Where it can't be (the store away, edits of its own in the copy, or no such slice in the saved plan) the copy is left as it was: a restart is refused, exit 3, and the session it would have ended goes on; a hand-over, a rerun or `--continue`, whose old session is gone, starts all the same, its session told first. A restart whose session's record doesn't say when it started, or can't be read, stops nothing. The check's format of a plan copy and a pull of it no longer write over each other, nor does a trim, a card or the lander. The stop of a Codex session never ends the one that replaced it. A project does nothing (RISA-5744, RISA-5768, RISA-5822)
 - **The tag proposal and a release's items leave out what a revert took back, or a merge that kept a branch's work for later**, and the proposal names the landed features by title. A release's record, and who is told of it, go by the same rule: an item counts once it has landed, by its own commit where no subject names it. A project does nothing (RISA-5673)
