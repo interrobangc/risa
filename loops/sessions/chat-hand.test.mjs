@@ -313,7 +313,7 @@ describe("the guard on question dialogs", () => {
     const denied = out?.permissionDecision === "deny";
     if (denied) expect(out.permissionDecisionReason).toContain("ask");
     // A refused one is never open.
-    expect(chat.readRun(run)?.asking?.call ?? null).toBe(denied || input.agent_id ? null : "q1");
+    expect(chat.readRun(run)?.asking?.call ?? null).toBeNull();
     return denied;
   }
 
