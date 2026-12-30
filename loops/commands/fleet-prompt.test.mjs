@@ -13,6 +13,7 @@ import { digestOf } from "../fleet/fleet-digest.ts";
 import { LEDGER_FILE, addPref, parseLedger, renderLedger } from "../scheduling/door.ts";
 import { RANKS_FILE, parseRanks, renderRanks, setRank } from "../../backlog/door.ts";
 import { sectionOf } from "../shared/headings.ts";
+import { commandsOf } from "../testing/heavy-command.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { ROOT, copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -199,16 +200,11 @@ describe("the desk skill's fleet section", () => {
   it("answers another project's ask with the user's own words (RISA-5942)", () => {
     const answers = [...fleet.matchAll(/`risa fleet answer [^`]*/g)].map(([c]) => c);
     expect(answers.length).toBeGreaterThan(0);
-    // Its arguments as the shell splits them, read by the command's own reader (RISA-5994). The shell itself
-    // would take the text's <project> for a file. The words are quoted, so all of them are the flag's.
-    const argsOf = (/** @type {string} */ c) => c.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g) ?? [];
-    const plain = (/** @type {string} */ arg) => arg.replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => a ?? b);
-    for (const c of answers) {
-      const typed = argsOf(c.slice(1));
-      const args = typed.map(plain);
-      expect(wordIn(args).word, c).toEqual({ said: expect.stringMatching(/\S/) });
-      expect(typed[args.indexOf("--said") + 1], c).toMatch(/^("[^"]*"|'[^']*')$/);
-    }
+    // Its arguments split as the shell does, read by the command's own reader (RISA-5994). Words with a space
+    // between them are one argument only where they are quoted.
+    for (const c of answers)
+      for (const args of commandsOf(c.slice(1)))
+        expect(wordIn(args).word, c).toEqual({ said: expect.stringMatching(/\S\s+\S/) });
   });
 
   it("sets a budget only with the user as its source", () => {
