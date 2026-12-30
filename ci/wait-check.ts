@@ -66,6 +66,9 @@ if (isMain(import.meta.url)) {
       findTrunkVerdict: (r) => findTrunkVerdict(r, io),
       commitRuns: (s) => commitRuns(io, s),
     });
+  // The wait that runs this again and again is its parent: named as waiting for the commit's CI, so that a
+  // landing that ends early leaves the run it would read (RISA-5770). Its process ends that.
+  if (sha && !met) io.waits?.().hold(sha, process.ppid);
   if (met) console.log(met);
   process.exitCode = met ? 0 : 1;
 }

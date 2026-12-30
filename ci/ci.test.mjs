@@ -2079,8 +2079,8 @@ describe("ci cancel", () => {
       // Past any pid a system gives.
       writeFileSync(file(2 ** 30), "");
       expect([waits.others(7), existsSync(file(2 ** 30))]).toEqual([false, false]);
-      writeFileSync(file(process.ppid), "");
-      expect([waits.others(7), waits.others(8)]).toEqual([true, false]);
+      waits.hold(SHA, process.ppid);
+      expect([waits.others(7, SHA), waits.others(7)]).toEqual([true, false]);
       done();
       expect(existsSync(file(process.pid))).toBe(false);
     } finally {

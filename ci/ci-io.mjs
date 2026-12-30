@@ -145,39 +145,40 @@ function statusCache() {
 }
 
 /**
- * The runs this machine's processes wait for: a file each, named by run and pid, under the main checkout's
- * .loops/. One whose process is gone counts for nothing, and goes.
+ * What this machine's processes wait for, a run by its id or a commit's CI by its sha: a file each, named by
+ * that and the pid, under the main checkout's .loops/. One whose process is gone counts for nothing, and goes.
  */
 export function runWaits(main = mainCheckout()) {
   const dir = join(main, ".loops", ".ci-waits");
   return {
-    /** Names this process as waiting for RUN; the call returned ends that. */
-    hold: (/** @type {number} */ run) => {
-      const file = join(dir, `${run}-${process.pid}`);
+    /** Names the process PID as waiting for WHAT; the call returned ends that. */
+    hold: (/** @type {number | string} */ what, pid = process.pid) => {
+      const file = join(dir, `${what}-${pid}`);
       try {
         mkdirSync(dir, { recursive: true });
         writeFileSync(file, "");
       } catch (e) {
-        console.log(
-          `warning: could not note that run ${run} is waited for: ${/** @type {Error} */ (e).message}`,
-        );
+        console.log(`warning: could not note the wait for ${what}: ${/** @type {Error} */ (e).message}`);
       }
       return () => rmSync(file, { force: true });
     },
-    /** Whether another live process waits for RUN. */
-    others: (/** @type {number} */ run) => {
+    /** Whether another live process waits for one of WHAT. */
+    others: (/** @type {(number | string)[]} */ ...what) => {
       if (!existsSync(dir)) return false;
-      return readdirSync(dir).some((name) => {
-        const [of, pid] = name.split("-").map(Number);
-        if (of !== run || !pid || pid === process.pid) return false;
+      const live = readdirSync(dir).filter((name) => {
         try {
-          process.kill(pid, 0);
+          process.kill(Number(name.split("-")[1]), 0);
           return true;
         } catch (e) {
-          if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ESRCH") return true;
+          if (/** @type {NodeJS.ErrnoException} */ (e).code === "EPERM") return true;
           rmSync(join(dir, name), { force: true });
           return false;
         }
+      });
+      const own = String(process.pid);
+      return live.some((name) => {
+        const [of = "", pid] = name.split("-");
+        return pid !== own && what.map(String).includes(of);
       });
     },
   };

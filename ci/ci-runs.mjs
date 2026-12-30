@@ -165,7 +165,7 @@ export function cancelRuns({ sha, ref: only }, io) {
   const all = commitRuns(io, sha);
   if (all === null) return unknown(io, "GitHub can't be reached");
   const runs = all.filter((r) => only === undefined || r.headBranch === only);
-  const waited = only === undefined ? undefined : runs.find((r) => io.waits?.().others(r.databaseId));
+  const waited = only === undefined ? undefined : runs.find((r) => io.waits?.().others(r.databaseId, sha));
   if (waited) {
     io.log(`run ${waited.databaseId} goes on: another landing or command waits for it`);
     return EXIT.green;
@@ -517,7 +517,10 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict, onPush
 
   if (!run) {
     io.log(`pushed ${sha.slice(0, 8)} to ${ref}`);
-    const seen = new Set(before.map((r) => r.databaseId));
+    // A run going for the commit is no earlier request's: another call pushed it as this one read the ref.
+    const seen = new Set(
+      before.filter((r) => r.headSha !== sha || r.status === "completed").map((r) => r.databaseId),
+    );
     run = await newRun(io, ref, sha, seen);
     if (!run) {
       // GitHub delivers a ci/ push event late at times (RISA-2013): dispatch one on the

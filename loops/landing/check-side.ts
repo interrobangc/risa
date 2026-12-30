@@ -22,8 +22,8 @@ export const TRUNK_CHECK = "trunk";
 
 const TESTS_CHECK = "GitHub tests";
 
-/** How long the report waits for the GitHub run's cancelling: GitHub may not answer. */
-const CANCEL_LIMIT_MS = 30_000;
+/** How long the GitHub run's cancelling gets, GitHub maybe not answering: 30 s with the 5 its group has to end. */
+const CANCEL_LIMIT_MS = 25_000;
 
 /** The exit code for a check still out at the time limit. */
 export const TIMED_OUT = 75;
@@ -223,6 +223,7 @@ export async function sideBySide(
       name: a.name,
       backlog: cli("backlog"),
       review: cli("review"),
+      say: a.out,
       notNow: not.length ? `${not.join(", ")} didn't pass` : null,
       stopped: () => (over ? "the time limit" : clash ? "a conflict with the trunk" : null),
     });
