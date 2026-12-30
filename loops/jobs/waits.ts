@@ -16,7 +16,7 @@
 // stamps it `watch.stopAsked` first, and stamps and signals it again while a re-arm slipped in
 // under the stop: a poll ended by a signal with no stamp (a shutdown) stays for the tick (RISA-1708).
 import { spawn } from "node:child_process";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { callerIdName, callerOwner, checkoutOf, headCommit, mainCheckout } from "../shared/checkout.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
@@ -29,6 +29,7 @@ import {
   jobsDir,
   newId,
   newRecord,
+  noFolder,
   patchRecord,
   readRecord,
   runnerAlive,
@@ -228,12 +229,11 @@ function absence(path: string): () => boolean {
   let told = "";
   return () => {
     try {
-      const there = statSync(path);
+      const gone = noFolder(path);
       told = "";
-      return !there.isDirectory();
+      return gone;
     } catch (e) {
-      const { code, message } = e as NodeJS.ErrnoException;
-      if (code === "ENOENT" || code === "ENOTDIR") return true;
+      const { message } = e as Error;
       if (message !== told) console.error(`job: a wait can't look at its jobs folder: ${message}`);
       told = message;
       return false;
