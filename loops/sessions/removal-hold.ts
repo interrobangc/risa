@@ -9,7 +9,15 @@
 //   - a removal takes its hold (holdFolder), then looks for both, and for sessions up there (lookIn).
 // The hold is of rm's own process: a killed one holds nothing. What a program's service brings back under
 // another pid asks nobody, so rm looks again just before the folder goes.
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { findUnhosted } from "../providers/door.ts";
 import { START_ROUNDING_MS, processOf, processTable } from "../shared/processes.ts";
@@ -140,14 +148,20 @@ export const removalBars = (sessions: string, name: string, dir: string, rotates
 export function whileLaunching<T>(sessions: string, name: string, dir: string, run: () => T): T {
   mkdirSync(sessions, { recursive: true });
   const startedMs = Date.now() - process.uptime() * 1000;
-  // A former launch's, its process gone: it may name a session that runs with no record, whatever comes of this one.
-  const former = existsSync(launchFile(sessions, name));
-  const got = takeClaim(launchFile(sessions, name), { pid: process.pid, startedMs, dir });
+  const file = launchFile(sessions, name);
+  const barred = () => removalBars(sessions, name, dir, process.env.RISA_ROTATES);
+  // Asked first too, so that most refusals touch no claim (RISA-6028).
+  const before = barred();
+  if (before) throw new Error(before);
+  // A former launch's, its process gone: it may be the one word of a session that runs with no record, in any folder.
+  const former = existsSync(file) ? readFileSync(file, "utf8") : null;
+  const got = takeClaim(file, { pid: process.pid, startedMs, dir });
   if ("held" in got) throw new Error(`${name} is already being launched (pid ${got.held})`);
-  const going = removalBars(sessions, name, dir, process.env.RISA_ROTATES);
+  const going = barred();
   if (going) {
-    // Nothing was started, so there is no session for the claim to name (RISA-6028).
-    if (!former) launchRecorded(sessions, name);
+    // Nothing was started, so there is no session for this claim to name: what was there is put back.
+    if (former === null) launchRecorded(sessions, name);
+    else writeFileSync(file, former);
     throw new Error(going);
   }
   return run();

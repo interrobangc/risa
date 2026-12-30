@@ -14,7 +14,15 @@ import {
   removalOf,
   whileLaunching,
 } from "./removal-hold.ts";
-import { claimPending } from "./start-claim.ts";
+import { claimPending, takeClaim } from "./start-claim.ts";
+
+vi.mock("./start-claim.ts", async (real) => {
+  const own = /** @type {typeof import("./start-claim.ts")} */ (await real());
+  return { ...own, takeClaim: vi.fn(own.takeClaim) };
+});
+const { takeClaim: realClaim } = /** @type {typeof import("./start-claim.ts")} */ (
+  await vi.importActual("./start-claim.ts")
+);
 
 afterEach(() => void vi.unstubAllEnvs());
 
@@ -171,9 +179,21 @@ describe("what stands in a worktree held for its removal", () => {
     // It started nothing, so it leaves no claim; a former launch's may name a session, and stays (RISA-6028).
     const claim = join(sessions, "prd-t.launching");
     expect(existsSync(claim)).toBe(false);
-    writeFileSync(claim, JSON.stringify({ pid: 999_999, started: new Date(0).toISOString(), dir: folder }));
+    const former = JSON.stringify({ pid: 999_999, started: new Date(0).toISOString(), dir: `${folder}-2` });
+    writeFileSync(claim, former);
     expect(() => whileLaunching(sessions, "prd-t", folder, run)).toThrow(`(pid ${rm})`);
-    expect(existsSync(claim)).toBe(true);
+    expect(readFileSync(claim, "utf8")).toBe(former);
+    // Nor where the removal takes its hold only once the launch has claimed.
+    rmSync(join(sessions, "t.removing"));
+    const holds = vi.mocked(takeClaim).mockImplementationOnce((...args) => {
+      const got = realClaim(...args);
+      holdFolder(sessions, folder, rm);
+      return got;
+    });
+    expect(() => whileLaunching(sessions, "prd-t", folder, run)).toThrow(`(pid ${rm})`);
+    expect(holds).toHaveBeenCalled();
+    expect(readFileSync(claim, "utf8")).toBe(former);
+    expect(run).not.toHaveBeenCalled();
     // A hand-over's, its old session ended, goes on past the hold, as the removal gives way to its mark.
     writeRecord(sessions, "prd-t", { ...up(true), dir: folder, rotating: "true" });
     vi.stubEnv("RISA_ROTATES", "prd-t");
