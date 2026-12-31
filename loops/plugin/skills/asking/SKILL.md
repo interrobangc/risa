@@ -18,7 +18,7 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 1. **File the question** with `risa ask` as below, send a PushNotification only if it prints one, and go on with other work.
 2. **Cards wait for the user,** unless `risa away` names a session that accepts them. Only that session answers one; leave every other card.
 3. **You are that session:** each card reaches you by message, in full. Read it whole, then accept it with the command the message gives. You can only accept: a steer, a stop, or a card that needs what always waits for the user (a release, going live, money, data, a hold) waits for them.
-4. **The user writes to you:** they are back. The backlog session passes that to the coordinator, the inbox runs `risa away off`, and any other session tells the backlog session. Answer them in plain text meanwhile.
+4. **The user writes to you:** they are back. The backlog session passes that to the coordinator, the inbox runs `risa away off`, and any other session tells the backlog session. Answer them in plain text meanwhile, your own questions too, as _While they talk with you_ says.
 
 **Setting it is the coordinator's,** on or off: the backlog session sends it the user's words at once (`risa message <project> --to coordinator "<text>"`) and goes on with its reply. With `coordinator: none` it runs the command itself: `risa away on --why "<their words>"`, or `risa away off`.
 
@@ -38,7 +38,9 @@ The question is text. One the user doesn't answer goes to the list of asks, whic
 3. **No answer when it wakes you:** file it at once, with no evidence file and no skeptic: `risa ask --unanswered --topic <t> --question "<text>" --option "<a>" --option "<b>" --recommend "<a>" --waits` (or `--defaults`: _What silence means_, below). Make it stand alone, because they may see only that. Then go on with _Once it is filed_. One that is filed already (another session's, that you relay) needs no second filing.
 4. **A message from them in between cancels the filing:** answer that instead, and ask again at the end of your answer if the question still stands.
 5. **"Step me through these"** (or the like) gets one question at a time, in text, the next as soon as they answer.
-6. **In away mode, file it at once.**
+6. **In away mode, file it at once,** unless they are talking with you.
+
+**While they talk with you,** file nothing, away mode or not: they are reading your reply, on the console or the phone too. They are, from their first message to you until 10 minutes pass with none. A question then stays in your text, and the wait of step 2 is `sleep 600`, not 30 seconds. No message by then: they have gone quiet, so file it at once.
 
 ## Through `risa ask`
 
@@ -121,7 +123,7 @@ For the main backlog session, through which the other sessions' questions reach 
 
 **The reports** (`risa asks --relay --reports`) are a digest for your next pause, never pushed. One marked stale a helper checks first, against `risa status` and the registry (`risa backlog prd list`): one the state has moved past, dismiss with `risa asks --done <id>`. One named `<project>/<id>` is that project's coordinator's to check: ask it, then dismiss it by that name.
 
-**While the user writes from the console** (a message printed `from the user (console)`, or one Risa's hook says they sent from the phone, until they type in your tab again), relay each open question as one line of text naming its id, and mark it relayed; push nothing. File your own questions with `risa ask`. `Picked <n> for <id>` is their answer, already recorded; a pick given in words you record.
+**While the user writes from the console** (a message printed `from the user (console)`, or one Risa's hook says they sent from the phone, until they type in your tab again), relay each open question as one line of text naming its id, and mark it relayed; push nothing. Your own questions stay in text too (_While they talk with you_, above). `Picked <n> for <id>` is their answer, already recorded; a pick given in words you record.
 
 ## This project's steps
 
