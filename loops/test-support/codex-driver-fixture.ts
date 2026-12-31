@@ -1,6 +1,6 @@
 // A Codex driver for a test (providers/codex/driver.ts), run on the fake app-server as `codex` on PATH, alone or with a
 // stand-in companion that keeps what it is told and says what the test has it say.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { driverRequest } from "../providers/codex/control.ts";
@@ -8,6 +8,7 @@ import { readDriverState } from "../providers/codex/files.ts";
 import { codexShim, fakeRecord } from "./fake-codex-app-server.ts";
 import { scaledWait } from "./test-limits.mjs";
 import { spawnGroup, testTempDir } from "./test-temp.mjs";
+import { wholeLines } from "./whole-lines.ts";
 
 const DRIVER = fileURLToPath(new URL("../providers/codex/driver.ts", import.meta.url));
 
@@ -69,12 +70,9 @@ export function start(cues: object[] = [], spec: Record<string, any> = {}) {
   const sent = (method: string): any[] => fakeRecord(record).filter((m) => m.method === method);
   const ask = (req: any): Promise<any> => driverRequest(full.socket, req, scaledWait(WAIT_MS));
   const logged = (): any[] =>
-    existsSync(full.log)
-      ? readFileSync(full.log, "utf8")
-          .split("\n")
-          .filter((l: string) => l.startsWith('{"risa"'))
-          .map((l: string) => JSON.parse(l))
-      : [];
+    wholeLines(full.log)
+      .filter((l) => l.startsWith('{"risa"'))
+      .map((l) => JSON.parse(l));
   /** The last error the driver logged (its refusal names the socket), else "". */
   const lastError = () => logged().findLast((l) => l.error)?.error ?? "";
   /** Waits for the driver to run; one that exited first fails at once with its exit and last error. */

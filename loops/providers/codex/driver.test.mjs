@@ -23,6 +23,7 @@ import {
   withCompanion,
 } from "../../test-support/codex-driver-fixture.ts";
 import { fakeRecord, userItem } from "../../test-support/fake-codex-app-server.ts";
+import { wholeLines } from "../../test-support/whole-lines.ts";
 import { driverRequest } from "./control.ts";
 import { sandboxDenial } from "./driver.ts";
 import { turnsOf } from "./turns.ts";
@@ -41,14 +42,8 @@ import { CARRY_ON_TEXT, MAX_BLIND_WAKES } from "./wake.ts";
 const CASE = { timeout: scaledWait(40_000) };
 
 /** The driver's turns file's lines ([] before there is one). */
-const turnLines = (d) => {
-  const file = codexTurnsFile(dirname(d.spec.state), d.spec.session);
-  if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8")
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l));
-};
+const turnLines = (d) =>
+  wholeLines(codexTurnsFile(dirname(d.spec.state), d.spec.session)).map((l) => JSON.parse(l));
 
 describe("codex-driver", CASE, () => {
   it("starts the thread with the spec, steers a running turn, starts one when idle, and stops by interrupting", async () => {
@@ -279,12 +274,8 @@ describe("codex-driver", CASE, () => {
     const d = start([{ on: "turn/steer", send: items }]);
     await d.running();
     await d.ask({ op: "input", text: "go" });
-    const file = codexTurnsFile(dirname(d.spec.state), d.spec.session);
-    await wait(() => existsSync(file) && readFileSync(file, "utf8").trim().split("\n").length >= 2);
-    const lines = readFileSync(file, "utf8")
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l));
+    await wait(() => turnLines(d).length >= 2);
+    const lines = turnLines(d);
     expect(lines).toHaveLength(2);
     expect(lines.map((l) => [l.run, l.role, l.text])).toEqual([
       ["thread-fake-1", "user", "build the slice"],
@@ -309,9 +300,7 @@ describe("codex-driver", CASE, () => {
       const d = start([{ on: "turn/steer", send: items }]);
       await d.running();
       await d.ask({ op: "input", text: "go" });
-      await wait(
-        () => existsSync(codexTurnsFile(dirname(d.spec.state), d.spec.session)) && turnLines(d).length >= 2,
-      );
+      await wait(() => turnLines(d).length >= 2);
       expect(turnLines(d).map((l) => l.n)).toEqual([0, 1]);
       await wait(() => d.state()?.nextN?.["thread-fake-1"] === 2);
       await stopIt(d);
@@ -334,9 +323,7 @@ describe("codex-driver", CASE, () => {
     await d.running();
     await d.ask({ op: "input", text: "go" });
     const own = () =>
-      readFileSync(file, "utf8")
-        .trim()
-        .split("\n")
+      wholeLines(file)
         .slice(601)
         .map((l) => JSON.parse(l));
     await wait(() => own().length === 2);
@@ -382,6 +369,17 @@ describe("codex-driver", CASE, () => {
     turns.completed(/** @type {any} */ ({ threadId: "thread-fake-1", turnId: "turn-1", item }));
     expect(saved).toEqual([[{ "thread-fake-1": 1 }, false]]);
     expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ n: 0, text: "Racked." });
+  });
+
+  it("is read by these tests a whole line at a time, a line half written being none yet (RISA-6289)", () => {
+    const file = join(testTempDir("ct-"), "turns.jsonl");
+    expect(wholeLines(file)).toEqual([]);
+    writeFileSync(file, "");
+    expect(wholeLines(file)).toEqual([]);
+    writeFileSync(file, '{"n":0}\n{"n":');
+    expect(wholeLines(file)).toEqual(['{"n":0}']);
+    appendFileSync(file, "1}\n");
+    expect(wholeLines(file)).toEqual(['{"n":0}', '{"n":1}']);
   });
 
   it("writes a turn again where its file was taken away as it was written", () => {
