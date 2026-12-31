@@ -10,7 +10,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
-- **The state tender reads less:** a session's or a job's record is opened again only once it changed, and each project's folder is listed once a round, not once for each project. On a machine with about 3,000 records that part of a round took 0.14 s of processor time against 0.61 s. A project does nothing (RISA-6106)
+- **The state tender reads less:** a session's or a job's record is opened again only once it changed, and each project's folder is listed once a round, not once for each project. On a machine with about 3,000 records those reads take a round about a quarter of the processor time they did. A project does nothing (RISA-6106)
 - **A slice start and a check, a small one too, wait while the 5-minute load is over six times the cores,** whatever slots are free: a slice start for up to `RISA_SLICE_WAIT` (30 minutes), a check for up to `RISA_LOAD_WAIT` (10), then they go ahead, said in a report to the project's backlog session. Those held start one in each half minute, oldest first. Under it nothing changes. A heavy check typed straight in a headless slice's shell is refused with the line that queues it, as in any other session, and one that `xcrun` runs counts as heavy. A project does nothing (RISA-6117)
 - **A session's Bash calls start sooner:** the context hook runs its guards itself, not each in a Node process of its own, over a second less a call on a busy machine (RISA-6103)
 - **A launch that came to nothing no longer holds other starts for ten minutes** where the dispatcher could tell so only a tick later (RISA-6145)

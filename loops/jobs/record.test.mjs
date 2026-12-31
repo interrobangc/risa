@@ -4,6 +4,7 @@ import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { keptFolder } from "../shared/kept-files.ts";
+import { endRound, startRound } from "../shared/tick-memo.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {
   RECORD_FORMAT,
@@ -15,6 +16,7 @@ import {
   runnerAlive,
   writeRecord,
 } from "./record.ts";
+import { readRecords as readIn } from "./reader.ts";
 
 const DOOR = new URL("./door.ts", import.meta.url).pathname;
 
@@ -90,6 +92,33 @@ it("a kept record still ends by its command's exit file, which leaves the record
   expect(exits()).toEqual([undefined]);
   writeFileSync(join(dir, "loaf-1.exit"), "3\n");
   expect(exits()).toEqual([3]);
+});
+
+it("the state tender's rounds open a record again only once it changed, any other reader each time (RISA-6106)", () => {
+  const main = testTempDir("risa-job-rounds-");
+  const dir = join(main, ".loops", ".jobs");
+  const put = (/** @type {string} */ label, at = 1_700_000_000) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "loaf-1.json"), JSON.stringify({ id: "loaf-1", state: "done", label }));
+    utimesSync(join(dir, "loaf-1.json"), at, at);
+  };
+  const labels = () => readIn({ main }).map((r) => r.label);
+  put("rye");
+  try {
+    startRound();
+    expect(labels()).toEqual(["rye"]);
+    // The same file, length and time: only a read of it could tell.
+    put("bun");
+    startRound();
+    expect(labels()).toEqual(["rye"]);
+    endRound();
+    expect(labels()).toEqual(["bun"]);
+    startRound();
+    put("fig", 1_700_000_001);
+    expect(labels()).toEqual(["fig"]);
+  } finally {
+    endRound();
+  }
 });
 
 describe("the door", () => {

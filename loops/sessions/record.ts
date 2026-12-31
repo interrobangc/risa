@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ModelBy } from "../roles/door.ts";
-import { stampOf } from "../shared/kept-files.ts";
+import { keptFolder, stampOf } from "../shared/kept-files.ts";
 import type { KeptFolder } from "../shared/kept-files.ts";
 import { processOf } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
@@ -249,7 +249,8 @@ function readEndedIndex(dir: string): Record<string, string> {
  * stamped before it is read, so one written meanwhile is read again next time. For a listing alone: what
  * starts, ends, removes or tidies a session reads its record itself (record.test.mjs holds the readers).
  * KEEP false writes no index: for a reader that may change nothing. In a round of the state tender a folder is
- * read once: each project's rows ask for every project's (RISA-6106).
+ * read once, as each project's rows ask for every project's, and an un-ended record's file is opened again in a later
+ * one only once it changed (RISA-6106).
  */
 export function readUnended(dir: string, { keep = true } = {}): Unended {
   if (!inRound()) return unendedIn(dir, keep);
@@ -266,6 +267,9 @@ let roundsReads: { round: object | null; folders: Map<string, Unended> } = {
   round: null,
   folders: new Map(),
 };
+
+/** The un-ended records of the rounds so far. Apart from a reader of every record: a look forgets the files it doesn't name. */
+const roundFiles = keptFolder<SessionRecord>();
 
 function unendedIn(dir: string, keep: boolean): Unended {
   if (!existsSync(dir)) return [];
@@ -291,15 +295,17 @@ function unendedIn(dir: string, keep: boolean): Unended {
       if (seen?.settled) stamps.set(name, seen.stamp);
     }
   }
-  const found = readRecords(dir, open).filter(({ name, record }) => {
-    if (!record.ended) return true;
-    const stamp = stamps.get(name);
-    if (stamp) {
-      ended[name] = stamp;
-      news = true;
-    }
-    return false;
-  });
+  const found = readRecords(dir, open, { kept: inRound() ? roundFiles : undefined }).filter(
+    ({ name, record }) => {
+      if (!record.ended) return true;
+      const stamp = stamps.get(name);
+      if (stamp) {
+        ended[name] = stamp;
+        news = true;
+      }
+      return false;
+    },
+  );
   if (keep && news && !liveDirRefusal(dir)) keepEndedIndex(dir, ended);
   return found;
 }

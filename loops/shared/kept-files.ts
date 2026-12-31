@@ -37,8 +37,12 @@ export function keptFolder<T extends object>(): KeptFolder<T> {
       try {
         // Stamped before it is read: one written meanwhile is read again next time.
         seen = stampOf(join(dir, file));
-      } catch {
-        // fallback: READ meets the same fault, or finds no file, and says so in its own words
+      } catch (e) {
+        // fallback: it is read, and not kept; one gone since its folder was listed is READ's to miss
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+          console.error(
+            `${join(dir, file)} can't be looked at, so it is read each time: ${(e as Error).message}`,
+          );
       }
       const known = before?.get(file);
       if (known && known.stamp === seen?.stamp) {

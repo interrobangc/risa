@@ -288,6 +288,13 @@ describe("the un-ended records (RISA-5323)", () => {
       expect(readUnended(testTempDir("unended-other-"))).toEqual([]);
       startRound();
       expect(names()).toEqual(["prd-jam", "prd-oven"]);
+      // The same file, length and time: only a read of it could tell, and none is made while it is unchanged.
+      put("prd-jam", { pid: 9 });
+      startRound();
+      expect(readUnended(dir).map((r) => r.record.pid)).toEqual([2, 1]);
+      put("prd-jam", { pid: 9 }, LONG_AGO + 1);
+      startRound();
+      expect(readUnended(dir).map((r) => r.record.pid)).toEqual([9, 1]);
     } finally {
       endRound();
     }
