@@ -68,7 +68,10 @@ ${SHELL_LINES}
 count=$STUB_LOG.status-count
 n=$(( $(cat "$count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" >"$count"
-if (( n > \${STUB_STATUS_MAX:-1} )); then echo "$$" >"$STUB_LOG.status-pid"; exec sleep 30; fi
+if (( n > \${STUB_STATUS_MAX:-1} )); then
+  echo "$$" >"$STUB_LOG.status-pid.new"; mv "$STUB_LOG.status-pid.new" "$STUB_LOG.status-pid"
+  exec sleep 30
+fi
 stub_lines "$@"
 if [[ \${STUB_STATUS:-} == fail ]]; then echo "status stub: the poll failed" >&2; exit 1; fi
 `;
@@ -357,12 +360,16 @@ export function runDoor(f: Project, c: Case, door: string, log: string): Promise
     let out = "";
     let err = "";
     let sent = false;
+    let stopped = false;
     child.stdout?.on("data", (d: unknown) => {
       out += d;
       if (c.stop && !sent && (out.match(/Ctrl-C to stop\n/g) ?? []).length >= c.stop.frames) {
         sent = true;
         const { signal, pollFirst } = c.stop;
-        const stop = () => process.kill(-(child.pid as number), signal);
+        const stop = () => {
+          process.kill(-(child.pid as number), signal);
+          stopped = true;
+        };
         if (!pollFirst) return void stop();
         waitingPoll(log)
           .then((poll) => {
@@ -380,7 +387,8 @@ export function runDoor(f: Project, c: Case, door: string, log: string): Promise
     child.on("error", reject);
     child.on("close", (code: number | null, signal: NodeJS.Signals | null) =>
       resolve({
-        code: code ?? `signal ${signal}`,
+        code:
+          c.stop?.pollFirst && !stopped ? "ended before the group's signal" : (code ?? `signal ${signal}`),
         out,
         err,
         log: existsSync(log) ? readFileSync(log, "utf8") : "",

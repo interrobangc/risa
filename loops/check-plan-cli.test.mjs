@@ -5,7 +5,8 @@
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CONFIG_NAME } from "./config/config.ts";
+import { checkPlanFor } from "./check-plan.ts";
+import { CONFIG_NAME, loadConfig } from "./config/config.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { inProcess } from "./test-support/in-process.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
@@ -278,12 +279,10 @@ describe("check-plan.mjs CLI, on the sample project", () => {
       env,
     });
     expect(r.status).toBe(2);
-    const { tiers } = JSON.parse(
-      readFileSync(new URL("sample-project/tools/tiers.json", import.meta.url), "utf8"),
-    );
-    expect(tiers).not.toEqual([]);
-    // Every tier a landing can declare: `none`, then the project's own.
-    for (const tier of ["none", ...tiers])
+    // Every tier a landing can declare on the sample project, each by itself.
+    const { PROPOSED_TIERS } = checkPlanFor(loadConfig({ path: SAMPLE_CONFIG }));
+    expect(PROPOSED_TIERS).not.toEqual([]);
+    for (const tier of PROPOSED_TIERS)
       expect(r.stderr, tier).toEqual(lineWith(/\bfull\b/, new RegExp(`\\b${tier}\\b`)));
   });
 
