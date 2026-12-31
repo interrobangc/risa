@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import {
   AskError,
+  COORDINATOR_MIN,
   TENDER_ASKER,
   answerAsk,
   createAsk,
@@ -110,7 +111,7 @@ describe("the marks", () => {
     const back = file({ blocks: "soon" });
     expect(handToDispatcher(dir, back, { now }).ask.showAt).toBe(iso(now));
     const held = () => file({ session: TENDER_ASKER, for: "tender" });
-    expect(handToCoordinator(dir, held(), { now }).ask.showAt).toBe(iso(now + 17 * MIN));
+    expect(handToCoordinator(dir, held(), { now }).ask.showAt).toBe(iso(now + (COORDINATOR_MIN + 2) * MIN));
     expect(handToUser(dir, held(), { now }).ask.showAt).toBe(iso(now + 2 * MIN));
   });
 
