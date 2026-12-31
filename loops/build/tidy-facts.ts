@@ -8,6 +8,10 @@ export const TICKET_GRACE_SECS = 60;
 export const HANG_LOG_DAYS = 7;
 /** A loose file at the top of .loops/ unmodified this many days or more is removed. */
 export const LOOSE_FILE_DAYS = 7;
+/** A simulator older than every session is reported once up this long: one just booted by hand isn't. */
+export const SIMULATOR_SECS = 3600;
+/** And any, once up this long: a session that lives for days would hide it else. */
+export const SIMULATOR_LONG_SECS = 86400;
 /** A ci/ ref with no run going may go once it's this old. */
 export const CI_REF_SECS = 86400;
 /** A session's temp folder may go once nothing in it changed for this long. */
@@ -156,6 +160,15 @@ export interface TidyPictures {
   unread: { what: string; why: string }[];
 }
 
+/** An iOS simulator up on this machine. */
+export interface TidySimulator {
+  /** its id, as simctl names it */
+  device: string;
+  bootedMs: number;
+  /** every session running on the machine now began after it booted */
+  outlived: boolean;
+}
+
 export interface TidyFacts {
   worktrees?: TidyWorktree[];
   sessions?: TidySession[];
@@ -209,6 +222,8 @@ export interface TidyFacts {
     skipped?: string;
   };
   pictures?: TidyPictures;
+  /** the simulators up, and what of them couldn't be read, each with why */
+  simulators?: { up: TidySimulator[]; unread: { what: string; why: string }[] };
   /** the release folders and what uses them (commands/tidy-sources-machine.ts collectReleases) */
   releases?: TidyReleases;
 }

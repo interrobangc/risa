@@ -8,7 +8,7 @@ import { wrapTooling } from "../checks/tooling-job.ts";
 import { configPath, loadConfig } from "../config/config.ts";
 import { lostNext } from "./lost-next.ts";
 import { JOB_USAGE, JobRefusal, jobCommand, jobOver, readRecord, runToExit } from "../jobs/door.ts";
-import { foregroundWait, keepsOneWait, startAgent } from "../sessions/door.ts";
+import { foregroundWait, keepsOneWait, recordSeen, startAgent } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { jobWatch } from "./job-watch.ts";
 import { callersLease, leaveLease, queued, queuedThen } from "./queued-job.ts";
@@ -80,6 +80,13 @@ function main(given: string[]): number {
     begins: (cmd) => isLanding(cmd, env, cwd),
     // A wait in a session's foreground: the job's end it prints isn't told again by the one wait.
     waiting: (waits ? foregroundWait(env, cwd, over) : null) ?? undefined,
+    // A job that passed, once listed, no longer ends the one wait by itself (RISA-5933).
+    onMine: (rows) =>
+      recordSeen(
+        env,
+        cwd,
+        rows.filter((r) => r.state === "done" && jobOver(r)).map((r) => r.id),
+      ),
   });
   // Nor is the end of one `show` printed: the session has read it (RISA-5933).
   if (shown) foregroundWait(env, cwd, over)?.(shown)(true);

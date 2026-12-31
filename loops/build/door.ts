@@ -23,6 +23,7 @@ export type {
   TidyBranch,
   TidyLoose,
   TidyPictures,
+  TidySimulator,
   TidyRelease,
   TidyReleases,
 } from "./tidy-facts.ts";
