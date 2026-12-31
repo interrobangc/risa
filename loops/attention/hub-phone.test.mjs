@@ -198,3 +198,13 @@ it("lets a new outage ring where an alarm of its tag was never ended, its time p
   expect(await alarm("machine:cellar", { id: "again" })).toEqual({ id: "again", filed: true });
   expect(await over({ id: lost.id })).toEqual({ ended: null, over: null });
 });
+
+it("takes one that rang with the hub down for the outage of its tag that is open, however old", async () => {
+  const old = await alarm("hub-gone");
+  await sent(old.id);
+  await back(old.id, "expires_at", 24 * 3600 + 1);
+  const late = await alarm("hub-gone", { id: "late", sentAt: new Date().toISOString() }, other);
+  expect(late).toMatchObject({ filed: false, id: old.id });
+  expect((await over({ id: old.id })).over).toBeTruthy();
+  expect((await tagged("hub-gone")).filter(([kind]) => kind === "over")).toHaveLength(1);
+});

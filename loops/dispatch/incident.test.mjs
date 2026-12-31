@@ -463,12 +463,20 @@ describe("tick", () => {
       for (const m of [0, 5, 10, 15]) await go(from + m);
       return w.alarms.map((a) => a.tag);
     };
+    /** What NAME's dispatcher left in its state. */
+    const mark = (/** @type {string} */ name, /** @type {object} */ state) =>
+      writeFileSync(join(root, name, ".loops", ".dispatch.json"), JSON.stringify(state));
     /** NAME's dispatcher ended by an error of its own. */
     const crash = (/** @type {string} */ name) => {
-      const stopped = { pid: DEAD_PID, stoppedAt: iso(NOW), why: "uncaught exception: the oven door" };
-      writeFileSync(join(root, name, ".loops", ".dispatch.json"), JSON.stringify({ stopped }));
+      const stopped = {
+        pid: DEAD_PID,
+        stoppedAt: iso(NOW),
+        why: "uncaught exception: the oven door",
+        crashed: true,
+      };
+      mark(name, { stopped });
     };
-    return { w, go, set, crash, env, over15 };
+    return { w, go, set, crash, mark, env, over15 };
   }
 
   it("files one alarm for a capped dispatcher, a backlog session that is gone or a silent machine", async () => {
@@ -538,6 +546,29 @@ describe("tick", () => {
     const { w, over15 } = galley({ leads: { beta: "pantry" }, machines: ["galley"], alpha: { chat: false } });
     w.alarms.push({ id: "theirs", tag: "machine:pantry" });
     expect(await over15()).toEqual(["machine:pantry", "backlog:alpha"]);
+  });
+
+  it("leaves another machine's alarm to it, which may have named more, but for a silent one's", async () => {
+    for (const [machines, isEnded] of /** @type {const} */ ([
+      [["galley", "cellar"], false],
+      [["galley"], true],
+    ])) {
+      const { w, go, over15 } = galley({
+        leads: { beta: "pantry", gamma: "cellar" },
+        machines: [...machines],
+      });
+      w.alarms.push({ id: "theirs", tag: "machine:pantry", machine: "cellar" });
+      await over15();
+      w.machines.push("pantry");
+      await go(20);
+      expect(Boolean(w.alarms[0].over)).toBe(isEnded);
+    }
+  });
+
+  it("rings for no backlog session the user stopped keeping", async () => {
+    const g = galley({ beta: { chat: false } });
+    g.mark("beta", { keepAlive: { backlog: { stopped: true } } });
+    expect(await g.over15()).toEqual([]);
   });
 
   it("drops the incident once its report is filed; a failed filing keeps it for the next tick", async () => {

@@ -17,11 +17,11 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { relayFacts } from "./ask-facts.ts";
 import { rankScan } from "./ask-rank-scan.ts";
-import { sharedOf } from "./shared-facts.ts";
+import { sharedIn } from "./shared-facts.ts";
 
 vi.mock("./shared-facts.ts", async (importOriginal) => {
   const own = /** @type {typeof import("./shared-facts.ts")} */ (await importOriginal());
-  return { ...own, sharedOf: vi.fn(own.sharedOf) };
+  return { ...own, sharedIn: vi.fn(own.sharedIn) };
 });
 
 const NOW = Date.now();
@@ -286,7 +286,7 @@ describe("the open questions, by the command's rule and by the hub's view", () =
     const main = await checkout(project, { asks: [{}], records: {} });
     vi.stubEnv("RISA_MACHINE_NAME", "galley");
     vi.stubEnv("RISA_CONFIG", join(main, "risa.json"));
-    vi.mocked(sharedOf).mockReturnValue({ on: true, main: "mill" });
+    vi.mocked(sharedIn).mockReturnValue({ on: true, main: "mill" });
     /** @type {string[]} */
     const log = [];
     try {
@@ -301,7 +301,7 @@ describe("the open questions, by the command's rule and by the hub's view", () =
       });
       return { log, marks: ranked.map((f) => f.fact.questions.map((/** @type {any} */ q) => q.push)) };
     } finally {
-      vi.mocked(sharedOf).mockReset();
+      vi.mocked(sharedIn).mockReset();
     }
   }
   const chat = (/** @type {any} */ fact) => () => ({

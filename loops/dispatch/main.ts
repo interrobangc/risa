@@ -317,7 +317,7 @@ import { runDispatcher } from "./run-loop.ts";
 import { setAllowance, setCap, setWaveGo, setWaveMin } from "./settings.ts";
 import type { Log } from "./settings.ts";
 import type { Handed } from "./handed.ts";
-import { lockHolder, pathsOf, stopHolder } from "./state.ts";
+import { lockHolder, pathsOf, readState, stopHolder, updateState } from "./state.ts";
 import { tick } from "./tick.ts";
 
 type Paths = ReturnType<typeof pathsOf>;
@@ -411,7 +411,11 @@ function pause(p: Paths, o: Asked) {
 /** --stop. */
 async function stop(p: Paths) {
   const holder = lockHolder(p.lock);
-  if (!holder) return console.log("No dispatcher is running.");
+  if (!holder) {
+    // One that crashed is left down on purpose from here on: no alarm rings for it.
+    if (readState(p.state).stopped?.crashed) updateState(p.state, (s) => void delete s.stopped?.crashed);
+    return console.log("No dispatcher is running.");
+  }
   console.log(
     (await stopHolder(p, holder, "--stop"))
       ? `Stopped the dispatcher (pid ${holder}).`

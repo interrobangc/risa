@@ -39,7 +39,7 @@ import type { RingBy } from "../attention/door.ts";
 import { configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { cacheDir, defaultHub, thisMachine } from "../store/live-backend.ts";
 import { INTERVAL_SECS } from "../fleet/door.ts";
-import { HUB, watchedNow } from "./incident-facts.ts";
+import { HUB, MACHINE_TAG, watchedNow } from "./incident-facts.ts";
 import type { Lead, Watched } from "./incident-facts.ts";
 import { pathsOf as watchdogPaths } from "./watchdog-facts.ts";
 import { CAP_SESSION } from "./watchdog-rules.ts";
@@ -55,8 +55,8 @@ export const INCIDENT_FILE = "incident.json";
 
 /** TAG, FOR and LASTING: none in an older release's record. */
 export type Thing = { down: string; back: string | null; tag?: string; for?: number; lasting?: boolean };
-/** WAITS: the things it named that aren't back yet. */
-export type Alarm = { id: string; tag: string; title: string; waits: string[] };
+/** WAITS: the things it named that aren't back yet. OF: the other machine that filed it, which knows all it named. */
+export type Alarm = { id: string; tag: string; title: string; waits: string[]; of?: string };
 /** RANG: an alarm rang in it. ALARMS: none in an older release's record, whose incident hasn't rung. */
 export type Incident = {
   start: string;
@@ -65,8 +65,8 @@ export type Incident = {
   alarms?: Alarm[];
   rang?: boolean;
 };
-/** The end of the alarm ID, still to be told. */
-export type Over = { id: string; title: string; text: string; at: string };
+/** The end of the alarm ID, still to be told. OF: as its alarm's. */
+export type Over = { id: string; title: string; text: string; at: string; of?: string };
 export type IncidentRecord = {
   lastTick?: string;
   incident?: Incident | null;
@@ -135,8 +135,12 @@ function dueAlarm(inc: Incident, watched: Watched[], now: number, stillDownMin: 
   const down = watched
     .filter((w) => w.state === "down" && !waited.has(w.name))
     .toSorted((x, y) => rankOf(x) - rankOf(y));
-  const isLong = (w: Watched) =>
-    (inc.things[w.name].for ?? 0) >= (stillDownMin - (w.since ? 0 : SLACK_MIN)) * MIN_MS;
+  const isLong = (w: Watched) => {
+    const { for: count = 0, down: from } = inc.things[w.name];
+    // Counted from its known start, but for the second its time is cut to: nothing came late.
+    const isKnown = Boolean(w.since) && count + 1000 >= now - (ms(from) ?? now);
+    return count >= (stillDownMin - (isKnown ? 0 : SLACK_MIN)) * MIN_MS;
+  };
   if (!down.some(isLong)) return null;
   const [first, ...others] = down;
   const lines = down.map(
@@ -160,8 +164,9 @@ function endedAlarms(inc: Incident, now: number): Over[] {
   inc.alarms = left.filter((a) => a.waits.length);
   return left
     .filter((a) => !a.waits.length)
-    .map(({ id, title }) => ({
+    .map(({ id, title, of }) => ({
       id,
+      ...(of ? { of } : {}),
       title: `Over: ${title}`,
       text: `It is over: all that was down was back by ${hhmm(now)}.`,
       at: iso(now),
@@ -342,14 +347,27 @@ function ringFor(alarm: Due, inc: Incident, project: string, by: RingBy, out: (l
   if (rung.how === "failed") return out(`incident: the alarm didn't ring: ${rung.why}`);
   // Another machine's alarm for this outage names that one thing alone: what else is down here still rings.
   const [id, waits] = rung.how === "open" ? [rung.open.id, names.slice(0, 1)] : [rung.id, names];
-  inc.alarms = [...(inc.alarms ?? []), { id, tag, title, waits }];
+  const of = rung.how === "open" && rung.open.machine !== thisMachine(by.env) ? rung.open.machine : undefined;
+  inc.alarms = [...(inc.alarms ?? []), { id, tag, title, waits, ...(of ? { of } : {}) }];
   inc.rang = true;
   out(`incident: alarm ${id} (${rung.how}): ${waits.join(", ")}`);
 }
 
-/** Tells the ends OVERS: those still to be told. */
-function tellOvers(overs: Over[], by: RingBy, now: number, out: (l: string) => void): Over[] {
+/**
+ * Tells the ends OVERS: those still to be told. Another machine's alarm is its own to end, as it may have named more
+ * than is seen here; only for one that WATCHED says is silent is it ended from here.
+ */
+function tellOvers(
+  overs: Over[],
+  watched: Watched[],
+  by: RingBy,
+  now: number,
+  out: (l: string) => void,
+): Over[] {
   return overs.filter((over) => {
+    const filer = over.of && (watched.find((w) => w.tag === `${MACHINE_TAG}${over.of}`)?.state ?? "up");
+    if (filer === "up") return false;
+    if (filer === "unknown") return now - (ms(over.at) ?? 0) < OVER_MS;
     const ended = endAlarm(over, by);
     if (ended.how !== "failed") {
       out(`incident: alarm ${over.id} is over`);
@@ -407,7 +425,7 @@ export async function tick({
     const by: RingBy = { phone: phoneOf(machine), env, now, hub, ...(send ? { send } : {}) };
     // Written before anything rings too: a run cut off meanwhile never forgets what is down.
     writeRecord(env, next);
-    if (next.overs) next.overs = tellOvers(next.overs, by, now, out);
+    if (next.overs) next.overs = tellOvers(next.overs, seen.watched, by, now, out);
     if (!next.overs?.length) delete next.overs;
     if (s.alarm && next.incident) ringFor(s.alarm, next.incident, projectAt(main, env), by, out);
     if (s.report) {

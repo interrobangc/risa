@@ -48,10 +48,10 @@ type Watch = {
   report: (text: string) => Promise<boolean>;
 };
 
-/** Sends NOTICE under a claim of this machine's. */
+/** Sends NOTICE under a claim of the watchdog's own: the console on this machine claims by its name, and may again. */
 function sendOne(notice: PhoneNotice, { phone, env, hub, send, out }: Watch) {
   const { id, kind, title } = notice;
-  const claim = hub("phone.claim", { id, machine: thisMachine(env) });
+  const claim = hub("phone.claim", { id, machine: `${thisMachine(env)} watchdog` });
   if (!claim.claimed) return;
   const sent = send(notice, phone);
   if (sent.taken === false) return out(`phone: ${kind} ${id} wasn't sent: ${sent.why}`);

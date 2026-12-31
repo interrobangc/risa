@@ -34,12 +34,11 @@ type HubCall = (op: string, args?: any) => any;
 type Out = (line: string) => void;
 
 export const HUB = "the hub";
-const MACHINE_TAG = "machine:";
+export const MACHINE_TAG = "machine:";
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Whether REPO's dispatcher last ended by an error of its own: it freed its lock and kept no intent, as a clean stop does. */
-const crashedAt = (repo: string) =>
-  /^uncaught |^unhandled /.test(readState(pathsOf(repo).state).stopped?.why ?? "");
+const crashedAt = (repo: string) => readState(pathsOf(repo).state).stopped?.crashed === true;
 
 type Dispatcher = Pick<Watched, "detail" | "lasting"> & { state: "running" | "stopped" | "down" };
 
@@ -142,6 +141,8 @@ function projectThings(repo: string, { env, now, leads, out }: Asked): Watched[]
   const lead = leads?.find((l) => l.project === project)?.machine;
   // No lead, as with no store: it is this machine's.
   if (lead && lead !== here) return [dispatcher];
+  // Stopped by the user's answer to the keep-alive's question, until the dispatcher starts anew.
+  if (readState(pathsOf(repo).state).keepAlive?.[CAPTAIN_SESSION]?.stopped) return [dispatcher];
   const chat = tried(`${project}'s backlog session`, out, () =>
     readShared({ p: { asks: asksDirOf(repo, {}), main: repo }, env, path }).on ? null : chatAt(repo),
   );
