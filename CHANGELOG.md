@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.65.1
+
 ### Other changes
 
 - **A courier's beat says why a session can take no phone message now:** each entry of `couriers.runs` gets `closed`, a text, while the session is signed off, being replaced or over, or its chat file can't be read; one that can take mail has no such field. The console can then send that message another way, where it waited up to 24 hours. A project does nothing (RISA-6112)
