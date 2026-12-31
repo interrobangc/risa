@@ -4,6 +4,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **The time you last typed in a session is yours alone:** the prompt Risa opens a session with, and mail that came while a session worked, both set it (`userAt` in `risa context --all --json`), so sessions you never wrote to read as just used by you, and Risa took you for present. It holds for sessions started on this release: one open since before keeps the old rule until it is restarted. A project that reads `userAt` does nothing else (RISA-6286)
+
+### Other changes
+
+- **A check on a very busy Mac waits again:** over the load ceiling, macOS's own bash stopped with `what?: unbound variable`, so the check failed before any test ran. A project does nothing (RISA-6284)
+- **What a code review leaves of a finished topic is filed where it gets built:** its small findings became items of the topic itself, which never starts again once it has landed whole. They now go to `fixes-bug`, or to triage where that topic is on hold or missing; a fix topic, or one with parts left, keeps its own. Items already filed in a landed topic stay there: move them by hand (`risa backlog set <id> prd=<topic>`) (RISA-6291)
+
 ## v0.67.0
 
 ### Changes a project may need to act on
