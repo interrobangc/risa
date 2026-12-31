@@ -486,9 +486,7 @@ describe("a job waited on in the foreground", () => {
     const w = start("prd-demo", [], { RISA_WAIT_ANY_POLL_MS: "600000" });
     const child = await vi.waitFor(
       () => {
-        const table = String(
-          runShort("ps", ["-axww", "-o", "pid=,ppid=,args="], { encoding: "utf8" }).stdout,
-        );
+        const table = String(runShort("ps", ["-axwwo", "pid=,ppid=,args="], { encoding: "utf8" }).stdout);
         const found = new RegExp(`^ *(\\d+) +${w.child.pid} .*job-front\\.ts wait demo-1 *$`, "m").exec(
           table,
         );
