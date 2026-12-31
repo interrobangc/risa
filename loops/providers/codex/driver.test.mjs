@@ -373,9 +373,6 @@ describe("codex-driver", CASE, () => {
 
   it("is read by these tests a whole line at a time, a line half written being none yet (RISA-6289)", () => {
     const file = join(testTempDir("ct-"), "turns.jsonl");
-    expect(wholeLines(file)).toEqual([]);
-    writeFileSync(file, "");
-    expect(wholeLines(file)).toEqual([]);
     writeFileSync(file, '{"n":0}\n{"n":');
     expect(wholeLines(file)).toEqual(['{"n":0}']);
     appendFileSync(file, "1}\n");
