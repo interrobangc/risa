@@ -352,3 +352,51 @@ it("says maybe of a row whose table the diff doesn't show", () => {
   expect(told(file(false), file(true), 1)).toEqual(['[["new", 1]]?']);
   expect(told(file(false), file(true))).toEqual(['t[["new", 1]]']);
 });
+
+it("lists a row added to a case's or a suite's tagged table, and not its heading, a row laid out anew or text", () => {
+  const table = (name, heading, ...rows) => [
+    `${name}.each\``,
+    ...[heading, ...rows].map((r) => `  ${r}`),
+    '`("adds $a", ({ a }) => {',
+    ...(name === "it" ? ["  expect(a).toBe(1);"] : one("inner").map((l) => `  ${l}`)),
+    "});",
+  ];
+  const first = "${1} | ${2}";
+  for (const [name, title] of [
+    ["it", "adds $a"],
+    ["describe", ""],
+  ]) {
+    const was = table(name, "a    | b", first);
+    expect(told(was, table(name, "a    | b", first, "${3} | ${4}")), name).toEqual([
+      `${title}[\${3} | \${4}]`,
+    ]);
+    expect(told(was, table(name, "a      | c", "${1}   | ${2}")), name).toEqual([]);
+    const long = ["${{", "  n: 3,", "}} | ${4}"];
+    expect(told(was, table(name, "a    | b", first, ...long)), name).toEqual([
+      `${title}[\${{ n: 3, }} | \${4}]`,
+    ]);
+  }
+  const text = (...lines) => ["const TEXT = `", ...lines.map((l) => `  ${l}`), "`;", ...one("t")];
+  expect(told(text("${1}"), text("${1}", "${2}"))).toEqual([]);
+});
+
+it("says maybe of a tagged table's row whose table the diff doesn't show", () => {
+  const rows = Array.from({ length: 12 }, (_, i) => `  \${${i}} | \${"x"}`);
+  const file = (...more) => ["it.each`", "  a | b", ...rows, ...more, ...rows, '`("t $a", () => {});'];
+  expect(told(file(), file("  ${77} | ${78}"), 1)).toEqual(["[${77} | ${78}]?"]);
+});
+
+it("finds a row of a table inside a callback that makes cases over a list", () => {
+  for (const [open, close] of [
+    ["[1].forEach((n) => {", "});"],
+    ["for (const n of [1]) {", "}"],
+  ]) {
+    const inline = (rows) => [open, `  it.each([${rows}])("t %s", () => {});`, close];
+    expect(told(inline('["a"]'), inline('["a"], ["b"]')), open).toEqual(['t %s[["b"]]']);
+    const lines = (...rows) => [
+      ...[open, "  const ROWS = [", ...rows.map((r) => `    ${r},`), "  ];"],
+      ...['  it.each(ROWS)("t %s", () => {});', close],
+    ];
+    expect(told(lines('["a"]'), lines('["a"]', '["b"]')), open).toEqual(['t %s[["b"]]']);
+  }
+});

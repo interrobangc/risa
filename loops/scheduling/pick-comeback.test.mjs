@@ -289,6 +289,19 @@ describe("a topic whose session ended itself at rest (RISA-5225, RISA-5570)", ()
     expect(go({ ...facts, unreadWaits: ["w2"] })).toMatchObject(back);
   });
 
+  it("stays down beside the slices finished at its end, and comes back on another", () => {
+    const facts = { rows: waiting({}, { state: "running" }), prds: 2 };
+    const slices = ["garden-1", "garden-2"].map((name, i) => ({ name, branch: `slice/garden/${i + 1}` }));
+    const at = (/** @type {string[]} */ finished) =>
+      go({
+        ...facts,
+        sessions: [rested({ after: ["orchard"], slices: finished })],
+        worktrees: [tree("garden"), ...slices],
+      });
+    expect(at(["garden-1", "garden-2"]).action).toBe("none");
+    expect(at(["garden-1"])).toMatchObject(back);
+  });
+
   it("comes back on a slice worktree, a message, a new item whatever it waits on, and a go in the mark's second", () => {
     const facts = { rows: waiting({}, { state: "running" }), ...onOrchard, prds: 2 };
     const slice = { name: "garden-1", branch: "slice/garden/1" };

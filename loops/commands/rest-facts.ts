@@ -4,13 +4,15 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { asksDirOf, awaitingAsks, inOneWait } from "../attention/door.ts";
+import { readHandoff, recordOf } from "../build/door.ts";
 import { branchKinds, configPath, loadConfig } from "../config/config.ts";
 import { landedNow, laneWaits, worktreesOf } from "../dispatch/door.ts";
 import { LIVE_STATES, readRecords, runnerRead } from "../jobs/door.ts";
 import { gitWithin, unlandedWork } from "../landing/door.ts";
 import { wordsSince } from "../messaging/door.ts";
 import { copyStatus } from "../planning/door.ts";
-import { awaited, readGoes, restOf, waveFiles } from "../scheduling/door.ts";
+import { awaited, isMergedSlice, readGoes, restOf, waveFiles, worksIn } from "../scheduling/door.ts";
+import { heartbeatDirOf, readHeartbeats, readRecord, sessionsDirOf } from "../sessions/door.ts";
 import type { EndingSession, EndRest } from "../sessions/door.ts";
 import { heldHub } from "../store/hub-worker.ts";
 import { defaultHub } from "../store/live-backend.ts";
@@ -27,6 +29,29 @@ export const REST_LIMITS = { each: 20_000, all: 60_000 };
  */
 export const restHere = (...asked: Parameters<typeof judge>): EndRest | null =>
   withHeldHub(heldHub, () => judge(...asked));
+
+/**
+ * Where the slice in MAIN's worktree NAME stands (RISA-6259): `working` while BUSY, its session or an agent in it at
+ * work, a file isn't committed, or its branch is neither merged nor at the commit its final hand-off names (a fix
+ * since is work). MS: the time it has; what git can't say in it throws.
+ */
+function sliceStands(main: string, name: string, busy: boolean, ms: number): "working" | "handed" | "merged" {
+  const by = Date.now() + ms;
+  const left = () => Math.max(1, by - Date.now());
+  const loops = join(main, ".loops");
+  if (busy) return "working";
+  const git = (...args: string[]) =>
+    execFileSync("git", ["--no-optional-locks", "-C", join(loops, name), ...args], {
+      ...{ encoding: "utf8", timeout: left(), killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] },
+    }).trim();
+  if (git("status", "--porcelain", "--untracked-files=all")) return "working";
+  const { merged, error } = isMergedSlice(loops, name, undefined, undefined, left());
+  if (error) throw new Error(`whether ${name} is merged: ${error}`);
+  if (merged) return "merged";
+  const [, topic = "", n = ""] = /^(.+)-(\d+)$/.exec(name) ?? [];
+  const handoff = readHandoff(main, topic, n);
+  return handoff?.final === true && handoff.head === git("rev-parse", "HEAD") ? "handed" : "working";
+}
 
 function judge(
   main: string,
@@ -63,9 +88,29 @@ function judge(
     wordsSince(main, session, 0, env, { timeoutMs, sure: true, hub: defaultHub(env, { timeoutMs }) }),
   );
   const worktrees = read("the worktrees", [], (ms) => worktreesOf(main, ms));
-  const slices = read("its slices", [], () =>
-    worktrees.filter((w) => branchKinds().sliceOf(w.branch)?.topic === topic).map((w) => w.name),
-  );
+  const stand = read("its slices", [], (ms) => {
+    const by = Date.now() + ms;
+    const names = worktrees
+      .filter((w) => branchKinds().sliceOf(w.branch)?.topic === topic)
+      .map((w) => w.name);
+    if (!names.length) return [];
+    // Its own agents' and its slices' sessions alone: a repo keeps the heartbeats of thousands.
+    const records = sessionsDirOf(main);
+    const up = new Map(
+      [session, ...names.map(recordOf)].flatMap((s) => {
+        const of = readRecord(records, s);
+        return of && !of.ended ? [[s, Number(of.pid)] as const] : [];
+      }),
+    );
+    const beats = readHeartbeats(heartbeatDirOf(records), (s, pid) => up.get(s) === Number(pid), {
+      sessions: (s) => up.has(s),
+    });
+    return names.map((name) => {
+      const busy = beats.some((h) => worksIn(h, name, now));
+      return { name, at: sliceStands(main, name, busy, Math.max(1, by - Date.now())) };
+    });
+  });
+  const slicesAt = (at: string) => stand.filter((s) => s.at === at).map((s) => s.name);
   const questions = read("its questions", [], () =>
     awaitingAsks(asksDirOf(main, env))
       .filter((a) => inOneWait(a, session))
@@ -126,5 +171,19 @@ function judge(
     const since = Math.floor(Date.parse(started ?? "") / 1000) * 1000;
     return !(at < since);
   });
-  return restOf({ unread, words, go, slices, questions, waits, after, edits, unsaved, unlanded });
+  const [slices, handed, merged] = [slicesAt("working"), slicesAt("handed"), slicesAt("merged")];
+  return restOf({
+    unread,
+    words,
+    go,
+    slices,
+    handed,
+    merged,
+    questions,
+    waits,
+    after,
+    edits,
+    unsaved,
+    unlanded,
+  });
 }

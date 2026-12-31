@@ -74,11 +74,17 @@ Tell the user you passed it on.
 
 ## A rule for the preferences
 
+**First, where the rule belongs:**
+
+- **How Risa's sessions, prompts, skills or commands behave:** an item in Risa's backlog, quoting the user, and no preference, not even until it is built. From another project, send it to Risa as a report (`risa:filing`). Tell the user it became a Risa fix.
+- **The project's or the user's own choice,** which Risa shouldn't hold for everyone: a preference, as below.
+- **The user asks for a stand-in** until Risa does it: a preference too, marked `[risa: <the item's id>]`.
+
 `risa backlog prefs pull --dir <checkout>`, an edit of the copy it pulls there, then `risa backlog prefs save -m "<subject>" --dir <checkout>` (one store commit), never a commit of the file. That is for preferences kept in the private store (`risa backlog prefs show` says where they are); for those in the repo, edit the file on a branch, run the same save, which checks it, then commit.
 
 **Every order says what carries it,** at the end of its bullet, or the save refuses it:
 
-- `[risa: RISA-12]`: Risa should enforce it and doesn't yet. The item in Risa's backlog comes first, in a topic that isn't on hold.
+- `[risa: RISA-12]`: a stand-in the user asked for, until Risa does it. The item in Risa's backlog comes first, in a topic that isn't on hold.
 - `[code: <file>]`: code holds it already, in this project; `[code: risa:<file>]`, in Risa.
 - `[agents only: <why>]`: nothing but agents reading it can keep it. Open the why with `risa:` when it is about how Risa works, so that Risa's own reviewers read it too.
 - **Default on silence** ends in its dated note, so its mark goes on a nested line under it.
@@ -88,7 +94,7 @@ Tell the user you passed it on.
 - **Preferences first:** they must be in the private store before anything moves.
 - **A helper reads** each entry file in the memory folder (`risa backlog memory status` names it), and the index's lines that are notes of their own, not pointers to an entry file.
 - **The user's personal word or a standing order** (how to talk to them, what never to do unasked, which account is which): into the preferences, under _From memory_, by _A rule for the preferences_, in the user's words with their date.
-- **An operational rule** (how a ship, a landing or a session is run): if a role doc or the code already holds it, drop it. Otherwise into the preferences the same way, and file a fix item to build it into the doc or the code, naming the preference line it replaces.
+- **An operational rule** (how a ship, a landing or a session is run): if a role doc or the code already holds it, drop it. Otherwise file a fix item to build it into the doc or the code, by _A rule for the preferences_: no preference, unless the user asks for a stand-in.
 - **A pointer to an item or a topic:** a note on that item.
 - **Stale, or already recorded elsewhere:** drop it.
 - **Anything private to the user or a client** never goes into a tracked file of a public repo.

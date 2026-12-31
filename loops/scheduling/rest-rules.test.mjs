@@ -9,6 +9,8 @@ const NOTHING = {
   words: [],
   go: false,
   slices: [],
+  handed: [],
+  merged: [],
   questions: [],
   waits: [],
   after: [],
@@ -30,6 +32,16 @@ describe("restOf", () => {
       waits: ["w1"],
       after: ["orchard"],
     });
+  });
+
+  it("names the slices finished there, one handed off no rest by itself", () => {
+    const facts = { handed: ["garden-2"], merged: ["garden-1"] };
+    expect(rest({ ...facts, waits: NAMED.waits })).toEqual({
+      waits: ["w1"],
+      slices: ["garden-2", "garden-1"],
+    });
+    expect(rest({ merged: ["garden-1"] })).toEqual({ slices: ["garden-1"] });
+    expect(rest(facts)).toHaveProperty("why");
   });
 
   it("rests with nothing in hand, naming nothing", () => {

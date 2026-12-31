@@ -596,6 +596,54 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     expect(now(items)).toEqual({ ids: ["BAKE-2"], breaking: false });
   });
 
+  it("counts nothing of an older release's breaking work put back and then withdrawn again, however it is withdrawn", () => {
+    for (const how of ["the work", "what put it back", "the item's name"]) {
+      const { git, commit, now } = landedRepo();
+      const work = commit("feat(api)!: require a token (BAKE-2)");
+      git(["revert", "--no-edit", work]);
+      git(["tag", "v0.2.0"]);
+      git(["revert", "--no-edit", "HEAD"]);
+      expect(now(undefined, "v0.2.0"), how).toEqual({ ids: ["BAKE-2"], breaking: true });
+      if (how === "the item's name") commit("revert(api): no token yet (BAKE-2)");
+      else git(["revert", "--no-edit", how === "the work" ? work : "HEAD"]);
+      commit("fix(oven): rise (BAKE-3)");
+      expect(now(undefined, "v0.2.0"), how).toEqual({ ids: ["BAKE-3"], breaking: false });
+    }
+  });
+
+  it("keeps a mixed landing's breaking subject that speaks of other work than the breaking commit gone", () => {
+    const api = "feat(api)!: require a token (BAKE-2)";
+    for (const [subject, stays] of [
+      ["feat(cli)!: remove --legacy (BAKE-2, BAKE-3)", true],
+      ["feat(api)!: a token, and options (BAKE-2, BAKE-3)", true],
+      ["feat(api)!: remove --legacy (BAKE-2, BAKE-3)", true],
+      ["feat(shop)!: require a token, and remove --legacy (BAKE-2, BAKE-3)", false],
+      ["feat!: remove --legacy (BAKE-2, BAKE-3)", true],
+    ]) {
+      const { git, land, now } = landedRepo();
+      const { made } = land(String(subject), api, "feat(cli): remove --legacy (BAKE-3)");
+      git(["revert", "--no-edit", String(made[0])]);
+      expect(now(), String(subject)).toEqual({ ids: ["BAKE-3"], breaking: stays });
+    }
+  });
+
+  it("brings an older landing's breaking words back only with work they can be of", () => {
+    const api = "feat(api)!: require a token (BAKE-2)\n\nBREAKING CHANGE: calls need a token";
+    for (const [message, breaking] of [
+      ["feat: tokens and logs (BAKE-2, BAKE-3)\n\nBREAKING CHANGE: calls need a token", false],
+      ["feat(api)!: require a token and trim logs (BAKE-2, BAKE-3)", false],
+      ["feat(api)!: trim lines (BAKE-2, BAKE-3)", true],
+      ["feat: tokens and logs (BAKE-2, BAKE-3)\n\nBREAKING CHANGE: logs lose their colour", true],
+    ]) {
+      const { git, land, now } = landedRepo();
+      const { made } = land(String(message), api, "fix(log): trim lines (BAKE-3)");
+      git(["revert", "--no-edit", String(made[1])]);
+      git(["tag", "v0.2.0"]);
+      git(["revert", "--no-edit", "HEAD"]);
+      expect(now(undefined, "v0.2.0"), String(message)).toEqual({ ids: ["BAKE-3"], breaking });
+    }
+  });
+
   it("counts a landing on the remote trunk that dev-sync merged into the local one", () => {
     const { git, commit } = newRepo();
     git(["checkout", "-q", "-b", "side"]);

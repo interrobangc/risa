@@ -10,8 +10,12 @@ export type RestFacts = {
   words: string[];
   /** a go given since the session started */
   go: boolean;
-  /** its slices' worktrees */
+  /** its slices still being worked on */
   slices: string[];
+  /** its slices handed off and at rest, not merged yet */
+  handed: string[];
+  /** its slices merged, their worktrees still there */
+  merged: string[];
   /** its open questions, by id */
   questions: string[];
   /** its live declared waits: `named` with the two names, `over` past its time */
@@ -24,8 +28,9 @@ export type RestFacts = {
   unlanded: boolean;
 };
 
-/** At rest, with what it waits for by name (none: nothing is in hand); or why not. */
-export type Rest = { questions?: string[]; waits?: string[]; after?: string[] } | { why: string };
+/** At rest, with what it waits for by name (none: nothing is in hand) and the slices finished there; or why not. */
+export type Rest =
+  { questions?: string[]; waits?: string[]; after?: string[]; slices?: string[] } | { why: string };
 
 /**
  * Whether the topic of FACTS is at rest. What needs a session now comes first, then what it waits for by name,
@@ -40,14 +45,19 @@ export function restOf(facts: RestFacts): Rest {
   if (facts.slices.length) return { why: `a slice is in flight (${facts.slices.join(", ")})` };
   const waits = facts.waits.filter((w) => w.named && !w.over).map((w) => w.id);
   const { questions, after } = facts;
+  // The pick counts any other slice's worktree as work begun since (pick-comeback.ts).
+  const finished = [...facts.handed, ...facts.merged];
+  const slices = finished.length ? { slices: finished } : {};
   if (questions.length || waits.length || after.length)
     return {
       ...(questions.length ? { questions } : {}),
       ...(waits.length ? { waits } : {}),
       ...(after.length ? { after } : {}),
+      ...slices,
     };
+  if (facts.handed.length) return { why: `a slice's work isn't merged (${facts.handed.join(", ")})` };
   if (facts.edits) return { why: "a file isn't committed" };
   if (facts.unsaved) return { why: "its plan isn't saved" };
   if (facts.unlanded) return { why: "a commit isn't landed" };
-  return {};
+  return slices;
 }

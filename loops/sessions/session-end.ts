@@ -75,7 +75,7 @@ function quiet<T>(fn: () => T): T | null {
 /** The session that ends itself: its topic, its record's name, and when it started. */
 export type EndingSession = { topic: string; session: string; started?: string };
 /** A topic at rest, with what it waits for by name (none: nothing is in hand); or why it isn't. */
-export type EndRest = Pick<IdleEnd, "questions" | "waits" | "after"> | { why: string };
+export type EndRest = Pick<IdleEnd, "questions" | "waits" | "after" | "slices"> | { why: string };
 
 /** What an end is handed of the other areas. */
 export type EndGiven = {

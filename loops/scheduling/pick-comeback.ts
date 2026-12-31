@@ -11,7 +11,8 @@ import type { PickView } from "./pick-view.ts";
  * Why TOPIC, ended as END says, comes back now, or null. Its question's answer and its wait's end bring it back
  * whatever it has waiting, and so does a message sent to it since; a wait past its hold that never ended doesn't, nor does one that can't be read. A new
  * item does, one the topic can start: under the wave minimum only with claimed or unlanded work beside it.
- * One that ended itself comes back too on the last topic it waited on, and on a slice worktree.
+ * One that ended itself comes back too on the last topic it waited on, and on a slice worktree that wasn't there,
+ * its work finished, at that end (RISA-6259).
  */
 export function comeback(
   topic: string,
@@ -22,8 +23,9 @@ export function comeback(
     byTopic,
     asks,
     short,
+    slicesOf,
     inFlight,
-  }: Pick<PickView, "rows" | "byTopic" | "asks" | "short" | "inFlight">,
+  }: Pick<PickView, "rows" | "byTopic" | "asks" | "short" | "slicesOf" | "inFlight">,
 ): string | null {
   if (end.question && facts.asks && !asks.some((a) => a.id === end.question))
     return `${end.question} is answered`;
@@ -43,7 +45,8 @@ export function comeback(
   // A go is written to the second, and so is a `self` mark: one in the mark's own second came after its look.
   const since = go ? Date.parse(go.at) - Date.parse(end.at) : Number.NaN;
   if (since > 0 || (end.self && since === 0)) return "a wave go since";
-  if (end.self && inFlight(topic)) return "a slice of it is in flight";
+  const begun = slicesOf(topic).some((name) => !end.slices?.includes(name));
+  if (end.self && (begun || facts.unlanded?.includes(topic))) return "a slice of it is in flight";
   const row = byTopic.get(topic);
   // No row of its own: the backlog wasn't read, and nothing it waits on is known to have ended.
   if (row && end.after?.length) {
