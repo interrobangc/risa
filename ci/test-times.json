@@ -275,6 +275,7 @@
     "loops/commands/message-deliver-local.test.mjs": 5.3,
     "loops/commands/message-facts.test.mjs": 4.4,
     "loops/commands/message-front.test.mjs": 16,
+    "loops/commands/message-held-hub.test.mjs": 1.9,
     "loops/commands/message-outbox.test.mjs": 11.2,
     "loops/commands/message-peer-backlog.test.mjs": 0.9,
     "loops/commands/message-reply-session.test.mjs": 6,

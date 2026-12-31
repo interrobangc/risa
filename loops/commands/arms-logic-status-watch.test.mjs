@@ -26,9 +26,22 @@ const STATUS_WATCH = [
     stop: { signal: "SIGTERM", frames: 1 },
   },
   {
+    // Ctrl-C reaches the poll too, whose end may be read first: it is no failed poll (RISA-6171).
+    name: "a poll ended by SIGINT before the loop is",
+    want: { code: 0, started: [POLL], frames: 1 },
+    args: ["status-watch", "1"],
+    stop: { signal: "SIGINT", frames: 1, pollFirst: true },
+  },
+  {
+    name: "a poll ended by SIGTERM before the loop is",
+    want: { code: 0, started: [POLL], frames: 1 },
+    args: ["status-watch", "1"],
+    stop: { signal: "SIGTERM", frames: 1, pollFirst: true },
+  },
+  {
     // A failed poll is retried at the next frame.
     name: "the status script failing",
-    want: { code: 0, started: [POLL, POLL] },
+    want: { code: 0, started: [POLL, POLL], frames: 2 },
     args: ["status-watch", "1"],
     env: () => ({ STUB_STATUS: "fail", STUB_STATUS_MAX: "2" }),
     stop: { signal: "SIGINT", frames: 2 },

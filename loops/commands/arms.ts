@@ -274,7 +274,8 @@ const statusWatch: Command = (_word, args, h, start) => {
  * (a terminal only), the output and the time line, then the sleep. SIGINT or SIGTERM: a new
  * line and exit 0, at once, the status script stopped (SIGTERM adds the line bash gave for
  * the child it ended). Its reader gone (`| head`), a write fails: the status script stopped,
- * exit 141, as bash's loop died of SIGPIPE.
+ * exit 141, as bash's loop died of SIGPIPE. A status script ended by SIGINT or SIGTERM draws no
+ * frame: a Ctrl-C reaches it too, and its end may be read before the loop's own signal (RISA-6171).
  */
 function watchLoop(every: string, prd: string): void {
   let child: ReturnType<typeof spawn> | null = null;
@@ -322,7 +323,12 @@ function watchLoop(every: string, prd: string): void {
       return;
     }
     child.on("error", () => done(true));
-    child.on("exit", (code: number | null) => done(code !== 0));
+    child.on("exit", (code: number | null, signal: NodeJS.Signals | null) => {
+      if (signal !== "SIGINT" && signal !== "SIGTERM") return done(code !== 0);
+      child = null;
+      closeSync(fd);
+      after(Number(every) * 1000, tick);
+    });
   };
   tick();
 }
