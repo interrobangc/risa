@@ -25,6 +25,7 @@ import { digestStep } from "./step-digest.ts";
 import { drainStep } from "./step-drain.ts";
 import { outageCheckStep, pauseSyncStep, queueStep } from "./step-early.ts";
 import type { HubCall } from "./step-early.ts";
+import { unfiledStep } from "./finish-unfiled.ts";
 import { finishReadStep, finishStep } from "./step-finish.ts";
 import type { Candidate } from "./step-finish.ts";
 import { holdStep } from "./step-hold.ts";
@@ -325,8 +326,8 @@ const PICK: Line<Taken, Results>[] = [
     name: "lane accounts",
     step: laneAccountsStep,
     takes(t) {
-      const read = claimsHere(t);
-      const claimed = read && { ...read, machine: need(t, "lead").me, read: readOf(t) };
+      const known = claimsKnown(t);
+      const claimed = known && { ...known, machine: need(t, "lead").me, read: readOf(t) };
       return { fleet: t.given.fleet, acct: need(t, "limits").acct, claimed, backOn: backOnFor(t) };
     },
     as: "unclaimed",
@@ -461,6 +462,8 @@ const BESIDE: Line<Taken, Results>[] = [
   { name: "stuck", step: stuckStep, takes: gatesOf, acts: true },
   { name: "push helpers", step: helpersStep, takes: nothing },
   { name: "push", step: pushStep, takes: (t) => ({ logins: need(t, "limits").acct.logins }), acts: true },
+  // Before the finish: one that couldn't be filed this tick waits for a later one (RISA-5675).
+  { name: "finish reports", step: unfiledStep, takes: nothing },
   {
     name: "finish",
     step: finishStep,

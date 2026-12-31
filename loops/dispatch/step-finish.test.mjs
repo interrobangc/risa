@@ -1,7 +1,11 @@
 // The finish step's pick of topics and its act (step-finish.ts) on a fake door: no folder, no process. Its
 // decision is finish.test.mjs's, a whole tick of it finish-tick.test.mjs's.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, readdirSync, utimesSync } from "node:fs";
+import { join } from "node:path";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { applyFinish } from "./finish-act.ts";
+import { unfiledStep } from "./finish-unfiled.ts";
 import { failedKey, finishPick } from "./finish.ts";
 import { GitUnread } from "./finish-facts.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
@@ -44,8 +48,18 @@ vi.mock("./finish-facts.ts", async (original) => {
     },
   };
 });
+/** What answers each command run() is given; null: the real one. */
+const runs = vi.hoisted(() => ({ next: /** @type {null | ((args: string[]) => any)} */ (null) }));
+vi.mock("./run.ts", async (original) => {
+  const real = /** @type {any} */ (await original());
+  return {
+    ...real,
+    run: (/** @type {any[]} */ ...a) => (runs.next ? runs.next(a[1]) : real.run(...a)),
+  };
+});
 afterEach(() => {
   reads.on = false;
+  runs.next = null;
   vi.useRealTimers();
   vi.unstubAllEnvs();
 });
@@ -191,4 +205,53 @@ it("gives all parts of the finish's read one limit together (RISA-5694)", () => 
   ]);
   // Each is unread for its own cause (RISA-5695).
   expect(facts.g.facts.landedUnread.own.toSorted()).toEqual(["a", "b"]);
+});
+
+it("files an act's report that couldn't be, on a later tick, one that never files holding up none behind it (RISA-5675)", () => {
+  const main = testTempDir("step-finish-");
+  const loops = join(main, ".loops");
+  mkdirSync(loops);
+  /** @type {string[]} */ const asked = [];
+  /** @type {string[]} */ let refused = [];
+  /** @type {any} */ const answer = { code: 0, out: "", err: "" };
+  runs.next = (args) => {
+    if (!args.includes("--report")) return { ...answer, ok: false, code: 1, err: "rm: busy" };
+    const topic = args[args.indexOf("--topic") + 1];
+    asked.push(topic);
+    return { ...answer, ok: !refused.includes(topic) };
+  };
+  const env = { ...process.env, RISA_ASKS_DIR: join(loops, ".asks") };
+  const finished = (/** @type {string} */ topic, tip = "abc") =>
+    applyFinish({ ...act, topic }, { main, env, tip });
+  const kept = () =>
+    readdirSync(join(loops, ".finish-unfiled")).map((f) => join(loops, ".finish-unfiled", f));
+  refused = ["a", "b"];
+  expect(finished("a")).toMatchObject({ ok: false, filed: false });
+  finished("b");
+  // The same failure is one report; at another tip it is another.
+  finished("a");
+  finished("a", "def");
+  expect(kept()).toHaveLength(3);
+  // A report of a kept topic is made again by the next tick itself.
+  applyFinish(report, { main, env });
+  expect(kept()).toHaveLength(3);
+
+  /** @type {string[]} */ const said = [];
+  const tick = () => {
+    asked.length = 0;
+    const facts = /** @type {any} */ ({ p: { main, loops, asks: env.RISA_ASKS_DIR }, env, mode: {} });
+    unfiledStep.step(facts, {}, (l) => said.push(l));
+    return [...asked];
+  };
+  // Just tried: left alone for now.
+  expect(tick()).toEqual([]);
+  for (const f of kept()) utimesSync(f, new Date(0), new Date(0));
+  refused = ["a"];
+  expect([tick(), tick(), tick(), tick()].flat().toSorted()).toEqual(["a", "a", "b"]);
+  expect(kept()).toHaveLength(2);
+  for (const f of kept()) utimesSync(f, new Date(0), new Date(0));
+  refused = [];
+  tick();
+  tick();
+  expect(kept()).toEqual([]);
 });

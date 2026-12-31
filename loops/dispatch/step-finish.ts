@@ -242,11 +242,13 @@ export function actOnFinish(
   const filed: string[] = [];
   const d = picked?.decision;
   if (picked && d) {
-    const did = door.finish(d, picked.name);
+    const did = door.finish(d, picked.name, picked.tip);
     if (d.kind === "report" && did.filed) filed.push(d.key);
     if (d.kind === "act" && !did.ok) filed.push(failedKey(d.topic, picked.tip));
     const [first, ...rest] = (did.report ?? "").split("\n");
-    say(`finish: ${first}${did.filed || did.kept ? "" : " (its report wasn't filed)"}`);
+    say(
+      `finish: ${first}${did.filed || did.kept ? "" : ` (its report wasn't filed${d.kind === "act" ? ", and is kept to try again" : ""})`}`,
+    );
     for (const l of rest) say(`  ${l}`);
   }
   if (filed.length || kept.length !== reported.length)
@@ -267,9 +269,9 @@ export function finishFirst(
   for (;;) {
     const picked = next(left);
     let again = false;
-    const finish: StepDoor["finish"] = (d, name) => {
-      const did = door.finish(d, name);
-      again = did.kept || (d.kind === "report" && !did.filed);
+    const finish: StepDoor["finish"] = (...of) => {
+      const did = door.finish(...of);
+      again = did.kept || (of[0].kind === "report" && !did.filed);
       return did;
     };
     const acted = actOnFinish(picked, { candidates, reported }, { ...door, finish }, say);
