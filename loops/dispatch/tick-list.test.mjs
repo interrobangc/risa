@@ -51,7 +51,7 @@ const HUB_DOWN = [
   "shared backlog read",
   ...["memory", "limits", "lead", "watcher", "claims", "resume", "resuming", "pick", "pick words"],
   "side sessions",
-  ...["lane accounts", "lane claims", "pickup", "drain", "jobs", "resume acts"],
+  ...["lane accounts", "lane claims", "branch push", "pickup", "drain", "jobs", "resume acts"],
   "idle marks",
 ];
 /** Not while paused: each would start something, or end what a paused dispatcher leaves as it is. */

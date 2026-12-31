@@ -34,8 +34,6 @@ A follow-on with no unfinished item can't be released (`prd set flags-=hold` ref
 
 ## Row flags
 
-**`hold-pushes` keeps a topic's work off GitHub** until the user's yes: the dispatcher pushes every `prd/` and `slice/` branch within minutes of a commit, and a push to a public repo can't be taken back. Set it (`risa backlog prd set <topic> flags+=hold-pushes`), on the user's word or because the plan says so, before the first commit it covers and once every machine running the project is on the release that has it. A landing, `risa pr` and a CI run still push, so none before the yes; then `flags-=hold-pushes`.
-
 `no-card-wait` is set on the user's word only, and only once every machine running the project is on the release that carries the whole card gate (all seven card-gate slices); set earlier, an unwaited card holds nothing and a late answer is not caught.
 
 **A late card answer** (an unwaited card answered after its plan finished, anything but "Build it as carded") holds its row from starting, shown in `risa asks`: it is yours to resolve with the user, by `flags+=replan` for a new card or `risa asks --done <id>` on the user's word that the plan stands. On a topic already running it stops nothing by tool: relay it to that topic's orchestrator at once, as any directive.

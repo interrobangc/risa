@@ -22,10 +22,6 @@ Run light checks on the code you changed: its own test files, named one by one, 
 
 Once the last part is committed and reads `done`, start the code review while your own last checks run (`risa:landing`, _A builder's landing_, step 1): its go then stands when you make the landing call.
 
-## Your branch is pushed
-
-The dispatcher pushes `prd/<topic>` to GitHub within minutes of each commit. So never amend or rebase a commit, and keep out of commits what the user hasn't cleared to be public. Where the plan says nothing is pushed before the user's yes, the row needs `hold-pushes` before your first commit: check with `{{backlog}} prd show <topic>`, set it with `{{backlog}} prd set <topic> flags+=hold-pushes`. The flag stops the dispatcher alone: make no landing call, PR or CI run before the yes, then take it off (`flags-=hold-pushes`).
-
 ## Waves
 
 Most plans have one, and land once. A plan over about 100 changed files, or with work that must land in pieces, has several. Build and land one wave at a time, by `{{prd}} check-and-land` (`risa:landing`, _A builder's landing_); mark its parts `landed`, fold its docs, then hand off.

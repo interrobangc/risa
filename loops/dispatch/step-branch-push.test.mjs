@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
-import { branchPushStep, branchRefs, pushable, pushBranches, unpushed } from "./step-branch-push.ts";
+import { branchRefs, pushBranches, unpushed } from "./step-branch-push.ts";
 
 const PREFIXES = { prd: "prd/", slice: "slice/" };
 const NOW = 1767261600000;
@@ -151,38 +151,6 @@ describe("the branch push", () => {
     expect(s.said.some((l) => l.includes("prd/rye") && l.includes("next tick"))).toBe(true);
     git(s.main, "remote", "set-url", "origin", s.bare);
     expect(s.step()).toEqual(["prd/rye"]);
-  });
-
-  it("holds back a topic whose row says hold-pushes, its slices too, and no other's (RISA-6231)", () => {
-    const s = scene();
-    commit(s.tree, "loaf.txt");
-    git(s.main, "branch", "slice/rye/1", "prd/rye");
-    git(s.main, "branch", "prd/rye-2", "prd/rye");
-    const refs = /** @type {any} */ (branchRefs(s.main));
-    const held = [
-      { topic: "rye", flags: ["builder", "hold-pushes"] },
-      { topic: "rye-2", flags: ["hold"] },
-    ];
-    const free = [{ topic: "rye", flags: ["builder"] }];
-    const ask = (/** @type {any[]} */ rows, /** @type {() => any[]} */ now) =>
-      pushable(["prd/rye", "prd/rye-2"], refs, PREFIXES, rows, now);
-    expect(ask(held, () => held)).toEqual(["prd/rye-2"]);
-    // Set since the tick gathered its rows: the rows read last decide.
-    expect(ask(free, () => held)).toEqual(["prd/rye-2"]);
-    expect(ask(free, () => free)).toEqual(["prd/rye", "prd/rye-2", "slice/rye/1"]);
-  });
-
-  it("pushes nothing when the rows can't be read, and reads none again with nothing to push (RISA-6231)", () => {
-    const s = scene();
-    const unread = () => {
-      throw new Error("the hub is away");
-    };
-    commit(s.tree, "loaf.txt");
-    const refs = /** @type {any} */ (branchRefs(s.main));
-    expect(() => pushable(["prd/rye"], refs, PREFIXES, [], unread)).toThrow("the hub is away");
-    const held = [{ topic: "rye", flags: ["hold-pushes"] }];
-    expect(pushable(["prd/rye"], refs, PREFIXES, held, unread)).toEqual([]);
-    expect(branchPushStep.runs(/** @type {any} */ ({ dryRun: false, hubDown: true }))).toBe(false);
   });
 
   it("is nothing where the repository has no origin", () => {

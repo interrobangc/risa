@@ -49,8 +49,7 @@ export { heldText, planHash };
  * lander: its waves land by code (`risa lander start`, fix-lander), allowed on a standing row only, never beside builder;
  * no-card-wait: the topic's card is asked but its plan does not wait on the answer (the user's word only; changes no state);
  * builder: one session builds the whole topic from a plan in parts, with no slices, set by the topic's start unless a setting or the row says otherwise (commands/builder-default.ts); on a fix topic's standing row, one builder takes each batch of its waiting fixes, set or taken off by hand only while the topic isn't running;
- * slices: the topic stays with an orchestrator and slices while builders are the default, never beside builder;
- * hold-pushes: the dispatcher pushes none of the topic's branches to origin until it is taken off (RISA-6231); a landing still pushes.
+ * slices: the topic stays with an orchestrator and slices while builders are the default, never beside builder.
  */
 export const FLAGS = [
   "hold",
@@ -68,7 +67,6 @@ export const FLAGS = [
   "no-card-wait",
   "builder",
   "slices",
-  "hold-pushes",
 ];
 /** Flags no longer set or read; `flags-=` still removes them (design, RISA-2677). */
 export const RETIRED_FLAGS = ["design"];
