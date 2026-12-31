@@ -21,9 +21,8 @@
 // is only the launcher (commands/launch.ts): it runs the project's pinned release's
 // watchdog from DIR, installing a missing pin (RISA-1538), so the job follows a pin bump
 // or a ship and a relink to a newer release moves nothing, with no reinstall. It has a PATH of
-// Node 24's folder first, then the folders of docker, gh, git, claude, the host's
-// host tools (hostTools: osascript) and pnpm as this shell finds them, then
-// the system's. It keeps its child processes when it exits (launchd's
+// Node 24's folder first, then the folders of the tools a unit may run as this shell
+// finds them (config/unit-path.ts, unitTools), then the system's. It keeps its child processes when it exits (launchd's
 // AbandonProcessGroup, systemd's KillMode=process: dev servers, tabs) and logs to
 // DIR/.loops/.watchdog.log. On launchd it loads only in a login (Aqua) session; on
 // systemd the timer fires 30 seconds after the user's manager starts, then five
@@ -46,7 +45,7 @@ import { runningRelease } from "./pin.ts";
 import { pinIn, pinnedConfig } from "../config/project-pin.ts";
 import { sharedNames, toolCmd } from "../config/config.ts";
 import { autostartHost } from "../config/host.ts";
-import { TOOLS, jobPath, nodeBin, which } from "../config/unit-path.ts";
+import { jobPath, nodeBin, toolDirs, unitTools } from "../config/unit-path.ts";
 import { compareVersions } from "../shared/versions.ts";
 import { INTERVAL_SECS, PROCESS_TYPE, execWord, risaBin, unitText, unitWord, xml } from "./unit-words.ts";
 
@@ -382,17 +381,16 @@ export function otherReleaseLine(r: OtherRelease, cmd: string = toolCmd.prd): st
 
 /**
  * The PATH the watchdog's job gets, from ENV's PATH (Node 24's folder first, then each
- * tool's), and the tools this PATH lacks. Throws when no Node 24 is found.
+ * tool's), and the needed tools this PATH lacks. Throws when no Node 24 is found.
  */
 export function watchdogJobPath(env: NodeJS.ProcessEnv = process.env): { path: string; missing: string[] } {
   const node = nodeBin(env);
   if (!node) throw new Error("autostart: no Node 24 found (nvm install 24, or RISA_NODE_BIN)");
-  const found = TOOLS(env).map((t) => [t, which(t, env.PATH ?? "")] as const);
-  const path = jobPath(
-    dirname(node),
-    found.map(([, p]) => (p ? dirname(p) : null)),
-  );
-  return { path, missing: found.filter(([, p]) => !p).map(([t]) => t) };
+  const tools = unitTools(env.PATH ?? "", env);
+  return {
+    path: jobPath(dirname(node), toolDirs(tools)),
+    missing: tools.filter((t) => t.needed && !t.file).map((t) => t.name),
+  };
 }
 
 /** What the job's commands take from their front. */

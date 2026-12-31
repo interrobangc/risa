@@ -100,7 +100,7 @@ function machine({ accounts = ["crew", "spare"], pin = /** @type {any} */ (undef
     },
   };
   const scan = providerUsageScan({
-    ask: (at) =>
+    askOf: () => (at) =>
       new Promise((resolve) => {
         const end = async (/** @type {any} */ a) => {
           resolve(a);
@@ -229,7 +229,39 @@ it("puts both limits of a Codex home with no reading, each with its problem", as
   m.dir(".codex");
   await m.round();
   for (const limit of Object.values(m.limits("~/.codex")))
-    expect(limit).toMatchObject({ figure: null, problem: expect.stringContaining("Codex") });
+    expect(limit).toMatchObject({ figure: null, problem: expect.any(String) });
+});
+
+it("asks an idle Codex every 30 minutes, and its answer takes the place of a session's old figure", async () => {
+  // Every Claude account is logged out: only Codex is asked.
+  const m = machine({ accounts: ["larder", "spare"], pin: "spare" });
+  m.logins.larder = { loggedIn: false };
+  const home = m.dir(".codex");
+  const reset = NOW + 5 * DAY;
+  m.read("s1", `codex:${home}`, { sevenDay: { percent: 56, resetsAt: reset } }, NOW - DAY);
+  await m.round();
+  expect(m.asks.map((a) => a.dir)).toEqual([home]);
+  await m.asks[0].end({ windows: { weekly: { percent: 85, resetsAt: reset } }, problems: { five_hour: "not given" }, cost: null }); // prettier-ignore
+  await m.round(20 * SEC);
+  const codex = m.limits("~/.codex");
+  expect(Object.keys(codex)).toEqual(["five_hour", "weekly"]);
+  expect(codex.weekly).toMatchObject({ problem: null, figure: { percent: 85, changedAt: iso(NOW) } });
+  expect(codex.five_hour).toMatchObject({ problem: "not given", figure: null });
+  await m.round(29 * MIN);
+  expect(m.asks).toHaveLength(1);
+  await m.round(MIN);
+  expect(m.asks).toHaveLength(2);
+});
+
+it("goes on asking Codex after an asking of Claude cost something", async () => {
+  const m = machine();
+  const home = m.dir(".codex");
+  m.says = answer({ weekly: [31, NOW + DAY] }, 0.02);
+  await m.round();
+  m.says = answer({ weekly: [9, NOW + DAY] });
+  await m.round(20 * SEC);
+  await m.round(HOUR);
+  expect(m.asks.map((a) => a.dir)).toEqual([m.dir("crew"), home, home]);
 });
 
 it("asks one account at a time without waiting for it, and none again within 30 minutes", async () => {

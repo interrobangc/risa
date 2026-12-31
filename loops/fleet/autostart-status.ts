@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { toolCmd } from "../config/config.ts";
-import { TOOLS, which } from "../config/unit-path.ts";
+import { unitTools, which } from "../config/unit-path.ts";
 import { HERE, type Handed, jobLabel, jobOf, pathOf, runsRelease, unitPathOf, where } from "./autostart.ts";
 
 export async function status(
@@ -56,11 +56,11 @@ async function watchdogStatus(
       `  node: ${node ? `${node} is ${version || "unknown"}, not Node 24` : "doesn't resolve on the job's PATH"}`,
     );
   } else console.log(`  node: ${node} (${version})`);
-  for (const t of TOOLS(env)) {
-    const p = which(t, path);
-    if (!p) ok = false;
+  for (const { name, file, needed } of unitTools(path, env)) {
+    if (!file && needed) ok = false;
+    const missing = needed ? "install it" : "only if you use it: install it";
     console.log(
-      `  ${t}: ${p ?? `doesn't resolve on the job's PATH (install it, then ${toolCmd.prd} autostart install)`}`,
+      `  ${name}: ${file ?? `doesn't resolve on the job's PATH (${missing}, then ${toolCmd.prd} autostart install)`}`,
     );
   }
   for (const l of await supervision(main, env)) console.log(l);

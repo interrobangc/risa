@@ -47,7 +47,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serviceHost } from "../config/host.ts";
-import { TOOLS, jobPath, nodeBin, which } from "../config/unit-path.ts";
+import { jobPath, nodeBin, toolDirs, unitTools, which } from "../config/unit-path.ts";
 import { serviceEnv } from "./service-config.ts";
 import { probePort } from "./service-ports.ts";
 import { stateFile } from "./service-state.ts";
@@ -231,10 +231,7 @@ export function servicePath(env = process.env) {
   const node = nodeBin(env);
   if (!node) throw new Error("service: no Node 24 found (nvm install 24, or RISA_NODE_BIN)");
   const risa = which("risa", env.PATH ?? "");
-  const dirs = TOOLS(env).map((t) => {
-    const p = which(t, env.PATH ?? "");
-    return p ? dirname(p) : null;
-  });
+  const dirs = toolDirs(unitTools(env.PATH ?? "", env));
   return jobPath(dirname(node), [risa ? dirname(risa) : join(ROOT, "bin"), ...dirs]);
 }
 
