@@ -500,6 +500,27 @@ export interface ProviderUsageHistoryRow {
   read_at: string;
 }
 
+/**
+ * Away mode, the fleet's one switch (`fleet_read.away_mode`): at most one row. No row means it was never set, which is
+ * off. A null IS_ON means the row couldn't be made sense of: show "not known", never "off". Every write of it notifies
+ * channel `away`, with `fleet`: read the view again then. `risa away --console` turns it on and off.
+ */
+export interface AwayModeRow {
+  is_on: boolean | null;
+  /** When it was turned on, or off; a change of its words alone keeps it. */
+  since: string | null;
+  /** When the row was last written: a signed request no later than this changes nothing. */
+  at: string;
+  why: string | null; // the user's words, where they were given
+  set_by_machine: string | null;
+  set_by_project: string | null; // null when the console set it, or a terminal outside a project
+  set_by_session: string | null; // "console" when the console set it
+  set_by_role: string | null;
+  /** The session that accepts cards meanwhile, with its project; both null: cards wait for the user. */
+  cards_project: string | null;
+  cards_session: string | null;
+}
+
 /** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
 export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
 
@@ -538,6 +559,7 @@ export interface HubReader {
   run_logs(filter?: ConsoleFilter): Promise<RunLogRow[]>;
   provider_usage(): Promise<ProviderUsageRow[]>;
   provider_usage_history(): Promise<ProviderUsageHistoryRow[]>;
+  away_mode(): Promise<AwayModeRow[]>;
 }
 
 export function createReader(query: HubQuery): HubReader;

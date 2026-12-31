@@ -46,6 +46,7 @@ const ROW_TYPES = {
   run_logs: "RunLogRow",
   provider_usage: "ProviderUsageRow",
   provider_usage_history: "ProviderUsageHistoryRow",
+  away_mode: "AwayModeRow",
 };
 
 const phone = envelope();
@@ -165,6 +166,15 @@ const markedAsk = {
   defaultAt: T1,
   needsUser: true,
   needsUserAt: T1,
+};
+
+const away = {
+  on: true,
+  since: T0,
+  by: { machine: "galley", project: "bakery", session: "coordinator", role: "coordinator" },
+  why: "gone to bed",
+  cards: { project: "bakery", session: "taster" },
+  at: T1,
 };
 
 /** Each view's seeded row, its timestamps as instants (`at`) compared after parsing. */
@@ -571,6 +581,20 @@ const EXPECTED = {
       read_at: T1,
     },
   ],
+  away_mode: [
+    {
+      is_on: true,
+      since: T0,
+      at: T1,
+      why: "gone to bed",
+      set_by_machine: "galley",
+      set_by_project: "bakery",
+      set_by_session: "coordinator",
+      set_by_role: "coordinator",
+      cards_project: "bakery",
+      cards_session: "taster",
+    },
+  ],
 };
 
 /** The timestamp columns, a string through JSON, normalized to ISO; `seen_at` (set by the tender's clock) only checked as a timestamp. */
@@ -592,6 +616,7 @@ const TIMES = [
   "changed_at",
   "read_at",
   "window_started_at",
+  "since",
 ];
 /** Phone chat's times, by the hub's own clock: only checked as timestamps. */
 const SET = [
@@ -656,6 +681,7 @@ describe("the hub read types and reader", () => {
     });
     await OPS["records.put"](db, { kind: "digest", key: "bakery", record: digest, at: T0 });
     await OPS["records.put"](db, { kind: "machine", key: "galley", record: machine, at: T1 });
+    await OPS["records.put"](db, { kind: "away-mode", key: "fleet", record: away, at: T1 });
     const { n } = await OPS["answers.add"](db, {
       project: "bakery",
       entry: {

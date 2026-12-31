@@ -116,7 +116,7 @@ Older releases, running sessions and risa-console read these.
 - **Phone chat's:** `.loops/.chat/<name>/`: `<launch>.json` (`v` 1), `.bound`, `.asking`, `.stops` and a token's `.giving` or `.given`, `mail`, `lock`. Sessions and couriers of two releases read the same ones.
 - **A request:** `.requests/<id>.json`, its lock and brief; `.briefs/<name>.md`.
 - **An agent job's:** `result.json`, `last.md`, `pids.json`.
-- **The hub:** `session_requests` and `coordinator_notes`; the views `fleet_read.sessions`, `session_list` and `session_records`.
+- **The hub:** `session_requests` and `coordinator_notes`; the views `fleet_read.sessions`, `session_list`, `session_records` and `away_mode`, and its channel `away`, told on each write of the `away-mode` row.
 - **The command lines a session is found by:** `session.sh <name>`, the remote name, a resumed conversation.
 - **The `RISA_SESSION_*` and `RISA_CONTEXT_*` variables**, every program's path here, and every `risa` word with its flags.
 
