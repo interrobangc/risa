@@ -62,6 +62,8 @@ export type DriverTell =
   | { tell: "draft" }
   | { tell: "size"; size: number }
   | { tell: "usage"; limits: CodexLimits; at: number }
+  /** How the login did in a turn that ended AT, ms: REFUSED, or good (the turn completed). */
+  | { tell: "login"; refused: boolean; at: number }
   | { tell: "denial"; line: string; command: string; thread: string; log: string; cwd: string }
   | { tell: "taken"; id: string; via: string }
   | { tell: "refused"; id: string; error: string }
@@ -281,7 +283,7 @@ export function companionOf(opts: CompanionOpts): Companion {
   return {
     start,
     tell(t) {
-      if (t.tell === "size" || t.tell === "denial") last.set(t.tell, t);
+      if (t.tell === "size" || t.tell === "denial" || t.tell === "login") last.set(t.tell, t);
       if (t.tell === "turn-end") owed.set(t.turnId, t);
       if (t.tell === "unsaved") owed.set(t.id, t);
       if (t.tell === "usage")

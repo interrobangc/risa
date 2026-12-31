@@ -1,7 +1,7 @@
 // Which failed runs say Codex itself is out (outage.ts). The lines are 0.177.4's own, from runs against a
 // stub API that answered each error.
 import { expect, it } from "vitest";
-import { codexOutage } from "./outage.ts";
+import { codexOutage, loginRefused } from "./outage.ts";
 
 const RUN = "OpenAI Codex v0.177.4\n--------\nuser\nsay hi\n";
 const twice = (/** @type {string} */ line) => `${RUN}ERROR: ${line}\nERROR: ${line}\n`;
@@ -33,4 +33,30 @@ it.each([
   ["nothing said", ""],
 ])("isn't out on %s", (_what, said) => {
   expect(codexOutage(said)).toBeNull();
+});
+
+it.each([
+  ["its own word for it", { message: "no", codexErrorInfo: "unauthorized" }, true],
+  ["an HTTP 401", { message: "no", codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } } }, true],
+  [
+    "a refresh that failed, with no info",
+    { message: "Your access token could not be refreshed. Please log out and sign in again." },
+    true,
+  ],
+  [
+    "a used-up allowance",
+    { message: "You've hit your usage limit.", codexErrorInfo: "usageLimitExceeded" },
+    false,
+  ],
+  [
+    "a dropped stream",
+    {
+      message: "stream disconnected",
+      codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 502 } },
+    },
+    false,
+  ],
+  ["another failure", { message: "bad", codexErrorInfo: null }, false],
+])("a turn's error as a refused login: %s (RISA-4289)", (_what, error, refused) => {
+  expect(loginRefused(error)).toBe(refused);
 });

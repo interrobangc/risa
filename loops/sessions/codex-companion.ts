@@ -49,7 +49,7 @@ import {
 } from "../messaging/door.ts";
 import { usageDirOf, writeReading } from "../usage/door.ts";
 import { wakeTender } from "../fleet/door.ts";
-import { adapterFor, adapters } from "../providers/door.ts";
+import { adapterFor, adapters, noteLogin } from "../providers/door.ts";
 import type { CompanionSay, DriverTell, HandedText } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { codexChat, type CodexChat } from "./codex-chat.ts";
@@ -443,6 +443,18 @@ export function companion({
       log("usage reading not written", { error: errorOf(e) });
     }
   };
+  /** A turn's word on the login, noted for the account as a Claude session's hook notes it: the dispatcher asks, and starts wait. */
+  const storeLogin = ({ refused, at }: Extract<DriverTell, { tell: "login" }>) => {
+    try {
+      noteLogin(
+        env,
+        adapterFor(cli).account.key(env),
+        refused ? { refusedAt: at, error: "authentication_failed" } : { goodAt: at },
+      );
+    } catch (e) {
+      log("login not noted", { refused, error: errorOf(e) });
+    }
+  };
   /** The denial filed as a fault: the session can't do its work, and no quiet-stall watch sees it. */
   const report = (t: Extract<DriverTell, { tell: "denial" }>) => {
     const args = [
@@ -495,6 +507,8 @@ export function companion({
           return storeSize(t.size);
         case "usage":
           return storeLimits(t);
+        case "login":
+          return storeLogin(t);
         case "denial":
           return report(t);
         case "taken":

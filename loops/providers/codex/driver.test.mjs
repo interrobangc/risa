@@ -569,6 +569,35 @@ describe("codex-driver companion", CASE, () => {
     await wait(() => d.told("turn-start").some((t) => t.turnId === "turn-2"));
   });
 
+  it("tells how the login did: refused, logged with why, then good; nothing for a turn that failed otherwise (RISA-4289)", async () => {
+    const ended = (turnId, status, error) => {
+      const said = completed(turnId, status);
+      return { ...said, params: { ...said.params, turn: { ...said.params.turn, error } } };
+    };
+    const refused = { message: "sign in", codexErrorInfo: "unauthorized" };
+    const busy = { message: "busy", codexErrorInfo: "serverOverloaded" };
+    const d = withCompanion([
+      { on: "turn/steer", has: "end 1", send: [ended("turn-1", "failed", refused)] },
+      { on: "turn/steer", has: "end 2", send: [ended("turn-2", "failed", busy)] },
+      { on: "turn/steer", has: "end 3", send: [ended("turn-3", "completed", null)] },
+    ]);
+    await wait(() => d.told("hello").length > 0);
+    for (const n of [1, 2, 3]) {
+      await wait(() => d.state().turnId === `turn-${n}` && d.state().status === "running");
+      await d.ask({ op: "input", text: `end ${n}` });
+      await wait(() => d.state().status === "idle");
+      if (n < 3) await d.ask({ op: "input", text: "next" });
+    }
+    await wait(() => d.told("login").length === 2);
+    expect(d.told("login").map((t) => t.refused)).toEqual([true, false]);
+    expect(
+      d
+        .logged()
+        .filter((l) => l.event === "turn completed")
+        .map((l) => l.error ?? null),
+    ).toEqual([refused, busy, null]);
+  });
+
   it("takes a text into the running turn, says one it couldn't take, and starts a turn with one when idle", async () => {
     const d = withCompanion();
     await d.running();

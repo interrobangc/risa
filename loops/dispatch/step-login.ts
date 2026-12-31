@@ -69,10 +69,10 @@ function closeAsk(l: Login, marker: string, m: Marker, now: number, out: (l: str
 function recheck(l: Login, marker: string, m: Marker, env: NodeJS.ProcessEnv) {
   const ask = getAsk(m.asks as string, m.id as string);
   if (ask?.answer !== LOGGED_IN) return;
-  if (l.refused && l.dir !== undefined) {
+  if (l.refused && l.noted !== undefined) {
     // The answer clears the refusals before it (the marker goes once the login reads good);
     // one since is asked about again.
-    if (noteLogin(env, l.dir, { goodAt: Date.parse(ask.answeredAt ?? "") })) unlinkSync(marker);
+    if (noteLogin(env, l.noted, { goodAt: Date.parse(ask.answeredAt ?? "") })) unlinkSync(marker);
     else forgetLogins();
     return;
   }

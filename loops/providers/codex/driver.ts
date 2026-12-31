@@ -44,6 +44,7 @@ import { NotSent, companionOf, type Companion } from "./companion.ts";
 import { answers, serveControl, type Answer, type DriverRequest } from "./control.ts";
 import { SOCKET_PATH_MAX, readDriverState, type DriverSpec, type DriverState } from "./files.ts";
 import { snapshotLimits } from "./log.ts";
+import { loginRefused } from "./outage.ts";
 import { NoAnswer, RpcRefusal } from "./rpc.ts";
 import type {
   AccountRateLimitsUpdatedNotification,
@@ -408,7 +409,10 @@ export async function drive(spec: DriverSpec): Promise<void> {
   const subscribe = (rpc: CodexRpc) => {
     rpc.on<TurnCompletedNotification>("turn/completed", (p) => {
       completed.add(p.turn.id);
-      log("turn completed", { turnId: p.turn.id, status: p.turn.status });
+      const { status, error } = p.turn;
+      log("turn completed", { turnId: p.turn.id, status, ...(error ? { error } : {}) });
+      const refused = !!error && loginRefused(error);
+      if (refused || status === "completed") companion?.tell({ tell: "login", refused, at: Date.now() });
       facts.completed(p.turn.id, p.turn.status, state.turnId);
       if (p.turn.id === state.turnId) toIdle();
     });

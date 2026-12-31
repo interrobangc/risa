@@ -37,6 +37,8 @@ export type Login = {
   at: number;
   line: string;
   refused?: string;
+  /** What its refusal is noted under (noteLogin), once it has one. */
+  noted?: string | null;
   /** When it runs out (ms), where its status says so. */
   expiresAt?: number;
 };
@@ -102,7 +104,7 @@ export function loginsOf(
     const line = account.loginLine(a.dir, env);
     const refused = refusalOf(env, dir)?.error;
     return refused
-      ? { name: a.name, dir, loggedIn: false, at, line, refused }
+      ? { name: a.name, dir, loggedIn: false, at, line, refused, noted: dir }
       : { name: a.name, dir, loggedIn, at, line, ...(expiresAt === undefined ? {} : { expiresAt }) };
   });
   const loggedOut = new Set(all.filter((l) => l.loggedIn === false).map((l) => l.name));
@@ -110,7 +112,14 @@ export function loginsOf(
   for (const { id: own, label, account: its } of adapters().filter((a) => !a.can.accounts)) {
     if (!inUse.includes(own)) continue;
     const { loggedIn, at } = its.login(null, { run: runs[own], cache: cacheOf(own), now, env });
-    all.push({ name: label, own, loggedIn, at, line: its.loginLine(null, env) });
+    const line = its.loginLine(null, env);
+    const noted = its.key(env);
+    const refused = refusalOf(env, noted)?.error;
+    all.push(
+      refused
+        ? { name: label, own, loggedIn: false, at, line, refused, noted }
+        : { name: label, own, loggedIn, at, line },
+    );
   }
   return {
     all,
