@@ -82,7 +82,13 @@ export function applyFinish(
   const report = { topic: d.topic, text: text.join("\n") };
   const r = fileReport(report, { main, env });
   if (!r.ok) console.error(`finish: couldn't file the report: ${r.err}`);
-  if (!r.ok && d.kind === "act") keepUnfiled(pathsOf(main).loops, report);
+  if (!r.ok && d.kind === "act")
+    try {
+      keepUnfiled(pathsOf(main).loops, report);
+    } catch (e) {
+      // The caller says the whole text, which is then in its log alone.
+      console.error(`finish: the report couldn't be kept either: ${(e as Error).message}`);
+    }
   return { ok: ok && r.ok, ended, report: report.text, filed: r.ok, kept: false };
 }
 

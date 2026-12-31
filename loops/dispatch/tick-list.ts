@@ -354,7 +354,8 @@ const PICK: Line<Taken, Results>[] = [
         const seen = fleet?.applyClaims?.(read, claims, { project, machine: here.machine });
         return nextPick({ ...(seen?.facts ?? read), refused }, how);
       };
-      const { maybeLive, unclaimed } = t.results;
+      // The list keeps no result of a step that failed: the lanes' step always runs before this one, so none is its failure.
+      const { maybeLive, unclaimed = null } = t.results;
       const next = need(t, "next");
       return { fleet, target, next, pickWithout, maybeLive, unclaimed, hub: t.given.hub, ...here };
     },

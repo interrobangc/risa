@@ -232,6 +232,30 @@ describe("the tick's list", () => {
     expect(takes("unblock", follows, { given })).toMatchObject({ holds: false });
   });
 
+  it("tells the claim's step that the lanes' step failed, and what it found where it didn't (RISA-6261)", () => {
+    const real = (/** @type {string} */ name) => /** @type {any} */ (lineOf(name));
+    /** What the claim's step is handed after a lanes' step that does LANES. */
+    const handed = (/** @type {() => string[]} */ lanes) => {
+      /** @type {any} */
+      const results = { lead: { me: "Ada" }, limits: { acct: {} }, claims, ...next({ action: "none" }) };
+      /** @type {any} */
+      let got;
+      const list = [
+        { ...real("lane accounts"), step: { ...real("lane accounts").step, step: lanes } },
+        { ...real("claim start"), step: { ...real("claim start").step, step: (_f, e) => void (got = e) } },
+      ];
+      takeList(/** @type {any} */ (list), {
+        facts: () => ({ mode: MODE }),
+        taken: () => ({ given: {}, env: {}, g: { facts: { rows: [], worktrees: [] } }, results }),
+        keep: (name, result) => void (results[name] = result),
+        say: () => {},
+      });
+      return got.unclaimed;
+    };
+    expect(handed(() => ["work"])).toEqual(["work"]);
+    expect(handed(() => expect.unreachable("the accounts' lock is held"))).toBeNull();
+  });
+
   it("goes by what was last told of the shared chat on a tick that couldn't read it (RISA-1426)", () => {
     const lead = { holds: true, me: "Ada" };
     const results = { ...next({ action: "none" }), lead, limits: { acct: { account: "a" } }, claims };

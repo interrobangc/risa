@@ -561,6 +561,8 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
     // The cache's own claim says another account, or this one.
     expect((await stepWith({ ...at, claims: cached([dawn]) })).short).toEqual(["lantern"]);
     const same = { ...dawn, account: "lantern" };
+    // Moved back with no answer: the cache has it there already, the hub may not.
+    expect((await stepWith({ ...at, on: "harbor", claims: cached([same]) })).short).toEqual(["lantern"]);
     expect((await stepWith({ ...at, claims: cached([same]) })).short).toEqual([]);
     // Read from the hub, one with no claim is the claims' step's to claim.
     expect((await stepWith({ ...at, claims: { v: 1, claims: [] } })).short).toEqual([]);

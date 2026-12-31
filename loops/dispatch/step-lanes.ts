@@ -69,15 +69,16 @@ function accountsUntold(
  * CHANGES less those whose account has no room left on the hub: a lane's claim goes to its new account first, held to
  * the account's budget in the write itself, so two machines can't both move one into the last place (RISA-5357). One
  * refused stays where it is, said. With no answer, or no claim of its own, a lane moves as it did: what it leaves may
- * have run dry. SEATED: the topics whose claims have gone.
+ * have run dry. SEATED: the topics whose claims have gone. SILENT: the accounts moved to with no answer.
  */
 function withRoom<C extends { name: string; account: string }>(
   changes: C[],
   { fleet, env, now }: { fleet: FleetDigest; env: NodeJS.ProcessEnv; now: number },
   { target: { project, store }, claims, machine, read }: Claimed,
   say: Say,
-): { kept: C[]; seated: Set<string> } {
+): { kept: C[]; seated: Set<string>; silent: string[] } {
   const seated = new Set<string>();
+  const silent: string[] = [];
   const { parked, unsure } = lanesNow(read);
   const ours = claims.claims.filter(
     (c) => c.project === project && c.machine === machine && c.state === "running",
@@ -96,12 +97,14 @@ function withRoom<C extends { name: string; account: string }>(
         return false;
       }
       if (got.written) seated.add(topic);
+      if (got.written === false) silent.push(account);
     } catch (e) {
       say(`lanes: whether ${account} has room for ${name} can't be asked: ${(e as Error).message}`);
+      silent.push(account);
     }
     return true;
   });
-  return { kept, seated };
+  return { kept, seated, silent };
 }
 
 /**
@@ -178,13 +181,17 @@ export const laneAccountsStep: Step<
     }
     return underAccounts(env, () => {
       const plan = first.changes.length ? decide() : first;
-      const { kept, seated } = withRoom(plan.changes, { fleet, env, now }, claimed, say);
+      const { kept, seated, silent } = withRoom(plan.changes, { fleet, env, now }, claimed, say);
       // Before the records say so: cut off here, the other projects still know.
       if (kept.length)
         markBehind(env, p.sessions, [...new Set([...kept.map((c) => c.account), ...untold()])]);
       act(plan, kept);
       const behind = claimsBehind(p, claimed, backOn).filter(({ topic }) => !seated.has(topic));
-      const short = [...new Set([...claimsFollow(now, renewIn, behind, claimed, say), ...untold()])];
+      // The cache's own claim may be older than the hub's, and say the new account by chance.
+      const unsure = claimed.claims.ownOnly ? silent : [];
+      const short = [
+        ...new Set([...claimsFollow(now, renewIn, behind, claimed, say), ...untold(), ...unsure]),
+      ];
       markBehind(env, p.sessions, short);
       return short;
     });

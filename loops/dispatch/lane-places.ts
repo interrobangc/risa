@@ -116,8 +116,8 @@ export function lanesTaken(
 }
 
 const BEHIND = ".lane-behind.";
-/** A mark older than this holds nothing: its dispatcher writes it anew each tick, and so has stopped. */
-const BEHIND_MOST_MS = 20 * 60_000;
+/** A mark older than this holds nothing: its dispatcher writes it anew each tick, and no tick takes as long. */
+const BEHIND_MOST_MS = PLACE_MOST_MS;
 
 /**
  * Tells this machine's other projects that ACCOUNTS have a lane of this one's (SESSIONS: its records) that its claim

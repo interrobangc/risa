@@ -1,7 +1,7 @@
 // The finish step's pick of topics and its act (step-finish.ts) on a fake door: no folder, no process. Its
 // decision is finish.test.mjs's, a whole tick of it finish-tick.test.mjs's.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, readdirSync, utimesSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { applyFinish } from "./finish-act.ts";
@@ -254,4 +254,9 @@ it("files an act's report that couldn't be, on a later tick, one that never file
   tick();
   tick();
   expect(kept()).toEqual([]);
+  // Nowhere to keep it: what was done is still told, with the whole text.
+  rmSync(join(loops, ".finish-unfiled"), { recursive: true });
+  writeFileSync(join(loops, ".finish-unfiled"), "");
+  refused = ["a"];
+  expect(finished("a")).toMatchObject({ filed: false, report: expect.stringContaining("rm: busy") });
 });

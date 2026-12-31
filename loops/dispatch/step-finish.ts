@@ -247,9 +247,7 @@ export function actOnFinish(
     if (d.kind === "report" && did.filed) filed.push(d.key);
     if (d.kind === "act" && !did.ok) filed.push(failedKey(d.topic, picked.tip));
     const [first, ...rest] = (did.report ?? "").split("\n");
-    say(
-      `finish: ${first}${did.filed || did.kept ? "" : ` (its report wasn't filed${d.kind === "act" ? ", and is kept to try again" : ""})`}`,
-    );
+    say(`finish: ${first}${did.filed || did.kept ? "" : " (its report wasn't filed)"}`);
     for (const l of rest) say(`  ${l}`);
   }
   if (filed.length || kept.length !== reported.length)
