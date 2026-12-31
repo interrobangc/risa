@@ -33,7 +33,7 @@
 # closes: the dispatcher's pick, as if the topic were closed) is
 # closed instead: its commands/rm.sh, then its session ends, one line saying
 # why; the dispatcher starts it again once it has work (RISA-952). A fixes-* topic whose row isn't
-# standing closes too, once it landed whole with no item waiting or claimed; else a line says why it
+# standing closes too, once it landed whole with only finished or blocked items, unless held; else a line says why it
 # rotates (RISA-6277).
 #
 # The replan close (RISA-998), after the same landing test and before the

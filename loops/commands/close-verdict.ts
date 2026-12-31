@@ -28,7 +28,7 @@ import { isFixTopic } from "../shared/fix-topic.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogOn } from "./backlog-child.ts";
 
-type Row = { topic: string; flags?: string[]; waiting?: number; blocked?: number };
+type Row = { topic: string; flags?: string[] };
 type Verdict = { code: number; why?: string; next?: string };
 const firstLine = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0];
 
@@ -58,21 +58,25 @@ async function standingRun(rows: Row[], topic: string, main: string): Promise<Ve
 }
 
 /**
- * The verdict on a fix topic whose row isn't standing: closed (0) once it landed whole and none of its items
- * waits or is claimed. No dispatcher facts: the pick never starts a landed one again, so nothing else decides.
+ * The verdict on a fix topic whose row isn't standing: closed (0) once it landed whole and only finished or
+ * blocked items are left, whoever holds the rest (a hotfix's claim names no owner), since rm lands every
+ * in-progress one. A held topic keeps its worktree until the hold is lifted (RISA-6159). No dispatcher facts:
+ * the pick never starts a landed one again, so nothing else decides.
  */
-async function finishedRun(row: Row, main: string): Promise<Verdict> {
-  const { topic, waiting = 0, blocked = 0 } = row;
+async function finishedRun({ topic, flags = [] }: Row, main: string): Promise<Verdict> {
   const goesOn = (why: string) => ({ code: 1, why });
+  if (flags.includes("hold")) return goesOn("it is on hold, which keeps its worktree");
   try {
-    if (waiting) return goesOn(`${waiting} of its items ${waiting === 1 ? "waits" : "wait"} to be built`);
-    const claimed = claimedItems(main, topic);
-    if (claimed.length) return goesOn(`${claimed.join(", ")} still claimed`);
-    const { landedTopics } = await import("../landing/door.ts");
+    const { blockedOf, itemsLeft, itemsOf, landedTopics } = await import("../landing/door.ts");
+    const items = itemsOf(main, topic);
+    if (!items) return { code: 2, why: "its items couldn't be read" };
+    const blocked = blockedOf(items);
+    const open = itemsLeft(items).filter((id) => !blocked.includes(id));
+    if (open.length) return goesOn(`items not finished: ${open.join(", ")}`);
     if (!landedTopics(main, [topic])[topic]) return goesOn("its plan isn't landed whole");
     return {
       code: 0,
-      why: blocked ? `only blocked items are left (${blocked})` : "no waiting items",
+      why: blocked.length ? `only blocked items are left (${blocked.join(", ")})` : "no items left",
       next: "its row isn't standing, so it doesn't start again: an item left there, once unblocked, needs another topic",
     };
   } catch (e) {

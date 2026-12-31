@@ -302,11 +302,20 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       git(main, "merge", "-q", "--no-ff", "-m", "fix(fixes-9): the lamp", "prd/fixes-9");
       const verdict = () =>
         run("commands/close-verdict.ts", ["closes", "fixes-9", main, "dev", "prd/fixes-9"], caps);
-      const waits = verdict();
-      expect(waits.status, waits.stdout + waits.stderr).toBe(1);
-      expect(waits.stdout).toMatch(/^why\t1 of its items waits/);
-
+      const goesOn = (/** @type {string} */ why) => {
+        const r = verdict();
+        expect(r.status, r.stdout + r.stderr).toBe(1);
+        expect(r.stdout).toEqual(lineWith(/^why\t/, why));
+      };
+      goesOn("B-1");
+      // A hotfix's claim: no owner, and rm would land the item.
+      backlog("set", "B-1", "status=in-progress");
+      goesOn("B-1");
+      backlog("set", "B-1", "status=triaged");
       backlog("set", "B-1", "waits=RC-1");
+      backlog("prd", "set", "fixes-9", "flags+=hold");
+      goesOn("on hold");
+      backlog("prd", "set", "fixes-9", "flags-=hold");
       const { pid } = standIn();
       const started = new Date(/** @type {any} */ (processOf(pid)).startedMs).toISOString();
       writeRecord(sessions, "prd-fixes-9", { kind: "prd", topic: "fixes-9", pid, started, dir });
