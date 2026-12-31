@@ -6,6 +6,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A card answered in another project can be attached:** `risa card <topic> --ask <project>/<id>` reads the question and the user's answer from that project's store on the hub, in away mode too, and files a copy as the topic's card. An approved topic whose card was asked elsewhere couldn't land its plan. `--ask` now refuses an answer older than the topic's newer card, and names that one. A project does nothing (RISA-6232)
 - **`risa check-and-land` says why GitHub's copy of the branch couldn't be read before its PR step,** a look that ran out of time or was refused: it pushed the tip again with no word of it (RISA-6226)
 
 ## v0.65.2

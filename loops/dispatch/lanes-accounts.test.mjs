@@ -12,6 +12,7 @@ import { processOf } from "../shared/processes.ts";
 import { laneAccounts, startAccountOf } from "../scheduling/door.ts";
 import { pick } from "../scheduling/pick.ts";
 import { accountsNow } from "./drain-reading.ts";
+import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import { pathsOf } from "./state.ts";
 import { machineTick } from "./step-calls-fixture.ts";
 import { laneAccountsStep } from "./step-lanes.ts";
@@ -510,7 +511,6 @@ describe("the tick's start account (startAccountStep)", () => {
       kind: "prd",
       topic: "first",
       managed: true,
-      bye: 1,
       pid: 999_999,
       started: iso(NOW - 60_000),
     };
@@ -518,6 +518,15 @@ describe("the tick's start account (startAccountStep)", () => {
     // As the tick: what a start opens on is worked out before the pick, the lane moves after it, then the claim.
     const { backOn } = stepIn(w);
     expect(backOn("first")).toBe("personal");
+    // Parked at the last tick, and what parked it is over.
+    const choice = pick({
+      now: NOW,
+      rows: [{ topic: "first", state: "running", waiting: 1, open: 1 }],
+      worktrees: [{ name: "first", branch: "prd/first" }],
+      sessions: sessionFacts(w.p.sessions, recordsNow(w.p.sessions), false, w.p.main),
+      parkedLanes: ["first"],
+    });
+    expect(choice).toMatchObject({ action: "reopen", topic: "first", returns: true });
     const facts = /** @type {any} */ ({
       p: { ...pathsOf(w.p.main, w.env), ...w.p },
       env: w.env,
@@ -530,15 +539,6 @@ describe("the tick's start account (startAccountStep)", () => {
       /** @type {any} */ ({ fleet: null, acct: { account: null, logins } }),
       () => {},
     );
-    // Parked at the last tick, and what parked it is over.
-    const choice = pick({
-      now: NOW,
-      rows: [{ topic: "first", state: "running", waiting: 1, open: 1 }],
-      worktrees: [{ name: "first", branch: "prd/first" }],
-      sessions: [{ name: "prd-first", live: false, managed: true }],
-      parkedLanes: ["first"],
-    });
-    expect(choice).toMatchObject({ action: "reopen", topic: "first", returns: true });
     /** @type {any[]} */
     const claimed = [];
     const fleet = {

@@ -136,6 +136,7 @@ export const ranksNow = onCall(rankOverlayModule, "ranksNow");
 
 const claimsModule = (): typeof import("./claims.ts") => require("./claims.ts");
 export const claimsNow = onCall(claimsModule, "claimsNow");
+export const claimsUnread = onCall(claimsModule, "claimsUnread");
 export const claimIn = onCall(claimsModule, "claimIn");
 export const renewIn = onCall(claimsModule, "renewIn");
 export const landIn = onCall(claimsModule, "landIn");
