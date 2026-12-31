@@ -468,7 +468,7 @@ async function backlogState(db: Db, a: any) {
     : { rows: false, live: false, rev: null };
 }
 
-/** The statuses of a project's items NS (their numbers), the archived ones too; null for a project with no backlog here. */
+/** The statuses and commits of a project's items NS (their numbers), the archived ones too; null for a project with no backlog here. */
 async function backlogStatuses(db: Db, a: any) {
   const project = await backlogProject(db, "backlog.statuses", a);
   const ns = listOf(a.ns);
@@ -478,10 +478,15 @@ async function backlogStatuses(db: Db, a: any) {
   ]);
   if (!p) return null;
   const rows = await db.query(
-    "select n, status, archived from backlog_items where project = $1 and n = any($2::int[]) order by archived desc",
+    "select n, status, commit, archived from backlog_items where project = $1 and n = any($2::int[]) order by archived desc",
     [project, ns],
   );
-  return rows.map((r: any) => ({ n: Number(r.n), status: r.status ?? "", archived: Boolean(r.archived) }));
+  return rows.map((r: any) => ({
+    n: Number(r.n),
+    status: r.status ?? "",
+    commit: r.commit || null,
+    archived: Boolean(r.archived),
+  }));
 }
 
 /**

@@ -122,19 +122,19 @@ function hubRead(
 }
 
 /**
- * The statuses on the hub of PROJECT's items by their numbers NS, the archived ones too (RISA-5754): any project's,
- * by its store name, with no config of its own here. An item that isn't there has none; null: no hub is configured
+ * The statuses on the hub of PROJECT's items by their numbers NS, each with its commit (null: none), the archived
+ * ones too (RISA-5754): any project's, by its store name, with no config of its own here. An item that isn't there has none; null: no hub is configured
  * on this machine, or the project's backlog isn't on it. A hub that can't answer throws HubDown or HubOld.
  */
 export function hubStatuses(
   project: string,
   ns: number[],
   { env = process.env, hub }: { env?: Env; hub?: Hub } = {},
-): Map<number, string> | null {
+): Map<number, { status: string; commit: string | null }> | null {
   if (!hub && !hubConfigured(env)) return null;
   const call = hub ?? callBy(hubEnv(env as NodeJS.ProcessEnv), hubCallNow);
-  const rows: { n: number; status: string }[] | null = call("backlog.statuses", { project, ns });
-  return rows && new Map(rows.map((r) => [r.n, r.status]));
+  const rows: { n: number; status: string; commit: string | null }[] | null = call("backlog.statuses", { project, ns });
+  return rows && new Map(rows.map(({ n, status, commit }) => [n, { status, commit }]));
 }
 
 /** The project's texts from one hub read, one state; the archive's null unless ARCHIVED asked for it; they hold the items WANTED. */

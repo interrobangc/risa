@@ -1,7 +1,8 @@
 // The states `risa backlog unblock` judges by (RISA-1268), gathered for what the blocked items wait
 // on: an ask (RISA_ASKS_DIR, else the main checkout's folder), a message (both mailboxes, done ones
 // too), a message sent to another session, by its hub id (RISA-2891), another project's item (the fleet's digests, and the hub's backlog for one its digest can't
-// tell of: a list cut for size, RISA-5754). The backlog knows its own items, so an id with
+// tell of: a list cut for size, RISA-5754). Another project's item that landed is met once a release of that
+// project carries it (RISA-6212); a project with no release on the hub ships none, so there landing is enough. The backlog knows its own items, so an id with
 // its prefix gets no state here. What can't be read gets none either, with one warning, and its wait
 // stays unknown, which never unblocks.
 import { hubStatuses, isSentId, waitOnItem } from "../../backlog/door.ts";
@@ -14,8 +15,10 @@ import {
   messagesById,
   sentState,
 } from "../attention/door.ts";
+import { listReleases, releaseCarrying } from "../landing/door.ts";
 import { backlogMailbox, listMessages, ownMailbox, sentStates } from "../messaging/door.ts";
 import type { Wait } from "../../backlog/door.ts";
+import type { Release } from "../landing/door.ts";
 
 /** The states by the item's own words for its wait, and what couldn't be read. */
 export interface States {
@@ -26,8 +29,14 @@ export interface States {
 /** The fleet's digests, by project, and the store they are in (null: none). */
 export type Fleet = { store: string | null; projects: Record<string, any> };
 
-/** The statuses on the hub of a project's items by their numbers; null: its backlog isn't there for this machine. */
-export type StatusesOf = (project: string, ns: number[]) => Map<number, string> | null;
+/** The statuses on the hub of a project's items by their numbers, with their commits; null: its backlog isn't there for this machine. */
+export type StatusesOf = (
+  project: string,
+  ns: number[],
+) => Map<number, { status: string; commit: string | null }> | null;
+
+/** Every project's releases on the hub. */
+export type ReleasesOf = () => Release[];
 
 /** What became of the sent messages by their hub ids; one the hub doesn't hold has none. */
 export type SentOf = typeof sentStates;
@@ -112,7 +121,7 @@ function fromHub(unseen: string[], digests: Record<string, any>, statusesOf: Sta
       continue;
     }
     let why = "its digest doesn't list them, and its backlog isn't on this machine's hub";
-    let found: Map<number, string> | null = null;
+    let found: ReturnType<StatusesOf> = null;
     try {
       found = statusesOf(project, [...new Set(asked.map((a) => a.n))]);
       if (found) why = "its backlog on the hub has none of that number";
@@ -120,7 +129,7 @@ function fromHub(unseen: string[], digests: Record<string, any>, statusesOf: Sta
       why = `its digest doesn't list them, and the hub can't be asked (${firstLine(e)})`;
     }
     const left = asked.filter(({ w, n }) => {
-      const status = found?.get(n);
+      const status = found?.get(n)?.status;
       if (status) states[w] = waitOnItem(status);
       return !status;
     });
@@ -136,11 +145,79 @@ function fromHub(unseen: string[], digests: Record<string, any>, statusesOf: Sta
 }
 
 /**
+ * STATES, those of other projects' items by DIGESTS, with each met one judged by its project's releases: met once
+ * one carries it, and till then open. One no release will ever carry keeps its end: dropped, or done by hand with no
+ * commit; the hub's backlog says so by STATUSESOF, and where it can't, one only seen as finished stays unknown.
+ * With the releases unread, each met one stays unknown, with a warning.
+ */
+function onceReleased(
+  states: Record<string, Wait>,
+  digests: Record<string, any>,
+  { releasesOf, statusesOf }: { releasesOf: ReleasesOf; statusesOf: StatusesOf },
+): States {
+  const met = Object.keys(states).filter((w) => states[w].state === "met");
+  if (!met.length) return { states, warnings: [] };
+  const judged = { ...states };
+  const warnings: string[] = [];
+  const without = (waits: string[], why: string) => {
+    for (const w of waits) delete judged[w];
+    warnings.push(`${why}: ${unknown(waits)}`);
+  };
+  let releases: Release[];
+  try {
+    releases = releasesOf();
+  } catch (e) {
+    without(met, `the releases can't be read (${firstLine(e)})`);
+    return { states: judged, warnings };
+  }
+  /** Not in a release yet, by project. */
+  const left = new Map<string, { w: string; n: number }[]>();
+  for (const w of met) {
+    const id = split(w);
+    const [project] = id ? projectsOf(digests, id.prefix) : [];
+    const its = releases.filter((r) => r.project === project);
+    // A project that has shipped no release: landing is all there is to wait for.
+    if (!id || !its.length) continue;
+    const carrier = releaseCarrying(`${id.prefix}-${id.n}`, its);
+    if (carrier) judged[w] = { ...states[w], how: `is in ${project} v${carrier.version}` };
+    else left.set(project, [...(left.get(project) ?? []), { w, n: id.n }]);
+  }
+  for (const [project, items] of left) {
+    let rows: ReturnType<StatusesOf> = null;
+    let why = `${project}'s backlog isn't on this machine's hub`;
+    try {
+      rows = statusesOf(
+        project,
+        items.map((i) => i.n),
+      );
+    } catch (e) {
+      why = `the hub can't be asked (${firstLine(e)})`;
+    }
+    const unsure: string[] = [];
+    for (const { w, n } of items) {
+      const row = rows?.get(n);
+      if (row?.status === "dropped") judged[w] = waitOnItem(row.status);
+      else if (row && !row.commit) judged[w] = { ...states[w], how: "was finished with no commit to release" };
+      else if (row || states[w].seen !== "finished")
+        judged[w] = { state: "open", seen: `${row?.status ?? states[w].seen}, in no release yet` };
+      else unsure.push(w);
+    }
+    if (unsure.length)
+      without(unsure, `no release of ${project} carries it, and ${rows ? "its backlog has none of that number" : why}`);
+  }
+  return { states: judged, warnings };
+}
+
+/**
  * Other projects' items, from the fleet's digests, which are read only when one is waited for, then the hub. A
  * reader that fails, no store, or no digest for a waited-on project (a store that couldn't be
  * fetched reads as none): one warning.
  */
-function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet, statusesOf: StatusesOf): States {
+function fromFleet(
+  waits: string[],
+  prefix: string,
+  { fleetOf, statusesOf, releasesOf }: { fleetOf: () => Fleet; statusesOf: StatusesOf; releasesOf: ReleasesOf },
+): States {
   const others = waits.filter(
     (w) => !askOrMessage(w) && !isSentId(w) && split(w)?.prefix !== prefixOf(prefix),
   );
@@ -165,14 +242,16 @@ function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet, status
     fleet.projects,
     statusesOf,
   );
+  const judged = onceReleased({ ...told, ...asked.states }, fleet.projects, { releasesOf, statusesOf });
+  const warnings = [...asked.warnings, ...judged.warnings];
   return {
-    states: { ...told, ...asked.states },
+    states: judged.states,
     warnings: missing.length
       ? [
-          ...asked.warnings,
+          ...warnings,
           `no fleet digest names ${missing.join(", ")} (that project writes none, or its digest can't be read): ${unknown(others.filter((w) => missing.includes(itemPrefix(w))))}`,
         ]
-      : asked.warnings,
+      : warnings,
   };
 }
 
@@ -241,7 +320,7 @@ function fromSent(waits: string[], sentOf: SentOf): States {
   };
 }
 
-/** The states of WAITS for the project at MAIN, whose items have PREFIX. FLEETOF reads the digests, and STATUSESOF the hub, each asked only for another project's item; SENTOF the hub, only for a sent message. */
+/** The states of WAITS for the project at MAIN, whose items have PREFIX. FLEETOF reads the digests, STATUSESOF and RELEASESOF the hub, each asked only for another project's item; SENTOF the hub, only for a sent message. */
 export function waitStates(
   main: string,
   {
@@ -249,12 +328,20 @@ export function waitStates(
     prefix,
     fleetOf,
     statusesOf = (project, ns) => hubStatuses(project, ns, { env }),
+    releasesOf = () => listReleases({ env }),
     sentOf = (ids) => sentStates(ids, { env }),
-  }: { waits: string[]; prefix: string; fleetOf: () => Fleet; statusesOf?: StatusesOf; sentOf?: SentOf },
+  }: {
+    waits: string[];
+    prefix: string;
+    fleetOf: () => Fleet;
+    statusesOf?: StatusesOf;
+    releasesOf?: ReleasesOf;
+    sentOf?: SentOf;
+  },
   env: NodeJS.ProcessEnv = process.env,
 ): States {
   const all = [
-    fromFleet(waits, prefix, fleetOf, statusesOf),
+    fromFleet(waits, prefix, { fleetOf, statusesOf, releasesOf }),
     fromHere(main, waits, env),
     fromSent(waits, sentOf),
   ];

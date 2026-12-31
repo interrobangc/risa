@@ -77,7 +77,7 @@ describe("another project's items its digest can't tell of (RISA-5754)", () => {
   const cut = digest({ counts: { landed: 40 }, cut: ["items"], max: 50 });
   const states = (/** @type {any} */ statusesOf, waits = ["RC-7", "RC-9"], d = cut) =>
     waitStates("/nowhere", {
-      ...{ waits, prefix: "B-", statusesOf },
+      ...{ waits, prefix: "B-", statusesOf, releasesOf: () => [] },
       fleetOf: () => ({ store: "store", projects: { rc: d } }),
     });
 
@@ -86,8 +86,8 @@ describe("another project's items its digest can't tell of (RISA-5754)", () => {
     const r = states((/** @type {any[]} */ ...a) => {
       asked.push(a);
       return new Map([
-        [7, "live"],
-        [9, "in-progress"],
+        [7, { status: "live", commit: "c0ffee1" }],
+        [9, { status: "in-progress", commit: null }],
       ]);
     });
     expect(asked).toEqual([["rc", [7, 9]]]);
@@ -161,6 +161,55 @@ describe("another project's items its digest can't tell of (RISA-5754)", () => {
     const r = states(never, ["RC-11", "RC-7"], digest({ list: OPEN }));
     expect(r.warnings).toEqual([]);
     expect(Object.keys(r.states)).toEqual(["RC-11", "RC-7"]);
+  });
+});
+
+describe("another project's landed item, by that project's releases (RISA-6212)", () => {
+  const release = (/** @type {string} */ version, items = ["RC-9"], project = "rc") => ({
+    ...{ project, version, items },
+    commit: "c0ffee1",
+  });
+  /** @param {any[] | (() => any[])} releases */
+  const states = (releases, /** @type {[number, any][] | null} */ rows = [], waits = ["RC-11", "RC-7"]) =>
+    waitStates("/nowhere", {
+      ...{ waits, prefix: "B-", statusesOf: () => rows && new Map(rows) },
+      fleetOf: () => ({ store: "store", projects: { rc: digest({ list: OPEN }) } }),
+      releasesOf: typeof releases === "function" ? releases : () => releases,
+    });
+  const landed = { status: "landed", commit: "c0ffee1" };
+
+  it("is met once one carries it, by the first that does, and open till then", () => {
+    const rows = /** @type {[number, any][]} */ ([
+      [11, landed],
+      [7, { ...landed, status: "live" }],
+    ]);
+    const before = states([release("0.2.0"), release("0.3.0", ["RC-11", "RC-7"], "rack")], rows);
+    expect(before.states).toMatchObject({ "RC-11": { state: "open" }, "RC-7": { state: "open" } });
+    expect(before.warnings).toEqual([]);
+    const after = states([release("0.10.0", ["RC-11"]), release("0.9.0", ["RC-11"])], rows);
+    expect(after.states["RC-11"]).toMatchObject({ state: "met", how: "is in rc v0.9.0" });
+  });
+
+  it("is met by landing in a project that has shipped no release", () => {
+    const { states: got } = states([release("0.2.0", ["RC-3"], "rack")]);
+    expect(got).toMatchObject({ "RC-11": { state: "met", how: "landed" }, "RC-7": { state: "met" } });
+  });
+
+  it("never waits for one that no release will carry: dropped, or done by hand", () => {
+    const of = (/** @type {any} */ row) => states([release("0.2.0")], [[7, row]], ["RC-7"]).states["RC-7"];
+    expect(of({ status: "dropped", commit: null })).toMatchObject({ state: "dropped" });
+    expect(of({ status: "live", commit: null })).toMatchObject({ state: "met" });
+  });
+
+  it("stays unknown, named, when the releases can't be read, or nobody can say how it finished", () => {
+    const down = states(() => {
+      throw new Error("the hub is down");
+    });
+    expect(down.states).toEqual({});
+    expect(down.warnings).toEqual([expect.stringMatching(/the hub is down.*RC-11, RC-7 stay unknown/)]);
+    const gone = states([release("0.2.0")], null);
+    expect(gone.states).toEqual({ "RC-11": expect.objectContaining({ state: "open" }) });
+    expect(gone.warnings).toEqual([expect.stringMatching(/RC-7 stays unknown/)]);
   });
 });
 
