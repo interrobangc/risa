@@ -41,8 +41,18 @@ export type MachineReads = {
 
 const one = (n: number) => Math.round(n * 10) / 10;
 
-/** The percent idle from WAS to MARK, or why it can't be told. A session's start is known to the second. */
-function idleBetween(was: CpuMark | undefined, mark: CpuMark, lastStart: number | null): number | string {
+/**
+ * The percent idle from WAS to MARK, or why it can't be told, CORES being those this process may use. A session's
+ * start is known to the second.
+ */
+function idleBetween(
+  was: CpuMark | undefined,
+  mark: CpuMark,
+  lastStart: number | null,
+  cores: number,
+): number | string {
+  // The counters are every core's: one out of reach may idle while all in reach are busy (RISA-6141).
+  if (mark.cores !== cores) return `only ${cores} of the ${mark.cores} cores counted may be used here`;
   if (!was) return "no earlier reading";
   const gap = mark.at - was.at;
   if (!(gap >= READ_LEAST_MS)) return "the reading is under a minute old";
@@ -76,7 +86,7 @@ export function loadBrake(gate: Gate, was: CpuMark | undefined, now: number, mac
       words: `${load}, and over ${most}, ${one(most / gate.cores)} times the cores: no start`,
       mark: next,
     };
-  const idle = idleBetween(was, mark, lastStart);
+  const idle = idleBetween(was, mark, lastStart, gate.cores);
   const short = machine.memory();
   const free = typeof idle === "number" && idle >= IDLE_LEAST && short === false;
   const cpu =
