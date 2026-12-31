@@ -20,6 +20,8 @@ Under the table keep _From the user_ first, then what is in hand, what surprised
 
 Run light checks on the code you changed: its own test files, named one by one, and the lint on the files changed. Anything heavier (a folder of tests, a whole lint or formatting, the typecheck, a build) goes through the machine's check queue: `{{prd}} job start --label "<what>" -- <command>` takes a check lease for it by itself. Straight in a shell one is refused, with the line that queues it: it slows every project on the machine. The full suite is the landing's.
 
+Once the last part is committed and reads `done`, start the code review while your own last checks run (`risa:landing`, _A builder's landing_, step 1): its go then stands when you make the landing call.
+
 ## Waves
 
 Most plans have one, and land once. A plan over about 100 changed files, or with work that must land in pieces, has several. Build and land one wave at a time, by `{{prd}} check-and-land` (`risa:landing`, _A builder's landing_); mark its parts `landed`, fold its docs, then hand off.

@@ -65,9 +65,6 @@ function wholeSha(sha: string): string | null {
 if (isMain(import.meta.url)) {
   const sha = wholeSha(process.argv[2] ?? "");
   const io = { ...realIo(), log: () => {} };
-  // The wait that runs this again and again is its parent: named as waiting for the commit's CI before any run
-  // is read, so that a landing that ends early leaves that run going (RISA-5770). Its end ends that too.
-  const done = sha ? io.waits?.().hold(sha, process.ppid) : undefined;
   const met =
     sha &&
     ciMet(sha, {
@@ -75,9 +72,6 @@ if (isMain(import.meta.url)) {
       findTrunkVerdict: (r) => findTrunkVerdict(r, io),
       commitRuns: (s) => commitRuns(io, s),
     });
-  if (met) {
-    console.log(met);
-    done?.();
-  }
+  if (met) console.log(met);
   process.exitCode = met ? 0 : 1;
 }

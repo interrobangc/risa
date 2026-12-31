@@ -151,11 +151,11 @@ function changedFiles(/** @type {Io} */ io, /** @type {string} */ base, /** @typ
  * looked, else of a new one. A joined run that left no such verdict (cancelled, or it reached less) stands
  * for nothing, and a runner fault found is no answer: both ask a new run. The gate and a landing's tests
  * check share it (RISA-5780, RISA-5781).
- * @param {{ tier: string, branch: string, sha: string, waitMin: number, onPushed?: (ref: string) => void }} request
+ * @param {{ tier: string, branch: string, sha: string, waitMin: number }} request
  * @param {Io} io
  * @returns {Promise<{ code: number, verdict: any, run: Run | null }>}
  */
-export async function joinOrRequest({ tier, branch, sha, waitMin, onPushed }, io) {
+export async function joinOrRequest({ tier, branch, sha, waitMin }, io) {
   const deadline = io.now() + waitMin * 60_000;
   /** @type {{ verdict: any, run: Run | null }} */ let got = { verdict: null, run: null };
   const onVerdict = (/** @type {any} */ verdict, /** @type {Run} */ run) => {
@@ -175,7 +175,7 @@ export async function joinOrRequest({ tier, branch, sha, waitMin, onPushed }, io
   got = { verdict: null, run: null };
   io.log(`no ${tier} verdict for ${sha.slice(0, 8)}: requesting one`);
   const left = Math.max(1, Math.ceil((deadline - io.now()) / 60_000));
-  const code = await requestRun({ tier, branch, sha, waitMin: left, onVerdict, onPushed }, io);
+  const code = await requestRun({ tier, branch, sha, waitMin: left, onVerdict }, io);
   return { code, ...got };
 }
 
