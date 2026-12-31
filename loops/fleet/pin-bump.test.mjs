@@ -44,8 +44,8 @@ describe("the messages of releases", () => {
   it("those at or below the pin are past; the ship's up to the newest and older words are carried", () => {
     const messages = [
       ...[notice("m1", "0.1.0"), notice("m2", "0.2.0"), notice("m3", "0.3.0"), notice("m4", "0.4.0")],
-      from("dispatch", "m5", releaseWord("0.2.0", "0.1.0")),
-      from("dispatch", "m6", releaseWord("0.3.0", "0.1.0")),
+      from("dispatch", "m5", releaseWord("0.2.0", "0.1.0").text),
+      from("dispatch", "m6", releaseWord("0.3.0", "0.1.0").text),
       from("backlog", "m7", "risa v0.1.0 carries news, which you wait on or reported"),
     ];
     const { past, carried } = sortNotices({ messages, pin: "0.1.0", newest: "0.3.0" });
@@ -57,16 +57,22 @@ describe("the messages of releases", () => {
     const old = from(
       "dispatch",
       "m1",
-      releaseWord("0.2.0", "0.1.0", [notice("", "0.2.0", "RISA-7 (a fix. Yes)")]),
+      releaseWord("0.2.0", "0.1.0", [notice("", "0.2.0", "RISA-7 (a fix. Yes)")]).text,
     );
     const word = releaseWord("0.3.0", "0.1.0", [old, notice("m2", "0.3.0", "RISA-9 (a crumb)")]);
-    expect(word).toContain("It carries RISA-7 (a fix. Yes), RISA-9 (a crumb), which");
+    expect(word.text).toContain("It carries RISA-9 (a crumb), RISA-7 (a fix. Yes), which");
+    expect(word.told.map((m) => m.id)).toEqual(["m2", "m1"]);
   });
 
-  it("the word says what the ship's notice did, and fits a message however long that is", () => {
-    expect(releaseWord("0.3.0", "0.1.0", [notice("m1", "0.3.0")])).toContain("RISA-7 (a fix)");
-    const long = notice("m1", "0.3.0", "RISA-8 (a fix), ".repeat(100));
-    expect(releaseWord("0.3.0", "0.1.0", [long]).length).toBeLessThan(MAX_TEXT);
+  it("a long notice goes in by its ids, and one that doesn't fit isn't told, the newest first", () => {
+    const many = (/** @type {number} */ from) =>
+      Array.from({ length: 70 }, (_, i) => `RISA-${from + i} (a fix)`).join(", ");
+    const [old, last] = [notice("m1", "0.2.0", many(100)), notice("m2", "0.3.0", many(300))];
+    const { text, told } = releaseWord("0.3.0", "0.1.0", [old, last]);
+    expect(told).toEqual([last]);
+    expect(text).toContain("It carries RISA-300, RISA-301,");
+    expect(text).toContain("RISA-369, which");
+    expect(text.length).toBeLessThan(MAX_TEXT);
   });
 });
 
@@ -178,6 +184,34 @@ describe("a dispatcher tick tells the coordinator of a new release", () => {
       await tickWith(releases, marks, { tell });
       expect(marks.rows.size).toBe(0);
       expect((await tickWith(releases, marks)).told).toHaveLength(1);
+      expect(marks.rows.size).toBe(1);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "a word whose mark failed goes again, with the notice that came meanwhile in it",
+    async () => {
+      const box = ownMailbox(main, env);
+      const marks = hub();
+      const unmarked = {
+        ...marks,
+        put: () => {
+          throw new Error("the hub is down");
+        },
+      };
+      /** @type {Map<string, string>} */
+      const arrived = new Map();
+      // As the hub's: a row whose id it has already is dropped.
+      const tell = (/** @type {string} */ t, /** @type {any} */ _to, /** @type {string} */ id) =>
+        void (arrived.has(id) || arrived.set(id, t));
+      const releases = () => [rel("0.2.0")];
+      for (let i = 0; i < 2; i++) await tickWith(releases, unmarked, { tell });
+      expect(arrived.size).toBe(1);
+      createMessage(box, { from: notice("", "0.2.0").from, to: "fixture", text: notice("", "0.2.0").text });
+      await tickWith(releases, marks, { tell });
+      expect([...arrived.values()].filter((t) => t.includes("RISA-7"))).toHaveLength(1);
+      expect(listMessages(box).filter((m) => m.from?.session === "ship")).toEqual([]);
       expect(marks.rows.size).toBe(1);
     },
     scaledWait(60_000),

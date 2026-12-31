@@ -1,6 +1,7 @@
 // The word of a new Risa release as a step of the tick (RISA-5650): a project pinning `risaVersion` below the
 // newest Risa release on the hub has it told to its coordinator, once a release, which upgrades when it
 // thinks it safe. The step opens nothing.
+import { createHash } from "node:crypto";
 import { loadConfig } from "../config/config.ts";
 import { pinMarkKey, releaseDue, releaseWord, sortNotices } from "../fleet/door.ts";
 import type { Release } from "../landing/door.ts";
@@ -65,9 +66,10 @@ function readNotices(dir: string, seen: { pin: string; newest: string | null; no
 }
 
 /**
- * Tells the coordinator TEXT of VERSION through DOOR, then has MARK say so on the hub, for the next lead. The message
- * has an id of its own, so one whose mark wasn't written, or that was cut off between the two, is sent again by a
- * later tick and arrives once. Returns whether it went.
+ * Tells the coordinator TEXT of VERSION through DOOR, then has MARK say so on the hub, for the next lead. The message's
+ * id is made of its words: sent again by a later tick, its mark not written or the tick cut off between the two, the
+ * same words arrive once, and others (a notice came meanwhile) arrive as a message of their own, never dropped as a
+ * repeat. Returns whether it went.
  */
 export function tellRelease(
   { project, version, text }: { project: string; version: string; text: string },
@@ -76,7 +78,8 @@ export function tellRelease(
   say: Say,
 ): boolean {
   try {
-    door.mail(text, undefined, `new-release-${project}-${version}`);
+    const words = createHash("sha256").update(text).digest("hex").slice(0, 12);
+    door.mail(text, undefined, `new-release-${project}-${version}-${words}`, true);
   } catch (e) {
     say(
       `new release: v${version} couldn't be told to the coordinator, a later tick retries (${messageOf(e)})`,
@@ -96,7 +99,7 @@ export function tellRelease(
  * The lead's, once a project. Nothing is queued, so what is told is the newest release at that moment: after an
  * outage or several releases, one word, which says what the notices and the unread words before it said they carry
  * and takes their place. Each tick sets aside the release messages at or below the pin. A notice that comes after
- * the word is left for the coordinator. A down hub logs one line and skips the step. Returns whether it told one.
+ * the word, or that didn't fit in it, is left for the coordinator. A down hub logs one line and skips the step. Returns whether it told one.
  */
 export const pinStep: Step<Earlier> = {
   name: "new release",
@@ -126,9 +129,9 @@ export const pinStep: Step<Earlier> = {
       const record = { project, version: due, from: pin, machine: machineOf(env), at };
       earlier.marks.put({ key: pinMarkKey(project, due), record, at, env });
     };
-    const text = releaseWord(due, pin, carried);
+    const { text, told } = releaseWord(due, pin, carried);
     if (!tellRelease({ project, version: due, text }, stepDoor(facts), mark, say)) return false;
-    aside(carried, `the word of v${due} takes its place`);
+    aside(told, `the word of v${due} takes its place`);
     return true;
   },
 };

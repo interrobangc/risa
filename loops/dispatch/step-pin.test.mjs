@@ -27,11 +27,21 @@ describe("the word of a new release", () => {
       expect(pinStep.runs({ ...mode, ...not })).toBe(false);
   });
 
-  it("goes to the coordinator under an id of its own, so one sent again arrives once, then marks the version", () => {
+  it("goes to the coordinator, then marks the version; the same words have one id, others another", () => {
     let marked = 0;
     const { sent, calls } = tell({}, () => void marked++);
     expect([sent, marked]).toEqual([true, 1]);
-    expect(calls).toEqual([["mail", "out", { storeId: "new-release-bakery-0.2.0" }]]);
+    const id = expect.stringMatching(/^new-release-bakery-0\.2\.0-[0-9a-f]{12}$/);
+    expect(calls).toEqual([["mail", "out", { storeId: id, anyMachine: true }]]);
+    expect(tell().calls).toEqual(calls);
+    const other = fakeDoor();
+    tellRelease(
+      { ...out, text: "out, with more" },
+      other.door,
+      () => {},
+      () => {},
+    );
+    expect(other.calls[0][2]).not.toEqual(calls[0][2]);
   });
 
   it("marks nothing when it didn't go, and says when the mark wasn't written", () => {

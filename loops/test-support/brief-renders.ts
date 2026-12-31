@@ -127,7 +127,7 @@ export async function briefRenders(): Promise<Record<string, string>> {
       orders: "",
       diff: "fictional diff",
     }),
-    releaseWord: releaseWord("v0.0.2", "0.0.1"),
+    releaseWord: releaseWord("v0.0.2", "0.0.1").text,
     headlessPrompt: await headlessPrompt({ prompt: "Fictional slice prompt." }),
     ...carryOnRenders(),
     agentPrompt: agentPrompt("Fictional job prompt.", "j1"),

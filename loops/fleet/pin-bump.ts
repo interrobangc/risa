@@ -69,7 +69,7 @@ export type NoticeMessage = { id: string; text?: unknown; from?: { session?: str
 const SHIP_NOTICE = /^risa v(\S+) carries ([\s\S]+?)(?:, which you wait on or reported)?$/;
 /** This word (words.md, `new-release`): its release, and what it said that carries. */
 const OWN_WORD =
-  /^Risa v(\S+) is out: (?:.* It carries ([\s\S]+?), which this project waits on or reported\.)?/;
+  /^Risa v(\S+) is out: (?:.*? It carries ([\s\S]+?), which this project waits on or reported\.)?/;
 /** The most of the notices' words the message takes: the whole stays well inside a message's limit. */
 const CARRIED_MAX = 1000;
 
@@ -86,17 +86,44 @@ export function noticeOf(
   return own ? { version: bare(own[1]), own: true, carries: own[2] ?? null } : null;
 }
 
-/** The message that NEWEST is out, to a project pinned at PIN; NOTICES: those it takes the place of (sortNotices). */
-export function releaseWord(newest: string, pin: string, notices: NoticeMessage[] = []) {
-  const all = notices
-    .map((m) => noticeOf(m)?.carries)
-    .filter(Boolean)
-    .join(", ");
-  const carries = all.length > CARRIED_MAX ? `${all.slice(0, CARRIED_MAX - 1)}…` : all;
-  return fragmentText("new-release", wordsAt(new URL("./words.md", import.meta.url)), {
+/** What a notice says is carried, by its ids alone (and its count of more), or null where it names none. */
+function idsOnly(carries: string): string | null {
+  const ids = [...new Set(carries.match(/\b[A-Z][A-Z0-9]*-\d+\b/g))];
+  return ids.length ? `${ids.join(", ")}${/ and \d+ more$/.exec(carries)?.[0] ?? ""}` : null;
+}
+
+/**
+ * The message that NEWEST is out, to a project pinned at PIN, and which of NOTICES, those it may take the place of
+ * (sortNotices), it did (`told`). The newest go in first, by their ids alone where their words are too long; one
+ * that doesn't fit even so isn't told.
+ */
+export function releaseWord<M extends NoticeMessage>(
+  newest: string,
+  pin: string,
+  notices: M[] = [],
+): { text: string; told: M[] } {
+  const read = notices
+    .map((m) => ({ m, notice: noticeOf(m) }))
+    .sort((a, b) => compareVersions(b.notice?.version ?? "0.0.0", a.notice?.version ?? "0.0.0"));
+  const told: M[] = [];
+  let carries = "";
+  for (const { m, notice } of read) {
+    const said = notice?.carries;
+    if (said) {
+      const fits = [said, idsOnly(said)]
+        .filter((words) => words !== null)
+        .map((words) => (carries ? `${carries}, ${words}` : words))
+        .find((all) => all.length <= CARRIED_MAX);
+      if (!fits) continue;
+      carries = fits;
+    }
+    told.push(m);
+  }
+  const text = fragmentText("new-release", wordsAt(new URL("./words.md", import.meta.url)), {
     values: new Map(Object.entries({ to: bare(newest), from: bare(pin), carries })),
     on: new Set(carries ? ["carries"] : []),
   });
+  return { text, told };
 }
 
 /**

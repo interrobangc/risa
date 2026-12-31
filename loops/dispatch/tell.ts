@@ -9,7 +9,7 @@ import { readState, updateState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 
 /** Sends TEXT to this project's own mailbox, the one the coordinator reads, or to its session TO; STOREID, its own id where it may be sent again. */
-export type Tell = (text: string, to?: string, storeId?: string) => void;
+export type Tell = (text: string, to?: string, storeId?: string, anyMachine?: boolean) => void;
 
 /**
  * A SEND by the dispatcher under P.main's config: MESSAGE's project, words and address, and its own id where it
@@ -40,7 +40,13 @@ export function mailboxTell(
   send: Handed["send"],
 ): Tell {
   const out = dispatcherSend(p, env, send);
-  return (text, to, storeId) => out({ text, ...(to ? { to } : {}), ...(storeId ? { storeId } : {}) });
+  return (text, to, storeId, anyMachine) =>
+    out({
+      text,
+      ...(to ? { to } : {}),
+      ...(storeId ? { storeId } : {}),
+      ...(anyMachine ? { anyMachine } : {}),
+    });
 }
 
 /**
