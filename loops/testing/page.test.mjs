@@ -294,6 +294,7 @@ const i = (await import("./i.mjs")).i;`),
       expect.arrayContaining(["describeRun", "isTopicRun", "outstandingRuns"]),
     );
     expect(Object.keys(await door.ciFiling()).sort()).toEqual([
+      "MAYBE_OWN",
       "backlogCalls",
       "ciFile",
       "fileTrunkFailures",
