@@ -374,6 +374,44 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
     expect(renewed).toHaveLength(1);
     expect(lines).toHaveLength(1);
   });
+
+  it("puts a moved lane's claim on its new account at once, before a return asks for a place there (RISA-6165)", async () => {
+    const { laneAccountsTick } = await import("./step-calls-fixture.ts");
+    const put = (/** @type {string} */ topic, /** @type {string} */ account) =>
+      writeFileSync(
+        join(p.sessions, `prd-${topic}.json`),
+        JSON.stringify({ ...recordOf(`prd-${topic}`), account }),
+      );
+    put("dawn", "harbor");
+    put("dusk", "lantern");
+    const claim = { project: "fixture", machine: "mac-a", account: "harbor", state: "running" };
+    const claims = [
+      { ...claim, topic: "dawn" },
+      { ...claim, topic: "dusk", account: "lantern" },
+      { ...claim, topic: "noon", machine: "mac-b" },
+    ];
+    /** @type {any[]} */
+    const renewed = [];
+    const tick = (/** @type {any} */ renewIn) =>
+      laneAccountsTick(/** @type {any} */ (p), {
+        fleet: /** @type {any} */ ({ renewIn, targetOf: () => null }),
+        env: { ...env, RISA_CONFIG: FIXTURE_CONFIG },
+        now: Date.now(),
+        acct: /** @type {any} */ ({ account: "/acct/harbor" }),
+        dryRun: false,
+        claimed: /** @type {any} */ ({
+          target: { project: "fixture", store: {} },
+          claims: { v: 1, claims },
+          machine: "mac-a",
+          read: { rows: [] },
+        }),
+      });
+    tick((/** @type {unknown} */ _store, /** @type {any} */ c) => (renewed.push(c), { written: 1 }));
+    expect(renewed).toMatchObject([{ topic: "dawn", machine: "mac-a", account: "lantern" }]);
+    expect(renewed).toHaveLength(1);
+    // No answer from the hub is said: the lanes' step tries again.
+    expect(tick(() => ({ written: false })).join()).toContain("fixture/dawn");
+  });
 });
 
 describe("the lane step under accountMode (laneAccountsTick)", () => {

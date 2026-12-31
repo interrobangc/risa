@@ -9,19 +9,55 @@ import type { Claims, PickFacts } from "../scheduling/door.ts";
 import { readRecord, writeRecord } from "../sessions/door.ts";
 import type { AccountsNow } from "./drain-reading.ts";
 import type { FleetDigest } from "./project-load.ts";
-import type { Mode, Step, StepFacts } from "./step.ts";
+import type { Target } from "./step-claims.ts";
+import type { Mode, Say, Step, StepFacts } from "./step.ts";
 
 type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun"> };
+/** The project on its store with the claims read there, this machine's name, and the pick's facts. */
+type Claimed = { target: Target; claims: Claims; machine: string; read: PickFacts };
+
+/**
+ * This machine's claims put on the accounts its lanes' records name: a lane moved a moment ago counts on its new
+ * account before any start or return asks for a place there (RISA-6165). A parked topic's counts on none. The lanes'
+ * step does the same later, and says it; here only a failure is said.
+ */
+function claimsFollow(
+  { p, g }: Pick<Facts, "p" | "g">,
+  fleet: Pick<FleetDigest, "renewIn"> | null,
+  { target, claims, machine, read }: Claimed,
+  say: Say,
+) {
+  if (!fleet?.renewIn || claims.ownOnly) return;
+  const { project, store } = target;
+  const { parked } = lanesNow(read);
+  for (const { topic, account: was, ...c } of claims.claims) {
+    if (c.project !== project || c.machine !== machine || c.state !== "running") continue;
+    if (!was || parked.has(topic)) continue;
+    const account: unknown = readRecord(p.sessions, `prd-${topic}`)?.account;
+    if (typeof account !== "string" || !account || account === was) continue;
+    try {
+      const at = new Date(g.facts.now).toISOString();
+      const got = fleet.renewIn(store, { project, topic, machine, at, account });
+      if (got.written === false) throw new Error("the hub gave no answer");
+    } catch (e) {
+      say(`fleet: ${project}/${topic}'s claim isn't on ${account} yet (${(e as Error).message})`);
+    }
+  }
+}
 
 /**
  * A lane whose own account runs dry, stalls or is logged out moves: each change is written to its record, and
- * the context hook tells the session to hand off.
+ * the context hook tells the session to hand off. Its claim goes with it. CLAIMED null: no claims were read.
  */
-export const laneAccountsStep: Step<{ fleet: FleetDigest | null; acct: AccountsNow }, void, Facts> = {
+export const laneAccountsStep: Step<
+  { fleet: FleetDigest | null; acct: AccountsNow; claimed?: Claimed | null },
+  void,
+  Facts
+> = {
   name: "lane account",
   runs: () => true,
   fails: "said",
-  step({ p, g, env, mode }, { fleet, acct }, say) {
+  step({ p, g, env, mode }, { fleet, acct, claimed }, say) {
     const { changes, unlocked, lines } = laneAccounts(p, { fleet, env, now: g.facts.now, acct });
     if (mode.dryRun) return lines.forEach((l) => say(`would move ${l}`));
     // Before the moves: one of these lanes may move too.
@@ -29,6 +65,7 @@ export const laneAccountsStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
     for (const { name, account, accountAt, accountLock } of changes)
       writeRecord(p.sessions, name, { account, accountAt, accountLock });
     lines.forEach(say);
+    if (claimed) claimsFollow({ p, g }, fleet, claimed, say);
   },
 };
 
