@@ -204,7 +204,7 @@ describe("one tick per action", () => {
   it("a start whose launch fails leaves no record and no worktree, and counts once (B-468, RISA-4112)", async () => {
     setRows([{ topic: "a", state: "planned" }]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_SESSION_FAIL: "1" });
-    await removed("prd-a");
+    await removed();
     expect(calls("rm")).toEqual(["a --no-registry"]);
     expect(existsSync(join(loops, "a"))).toBe(false);
     expect(existsSync(join(sessions, "prd-a.json"))).toBe(false);
@@ -223,7 +223,7 @@ describe("one tick per action", () => {
       { topic: "q", state: "to-write", waiting: 2 },
     ]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_SESSION_FAIL: "1" });
-    await removed("plan-p");
+    await removed();
     expect(calls("rm")).toEqual(["plan-p --no-registry"]);
     expect(existsSync(join(loops, "plan-p"))).toBe(false);
     expect(existsSync(join(sessions, "plan-p.json"))).toBe(false);
@@ -365,7 +365,7 @@ describe("one tick per action", () => {
     setRows([{ topic: "a", state: "planned" }]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_NEW_FAIL_AFTER: "1" });
     // Forced (a half setup holds no work) and with the registry row left alone.
-    await removed("prd-a");
+    await removed();
     expect(calls("rm")).toEqual(["a --no-registry --force"]);
     expect(existsSync(join(loops, "a"))).toBe(false);
     expect(existsSync(join(sessions, "prd-a.json"))).toBe(false);
@@ -383,7 +383,7 @@ describe("one tick per action", () => {
   it("a planner whose commands/new.sh fails after making its worktree doesn't hold the planner slot (B-452)", async () => {
     setRows([{ topic: "p", state: "to-write", waiting: 2 }]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_NEW_FAIL_AFTER: "1" });
-    await removed("plan-p");
+    await removed();
     expect(calls("rm")).toEqual(["plan-p --no-registry --force"]);
     expect(existsSync(join(loops, "plan-p"))).toBe(false);
     expect(existsSync(join(sessions, "plan-p.json"))).toBe(false);

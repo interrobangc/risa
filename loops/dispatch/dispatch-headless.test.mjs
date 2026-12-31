@@ -148,7 +148,7 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
     expect(out).toContain("  plan-p: its launch failed");
     expect(calls("session")).toHaveLength(1);
     expect(openCalls()).toEqual([]);
-    await removed("plan-p");
+    await removed();
     expect(calls("rm")).toEqual(["plan-p --no-registry"]);
     expect(dstate().planRestarts?.p).toBe(1);
   });

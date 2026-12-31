@@ -15,6 +15,7 @@ import {
   main,
   ok,
   openCalls,
+  removed,
   root,
   scripts,
   sessions,
@@ -46,11 +47,6 @@ const listed = (/** @type {string} */ name) =>
   git(main, "worktree", "list", "--porcelain")
     .split("\n")
     .includes(`worktree ${join(loops, name)}`);
-/** Waits for the end of the removal of SESSION's worktree, which goes on beside the ticks. */
-const removalEnds = (/** @type {string} */ session) => {
-  const { pid } = dstate().removals[session];
-  return until(() => processOf(pid) === null);
-};
 const pidFile = () => join(root, "left.pid");
 
 /** @type {Record<string, string>} */
@@ -224,7 +220,7 @@ exit 1
     );
     toWrite("a");
     ok(undefined, FAILS);
-    await removalEnds("plan-a");
+    await removed();
     expect(JSON.parse(readFileSync(join(state, "seen.json"), "utf8")).removing).toBeUndefined();
     expect(record("plan-a").removing).toBeUndefined();
   });
@@ -233,7 +229,7 @@ exit 1
     cutOff();
     toWrite("a", "b");
     ok(undefined, FAILS);
-    await removalEnds("plan-a");
+    await removed();
     expect(calls("rm")).toEqual(["plan-a --no-registry"]);
     expect(listed("plan-a")).toBe(true);
 
@@ -246,7 +242,7 @@ exit 1
     writeFileSync(scripts("commands/rm.sh"), stubs["commands/rm.sh"]);
     setClock(T0 + REMOVAL_RETRY_MS / 1000);
     ok(undefined, MAKES);
-    await removalEnds("plan-a");
+    await removed();
     expect(calls("rm")).toEqual(["plan-a --no-registry", "plan-a --no-registry"]);
     expect(listed("plan-a")).toBe(false);
     expect(existsSync(join(sessions, "plan-a.json"))).toBe(false);
@@ -310,7 +306,7 @@ rm -f ".loops/.sessions/$1.json"
     ok(undefined, MAKES);
     expect(calls("new")).toEqual(["plan a", "plan b"]);
     expect(calls("rm")).toHaveLength(1);
-    const ends = removalEnds("plan-a");
+    const ends = removed();
     go();
     await ends;
     // b's planner gives its slot back.

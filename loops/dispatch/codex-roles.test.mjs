@@ -32,6 +32,7 @@ import {
   main,
   ok,
   openCalls,
+  removed,
   root,
   scripts,
   sessions,
@@ -210,12 +211,13 @@ describe("the tick starts a Codex orchestrator headless", () => {
     expect(openCalls()).toEqual([]);
   });
 
-  it("a Codex launch that fails opens no tab, starts nothing and is counted", () => {
+  it("a Codex launch that fails opens no tab, starts nothing and is counted", async () => {
     setRows([{ topic: "a", state: "planned" }]);
     const out = ok(["--once"], { ...codexMachine(), ...SILENT(), RISA_HEADLESS_WAIT: "0" });
     expect(out).toContain("prd-a: its Codex launch failed");
     expect(out).toContain("nothing started");
     expect(openCalls()).toEqual([]);
+    await removed();
     expect(existsSync(join(root, "repo", ".loops", "a"))).toBe(false);
     expect(dstate().reopens["prd-a"]).toBe(1);
     expect(dstate().codexFailed["prd-a"]).toBeTruthy();
@@ -236,11 +238,16 @@ describe("the tick starts a Codex orchestrator headless", () => {
       const { pathsOf, tick } = createRequire(import.meta.url)(scripts("dispatch.mjs"));
       const env = { ...fixtureEnv, ...codexMachine(), ...extra };
       const { leave } = actAs({ env, cwd: main });
+      let did;
       try {
-        return tick(pathsOf(main, env), { env, say: () => {}, tell: (t) => void told.push(t) });
+        did = tick(pathsOf(main, env), { env, say: () => {}, tell: (t) => void told.push(t) });
       } finally {
         leave();
       }
+      await did;
+      // The next tick finds what it left gone.
+      await removed();
+      return did;
     };
     // The fixture's rm.sh leaves the branch a failed start made; the next start makes it again.
     const launched = async (/** @type {string} */ topic) => {
