@@ -14,6 +14,7 @@ import { TreeRefused, configOf, installIn } from "./landing-tree.ts";
 import { DEFAULT_MIGRATIONS, checkBranch } from "./land-migrations.ts";
 import type { CheckRun } from "./landing-report.ts";
 import { LANDING_BRANCH } from "./landing-ref.ts";
+import { pushedAhead, remoteGit } from "./pushed-copy.ts";
 import { appendEvent, readRunLog } from "./run-log.ts";
 import type { StaticBy } from "./static-by.ts";
 import { fullCheckPassed, plainDocs } from "./tip-checks.ts";
@@ -71,42 +72,6 @@ function docsSince(a: Attempt, from: string | undefined): string[] | null {
     );
     return null;
   }
-}
-
-/** How many of the commits only GitHub's copy has are named. */
-const NAMED_COMMITS = 10;
-
-/**
- * The commits GitHub's copy of attempt A's branch has and the landing doesn't, as a failure: `pr` never forces its
- * push, so it would be refused there, after every other step. Null: none, no copy yet, or it can't be read, which is said.
- */
-function pushedAhead(a: Attempt): CheckAnswer | null {
-  const unread = () => {
-    a.out(
-      `check-and-land: GitHub's copy of ${a.branch} can't be read: the push will say if it has other commits`,
-    );
-    return null;
-  };
-  const listed = gitOut(a.dir, "ls-remote", "origin", `refs/heads/${a.branch}`);
-  if (listed === null) return unread();
-  const pushed = listed.split(/\s/)[0];
-  if (!pushed) return null;
-  const here = () => gitOut(a.dir, "cat-file", "-e", `${pushed}^{commit}`) !== null;
-  if (!here() && gitOut(a.dir, "fetch", "--quiet", "--no-tags", "origin", `refs/heads/${a.branch}`) === null)
-    return unread();
-  const extra = here() ? gitOut(a.dir, "log", "--format=%h %s", `HEAD..${pushed}`) : null;
-  if (extra === null) return unread();
-  const commits = extra.split("\n").filter(Boolean);
-  if (!commits.length) return null;
-  const more = commits.length - NAMED_COMMITS;
-  return failed(
-    [
-      `GitHub's copy of ${a.branch} has ${commits.length} commit(s) yours lacks, and the push is never forced:`,
-      ...commits.slice(0, NAMED_COMMITS).map((c) => `  ${c}`),
-      ...(more > 0 ? [`  and ${more} more`] : []),
-      `Merge them in ${a.home}: \`git merge ${pushed}\`, or \`git merge -s ours ${pushed}\` once you have seen that yours holds all of their work`,
-    ].join("\n"),
-  );
 }
 
 /** Whose the static check of attempt A's tip is, by FILE (static-by.ts); this machine's when it can't say. */
@@ -189,7 +154,9 @@ export function openPr(a: Attempt): Promise<CheckRun | null> {
   return failedOf(async () => {
     const at = Date.now();
     const open = lib('pr_for "$1"', a.branch);
-    const pushed = gitOut(a.dir, "ls-remote", "origin", `refs/heads/${a.branch}`)?.split(/\s/)[0];
+    const pushed = (
+      await remoteGit(a, "pr-copy", "ls-remote", "origin", `refs/heads/${a.branch}`)
+    ).out?.split(/\s/)[0];
     if (open.status !== 0 || !open.stdout.trim() || pushed !== a.tip)
       await step("pr", () => command("pr", a.risa, ["--no-pin", "pr", a.name, "-m", a.subject], a.landEnv), {
         at,
