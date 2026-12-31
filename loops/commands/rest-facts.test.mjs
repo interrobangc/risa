@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAsk, dismissAsk } from "../attention/door.ts";
-import { gitWithin, landedTopics, unlandedWork } from "../landing/door.ts";
+import { gitWithin, holdsCode, landedTopics, unlandedWork } from "../landing/door.ts";
 import { writeGo, waveFiles } from "../scheduling/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -227,6 +227,19 @@ describe("unlandedWork", () => {
     expect(unlandedWork(main, "garden")).toBe(false);
     commit(tree, "notes.md");
     expect(unlandedWork(main, "garden")).toBe(true);
+  });
+
+  it("holdsCode reads a branch cut from origin's newer trunk, and a commit with its revert, as nothing held (RISA-6038, RISA-5580)", () => {
+    commit(main, "gate.txt");
+    git(main, "push", "-q", "origin", "main");
+    git(main, "reset", "-q", "--hard", "main~1");
+    git(tree, "reset", "-q", "--hard", "origin/main");
+    expect(holdsCode(main, "garden")).toBe(false);
+    commit(tree, "bed.txt");
+    expect(holdsCode(main, "garden")).toBe(true);
+    git(tree, "revert", "--no-edit", "HEAD");
+    expect(holdsCode(main, "garden")).toBe(false);
+    undo();
   });
 
   it("can't say of a trunk or a branch that can't be read, or out of time", () => {

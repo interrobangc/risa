@@ -100,27 +100,44 @@ function ownChanges(
   return { kind, files };
 }
 
-/** Whether TOPIC's prd branch in MAIN holds code the trunk lacks (tailOf: `code`, or nothing landed yet). */
+/**
+ * MAIN's trunk to compare a branch with, no fetch: origin's as last fetched when it holds all of the local one (a
+ * landing is there first, and a start is cut from it), else the local one.
+ */
+function trunkHere(main: string, trunk: string): string {
+  const origin = `refs/remotes/origin/${trunk}`;
+  const fetched = tryGit(main, ["rev-parse", "--verify", "--quiet", origin]) !== null;
+  return fetched && tryGit(main, ["merge-base", "--is-ancestor", trunk, origin]) !== null ? origin : trunk;
+}
+
+/**
+ * Whether BRANCH's commits past TRUNK leave no file changed (a parked commit and its revert, RISA-5580), landed
+ * before or not. False where git can't say.
+ */
+export function changesNothing(repo: string, branch: string, trunk: string): boolean {
+  const files = tryGit(repo, ["diff", "--name-only", "--no-renames", `${trunk}...${branch}`, "--"]);
+  return files !== null && files.trim() === "";
+}
+
+/** Whether TOPIC's prd branch in MAIN holds code the trunk (trunkHere) lacks: tailOf's `code`, or a change with nothing landed yet. */
 export const holdsCode = (main: string, topic: string) => {
   const kinds = branchKinds();
-  const { kind } = tailOf(main, kinds.branch("prd", topic), kinds.trunk, topic);
-  return kind === "code" || kind === "unlanded";
+  const branch = kinds.branch("prd", topic);
+  const trunk = trunkHere(main, kinds.trunk);
+  const { kind } = tailOf(main, branch, trunk, topic);
+  return kind === "code" || (kind === "unlanded" && !changesNothing(main, branch, trunk));
 };
 
 /**
  * Whether TOPIC's prd branch in MAIN holds a commit that isn't landed (RISA-5225), or null where git can't say within
- * MS. Compared with one trunk, no fetch: origin's as last fetched when it holds all of the local one (a landing is
- * there first), else the local one. Commits that change nothing, or only the topic's own plan, are none, landed or not.
+ * MS. Compared with one trunk, trunkHere's. Commits that change nothing, or only the topic's own plan, are none, landed or not.
  */
 export function unlandedWork(main: string, topic: string, ms = 20_000): boolean | null {
   try {
     return gitWithin(ms, () => {
       const kinds = branchKinds();
       const branch = kinds.branch("prd", topic);
-      const origin = `refs/remotes/origin/${kinds.trunk}`;
-      const fetched = tryGit(main, ["rev-parse", "--verify", "--quiet", origin]) !== null;
-      const ahead = fetched && tryGit(main, ["merge-base", "--is-ancestor", kinds.trunk, origin]) !== null;
-      const trunk = ahead ? origin : kinds.trunk;
+      const trunk = trunkHere(main, kinds.trunk);
       const tail = tailOf(main, branch, trunk, topic);
       const { kind } = tail.kind === "unlanded" ? ownChanges(main, branch, trunk, topic) : tail;
       return kind === "code" || kind === "docs";
