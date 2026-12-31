@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.65.3
+
 ### Changes a project may need to act on
 
 - **A plain `risa land` runs your `hooks.landCheck`:** only `risa check-and-land` did, and it takes no topic built in slices, so such a topic landed without its browser checks and nothing said so. `land` now runs the hook on the exact commit, up to 45 minutes, before it joins the landing queue, and refuses when it fails or leaves the topic's worktree changed; `--force` skips it, and the landing report says which it was. A project with the hook checks that it leaves the worktree it is given unchanged, and need not run it by hand any more (RISA-4968)
