@@ -6,6 +6,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A card answered in another project can be attached:** `risa card <topic> --ask <project>/<id>` reads the question and the user's answer from that project's store on the hub, in away mode too, and files a copy as the topic's card. An approved topic whose card was asked elsewhere couldn't land its plan. `--ask` now refuses an answer older than the topic's newer card, and names that one. A project does nothing (RISA-6232)
+
+## v0.65.2
+
+### Other changes
+
 - **A landed topic on hold is kept:** the dispatcher's finish, and `risa finish` by hand, removed its worktree, its stack and its test databases though its row was on hold. Now its sessions, worktree and stack stay until the hold is lifted, and its last landing leaves the hold on, not marking it done; `risa rm` still removes it on your word. A project that wants to keep a landed topic's stack sets its row on hold (RISA-6159)
 - **A chat's turns wait for less, and an old one isn't sent again:** an older release's turns file that can't be renamed holds back only the threads it still owes turns of, no longer every Codex chat of the project; a thread the hub already has later turns of doesn't wait ten minutes again after a restart; a turn the hub has trimmed isn't sent again as the newest where its time is far on in the file; a new session's draft isn't removed for the old one's; and why the order can't be told is logged. A project does nothing (RISA-6120, RISA-6124, RISA-6129, RISA-6130, RISA-6131, RISA-6132, RISA-6133, RISA-6134)
 - **`risa check-and-land` says at its start when GitHub's copy of the branch has commits yours lacks** (one pushed, then amended here), naming them and how to merge them. It failed at the push before, after the sync and every prepare step. That look asks for no password and gives up after a minute; a copy it can't read is said with git's reason. A project does nothing (RISA-6210, RISA-6220, RISA-6221)
@@ -21,7 +27,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A parked topic that can't come back is told of:** where its last launch may have left a session up, the coordinator gets one message after 30 minutes; only the dispatcher's log said so (RISA-6209). Its lane's place is kept while a start claim can't be read, for the ten minutes a launch counts at most (RISA-6205)
 - **The load's brake counts no core it can't use:** on Linux, with the dispatcher held to some of the cores, an idle one out of its reach could let a start go over the load limit (RISA-6141)
 - **A project can have shorter code reviews:** with `landing.shortReviews` a review sends work back only for what breaks in normal use, loses or exposes data, or misses what the item asked. It reads the work twice at most, the second time only for the faults it named; a change to sign-in, saved data, privacy, or one that deletes keeps three rounds and the full bar, so a rare fault can still block there. Of its small findings only the likely ones become backlog items, the rest stay in the landing's report. `risa skeptic list` says how many rounds each review left. Off by default: a project that wants it sets the key once its pin reads it; any other does nothing (RISA-6229, RISA-6234)
-- **A card answered in another project can be attached:** `risa card <topic> --ask <project>/<id>` reads the question and the user's answer from that project's store on the hub, in away mode too, and files a copy as the topic's card. An approved topic whose card was asked elsewhere couldn't land its plan. `--ask` now refuses an answer older than the topic's newer card, and names that one. A project does nothing (RISA-6232)
 
 ## v0.65.1
 
