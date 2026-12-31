@@ -40,7 +40,7 @@ The question is text. One the user doesn't answer goes to the list of asks, whic
 5. **"Step me through these"** (or the like) gets one question at a time, in text, the next as soon as they answer.
 6. **In away mode, file it at once,** unless they are talking with you.
 
-**While they talk with you,** file nothing, away mode or not: they are reading your reply, on the console or the phone too. They are, from their first message to you until 10 minutes pass with none. A question then stays in your text, and the wait of step 2 is `sleep 600`, not 30 seconds. No message by then: they have gone quiet, so file it at once.
+**While they talk with you,** file nothing, away mode or not: they are reading your reply, on the console or the phone too. They are, from their first message to you until 10 minutes pass with none. A question then stays in your text, and the wait of step 2 is `sleep 600`, not 30 seconds. No message by then: they have gone quiet, so file it at once. **On Codex,** hold no turn open for it: end the turn, and file the question in your next one if 10 minutes have passed with nothing from them.
 
 ## Through `risa ask`
 
