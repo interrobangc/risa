@@ -696,7 +696,8 @@ export function usage(n: Names): string {
     coderabbit timing [--pr <n>] [--last <n>]   per PR (or the last n merged, 10 by default): merged at,
                               CodeRabbit's last review or comment (none), before or after the merge, minutes
     coderabbit findings [--pr <n>] [--last <n>] [--file]   CodeRabbit's inline comments on merged PRs (the last
-                              5 by default) not yet filed; --file files each as a fixes-bug-later bug
+                              5 by default) not yet filed; --file files each as a bug in the config's
+                              codeRabbit.topic (fixes-bug-later without it)
     coderabbit stats [--since <date>]   since the date (14 days ago): PRs merged, with a CodeRabbit review,
                               findings filed, fixed and dismissed
     review <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>] [--resolve <threadId>]

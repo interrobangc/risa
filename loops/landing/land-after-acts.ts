@@ -49,6 +49,8 @@ const LOOPS = join(HERE, "..");
 
 /** How long the project's own command after a landing (hooks.landed) may take. */
 const LANDED_LIMIT_MS = 10 * 60_000;
+/** How long filing CodeRabbit's findings may take. */
+const CODERABBIT_LIMIT_MS = 2 * 60_000;
 
 /** A journal call that failed: the landing stops there, saying what it couldn't write. */
 class JournalFailed extends Error {}
@@ -611,6 +613,24 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       );
       if (r.status !== 0) warn("couldn't ask for the services' restart (ignored)");
     },
+    codeRabbit() {
+      if (!config.codeRabbit?.topic || o.backlogConfig === "none") return;
+      const words = ["findings", "--file"];
+      const r = spawnSync("node", [join(HERE, "coderabbit-timing.ts"), ...words], {
+        cwd: o.main,
+        env: backlogEnv,
+        encoding: "utf8",
+        timeout: CODERABBIT_LIMIT_MS,
+      });
+      for (const line of trimmed(r.stdout ?? "")
+        .split("\n")
+        .filter(Boolean))
+        say(`CodeRabbit: ${line}`);
+      if (r.status !== 0)
+        warn(
+          `CodeRabbit's findings weren't all filed (${lastLine(trimmed(r.stderr ?? "")) || r.error?.message || `exit ${r.status}`}); the next landing tries again (ignored)`,
+        );
+    },
     dropJournal() {
       remove(f.toTestBody ?? "");
       const r = journal("drop");
@@ -644,6 +664,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       "install",
       "owedRun",
       "services",
+      "codeRabbit",
       "nextSteps",
     ] as const;
     const only = Object.fromEntries(warns.map((name) => [name, () => attempt(acts[name])]));

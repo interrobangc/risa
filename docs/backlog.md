@@ -26,7 +26,7 @@ A new topic made from another topic's leftovers, findings or audit is added held
 - _Continue with all of it_, or _Continue with the items I name_: release the hold; items not picked move to a held "later" row.
 - _Steer_: talk it through with the user in this tab.
 
-**CodeRabbit's findings.** At each catch-up, run `risa coderabbit findings --last 5 --file`: it files each new CodeRabbit inline comment on a merged PR as a `fixes-bug-later` bug (RISA-4059).
+**CodeRabbit's findings.** At each catch-up, run `risa coderabbit findings --last 5 --file`: it files each new CodeRabbit inline comment on a merged PR as a `fixes-bug-later` bug (RISA-4059). By hand until this repo's config sets `codeRabbit.topic`, once every project runs a release that reads it: each landing then files them.
 
 A follow-on with no unfinished item can't be released (`prd set flags-=hold` refuses), and its due line says `NO ITEMS`: file its parts first (`risa card` files a card's later parts when it attaches it). A held row without the marker (`planning-gate-later`) gets no checkpoint. A follow-on gets a card of its own like every new topic, also when nothing changed since the checkpoint.
 

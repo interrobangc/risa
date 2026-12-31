@@ -433,6 +433,7 @@ describe("the loader", () => {
     ],
     ["hooks.check", (c) => (c.hooks = { check: 1 }), "hooks.check: must be a command"],
     ["hooks.landPrepare", (c) => (c.hooks = { landPrepare: 1 }), "hooks.landPrepare: must be a command"],
+    ["codeRabbit.topic", (c) => (c.codeRabbit = { topic: true }), "codeRabbit.topic: must be"],
     ["landing.skipRetest", (c) => (c.landing = { skipRetest: "yes" }), "landing.skipRetest: must be"],
     ["landing.shortReviews", (c) => (c.landing = { shortReviews: 1 }), "landing.shortReviews: must be"],
     ["builder.default", (c) => (c.builder = { default: "no" }), "builder.default: must be"],

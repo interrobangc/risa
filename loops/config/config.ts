@@ -360,6 +360,10 @@ export const SHAPE: [string, string][] = [
   ["codexReview.topic", "flag?"],
   ["codexReview.fixTopic", "flag?"],
   ["codexReview.hotfix", "flag?"],
+  // The topic CodeRabbit's findings on merged PRs are filed in (RISA-4756): set, each landing through a PR files
+  // the new ones of the last few; unset, only `coderabbit findings --file` does, in fixes-bug-later
+  // (landing/coderabbit-findings.ts).
+  ["codeRabbit.topic", "slug?"],
   // `true`: a landing whose merge with a moved trunk is free of conflicts and passes its type check lands
   // with no sync and no second test run, whatever the trunk brought (RISA-5785; landing/tip-judge.ts
   // broughtSays). Off: it syncs and tests again over a file both changed or a risky one.

@@ -122,6 +122,33 @@ describe("the steps past a merge, from a journal", () => {
     expect(r.stdout).not.toEqual(lineWith("PRD registry"));
   });
 
+  it("CodeRabbit's findings are filed by a PR's landing where the project names a topic, and a failure is passed over (RISA-4756)", () => {
+    commit(
+      {
+        "loops/landing/coderabbit-timing.ts":
+          'console.log(process.argv.slice(2).join(" "));\nconsole.error("no answer");\nprocess.exit(1);\n',
+      },
+      "a filing that fails",
+    );
+    const lands = () => {
+      cutOff();
+      writeFileSync(journal(), readFileSync(journal(), "utf8").replace('"path":"local"', '"path":"pr"'));
+      const r = run("--from", "splits");
+      expect(r.result, r.stderr).toContain("exit_code=0\n");
+      return r;
+    };
+    expect(lands().stdout).not.toContain("CodeRabbit");
+    const was = readFileSync(config, "utf8");
+    writeFileSync(config, JSON.stringify({ ...JSON.parse(was), codeRabbit: { topic: "sample-findings" } }));
+    try {
+      const r = lands();
+      expect(r.stdout).toContain("CodeRabbit: findings --file");
+      expect(r.stderr).toContain("weren't all filed (no answer)");
+    } finally {
+      writeFileSync(config, was);
+    }
+  });
+
   it("a step that breaks is said and passed over: the landing is in", () => {
     cutOff();
     writeFileSync(journal(), readFileSync(journal(), "utf8").replace(join(folder(), "body.md"), folder()));

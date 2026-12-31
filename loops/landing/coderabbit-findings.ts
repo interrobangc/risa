@@ -1,11 +1,12 @@
 // CodeRabbit's findings as fix items, and the two-week test's counts (RISA-4059). Landing
 // never waits on CodeRabbit: its review mostly finishes after the merge (`coderabbit
-// timing`), so the backlog session's catch-up sweeps the merged PRs instead.
+// timing`), so what sweeps the merged PRs comes later: with `codeRabbit.topic` in the project's config each
+// landing, once it is in (land-after-acts.ts, RISA-4756); without it whoever runs the command by hand.
 //
 //   risa coderabbit findings [--pr <n>] [--last <n>] [--file]
 //                      each coderabbitai[bot] inline review comment on the merged PR (or the
 //                      last n merged, 5 by default) not yet filed; --file files each as a
-//                      bug in fixes-bug-later, triaged, its note naming the PR, file and line,
+//                      bug in codeRabbit.topic (fixes-bug-later without it), triaged, its note naming the PR, file and line,
 //                      link, severity and the comment's id (the dedupe key, in the item's note)
 //   risa coderabbit stats [--since <date>]
 //                      since the date (default: 14 days ago): PRs merged, those with a
@@ -25,7 +26,7 @@ const DEFAULT_LAST = 5;
 const SCAN = 100;
 /** The stats window's default, in days. */
 const DEFAULT_DAYS = 14;
-/** Where a filed finding goes. */
+/** Where a filed finding goes in a project that names no topic (`codeRabbit.topic`). */
 const TOPIC = "fixes-bug-later";
 /** The dedupe key in a filed item's note: the comment's id. */
 const MARK = "coderabbit-comment:";
@@ -179,6 +180,8 @@ type Gh = (args: string[]) => { ok: boolean; out: string };
 type Backlog = (args: string[]) => { status: number | null; stdout: string; stderr: string };
 /** RUN is gh (config/host.ts), passed in by coderabbit-timing.ts, the command's entry. */
 export type Io = { run: Gh; backlog?: Backlog; today?: () => Date };
+/** TOPIC: where the findings are filed. */
+type FindingsIo = Io & { topic?: string };
 
 const backlogCli: Backlog = (args) => {
   const r = spawnSync(process.execPath, [...TS_HOOK_ARGS, BACKLOG, ...args], {
@@ -215,8 +218,8 @@ export const lastMerged = (prs: { number: number; mergedAt?: string | null }[], 
     .map((p) => p.number);
 
 /** `coderabbit findings`: its output lines. */
-export function findingsCommand(argv: string[], io: Io): string[] {
-  const { run, backlog = backlogCli } = io;
+export function findingsCommand(argv: string[], io: FindingsIo): string[] {
+  const { run, backlog = backlogCli, topic = TOPIC } = io;
   let pr: string | undefined;
   let last: string | undefined;
   let file = false;
@@ -268,7 +271,7 @@ export function findingsCommand(argv: string[], io: Io): string[] {
       "bug",
       title,
       "--prd",
-      TOPIC,
+      topic,
       "--status",
       "triaged",
       "--note",

@@ -56,6 +56,8 @@ export type Acts = {
   /** the trunk's one CI run owed for landings a recorded check stood in for (local-check.ts), once GitHub ran this one's */
   owedRun(): void;
   services(): void;
+  /** CodeRabbit's new findings on the last merged PRs filed, where the project names a topic for them */
+  codeRabbit(): void;
   /** the journal's record goes; false when it couldn't */
   dropJournal(): boolean;
   nextSteps(): void;
@@ -143,6 +145,8 @@ export async function landAfter(l: Landed, from: string, acts: Acts, queued = fa
   acts.owedRun();
   acts.services();
   if (!acts.dropJournal()) return { outcome: "go", values: { exit_code: String(JOURNAL_LEFT) } };
+  // The landing is over: a slow GitHub holds none of it, and what one leaves the next one files.
+  if (l.path === "pr") acts.codeRabbit();
   acts.nextSteps();
   return { outcome: "go", values: { exit_code: String(filed ? 0 : FLAKES_UNFILED) } };
 }
