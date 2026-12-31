@@ -69,7 +69,7 @@ function readNotices(dir: string, seen: { pin: string; newest: string | null; no
  * Tells the coordinator TEXT of VERSION through DOOR, then has MARK say so on the hub, for the next lead. The message's
  * id is made of its words: sent again by a later tick, its mark not written or the tick cut off between the two, the
  * same words arrive once, and others (a notice came meanwhile) arrive as a message of their own, never dropped as a
- * repeat. Returns whether it went.
+ * repeat. Returns whether it went and was marked.
  */
 export function tellRelease(
   { project, version, text }: { project: string; version: string; text: string },
@@ -90,7 +90,10 @@ export function tellRelease(
   try {
     mark();
   } catch (e) {
-    say(`new release: v${version} was told, but its mark wasn't written (${messageOf(e)})`);
+    say(
+      `new release: v${version} was told, but its mark wasn't written, a later tick sends it again (${messageOf(e)})`,
+    );
+    return false;
   }
   return true;
 }
@@ -130,6 +133,7 @@ export const pinStep: Step<Earlier> = {
       earlier.marks.put({ key: pinMarkKey(project, due), record, at, env });
     };
     const { text, told } = releaseWord(due, pin, carried);
+    // Unmarked, the notices stay: the next tick's words are the same with them, and arrive no second time.
     if (!tellRelease({ project, version: due, text }, stepDoor(facts), mark, say)) return false;
     aside(told, `the word of v${due} takes its place`);
     return true;

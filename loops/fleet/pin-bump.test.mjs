@@ -206,10 +206,16 @@ describe("a dispatcher tick tells the coordinator of a new release", () => {
       const tell = (/** @type {string} */ t, /** @type {any} */ _to, /** @type {string} */ id) =>
         void (arrived.has(id) || arrived.set(id, t));
       const releases = () => [rel("0.2.0")];
+      const post = (/** @type {string} */ what) => {
+        const { from, text } = notice("", "0.2.0", what);
+        createMessage(box, { from, to: "fixture", text });
+      };
+      post("RISA-5 (a fix)");
       for (let i = 0; i < 2; i++) await tickWith(releases, unmarked, { tell });
       expect(arrived.size).toBe(1);
-      createMessage(box, { from: notice("", "0.2.0").from, to: "fixture", text: notice("", "0.2.0").text });
+      post("RISA-7 (a fix)");
       await tickWith(releases, marks, { tell });
+      expect(arrived.size).toBe(2);
       expect([...arrived.values()].filter((t) => t.includes("RISA-7"))).toHaveLength(1);
       expect(listMessages(box).filter((m) => m.from?.session === "ship")).toEqual([]);
       expect(marks.rows.size).toBe(1);

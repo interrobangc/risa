@@ -52,7 +52,7 @@ describe("the word of a new release", () => {
       throw new Error("the hub is down");
     });
     expect([unmarked.sent, unmarked.lines.join()]).toEqual([
-      true,
+      false,
       expect.stringContaining("the hub is down"),
     ]);
   });
