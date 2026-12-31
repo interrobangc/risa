@@ -148,7 +148,7 @@ describe("the Claude adapter", () => {
     const cwd = realpathSync(process.cwd());
     /** Whose folder can't be read, whatever the host. @type {number | undefined} */
     let shut;
-    /** @type {string | undefined} */
+    /** @type {string | null | undefined} */
     let own;
     const find = (/** @type {number} */ since, /** @type {string[]} */ taken = [], ...homes) =>
       claude.find({
@@ -162,6 +162,17 @@ describe("the Claude adapter", () => {
     // The conversation the launch goes on with is its own, whenever its row says it began (RISA-6156).
     own = CHOSEN;
     expect(find(6000)).toMatchObject({ state: "live", pid: sleeperPid });
+    // Any other there is never taken for it: one begun since may be a side job whose record is still to come, and one
+    // with no row may be the launch's. One surely older, or another record's, is no sign of it.
+    for (const none of [null, `e5${CHOSEN.slice(2)}`]) {
+      own = none;
+      expect(find(4000).state).toBe("unknown");
+      expect(find(6000)).toEqual({ state: "none" });
+      expect(find(4000, [CHOSEN])).toEqual({ state: "none" });
+      writeFileSync(rowFile, "");
+      expect(find(4000).state).toBe("unknown");
+      writeFileSync(rowFile, JSON.stringify(row));
+    }
     own = undefined;
     // Another account's, begun since too: which is the launch's can't be told.
     const [other, second] = [configDir(), standIn()];

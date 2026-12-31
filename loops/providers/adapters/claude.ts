@@ -476,9 +476,10 @@ type LiveLaunch = Extract<LaunchFound, { state: "live" }>;
 /** Whether ROW is the conversation the launch goes on with. */
 const goesOn = (row: AgentRow, { own }: NonNullable<LeftLaunch["among"]>) => !!own && row.sessionId === own;
 
-/** Whether ROW's session is the launch's own, or began since the launch did and has no record yet. */
+/** Whether ROW's session is the launch's: the conversation it goes on with, or, where it had none to, one that began since and has no record yet. */
 const begunBy = (row: AgentRow, among: NonNullable<LeftLaunch["among"]>) =>
-  goesOn(row, among) || ((row.startedAt ?? 0) >= among.since && !among.taken.has(row.sessionId ?? ""));
+  goesOn(row, among) ||
+  (among.own === undefined && (row.startedAt ?? 0) >= among.since && !among.taken.has(row.sessionId ?? ""));
 
 /** Whether ROW is surely not the launch's: it says it began before, or another record has it. One that says neither may be. */
 const surelyOther = (row: AgentRow, among: NonNullable<LeftLaunch["among"]>) =>
@@ -547,6 +548,13 @@ function find({ name, cwd, files, homes, table, among, cwds }: LeftLaunch): Laun
   const why = failed.length ? ` (${failed.join("; ")})` : "";
   // One found while an account couldn't be read isn't surely the launch's: that account may hold it.
   if (found[0] && !failed.length) return found[0];
+  // One opened again may have come up as a new conversation, its row or its record still to come.
+  const untold = among && among.own !== undefined ? live.filter((pid) => !others.has(pid)) : [];
+  if (untold.length)
+    return {
+      state: "unknown",
+      cause: `whose claude pid ${untold.join(", ")} in ${cwd} is can't be told${why}`,
+    };
   // The folder's other sessions are no sign of this launch; an account that couldn't be read may hold it.
   if (among)
     return failed.length ? { state: "unknown", cause: `claude agents failed${why}` } : { state: "none" };

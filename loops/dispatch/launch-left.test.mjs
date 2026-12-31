@@ -156,6 +156,7 @@ it("a return's session is looked for among those begun since its launch, and a f
   expect(asked({})).toEqual([undefined, undefined]);
   const was = { pid: 999_999, started: "2027-01-15T01:00:00Z", ended: "2027-01-15T01:30:00Z" };
   expect(asked({ ...was, sessionId: SESSION_ID })).toEqual([Date.parse(launchingAt), SESSION_ID]);
+  expect(asked({ ...was, sessionId: undefined })).toEqual([Date.parse(launchingAt), null]);
 });
 
 it.each([

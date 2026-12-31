@@ -137,9 +137,10 @@ export type LeftLaunch = {
   /**
    * For a launch in a folder other sessions work in too (a requested session's, in the main checkout): when it
    * began (ms), and the session ids already recorded. Only a session begun since, and none of those, is it.
-   * OWN: the conversation the launch goes on with, its own whenever its row says it began.
+   * OWN: for a dead session opened again, the conversation it had, null for none known. That one alone is surely the
+   * launch's; another live one there that isn't surely older or another record's leaves it unknown.
    */
-  among?: { since: number; taken: ReadonlySet<string>; own?: string };
+  among?: { since: number; taken: ReadonlySet<string>; own?: string | null };
   /** Reads the processes' folders (a test's stand-in). */
   cwds?: CwdsRead;
 };
