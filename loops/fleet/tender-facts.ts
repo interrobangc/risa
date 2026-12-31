@@ -117,7 +117,7 @@ const STARTED_AT = new Date().toISOString();
 /** One repo's project config, as the tender loads it each pass: with the tender's env. */
 type ConfigLoad = (path: string, env: Env) => Record<string, any>;
 
-const loadRepoConfig: ConfigLoad = (path, env) => loadConfig({ path, env }).config;
+const loadRepoConfig: ConfigLoad = (path, env) => loadConfig({ path, env, peer: true }).config;
 
 /**
  * The project name to main checkout map for the machine config's repos (each repo's

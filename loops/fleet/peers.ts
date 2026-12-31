@@ -48,7 +48,7 @@ const stem = (file: string) => file.replace(/\.md$/, "");
  * path, so the load's error says there is none (RISA-1106).
  */
 const configOf = (dir: string, env: Env) =>
-  loadConfig({ path: configIn(dir) ?? join(dir, CONFIG_NAME), env }).config;
+  loadConfig({ path: configIn(dir) ?? join(dir, CONFIG_NAME), env, peer: true }).config;
 
 /**
  * The machine config's repos other than MAIN's, each with its config's facts (peersOf's

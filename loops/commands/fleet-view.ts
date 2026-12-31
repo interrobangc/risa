@@ -63,7 +63,11 @@ function outsideOf(env: Env, problems: string[]) {
   const out: string[] = [];
   for (const repo of machine?.repos ?? []) {
     try {
-      const config = loadConfig({ path: configIn(repo.path) ?? join(repo.path, CONFIG_NAME), env }).config;
+      const config = loadConfig({
+        path: configIn(repo.path) ?? join(repo.path, CONFIG_NAME),
+        env,
+        peer: true,
+      }).config;
       if (!inboxStore(config)) out.push(storeNameOf(config));
     } catch (e) {
       if (!(e instanceof ConfigError)) throw e;

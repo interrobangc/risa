@@ -187,7 +187,7 @@ export function checkoutsOf(machine: Machine | null, env: Record<string, string 
   const out: Checkout[] = [];
   for (const r of machine?.repos ?? []) {
     try {
-      const config = loadConfig({ path: configFor({ top: r.path, main: r.path }), env }).config;
+      const config = loadConfig({ path: configFor({ top: r.path, main: r.path }), env, peer: true }).config;
       const target = targetOf(config, env);
       if (target) out.push({ main: r.path, project: target.project, store: target.store, config });
     } catch (e) {

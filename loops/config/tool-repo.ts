@@ -17,7 +17,7 @@ function readRepos(env: Env): { repos: ConfiguredRepo[]; unread: ConfigError[] }
   for (const { path: repo } of loadMachineConfig({ env })?.repos ?? []) {
     try {
       const path = configIn(repo) ?? join(repo, CONFIG_NAME);
-      repos.push({ path: repo, config: loadConfig({ path, env }).config });
+      repos.push({ path: repo, config: loadConfig({ path, env, peer: true }).config });
     } catch (e) {
       if (!(e instanceof ConfigError)) throw e;
       unread.push(e);

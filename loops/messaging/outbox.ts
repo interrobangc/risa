@@ -369,7 +369,11 @@ export function checkoutHere(project: string, env: NodeJS.ProcessEnv = process.e
   const machine = loadMachineConfig({ env });
   for (const repo of machine?.repos ?? []) {
     try {
-      const { config } = loadConfig({ path: configIn(repo.path) ?? join(repo.path, CONFIG_NAME), env });
+      const { config } = loadConfig({
+        path: configIn(repo.path) ?? join(repo.path, CONFIG_NAME),
+        env,
+        peer: true,
+      });
       if (storeNameOf(config) === project) return repo.path;
     } catch (e) {
       if (!(e instanceof ConfigError)) throw e;

@@ -579,7 +579,7 @@ export const onHub = (dir: string) => existsSync(join(dir, ON_HUB));
  */
 export function asksConfigOf(dir: string, env: Env) {
   const main = dirname(dirname(dir));
-  return loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env }).config;
+  return loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env, peer: true }).config;
 }
 
 /**
