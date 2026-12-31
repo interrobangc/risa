@@ -209,8 +209,9 @@ Answer **decide <option>** (the option's exact text) when the evidence supports 
 A code review's job: `tip` and `round`; `from` (on, and its value) the tip of the last go, or,
 `from-blockers` on too, of the last review, which found blockers;
 `later-round` on for round 2 or 3; `short` on where the project's reviews are short
-(`landing.shortReviews`, RISA-6229), `named-only` on for such a review's second round; `parts` on for a plan in parts (here and in the card block,
-the plan pass's job and its checklist); `hotfix` on for a hotfix, which has no plan (here and in the
+(`landing.shortReviews`, RISA-6229), `named-only` on for such a review's second round, `keeps-bar`
+on for a later round of one that kept its three rounds (keepsFullBar, RISA-6234); `parts` on for a
+plan in parts (here and in the card block, the plan pass's job and its checklist); `hotfix` on for a hotfix, which has no plan (here and in the
 card block).
 
 {{fragment job-code}}
@@ -233,7 +234,7 @@ Look only for these (the closed list):
 Each finding takes one level:
 
 {{#short}}
-- **blocker:** `file:line` with how it happens, over the bar below.
+- **blocker:** `file:line` with how it happens, over the diff's bar below.
 - **follow-up:** real, but under that bar or out of scope. It goes on the landing's list, so it says what to change.
 {{/short}}
 {{^short}}
@@ -245,20 +246,27 @@ Each finding takes one level:
 **The bar for a blocker (it overrides every level given above, item 7's and item 8's too).** **List every fault you find, then give each its level.** Never leave out a fault because it doesn't block: list it as a follow-up.
 
 {{#short}}
-**A blocker** is only what breaks in normal use, loses or exposes data, or misses what the item or the card asked. Say how it happens, step by step, and what it harms. If you can't, or it needs rare timing, several rare events or a name nobody would use, it is a follow-up.
+{{#keeps-bar}}
+**The full bar holds for this diff,** whatever its own area line says: an earlier round of this review left the change its three rounds.
 
-**Always a follow-up:** a rare timing case, wording, a duplicate or late report, a missing log line, duplicated code, a commandment breach, a weak test, an unexplained edit, unless it hides a blocker.
+{{> full-bar}}
+{{/keeps-bar}}
+{{^keeps-bar}}
+**Settle the area line first (below): it picks the one bar this diff is judged by.** `none`: the short bar. Any area named: the full bar, for every fault in the diff.
+
+**The short bar.** A blocker is only what breaks in normal use, loses or exposes data, or misses what the item or the card asked. Say how it happens, step by step, and what it harms. If you can't, or it needs rare timing, several rare events or a name nobody would use, it is a follow-up: under this bar no rare fault blocks, in any round. Always a follow-up, unless it hides a blocker: a rare timing case, wording, a duplicate or late report, a missing log line, duplicated code, a commandment breach, a weak test, an unexplained edit.
+
+**The full bar.**
+
+{{> full-bar}}
+{{/keeps-bar}}
 
 **The likely ones:** open a follow-up's text with `likely:` (`follow-up <file:line> likely: <what>`) only when people will probably meet the fault in normal use. Those alone become backlog items; the rest stay on the list.
 
-**The area line** says what the diff changes: `sign-in`, `saved data` (how data is stored, changed or moved), `privacy`, or `deletes` (code that deletes anything of a user's or a project's); else `none`. Go by what the code does, never by its words, and where you can't tell, name the area: such a change gets a third review round.
+**The area line** says what the diff changes: `sign-in`, `saved data` (how data is stored, changed or moved), `privacy`, or `deletes` (code that deletes anything of a user's or a project's); else `none`. Go by what the code does, never by its words, and where you can't tell, name the area: such a change gets the full bar and a third review round.
 {{/short}}
 {{^short}}
-**A blocker** does real harm: lost, cut-off or wrong data, a lost message, work stopped or done twice, a live session stopped, another machine's claim removed, a security hole, another project broken, or a promise of the card not met. Say how it happens and what it harms.
-
-**A rare fault** blocks only if it loses data or a message, stops a live session, removes another machine's claim, opens a security hole or can't be undone. Any other fault that needs several rare events, or a name nobody would use, is a follow-up.
-
-**Always a follow-up,** unless it hides a blocker: a duplicate or late report, a missing log line, duplicated code, a weak test, an unexplained edit.
+{{> full-bar}}
 {{/short}}
 
 **What a standing order says doesn't matter** is never a blocker, whatever another line here says.
@@ -268,6 +276,16 @@ Each finding takes one level:
 Answer **go** with no blocker, **blockers** with one or more.
 
 Never list (a call here is the user's, never the code's): {{never_list}}.
+{{/fragment}}
+
+The full bar for a blocker: every review's, and in a short one that of a change to one of its areas.
+
+{{fragment full-bar}}
+**A blocker** does real harm: lost, cut-off or wrong data, a lost message, work stopped or done twice, a live session stopped, another machine's claim removed, a security hole, another project broken, or a promise of the card not met. Say how it happens and what it harms.
+
+**A rare fault** blocks only if it loses data or a message, stops a live session, removes another machine's claim, opens a security hole or can't be undone. Any other fault that needs several rare events, or a name nobody would use, is a follow-up.
+
+**Always a follow-up,** unless it hides a blocker: a duplicate or late report, a missing log line, duplicated code, a weak test, an unexplained edit.
 {{/fragment}}
 
 ## The plan pass's checklist

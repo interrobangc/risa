@@ -9,6 +9,7 @@ import {
   codeBriefRefusal,
   codeReviewedBelow,
   codeRoundRefusal,
+  keepsFullBar,
   shortReview,
 } from "./rounds.ts";
 import { SkepticError } from "./verdict-values.ts";
@@ -37,6 +38,8 @@ export type CodePart = {
   round: 1 | 2 | 3;
   /** a short review's second round, which checks the named faults alone */
   namedOnly: boolean;
+  /** a later round of a review that kept its three rounds, and so the full bar for a blocker */
+  keepsBar: boolean;
   diffStat: string;
   from: string | null;
   fromBlockers: boolean;
@@ -82,6 +85,7 @@ export function codePart(of: CodeTip, round: string, whole: boolean): CodePart {
     tip,
     round: Number(round) as 1 | 2 | 3,
     namedOnly: shortReview(records, topic, tip, repo),
+    keepsBar: keepsFullBar(records, topic, tip, repo),
     diffStat,
     from,
     fromBlockers: reviewed?.verdict === "blockers",

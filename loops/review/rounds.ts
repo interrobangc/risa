@@ -60,6 +60,13 @@ export const shortReview = (dir: SkepticDir, topic: string, tip: string, repo: s
   shortReads(dir, topic, tip, repo) > 0;
 
 /**
+ * Whether TIP answers blockers of a review that kept its three rounds: one that named an area (code-area.ts), or came
+ * before the project's reviews were short. Its later rounds keep the full bar for a blocker (RISA-6234).
+ */
+export const keepsFullBar = (dir: SkepticDir, topic: string, tip: string, repo: string): boolean =>
+  lastCodeReview(dir, topic, tip, repo)?.verdict === "blockers" && !shortReview(dir, topic, tip, repo);
+
+/**
  * The review TIP's diff starts past, for a plan in parts (landing-call-0): the newest go or
  * blockers since the topic's last landing on another tip it descends from, not yet on the trunk
  * (TRUNK, a ref in REPO), or null: the diff starts at the trunk. codeBriefBase reads a go alone.

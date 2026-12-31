@@ -37,6 +37,8 @@ type CodeInput = {
   short?: boolean;
   /** a short review's second round: the named faults alone (shortReview) */
   namedOnly?: boolean;
+  /** a later round of a review that kept its three rounds: a short review's full bar (keepsFullBar) */
+  keepsBar?: boolean;
   diffStat: string;
   from?: string | null;
   fromBlockers?: boolean;
@@ -128,6 +130,7 @@ const JOB: Record<Kind, (r: Rules, input: { plan?: BriefInput["plan"]; code?: Co
         ...(code!.round >= 2 ? ["later-round"] : []),
         ...(code!.short ? ["short"] : []),
         ...(code!.namedOnly ? ["named-only"] : []),
+        ...(code!.keepsBar ? ["keeps-bar"] : []),
         ...(codeParts(plan?.text) ? ["parts"] : []),
         ...(code!.hotfix ? ["hotfix"] : []),
       ],
@@ -475,7 +478,7 @@ export function codeParts(
 }
 
 /**
- * A code review's brief parts (skeptic-placement): "intro", "job" (`kind` code, `round`, `short`, `namedOnly`), the "card", the card's "goals" (`goals`, `earlier`: how many),
+ * A code review's brief parts (skeptic-placement): "intro", "job" (`kind` code, `round`, `short`, `namedOnly`, `keepsBar`), the "card", the card's "goals" (`goals`, `earlier`: how many),
  * "code-checks" (codeSliceRules), "slices" (`slices`: the numbers inlined; `all`: why every slice is,
  * "unread" or "unnamed", else null; a plan in parts has "parts" in its place: `parts` inlined, `others`
  * named; a hotfix has neither), "diff", "what-to-ask", "orders" (as a plan's), "commandments", "evidence", "last-round", "answer",
@@ -573,6 +576,7 @@ function codeBriefParts({
       round: code.round,
       short: code.short === true,
       namedOnly: code.namedOnly === true,
+      keepsBar: code.keepsBar === true,
       text: `${brief("job", { job: JOB.code(rules, { plan, code }) })}\n`,
     },
     cardBlock(plan.topic, plan.prd, "code", parts !== null, code.items, code.hotfix, code.itemless),
