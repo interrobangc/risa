@@ -487,6 +487,7 @@ const EXPECTED = {
       claimed_at: "set",
       seen_at: null,
       unanswered_at: "set",
+      pictures: 0,
     },
   ],
   console_projects: [{ project: "bakery", switched_at: "set" }],

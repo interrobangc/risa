@@ -5,6 +5,7 @@ import { readRecords, recordLive, sessionsDirFor, sessionsDirOf } from "../sessi
 import type { collectFacts } from "./inventory-facts.ts";
 import {
   type TidyLoose,
+  type TidyPictures,
   type TidyRelease,
   type TidyReleases,
   newestReleases,
@@ -17,6 +18,8 @@ import { binLink, execWord, releasesDir, unitText, xml } from "../fleet/door.ts"
 import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../config/project-pin.ts";
 import { isTree } from "../landing/door.ts";
+import { stalePictures } from "../messaging/door.ts";
+import { defaultHub, hubConfigured } from "../store/live-backend.ts";
 import { git, lines, ageSecs, messageOf, lexists, mtimeOf, type Probe } from "./tidy-read.ts";
 
 const { RELEASE_NAME } = tidyLimits();
@@ -300,6 +303,36 @@ export function collectReleases({
     releaseFolder(name, join(dir, name), !!kept.unknown || newest.has(name) || inUse.has(name)),
   );
   return { dir, folders, ...kept };
+}
+
+/** How long the hub has to say how many pictures are strays. */
+const STRAYS_MS = 10_000;
+
+/** The messages' pictures that may go, here and on the hub ENV names, where it names one. */
+export function collectPictures({
+  env = process.env,
+  now = Date.now(),
+}: {
+  env?: NodeJS.ProcessEnv;
+  now?: number;
+}): TidyPictures {
+  const found: TidyPictures = { files: [], strays: 0, unread: [] };
+  try {
+    found.files = stalePictures(env, now).map(({ path, kind, ageMs }) => ({
+      path,
+      kind,
+      ageSecs: Math.round(ageMs / 1000),
+    }));
+  } catch (e) {
+    found.unread.push({ what: "the messages' pictures on this machine", why: messageOf(e) });
+  }
+  if (!hubConfigured(env)) return found;
+  try {
+    found.strays = defaultHub(env, { timeoutMs: STRAYS_MS })("console.strays");
+  } catch (e) {
+    found.unread.push({ what: "the messages' pictures on the hub", why: messageOf(e) });
+  }
+  return found;
 }
 
 /** A directory entry as `readdirSync` gives it `withFileTypes`. */
