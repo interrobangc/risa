@@ -28,7 +28,7 @@ function ticks(/** @type {any[][]} */ ...runs) {
     answers.mail = records.some((r) => r.unsent) ? "the hub is out" : undefined;
     actOnSides(
       records.filter((r) => !r.unread),
-      { ...state.sideUp },
+      { ...state },
       {
         sessionSh: () => "/r oak/session.sh",
         kept: ["backlog"],
@@ -75,6 +75,10 @@ describe("a side session whose driver was killed", () => {
   it.each([
     ["it was seen up only while the hub was down", [up({}, { mute: true }), down()]],
     ["it fell while the hub was down", [up(), down({}, { mute: true }), down()]],
+    [
+      "it fell while the hub was down and was up again before",
+      [up(), down({}, { mute: true }), up({ pid: 5151 }, { mute: true }), up({ pid: 5151 })],
+    ],
     ["its record couldn't be read for a tick", [up(), down({}, { unread: true }), down()]],
     ["a rotation from long ago left its mark", [up(), down({ rotating: "now" }), down({ rotating: "ago" })]],
   ])("is told of once it can be, though %s", (_, runs) => {

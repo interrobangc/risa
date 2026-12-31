@@ -141,6 +141,8 @@ export type DispatchState = PauseState & {
   parkedUnsure?: string[];
   /** Each session outside a lane that no service keeps, seen up and not known to have ended since, by its process (step-side-down.ts). */
   sideUp?: Record<string, string>;
+  /** The messages on those that went down since, each by its id, till it is sent. */
+  sideDown?: Record<string, string>;
   /** Since when nobody is at work and nothing may start, with work left, and whether that was told (idle-queue.ts). */
   idleQueue?: { since: number; told?: true };
   /** Each topic git gives no answer on, landed or not: since when, seen last, whether it was told, and its last cause of its own (unread-landing.ts). */

@@ -4,14 +4,15 @@
 // with its conversation. It isn't reopened here: a turn costs usage, and what killed it isn't known.
 //
 // Only one that a tick saw up is told of, by its mark in the state: a record from long ago with no end is no news. The
-// mark goes once the message went, so one that failed is sent again, under the same id. With the hub down it still looks,
-// and tells once the hub is back.
+// message is kept as the death is seen and goes under one id till it is sent, so one that failed, or that came with the
+// hub down, is told later, whatever became of the session.
 import { adapterFor } from "../providers/door.ts";
 import { isLead, processIdOf, recordNames, releaseScript, rotatingNow } from "../sessions/door.ts";
 import { keptKinds } from "../shared/dispatch-names.ts";
 import { sh } from "../shared/shell-word.ts";
 import { launchBin } from "./launch-bin.ts";
 import { readState } from "./state.ts";
+import type { DispatchState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
@@ -48,44 +49,58 @@ type Around = {
   mute?: boolean;
 };
 
-/** Keeps which of RECORDS' side sessions are up, WAS as last kept, and tells of each that went down since. */
+/**
+ * Keeps which of RECORDS' side sessions are up, WAS as last kept, and tells of each that went down since. The message
+ * is kept as the death is seen, till it is sent: the session may be up again by then, under another process.
+ */
 export function actOnSides(
   records: Seen[],
-  was: Record<string, string>,
+  was: Pick<DispatchState, "sideUp" | "sideDown">,
   { sessionSh, kept = keptKinds(), named, rotating, mute = false }: Around,
   door: Pick<StepDoor, "update" | "mail">,
   say: Say,
 ) {
+  const { sideUp = {}, sideDown = {} } = was;
   const read = new Set(records.map((r) => r.name));
   // One whose record is there and wasn't read is as it was.
-  const next = Object.fromEntries(Object.entries(was).filter(([name]) => named.has(name) && !read.has(name)));
+  const up = Object.fromEntries(
+    Object.entries(sideUp).filter(([name]) => named.has(name) && !read.has(name)),
+  );
+  const down = { ...sideDown };
   for (const r of records) {
     const { name, record, live, starting, unknown } = r;
-    const mark = was[name];
+    const mark = sideUp[name];
     // Not known now, or on its way up: as it was.
     if (unknown || starting || rotating(r)) {
-      if (mark) next[name] = mark;
+      if (mark) up[name] = mark;
       continue;
     }
     // Asked only of one that is up or was: an old record may name a program this release doesn't know.
     if ((!live && !mark) || !isSide(r, kept)) continue;
-    if (live) next[name] = processIdOf(record);
+    if (live) up[name] = processIdOf(record);
     else if (mark && !record.ended && !record.bye && !record.removing)
-      if (mute) next[name] = mark;
-      else
-        try {
-          door.mail(sideDownText(r, sessionSh()), undefined, `side-down-${name}-${mark}`);
-          say(`${name}: down with no end, and nothing brings it back: told the coordinator`);
-        } catch (e) {
-          next[name] = mark;
-          say(`${name}: down, and the coordinator wasn't told: next tick again (${(e as Error).message})`);
-        }
+      down[`side-down-${name}-${mark}`] = sideDownText(r, sessionSh());
   }
-  if (JSON.stringify(next) === JSON.stringify(was)) return;
-  door.update((s) => {
-    s.sideUp = next;
-    if (!Object.keys(next).length) delete s.sideUp;
-  });
+  const keep = () =>
+    door.update((s) => {
+      s.sideUp = up;
+      s.sideDown = down;
+      if (!Object.keys(up).length) delete s.sideUp;
+      if (!Object.keys(down).length) delete s.sideDown;
+    });
+  if (JSON.stringify([up, down]) !== JSON.stringify([sideUp, sideDown])) keep();
+  if (mute) return;
+  for (const [id, text] of Object.entries(down))
+    try {
+      door.mail(text, undefined, id);
+      delete down[id];
+      keep();
+      say(`${id}: a session went down with no end, and nothing brings it back: told the coordinator`);
+    } catch (e) {
+      say(
+        `${id}: the coordinator wasn't told of a session that went down: next tick again (${(e as Error).message})`,
+      );
+    }
 }
 
 export const sideDownStep: Step<object> = {
@@ -101,7 +116,7 @@ export const sideDownStep: Step<object> = {
       rotating: ({ name, record }) => rotatingNow(p.sessions, name, record),
       mute: mode.hubDown,
     };
-    actOnSides(g.records, readState(p.state).sideUp ?? {}, around, stepDoor(facts), say);
+    actOnSides(g.records, readState(p.state), around, stepDoor(facts), say);
     return false;
   },
 };
