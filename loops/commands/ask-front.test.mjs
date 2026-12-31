@@ -360,6 +360,21 @@ describe("ask --card", () => {
     expect(stored("a3")).toMatchObject({ card: true, unwaited: true });
   });
 
+  it("marks the options that need the user's own words, a card's Steer by itself (RISA-6110)", async () => {
+    const options = ["Build it as carded", "Steer", "Later"].flatMap((o) => ["--option", o]);
+    expect((await card("--waits", "--card", ...options)).status).toBe(0);
+    expect((await card("--waits", ...options)).status).toBe(0);
+    const marked = await card("--waits", ...options, "--own-words", "3", "--own-words", "Steer");
+    expect(marked.status, marked.stderr).toBe(0);
+    expect(["a1", "a2", "a3"].map((id) => stored(id).ownWords)).toEqual([["Steer"], [], ["Steer", "Later"]]);
+    const listed = (await prd(["asks"])).stdout.split("\n");
+    expect(listed.filter((l) => l.includes("own words"))).toHaveLength(3);
+    const wrong = await card("--waits", ...options, "--own-words", "Never");
+    expect(wrong.status).toBe(1);
+    expect(wrong.stderr).toEqual(lineWith("Never", "isn't one of the options"));
+    expect((await prd(["ask", "--topic", "t", "--report", "Done.", "--own-words", "1"])).status).toBe(1);
+  });
+
   it("files a redraft in the place of the waiting card it names, which is dismissed (RISA-5113)", async () => {
     expect((await card("--waits", "--card")).status).toBe(0);
     const r = await card("--waits", "--card", "--replaces", "a1");

@@ -62,6 +62,7 @@ const GOLDEN = {
     ["default_at", TIME],
     ["needs_user_at", TIME],
     ["machine", TEXT],
+    ["own_words", JSONB],
   ],
   asks_open: [
     ["project", TEXT],
@@ -80,6 +81,7 @@ const GOLDEN = {
     ["verdict", TEXT],
     ["verdict_at", TIME],
     ["show_at", TIME],
+    ["own_words", JSONB],
   ],
   asks_ranked: [
     ["project", TEXT],
@@ -781,6 +783,34 @@ describe("the read views", () => {
     expect(byId).toEqual(
       Object.fromEntries(cases.map(({ card, time }, n) => [`a${n + 1}`, [card === true, time]])),
     );
+  });
+
+  it("both views name the options that need the user's own words, none for an ask that marked none (RISA-6110)", async () => {
+    const make = (ask) =>
+      OPS["asks.create"](db, {
+        project: "worded-asks",
+        machine: "galley",
+        ask: {
+          kind: "question",
+          askedAt: T0,
+          topic: "t",
+          text: "t",
+          options: ["a", "Other"],
+          needsUser: true,
+          ...ask,
+        },
+      });
+    await make({ ownWords: ["Other"] });
+    await make({ ownWords: [] });
+    await make({});
+    await make({ ownWords: "Other" });
+    await make({ kind: "report", options: [], ownWords: ["Other"] });
+    const { createReader } = await import("../../types/hub-read.mjs");
+    const reader = createReader((text) => db.query(text));
+    const open = await reader.asks_open({ project: "worded-asks" });
+    expect(open.map((r) => r.own_words)).toEqual([["Other"], [], null, null, null]);
+    const users = (await reader.asks_needs_user()).filter((r) => r.project === "worded-asks");
+    expect(users.map((r) => r.own_words)).toEqual([["Other"], [], null, null]);
   });
 
   it("asks_open says what the backlog session judged, or when a question it didn't judge is shown (RISA-6249)", async () => {

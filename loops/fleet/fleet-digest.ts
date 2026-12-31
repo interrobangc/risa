@@ -165,6 +165,8 @@ export const digestAsk = (a: any): Record<string, any> => ({
   session: a.session ?? null,
   text: cap(a.text, ASK_TEXT_CAP),
   options: a.options ?? [],
+  // Those that need the user's own words; unset: an older release's ask, which marked none.
+  ...(Array.isArray(a.ownWords) ? { ownWords: a.ownWords } : {}),
   recommended: a.recommended ?? null,
   askedAt: a.askedAt ?? null,
   defaultAt: a.defaultAt ?? null,

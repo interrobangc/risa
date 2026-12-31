@@ -4,7 +4,7 @@ import { toolCmd } from "../config/config.ts";
 import { age } from "../shared/age.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { span } from "../shared/span.ts";
-import { awaitsAnswer, decidedForYou, inProject } from "./ask-record.ts";
+import { awaitsAnswer, decidedForYou, inProject, optionLine } from "./ask-record.ts";
 import type { Answerer, Ask, Owed } from "./ask-record.ts";
 
 /** One line of at most max characters (whitespace folded, an ellipsis when cut). */
@@ -94,9 +94,7 @@ export function formatAsk(a: Ask, owed: Owed, now: number = Date.now()): string 
   if (owed(a))
     lines[0] += `, late answer: "${shorten(a.answer ?? "", Infinity)}"${a.said && a.said !== a.answer ? ` (said: "${shorten(a.said, Infinity)}")` : ""}`;
   for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
-  (a.options ?? []).forEach((o: string, i: number) =>
-    lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),
-  );
+  (a.options ?? []).forEach((o: string, i: number) => lines.push(`    ${optionLine(a, o, i)}`));
   if (a.defaulted && a.skeptic?.verdict === "decide" && a.skeptic.kind === "hard")
     lines.push(
       `    → Fable chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago (HARD ${a.skeptic.trigger}, ${a.skeptic.id}): ${a.skeptic.why}`,

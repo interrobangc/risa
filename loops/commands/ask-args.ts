@@ -21,12 +21,12 @@ export const nowOf = () => {
 export const dirOf = () =>
   process.env.RISA_ASKS_DIR || fail(`RISA_ASKS_DIR isn't set (run this through ${toolCmd.prd})`);
 
-/** The parsed options: a valued one its text, a flag `true`; --option every value. */
-export type Options = { option: string[]; [name: string]: any };
+/** The parsed options: a valued one its text, a flag `true`; --option and --own-words every value. */
+export type Options = { option: string[]; "own-words": string[]; [name: string]: any };
 
-// Each option takes one value; --option repeats.
+// Each option takes one value; --option and --own-words repeat.
 export function parse(argv: string[], valued: string[], flags: string[] = []) {
-  const opts: Options = { option: [] };
+  const opts: Options = { option: [], "own-words": [] };
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -39,7 +39,7 @@ export function parse(argv: string[], valued: string[], flags: string[] = []) {
       }
       const v = argv[++i];
       if (v == null) fail(`--${name} needs a value`);
-      if (name === "option") opts.option.push(v);
+      if (name === "option" || name === "own-words") opts[name].push(v);
       else opts[name] = v;
     } else if (name && flags.includes(name)) opts[name] = true;
     else if (name) fail(`unknown option ${a}`);

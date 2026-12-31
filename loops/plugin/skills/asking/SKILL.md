@@ -57,6 +57,8 @@ The question is text. One the user doesn't answer goes to the list of asks, whic
 
 **What silence means** is said on every question with a recommendation. `--defaults`: with no answer in 30 minutes the tool takes your recommendation, and your wait prints it like any answer. `--waits`: it waits however long it takes. Always `--waits` for money (a paid service too), data loss or a change to existing data, a live deploy (staging or production), a destructive step (deleting unmerged work, a forced push), a new dependency, and compliance; and when unsure. The skeptic never decides one of those. The tool takes a default, never you.
 
+**An option that needs their words** ("Other", "Another time: which?"): mark it with `--own-words "<that option>"`, on either way of filing, so the console gives them a place to type. A card's _Steer_ has the mark by itself.
+
 **How blocking it is:** `--blocks now` (you stop until it is answered; the default), `soon` (a later step stops on it) or `no` (you carry on either way).
 
 **A verdict you already have** (a land `no`, a plan's `your call` finding) counts as the skeptic: pass `--skeptic <its id>` in place of `--evidence`.

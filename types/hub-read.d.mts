@@ -52,6 +52,8 @@ export interface AsksNeedsUserRow {
   default_at: string | null;
   needs_user_at: string | null;
   machine: string;
+  /** The options, by text, that need the user's own words with them; null: a report, or an older release's ask, which says nothing of it. */
+  own_words: string[] | null;
 }
 
 /**
@@ -78,6 +80,8 @@ export interface AsksOpenRow {
   verdict_at: string | null; // when the verdict was given or last changed
   /** When a question nobody judged is to be shown anyway: its filing's own time when nobody was live to take it. Null once judged, and for a report. */
   show_at: string | null;
+  /** The options, by text, that need the user's own words with them; null: a report, or an older release's ask, which says nothing of it. */
+  own_words: string[] | null;
 }
 
 /** One open question of an `asks_ranked` row, in rank order. */

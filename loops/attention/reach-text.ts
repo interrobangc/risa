@@ -1,7 +1,7 @@
 // The words an ask reaches the user in: the push, the line a filing prints in its place, the go-between's list.
 import { toolCmd } from "../config/config.ts";
 import { age } from "../shared/age.ts";
-import { awaitsAnswer, isUsers, needsUser, verdictOf } from "./ask-record.ts";
+import { awaitsAnswer, isUsers, needsUser, optionLine, verdictOf } from "./ask-record.ts";
 import type { Ask } from "./ask-record.ts";
 import { clock, countdown, nameOfAsk, shorten } from "./ask-text.ts";
 import type { RelayPlan } from "./reach.ts";
@@ -46,9 +46,7 @@ function relayedQuestion(a: Ask, now: number): string {
   ].join(", ");
   const body = [
     ...a.text.trim().split("\n"),
-    ...a.options.map(
-      (o: string, i: number) => `${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`,
-    ),
+    ...a.options.map((o: string, i: number) => optionLine(a, o, i)),
     ...(awaitsAnswer(a) && a.card !== true && isUsers(a)
       ? [
           `If an order of the user's plainly covers it: ${toolCmd.prd} answer ${nameOfAsk(a)} "<option>" --order <p-id>`,
