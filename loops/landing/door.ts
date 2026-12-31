@@ -36,7 +36,14 @@ export {
   type Item,
   type RegistryRow,
 } from "./landed-items.ts";
-export { holdsCode, landedWithCode, planLeft, tailOf, unlandedWork } from "./landed-slices.ts";
+export {
+  changesNothing,
+  holdsCode,
+  landedWithCode,
+  planLeft,
+  tailOf,
+  unlandedWork,
+} from "./landed-slices.ts";
 export { LANDING_BRANCH, isTree, landedLine, landingOfRef, landingRef } from "./landing-ref.ts";
 export { forgetLocalBranches, gitWithin, landingsOf, lastLanding, type Bounds } from "./trunk-facts.ts";
 export {

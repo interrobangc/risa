@@ -4,8 +4,9 @@
 //
 //   node close-verdict.ts closes <topic> <main> <trunk> <prd branch>
 //       a rotation's verdict: exit 1, nothing said, unless prd/<topic> has nothing past its last landing
-//       but docs and the registry reads; 4 to close for a replan now (replanClose, the main checkout on
-//       TRUNK, the branch merging cleanly), a replan that waits said on a `waits\t<why>` line; else
+//       but docs, or no landing and no file changed (RISA-5580), and the registry reads; 4 to close for a
+//       replan now (replanClose, a branch that landed, the main checkout on TRUNK, the branch merging
+//       cleanly), a replan that waits said on a `waits\t<why>` line; else
 //       standingClose's: 0 to close, 1 to rotate, 2 when the facts can't be read, with a `why\t<why>` line
 //   node close-verdict.ts replan-close <topic>
 //       stdin: the registry's `list --json`; exit 0 when the hand-over closes the topic for a replan,
@@ -69,17 +70,24 @@ function replanWaits(main: string, trunk: string, branch: string) {
   return "";
 }
 
-/** Whether BRANCH has nothing past its last landing in TRUNK but docs. */
-async function landed(main: string, topic: string, trunk: string, branch: string) {
-  if (git(main, "merge-base", "--is-ancestor", branch, trunk).status === 0) return true;
+/** What BRANCH leaves to land in TRUNK: nothing but docs past its last landing, no landing and no file changed, or work. */
+async function leftOn(
+  main: string,
+  topic: string,
+  trunk: string,
+  branch: string,
+): Promise<"landed" | "unchanged" | "work"> {
+  if (git(main, "merge-base", "--is-ancestor", branch, trunk).status === 0) return "landed";
   const say = console.error; // Quiet below: landing's words on a tail it can't read aren't a rotation's.
   try {
-    const { tailOf } = await import("../landing/door.ts");
+    const { changesNothing, tailOf } = await import("../landing/door.ts");
     console.error = () => {};
-    return ["empty", "plan", "docs"].includes(tailOf(main, branch, trunk, topic).kind);
+    const { kind } = tailOf(main, branch, trunk, topic);
+    if (["empty", "plan", "docs"].includes(kind)) return "landed";
+    return kind === "unlanded" && changesNothing(main, branch, trunk) ? "unchanged" : "work";
   } catch {
     // fallback: a tail that can't be read is no landing: rotate as usual
-    return false;
+    return "work";
   } finally {
     console.error = say;
   }
@@ -87,7 +95,8 @@ async function landed(main: string, topic: string, trunk: string, branch: string
 
 /** `closes`: the header's verdict, its lines printed; the exit code. */
 async function closesRun(topic: string, main: string, trunk: string, branch: string): Promise<number> {
-  if (!(await landed(main, topic, trunk, branch))) return 1;
+  const left = await leftOn(main, topic, trunk, branch);
+  if (left === "work") return 1;
   // No registry: rotate as usual.
   const list = backlogOn(main, ["prd", "list", "--json"]);
   if (list?.status !== 0) return 1;
@@ -98,7 +107,8 @@ async function closesRun(topic: string, main: string, trunk: string, branch: str
     console.log(`why\tthe registry didn't read: ${firstLine(e)}`);
     return 2;
   }
-  if (replanClose(rows, topic)) {
+  // `rm --replan` takes no branch that never landed.
+  if (left === "landed" && replanClose(rows, topic)) {
     const waits = replanWaits(main, trunk, branch);
     if (!waits) return 4;
     console.log(`waits\t${waits}`);

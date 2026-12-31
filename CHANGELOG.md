@@ -21,6 +21,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **`risa check-and-land` says at its start when GitHub's copy of the branch has commits yours lacks** (one pushed, then amended here), naming them and how to merge them. It failed at the push before, after the sync and every prepare step. That look asks for no password and gives up after a minute; a copy it can't read is said with git's reason. A project does nothing (RISA-6210, RISA-6220, RISA-6221)
 - **`risa wait any` tells the end of the last running job at its timeout too,** where it ended and was listed between two of its looks, and of several that did (RISA-6197, RISA-6219)
 - **`risa tidy` goes on when a project's session records can't be read any more part way,** and says which folder: a simulator is then named only after a day (RISA-6198)
+- **A landing on the user's order goes on past its own commit of the trunk's CI lists:** a test quarantined on the trunk while the checks ran took both yeses away, so nothing landed (RISA-6126)
+- **Codex's findings below P1 no longer stop a landing after its own sync:** `risa land` files them as backlog items and resolves their threads, as `risa check-and-land` does on its first look (RISA-6054)
+- **What a review leaves unfixed on `fixes-urgent` is filed in `fixes-bug`,** or for triage where that topic isn't running: each batch's small findings opened the next (RISA-5863)
+- **A card takes the user's own words in away mode:** `risa answer <id> <option> --said "<their words>"`, a steer or a stop too, from the main backlog session or a coordinator (RISA-6078)
+- **A fix topic with nothing to land closes:** one whose fresh branch held only a commit and its revert opened a builder at each `risa rotate` (RISA-5580). One that ended itself is no longer said to have died, and `risa end` says what becomes of it: its lane is free, its worktree stays (RISA-5658)
+- **A fix topic started by hand before the main checkout pulled gets its one builder:** the trunk's own newer commits read as unlanded work (RISA-6038)
 
 ## v0.65.0
 

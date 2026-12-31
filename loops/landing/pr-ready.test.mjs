@@ -70,6 +70,7 @@ function ready(reads, pr = {}, facts = {}) {
       pause: call("pause"),
       push: call("push", true),
       review: call("review", 0),
+      fileLate: call("file"),
       codeGate: call("code", GO),
       creditsGate: call("credits", { ...GO, values: { reviewed: "1" } }),
       authorize: call("authorize", GO),
@@ -279,6 +280,18 @@ describe("prReady", () => {
         expect(r.outcome === "refuse" && r.why).toContain(says);
       }
       expect(ready(["waiting", ["clean", OLD]]).r).toMatchObject(refused("stale-head"));
+    });
+
+    it("with findings has the small ones filed, and lands where that leaves a clean verdict (RISA-6054)", () => {
+      const synced = { synced: true, before: "clean" };
+      const found = { review: () => 1 };
+      const filed = ready(["stale", "findings", "clean"], synced, found);
+      expect([filed.r.outcome, filed.calls.filter((c) => c === "file")]).toEqual(["go", ["file"]]);
+      expect(ready(["stale", "findings"], synced, found).r).toMatchObject(refused("codex"));
+      expect(ready(["stale", "findings", ["clean", OLD]], synced, found).r).toMatchObject(
+        refused("stale-head"),
+      );
+      expect(ready(["stale", "stale"], synced, { review: () => 75 }).calls).not.toContain("file");
     });
 
     it("that turns out not to come leaves a topic wave its code review", () => {

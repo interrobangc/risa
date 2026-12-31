@@ -29,6 +29,15 @@ export type LateFacts = {
   stopped?: () => string | null;
 };
 
+/** The findings of VERDICT, the JSON of `risa review --json`. */
+export const findingsOf = (verdict: any): CheckFinding[] =>
+  (verdict.findings ?? []).map((f: any) => ({
+    where: f.line ? `${f.path}:${f.line}` : String(f.path),
+    what: [f.priority, f.body].filter(Boolean).join(" "),
+    thread: f.threadId,
+    priority: f.priority ?? null,
+  }));
+
 /** Whether ANSWER, Codex's, holds a finding below P1 that fileLate would file. */
 export const hasLate = (answer: CheckAnswer): boolean =>
   answer.result === "failed" && answer.findings.some((f) => f.thread && LOW.includes(f.priority ?? ""));
@@ -39,7 +48,13 @@ const firstLine = (text: string): string => text.trim().split("\n")[0]?.trim() ?
  * `--prd` of the running bug topic, the one a project's redirect names in its place, read through BACKLOG;
  * none where it is held, retired or can't be read (said): the item then waits for triage.
  */
-async function bugTopic({ backlog, say }: LateFacts): Promise<string[]> {
+export async function bugTopic({
+  backlog,
+  say,
+}: {
+  backlog: (args: string[]) => ReturnType<RunCli> | Awaited<ReturnType<RunCli>>;
+  say?: (line: string) => void;
+}): Promise<string[]> {
   const r = await backlog(["prd", "list", "--json"]);
   try {
     if (r.status !== 0) throw new Error(firstLine(r.stderr) || `exit ${r.status}`);
@@ -50,7 +65,7 @@ async function bugTopic({ backlog, say }: LateFacts): Promise<string[]> {
     return row && runs ? ["--prd", row.topic, "--status", "triaged"] : [];
   } catch (e) {
     say?.(
-      `check-and-land: the backlog's topics can't be read (${(e as Error).message}): Codex's findings are filed for triage`,
+      `check-and-land: the backlog's topics can't be read (${(e as Error).message}): the review's findings are filed for triage`,
     );
     return [];
   }

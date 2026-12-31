@@ -254,6 +254,20 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       expect(row.flags).toEqual(["standing", "builder"]);
     });
 
+    it("closes too where its fresh branch holds only a parked commit and its revert (RISA-5580)", () => {
+      setUp(idle());
+      const pid = inBackground();
+      writeFileSync(join(fxDir(), "parked.txt"), "later\n");
+      git(fxDir(), "add", "parked.txt");
+      git(fxDir(), "commit", "-q", "-m", "fix: parked");
+      git(fxDir(), "revert", "--no-edit", "HEAD");
+      const r = run("sessions/rotate.sh", ["fx"], caps);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toEqual(lineWith(/^Closing prd-fx\b/));
+      expect(existsSync(fxDir())).toBe(false);
+      expect(processOf(pid)).toBeNull();
+    });
+
     it("opens a fresh builder for the next batch with the minimum waiting", async () => {
       const { s, pid } = await landed(["B-2", "B-3", "B-4"].map((id) => item(id, "fx")).join(""));
       expect(record("prd-fx")).toMatchObject({ builder: true });

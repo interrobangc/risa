@@ -3,7 +3,7 @@
 // and the hub isn't asked. A lead answers no card, away mode on or off. What a session may answer of a card is sessions' rule (cardAnswer).
 import { ConfigError, configIn, storeNameOf } from "../config/config.ts";
 import { CARD_BUILDS } from "../planning/door.ts";
-import { areaOf, awayNow, callingSession, cardAnswer, isLead } from "../sessions/door.ts";
+import { areaOf, awayNow, bringsTheirWords, callingSession, cardAnswer, isLead } from "../sessions/door.ts";
 import type { Calling, ProjectSession } from "../sessions/door.ts";
 import { configAt } from "./fleet-view.ts";
 
@@ -27,18 +27,20 @@ export function projectOf(main: string, env: NodeJS.ProcessEnv): string | null {
 /**
  * The marks of ANSWER (an option's own words, not its number) to an ask, given from MAIN, whichever project's checkout
  * it is: the caller is a session of its own project. CARD: whether the ask is one; null: it can't be told, and no
- * session answers it. Throws an AwayRefusal when the ask isn't the caller's to answer.
+ * session answers it. SAID: the user's own words were given with it (--said). Throws an AwayRefusal when the ask isn't the caller's to answer.
  */
 export function awayMarks({
   main,
   env,
   card,
   answer,
+  said = false,
 }: {
   main: string;
   env: NodeJS.ProcessEnv;
   card: boolean | null;
   answer: string;
+  said?: boolean;
 }): AwayMarks {
   let session: Calling | null = null;
   let unknown: unknown = null;
@@ -68,7 +70,8 @@ export function awayMarks({
   const project = session.main && projectOf(session.main, env);
   const caller = { project: project || "?", session: session.name };
   if (!card) return { awayBy: caller };
-  const taken = cardAnswer({ away, caller, answer, builds: CARD_BUILDS });
+  const theirs = said && bringsTheirWords(session);
+  const taken = cardAnswer({ away, caller, answer, builds: CARD_BUILDS, theirs });
   if (taken.as === "refused") throw new AwayRefusal(taken.why);
   return taken.as === "accepted" ? { acceptedBy: taken.by } : {};
 }
