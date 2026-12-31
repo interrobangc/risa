@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 
 /** How long mail is held so before the user is told, and how long until news that could not be told is tried again. */
-export const UNSURE_TELL_MS = 30 * 60_000;
+const UNSURE_TELL_MS = 30 * 60_000;
 
 /** A session's held mail: since when (AT), the messages said (IDS), and when it is next to be told (null: it was). */
 type Held = { at: number; ids: string[]; next: number | null };
