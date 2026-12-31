@@ -154,8 +154,9 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
     // done lander wave included (RISA-2571).
     else if (flags(row).includes("hold") && !s?.live)
       why = rests(`on hold; ${what} isn't live (not reopened)`);
-    // Its lane is the other machine's: a reopen here, which claims nothing, would be a second session on it (RISA-6160).
-    else if (row?.elsewhere && w.kind === "prd" && gone.has(w.topic))
+    // Its lane is the other machine's: a reopen here, a lander wave's closer too, which claims nothing, would be a second
+    // session on it (RISA-6160). The resume waits by the same claim (dispatch's resume-decision.ts).
+    else if (row?.elsewhere && w.kind === "prd" && !s?.live && !s?.unknown && !beingRotated(s))
       why = rests(`${row.elsewhere} runs it: ${what} isn't reopened here`);
     // Signed off on purpose with `risa bye` (session.sh clears the mark on each start): no death (RISA-2902).
     else if (s?.bye && !s.live)

@@ -42,7 +42,7 @@ describe("nobody at work", () => {
   it("names a landed topic with items waiting, and a fix topic that closed with nothing it could start", () => {
     const landed = { landed: { garden: { sha: "aaaaaaaa" } } };
     expect(topics(alone({ state: "planned" }, landed))).toEqual(["garden"]);
-    expect(topics(alone({ state: "planned", waiting: 0 }, landed))).toBe(null);
+    expect(topics(alone({ state: "planned", waiting: 0 }, landed))).toBe("unclear");
     const parked = { garden: { items: ["B-1"], by: [], parked: true } };
     expect(topics(alone({ state: "planned", flags: FIX, waitingIds: ["B-1"] }, { parked }))).toEqual([
       "garden",
@@ -51,8 +51,8 @@ describe("nobody at work", () => {
 
   it("counts no empty leftover as work", () => {
     const tree = { worktrees: facts().worktrees, sessions: [off] };
-    expect(topics(alone({ state: "done" }, tree))).toBe(null);
-    expect(topics(alone({ flags: FIX, open: 0, waiting: 0 }, tree))).toBe(null);
+    expect(topics(alone({ state: "done" }, tree))).toBe("unclear");
+    expect(topics(alone({ flags: FIX, open: 0, waiting: 0 }, tree))).toBe("unclear");
     expect(topics(alone({ flags: FIX, open: 0, waiting: 0 }, { ...tree, unlanded: ["garden"] }))).toEqual([
       "garden",
     ]);
@@ -68,7 +68,6 @@ describe("nobody at work", () => {
     ["a planner is at work", beside({ name: "plan-pear", live: true })],
     ["a slice is at work", beside({ name: "slice-garden-1", live: true })],
     ["a hotfix is at work", beside({ name: "hotfix-pear", live: true })],
-    ["nothing is left", { rows: [], worktrees: [], sessions: [] }],
   ])("is not so when %s", (_, over) => {
     expect(left(over)).toBe(null);
   });
@@ -77,6 +76,7 @@ describe("nobody at work", () => {
     ["a crash is only to be reopened", { sessions: [{ ...off, bye: undefined }] }],
     ["a session is only starting", beside({ name: "prd-pear", live: true, starting: true })],
     ["it is paused", { paused: true }],
+    ["no work is left", { rows: [], worktrees: [], sessions: [] }],
     ["the machine is busy", { busy: true }],
     ["a limit holds it", { drain: { state: "draining", why: "near its limit" } }],
     [
@@ -121,6 +121,8 @@ describe("the message", () => {
     expect(sent()).toEqual([]);
     answers.mail = "the outbox is full";
     tick(IDLE_QUEUE_MIN);
+    // The last such topic isn't one for a tick (its hold was lifted): the message is still owed.
+    tick(IDLE_QUEUE_MIN, left({ rows: [], worktrees: [], sessions: [] }));
     answers.mail = undefined;
     tick(IDLE_QUEUE_MIN + 1);
     // The same message, under the id it had.

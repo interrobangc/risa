@@ -155,6 +155,14 @@ function claimsHere(t: Taken) {
   const { claimsTarget: target, claimsRead: claims } = need(t, "claims");
   return target && claims ? { target, claims } : null;
 }
+/** The pick's rows by the claims last read, in a hub outage too: no claim is applied for the pick then, and a resume still opens. */
+function rowsByClaims(t: Taken) {
+  const read = readOf(t);
+  const seen = claimsHere(t);
+  const apply = fleetHere(t)?.applyClaims;
+  if (!seen || !apply) return read.rows;
+  return apply(read, seen.claims, { project: seen.target.project, machine: need(t, "lead").me }).facts.rows;
+}
 /** The account TOPIC's start opens on by name; with no start to come, the current one's. */
 const accountFor = (t: Taken) =>
   t.results.opens?.nameOf ?? (() => accountNameOf(need(t, "limits").acct.account, t.env));
@@ -279,7 +287,11 @@ const PICK: Line<Taken, Results>[] = [
   {
     name: "resume",
     step: resumeStep,
-    takes: (t) => ({ drain: need(t, "limits").resumeDrain, leads: t.results.areaLeads?.open ?? null }),
+    takes: (t) => ({
+      drain: need(t, "limits").resumeDrain,
+      rows: rowsByClaims(t),
+      leads: t.results.areaLeads?.open ?? null,
+    }),
     as: "resume",
     held: "resume",
   },

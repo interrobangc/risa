@@ -49,9 +49,9 @@ function leftOver(facts: PickFacts, choice: Choice, parked: Set<string>): Left[]
 
 /**
  * What sits there while nobody is at work and nothing may start by CHOICE; or null: somebody is seen at work, here or
- * on another machine, or no work is left. "unclear": this tick shows neither (something is only being started or asked,
- * a session's state is unknown), or what holds the queue is said elsewhere (a pause, a drain, a login, a busy machine,
- * the work switch). It ends nothing, so one standstill is never told twice. Pure.
+ * on another machine. "unclear": this tick shows neither (something is only being started or asked, a session's state
+ * is unknown), it finds no such work, or what holds the queue is said elsewhere (a pause, a drain, a login, a busy
+ * machine, the work switch). It ends nothing, so one standstill is told once, and one still untold is kept. Pure.
  */
 export function leftIdle(facts: PickFacts, choice: Choice): Left[] | "unclear" | null {
   const { paused, busy, work, sessions = [], rows } = facts;
@@ -62,7 +62,7 @@ export function leftIdle(facts: PickFacts, choice: Choice): Left[] | "unclear" |
   if (choice.action !== "none" || unknown || paused || busy || work?.on === false || drained)
     return "unclear";
   const left = leftOver(facts, choice, parked);
-  return left.length ? left : null;
+  return left.length ? left : "unclear";
 }
 
 /** The message on LEFT, nobody at work since SINCE: as many topics as a message takes, the rest counted. */

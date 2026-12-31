@@ -436,6 +436,10 @@ describe("lanes and parked worktrees", () => {
       expect(pick(ours).action).toBe("none");
       expect(pick(ours).reasons.find((r) => r.topic === "garden")?.why).toContain("pantry runs it");
       expect(lanesNow(ours).unsure).toEqual(new Set(["garden"]));
+      // The closer of its done lander wave, too; it comes back once the claim is gone.
+      const closer = (/** @type {object} */ over) => pick(facts({ lander: "open" }, { garden: over }));
+      expect(closer({ elsewhere: "pantry" }).action).toBe("none");
+      expect(closer({})).toMatchObject({ action: "reopen", topic: "garden" });
       // Its lane is taken, so a crash beside it waits for one.
       const f = facts({ bye: NOW }, { garden: { elsewhere: "pantry" } });
       f.rows[1] = row("orchard");

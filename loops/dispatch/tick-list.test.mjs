@@ -3,6 +3,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { applyClaims } from "../scheduling/claim-steps.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { takeList } from "./step-list.ts";
 import { EARLY, LIST, TIDY_WAITS, choiceOf } from "./tick-list.ts";
@@ -92,6 +93,7 @@ const ORDER = [
   ["pick", "claim start", "the claim is made for the pick's topic, before its start"],
   ["claim start", "start", "nothing starts that its claim refused"],
   ["finish facts", "resume", "a topic it finds unread isn't resumed"],
+  ["claims", "resume", "a topic another machine runs isn't resumed here"],
   ["finish facts", "pick", "a topic it finds unread is neither reopened nor what a start waited on"],
   ["finish facts", "claimed", "every copy of the facts has what it found"],
   ["resuming", "pick", "a session about to resume is no death to the pick"],
@@ -237,6 +239,23 @@ describe("the tick's list", () => {
     const read = { ...results, shared: { on: false } };
     expect(takes("ask fallback", read, more)).toEqual({ shared: { on: false } });
     expect(takes("shared backlog", read, more)).toMatchObject({ shared: { on: false } });
+  });
+
+  it("hands the resume the other machines' claims, in a hub outage too, when the pick gets none (RISA-6160)", () => {
+    const read = { rows: [{ topic: "garden", state: "running" }] };
+    const running = { project: "bakery", topic: "garden", machine: "pantry", state: "running", at: "" };
+    const results = {
+      read,
+      lead: { holds: null, me: "Ada" },
+      limits: { resumeDrain: { state: "normal", why: "" } },
+      claims: { claimsTarget: { project: "bakery" }, claimsRead: { claims: [running] } },
+    };
+    const given = { home: {}, fleet: { applyClaims } };
+    const rows = (/** @type {any} */ more) =>
+      /** @type {any} */ (takes("resume", { ...results, ...more }, { given })).rows;
+    expect(rows({})).toMatchObject([{ topic: "garden", elsewhere: "pantry" }]);
+    // No claim could be read: the rows as they are.
+    expect(rows({ claims: { claimsTarget: null, claimsRead: null } })).toEqual(read.rows);
   });
 
   it("takes one act for the choice, the last one made of it", () => {
