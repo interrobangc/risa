@@ -319,17 +319,42 @@ function xcrunRuns(args: string[]): string[] | null {
   return i < args.length ? args.slice(i) : null;
 }
 
-/** Whether the command TEXT is one of LIST, the project's own light checks or its heavy ones, whatever follows it. */
-const isOneOf = (text: string, list: string[] = []) =>
-  list.some((w) => `${text} `.startsWith(`${w.trim()} `));
+/** Whether WORDS begin with NAMED's, a redirection typed onto the last one aside (`pnpm try:lamp>out.txt`). */
+const beginWith = (words: string[], named: string[]) =>
+  named.length > 0 &&
+  named.every((w, i) => words[i] === w || (i === named.length - 1 && /^[<>]/.test(after(words[i], w))));
+/** What follows START in WORD; "" when it doesn't begin so. */
+const after = (word = "", start: string) => (word.startsWith(start) ? word.slice(start.length) : "");
+
+/** Whether a command's WORDS are one of LIST, the project's own light checks or its heavy ones as typed, whatever follows it. */
+const isOneOf = (words: string[], list: string[] = []) =>
+  list.some((typed) => {
+    const [named = [], more] = commandsOf(typed);
+    return !more && beginWith(words, named);
+  });
+
+/** Whether the command at I of PIECES ends one of LIST that is several commands, typed one after the other. */
+const endsOneOf = (pieces: Piece[], i: number, list: string[] = []) =>
+  list.some((typed) => {
+    const named = commandsOf(typed);
+    const from = i - named.length + 1;
+    return (
+      named.length > 1 &&
+      from >= 0 &&
+      named.every((words, n) => {
+        const here = pieces[from + n]!.words;
+        return beginWith(here, words) && (n === named.length - 1 || here.length === words.length);
+      })
+    );
+  });
 
 /** The weight of one command's WORDS on GROUND. */
 function weightOf(words: string[], ground: Ground, depth: number): Weight {
   if (depth > DEEPEST) return null;
   const { project } = ground;
   const text = words.join(" ");
-  if (isOneOf(text, project.light)) return "light";
-  if (isOneOf(text, project.heavy)) return "heavy";
+  if (isOneOf(words, project.light)) return "light";
+  if (isOneOf(words, project.heavy)) return "heavy";
   if (project.whole.some((w) => w.trim() === text)) return "heavy";
   const [first = "", ...args] = words;
   const again = (rest: string[]) => weightOf(rest, ground, depth + 1);
@@ -383,11 +408,15 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
  */
 function weighed(text: string, ground: Ground, depth: number) {
   const dirs = [...ground.dirs];
-  return piecesOf(text).map((piece) => {
+  return piecesOf(text).map((piece, i, pieces) => {
     const { words } = piece;
     const here = { ...ground, dirs: [...dirs] };
     const [first, ...rest] = words.slice(words.findIndex((w) => !KEYWORD.test(w)));
-    if (first !== "cd") return { piece, here, weight: weightOf(words, here, depth) };
+    if (first !== "cd") {
+      const weight = weightOf(words, here, depth);
+      const named = weight !== "light" && endsOneOf(pieces, i, ground.project.heavy);
+      return { piece, here, weight: named ? "heavy" : weight };
+    }
     const to = rest.find((w) => w !== "--") ?? "~";
     for (const dir of dirs.map((at) => under(at, to))) if (!dirs.includes(dir)) dirs.push(dir);
     return { piece, here, weight: null };
@@ -400,7 +429,7 @@ function weigh(text: string, ground: Ground, depth: number): Weight {
   const names = (list: string[]) => list.some((w) => w.trim() === text.trim());
   if (names(light)) return "light";
   const found = weighed(text, ground, depth);
-  if (names(whole) && !(found.length === 1 && isOneOf(text.trim(), light))) return "heavy";
+  if (names(whole) && !(found.length === 1 && isOneOf(found[0]!.piece.words, light))) return "heavy";
   return together(found.map(({ weight }) => weight));
 }
 

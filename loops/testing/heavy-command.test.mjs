@@ -1,6 +1,11 @@
 // Which commands wait their turn for a check lease when a job starts them (RISA-5772).
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { checkWeight, commandsOf, heavyRefusal } from "./heavy-command.ts";
+import { shellRefusal } from "./heavy-project.ts";
 
 const SCRIPTS = /** @type {Record<string, string>} */ ({
   lint: 'pnpm typegen && NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=8192" eslint .',
@@ -308,6 +313,38 @@ it("holds a script the project names heavy to the queue, whatever follows it, an
   for (const text of ["pnpm try:lamp-shade", "pnpm try:lamp --list", "echo pnpm try:lamp"])
     expect(refused(text), text).toBe("");
   expect(heavyRefusal("pnpm try:lamp", project, "risa")).toBe("");
+});
+
+it("knows a heavy script by its words, however the config and the line are typed (RISA-6150)", () => {
+  const phone = "node scripts/try.mjs --device 'iPhone 16'";
+  const named = { ...project, heavy: ["cd apps && node try.mjs", phone, "pnpm try:lamp"] };
+  const weight = (/** @type {string} */ text) => checkWeight(["bash", "-c", text], named);
+  for (const text of [
+    "cd apps && node try.mjs",
+    "echo go; cd apps\nnode try.mjs --slow | tail -3",
+    phone,
+    'node scripts/try.mjs --device "iPhone 16" --slow',
+    "pnpm try:lamp>run.log 2>&1",
+  ])
+    expect(weight(text), text).toBe("heavy");
+  for (const text of [
+    "node try.mjs",
+    "cd apps/web && node try.mjs",
+    "cd apps && node try.mjs.bak",
+    "cd apps",
+  ])
+    expect(weight(text), text).toBeNull();
+});
+
+it("reads both lists from the project's own config (RISA-6150)", () => {
+  const repo = testTempDir("heavy-config-");
+  const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  const commands = { ...sample.commands, heavy: ["pnpm try:lamp"], light: ["pnpm try:lamp --list"] };
+  const config = join(repo, "risa.json");
+  writeFileSync(config, JSON.stringify({ ...sample, commands }));
+  const refused = (/** @type {string} */ text) => shellRefusal(text, repo, { RISA_CONFIG: config }, "test");
+  expect(refused("pnpm try:lamp")).toContain("job start -- pnpm try:lamp");
+  expect(refused("pnpm try:lamp --list")).toBe("");
 });
 
 it("lets a project's whole check be named light (RISA-6020)", () => {
