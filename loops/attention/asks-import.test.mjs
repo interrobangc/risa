@@ -13,6 +13,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -324,7 +325,7 @@ describe("a move refused", () => {
 
 describe("a folder on a machine that isn't the lead", () => {
   it(
-    "is refused before the lead moves; after, its own asks are set aside once none is open, and their ids refused for a day",
+    "is refused before the lead moves; after, its own asks are set aside once none is open, and their ids mean them for a day",
     () => {
       const away = checkout("orchard-larder", { name: "orchard-site", file: "orchard.md" });
       const home = checkout("orchard-galley", { name: "orchard-site", file: "orchard.md" });
@@ -355,7 +356,9 @@ describe("a folder on a machine that isn't the lead", () => {
         expect(fileAsk(aside.folder, "a1")).toMatchObject({ text: "Ladder east?", answer: "yes" });
         expect(moveNote(away)).toBeNull();
         expect(moveAsks(away, { jobRelease: noJob })).toMatchObject({ moved: false, strays: 0, aside });
-        expect(() => getAsk(away, "a1")).toThrow(/a1 was an old ask of this checkout/);
+        // A step here that waits on a1 reads its answer, and nobody changes the hub's a1 by it.
+        expect(getAsk(away, "a1")).toMatchObject({ text: "Ladder east?", answer: "yes" });
+        expect(() => answerAsk(away, "a1", "no")).toThrow(/a1 was an old ask of this checkout/);
         // The hub counts on past the numbers used here, so none it gives out is one refused here.
         const next = createAsk(away, { kind: "report", topic: "move", text: "Pruned." });
         expect(next).toMatchObject({ id: "a3", machine: "larder" });
@@ -460,9 +463,26 @@ describe("a second checkout of a project on the hub", () => {
           },
         },
       });
-      expect(c.result().value).toMatchObject({ text: "Now.", machine: "galley" });
+      const made = c.result().value;
+      expect(made).toMatchObject({ text: "Now.", machine: "galley" });
+      expect(getAsk(old, made.id)).toMatchObject({ text: "Now.", machine: "galley" });
       expect(rows("savory").map((/** @type {string[]} */ r) => r[1])).toEqual(["Ours?", "Now."]);
       expect(strayAsks(old)).toEqual([]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "with archived asks alone, its command moves nothing and their numbers still mean them",
+    () => {
+      const old = second("betony");
+      mkdirSync(join(old, "archive"));
+      renameSync(join(old, "a1.json"), join(old, "archive", "a1.json"));
+      const got = moveAsks(old, { jobRelease: noJob });
+      expect(got).toMatchObject({ moved: true, imported: 0, aside: { count: 0 } });
+      expect(existsSync(join(old, "aside"))).toBe(false);
+      expect(getAsk(old, "a1").text).toBe("Old.");
+      expect(listAsks(old, { owed: isLateCard }).map((a) => a.text)).toEqual(["Ours?"]);
     },
     CASE_MS,
   );

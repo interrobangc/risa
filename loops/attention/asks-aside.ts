@@ -50,12 +50,12 @@ export function markAside(
   updateMarker(dir, (m) => (m.at ? m : { v: 1, project, at, renumbered: [], sent: [], aside: ids }));
 }
 
-/** Rename into ASIDE what DIR's marker names as old and is still in the folder. Null for a folder that set none aside. */
+/** Rename into ASIDE what DIR's marker names as old and is still in the folder. Null for a folder whose own asks were sent. */
 export function finishAside(dir: string): Aside | null {
-  const ids: string[] = readMarker(dir)?.aside ?? [];
-  if (!ids.length) return null;
+  const ids: string[] | undefined = readMarker(dir)?.aside;
+  if (!ids) return null;
   const folder = join(dir, ASIDE);
-  mkdirSync(folder, { recursive: true });
+  if (ids.length) mkdirSync(folder, { recursive: true });
   for (const id of ids)
     // Its lock: a change begun before the folder was marked writes its file first.
     withAskLock(

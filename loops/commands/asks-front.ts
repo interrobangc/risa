@@ -421,13 +421,14 @@ async function move(dir: string) {
   }
   const ids = r.renumbered.map((x) => `${x.from} now ${x.to}`);
   const tail = ids.length ? ` (${ids.join(", ")})` : "";
-  if (r.aside) {
+  if (r.aside && (r.moved || r.aside.count)) {
     const now = r.moved
       ? "this project's asks were on the hub already; this checkout uses them"
       : "on the hub";
-    console.log(
-      `asks: ${now}; ${r.aside.count} old ask file(s) of this checkout set aside, none sent or deleted: ${r.aside.folder}`,
-    );
+    const old = r.aside.count
+      ? `; ${r.aside.count} old ask file(s) of this checkout set aside, none sent or deleted: ${r.aside.folder}`
+      : "";
+    console.log(`asks: ${now}${old}`);
     if (r.strays) console.log(`asks: moved ${r.strays} stray file(s) to the hub${tail}`);
   } else if (r.moved) console.log(`asks: moved to the hub (${[`${r.imported} open`, ...ids].join(", ")})`);
   else if (r.strays) console.log(`asks: moved ${r.strays} stray file(s) to the hub${tail}`);

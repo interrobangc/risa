@@ -27,8 +27,8 @@
 // the ask's lock (finding the lock or the marker, it lets go, waits and chooses again), a
 // create right after its link (finding the marker, it sends its own ask and returns the hub's
 // id; finding only the lock, it waits for its end and looks again). For a day after the move,
-// the hub form refuses an id the marker lists renumbered, naming the new one, or set aside
-// (asks-aside.ts).
+// the hub form refuses an id the marker lists renumbered, naming the new one; one set aside
+// (asks-aside.ts) reads as that old ask and refuses a change.
 //
 // The queue (fleet-state-3-2, asks-queue.ts, the hub form only): a create asked to queue
 // (`queue: true`) that finds the hub down (HubDown) puts the ask in the folder's `.queue` and
@@ -381,17 +381,34 @@ export const withSent = (
   };
 };
 
-/** Refuse ID while within RENUMBERED_MS of the `at` of DIR's marker, when that names it renumbered or set aside: the hub's is another ask. */
-function refuseOldId(dir: string, id: string, now = Date.now()) {
+/** DIR's marker while within RENUMBERED_MS of its `at`; else null. */
+function lateMarker(dir: string, now = Date.now()) {
   const m = readMarker(dir);
   const at = Date.parse(m?.at ?? "");
-  if (Number.isNaN(at) || now - at >= RENUMBERED_MS) return;
-  const to = m.renumbered?.find((r: any) => r?.from === id)?.to;
+  return Number.isNaN(at) || now - at >= RENUMBERED_MS ? null : m;
+}
+
+/**
+ * The ask ID was in DIR, for a day after the checkout's own were set aside or left in its archive unsent
+ * (asks-aside.ts): whoever holds that number from before, a step waiting on its answer too, means this one.
+ */
+function oldAsk(dir: string, id: string): any {
+  const aside = lateMarker(dir)?.aside;
+  if (!Array.isArray(aside)) return null;
+  // Marked and not renamed yet, it is still in the folder.
+  return aside.includes(id)
+    ? (readIn(join(dir, ASIDE), id) ?? readIn(dir, id))
+    : readIn(join(dir, ARCHIVE), id);
+}
+
+/** Refuse ID, for a day after the move, when it was renumbered or is this checkout's own old ask: the hub's is another. */
+function refuseOldId(dir: string, id: string) {
+  const to = lateMarker(dir)?.renumbered?.find((r: any) => r?.from === id)?.to;
   if (to)
     throw new AskError(`${id} is now ${to}: it was renumbered when this folder's asks moved to the hub`);
-  if (m.aside?.includes(id))
+  if (oldAsk(dir, id))
     throw new AskError(
-      `${id} was an old ask of this checkout alone, set aside in ${join(dir, ASIDE)}: the project's asks are on the hub`,
+      `${id} was an old ask of this checkout alone, kept in ${dir}, read-only: the project's asks are on the hub`,
     );
 }
 
@@ -618,7 +635,11 @@ function sendOwn(dir: string, record: any, { env, hub }: { env: Env; hub?: HubCa
   const machine = thisMachine(env);
   const r = call("asks.import", { project, machine, home: true, asks: [record], highest: 0 });
   const renumbered = (r?.renumbered ?? []).filter((x: any) => x.from === record.id);
-  updateMarker(dir, (m) => withSent(m, [record.id], renumbered));
+  // Sent, it is no old ask, though a move that held the folder listed its file as one.
+  updateMarker(dir, (m) => ({
+    ...withSent(m, [record.id], renumbered),
+    ...(m.aside ? { aside: m.aside.filter((id: string) => id !== record.id) } : {}),
+  }));
   return { ...record, id: renumbered[0]?.to ?? record.id, machine };
 }
 
@@ -664,7 +685,8 @@ function hubStore(
           archived: false,
         };
       }
-      return rows.read(id);
+      const old = oldAsk(dir, id);
+      return old ? { ask: old, archived: true } : rows.read(id);
     },
     create(ask, { queue = false, once = null } = {}) {
       // A create that may queue carries its queue key from the first try, so one the hub

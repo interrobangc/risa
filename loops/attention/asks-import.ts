@@ -327,12 +327,10 @@ export function moveAsks(
 
 /** Whether the hub holds one of ASKS, a folder's files, as PROJECT's: an earlier move of that folder sent them. */
 function sentBefore(asks: any[], project: string, call: Hub): boolean {
-  const key = (a: any) => JSON.stringify([a?.askedAt ?? null, a?.session ?? null, a?.text ?? null]);
-  const files = new Set(asks.filter((a) => a?.askedAt).map(key));
-  return (
-    files.size > 0 &&
-    (call("asks.list", { project, archived: true }) ?? []).some((r: any) => files.has(key(r.ask)))
-  );
+  const timed = asks.filter((a) => a?.askedAt);
+  if (!timed.length) return false;
+  const rows: any[] = call("asks.list", { project, archived: true }) ?? [];
+  return rows.some((r) => timed.some((a) => sameAsk(r, a) && r.ask.text === a.text));
 }
 
 /**
