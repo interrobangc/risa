@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { runningLanes } from "../sessions/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { givePlace, lanesTaken, takePlace } from "./lane-places.ts";
+import { behindBeside, givePlace, lanesTaken, markBehind, takePlace } from "./lane-places.ts";
 import { startStep } from "./step-start.ts";
 
 /** The start's door a case hands the step; none: the real one. */
@@ -37,6 +37,26 @@ it("is seen by another project till it is given back, and never by its own", () 
   expect([taken(), taken(undefined, bakery)]).toEqual([1, 0]);
   givePlace(env, bakery);
   expect(taken()).toBe(0);
+});
+
+it("tells the other projects, never its own, of an account whose lanes are counted one too few, while it says so (RISA-6261)", () => {
+  const { env, bakery } = machine();
+  const cellar = join(bakery, "..", "..", "..", "cellar", ".loops", ".sessions");
+  const seen = () => [behindBeside(env, cellar), behindBeside(env, bakery)];
+  markBehind(env, bakery, ["harbor"]);
+  expect(seen()).toEqual([["harbor"], []]);
+  // A start's place is no such mark, nor the other way round.
+  expect(lanesTaken(env, /** @type {any} */ ({ repos: [] }), { sessions: cellar, name: "prd-oak" })).toBe(1);
+  // A tick may take half an hour over one worktree's setup, and ten minutes over a removal.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 41 * 60_000 });
+  expect(seen()).toEqual([["harbor"], []]);
+  vi.useRealTimers();
+  // Its dispatcher stopped: nothing would ever take it away.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 71 * 60_000 });
+  expect(seen()).toEqual([[], []]);
+  vi.useRealTimers();
+  markBehind(env, bakery, []);
+  expect(seen()).toEqual([[], []]);
 });
 
 it("isn't missed by a count during which its session is recorded and the place given back", () => {

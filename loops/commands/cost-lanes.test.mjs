@@ -121,9 +121,10 @@ describe("risa cost --lanes", () => {
       // Idle from its last message, 176 minutes ago, to now.
       expect(lane.idleMs).toBeGreaterThanOrEqual(175 * MIN);
       expect(lane.idleMs).toBeLessThan(200 * MIN);
-      // The landed item has no topic in this backlog: its own line.
+      // The landed item has no topic in this backlog: it is the lane's that landed it in its name (RISA-5931).
       expect(body.total.items).toBe(1);
-      expect(body.lanes.find((/** @type {any} */ l) => l.lane === "").items).toHaveLength(1);
+      expect(lane.items).toHaveLength(1);
+      expect(lane.landings).toHaveLength(1);
       // A span that ends before the lane's work: the open lane is idle all of it.
       const short = JSON.parse(run("--lanes", "--hours", "1", "--json").stdout);
       const again = short.lanes.find((/** @type {any} */ l) => l.lane === "orchard");

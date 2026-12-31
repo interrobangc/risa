@@ -493,6 +493,85 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
       ]),
     ).toBe("harbor");
   });
+
+  /** The lanes' step with dawn on harbor, run dry, and lantern its way out; REST: the claims, the hub's answer. */
+  const stepWith = async (/** @type {any} */ { claims, renewIn, worktrees = [], on = "harbor" }) => {
+    const { laneAccountsStep } = await import("./step-lanes.ts");
+    writeFileSync(
+      join(p.sessions, "prd-dawn.json"),
+      JSON.stringify({ ...recordOf("prd-dawn"), account: on }),
+    );
+    /** @type {string[]} */
+    const lines = [];
+    const short = laneAccountsStep.step(
+      /** @type {any} */ ({
+        p,
+        g: { facts: { now: Date.now() } },
+        env: { ...env, RISA_CONFIG: FIXTURE_CONFIG, RISA_MACHINE_NAME: "mac-a" },
+        mode: { dryRun: false },
+      }),
+      /** @type {any} */ ({
+        fleet: {
+          targetOf: () => ({ project: "fixture", store: {} }),
+          budgetsNow: () => ({ budgets: [{ account: "lantern", lanes: 2 }] }),
+          claimsNow: () => claims,
+          renewIn,
+        },
+        acct: { account: "/acct/harbor" },
+        claimed: {
+          target: { project: "fixture", store: {} },
+          claims,
+          machine: "mac-a",
+          read: { rows: worktrees.map((topic) => ({ topic, state: "running" })), worktrees: worktrees.map((topic) => ({ name: topic, branch: `prd/${topic}` })) }, // prettier-ignore
+        },
+      }),
+      (l) => lines.push(l),
+    );
+    return { short, lines, on: recordOf("prd-dawn").account };
+  };
+  const dawn = { project: "fixture", topic: "dawn", machine: "mac-a", account: "harbor", state: "running", at: "2027-01-15T02:00:00Z" }; // prettier-ignore
+
+  it("asks the hub for a moving lane's place before its record says so, and leaves it where it is on a no (RISA-5357)", async () => {
+    /** @type {any[]} */
+    const asked = [];
+    /** ANSWER as the hub's, with the account the record names as it is asked. */
+    const hub = (/** @type {any} */ answer) => (/** @type {unknown} */ _s, /** @type {any} */ c) => {
+      asked.push([c.topic, c.account, c.budget, recordOf("prd-dawn").account]);
+      return answer;
+    };
+    const claims = { v: 1, claims: [dawn] };
+    const no = await stepWith({ claims, renewIn: hub({ holder: dawn, written: null, over: "lantern" }) });
+    expect(no).toMatchObject({ on: "harbor", short: [] });
+    expect(no.lines.join()).toContain("budget");
+    expect(asked).toEqual([["dawn", "lantern", 2, "harbor"]]);
+    asked.length = 0;
+    const yes = await stepWith({ claims, renewIn: hub({ holder: dawn, written: 1 }) });
+    expect(yes).toMatchObject({ on: "lantern", short: [] });
+    expect(asked).toHaveLength(1);
+    // No answer: a dry lane still moves, and no start takes a place there.
+    const silent = await stepWith({ claims, renewIn: hub({ holder: null, written: false }) });
+    expect(silent).toMatchObject({ on: "lantern", short: ["lantern"] });
+  });
+
+  it("names the account of each lane it can't tell the hub counts, the claims being the cache's alone (RISA-6261)", async () => {
+    const renewIn = () => ({ holder: null, written: false });
+    const cached = (/** @type {any[]} */ claims) => ({ v: 1, claims, ownOnly: true });
+    const at = { renewIn, worktrees: ["dawn"], on: "lantern" };
+    expect((await stepWith({ ...at, claims: cached([]) })).short).toEqual(["lantern"]);
+    // Marked, it stays so till the claims are read from the hub.
+    const same = { ...dawn, account: "lantern" };
+    const read = { v: 1, claims: [same] };
+    expect((await stepWith({ ...at, claims: cached([same]) })).short).toEqual(["lantern"]);
+    expect((await stepWith({ ...at, claims: read })).short).toEqual([]);
+    expect((await stepWith({ ...at, claims: cached([same]) })).short).toEqual([]);
+    // The cache's own claim says another account.
+    expect((await stepWith({ ...at, claims: cached([dawn]) })).short).toEqual(["lantern"]);
+    // Moved back with no answer: the cache has it there already, the hub may not.
+    await stepWith({ ...at, claims: read });
+    expect((await stepWith({ ...at, on: "harbor", claims: cached([same]) })).short).toEqual(["lantern"]);
+    // Read from the hub, one with no claim is the claims' step's to claim.
+    expect((await stepWith({ ...at, claims: { v: 1, claims: [] } })).short).toEqual([]);
+  });
 });
 
 describe("the lane step under accountMode (laneAccountsTick)", () => {

@@ -8,9 +8,10 @@ import { laneAccounts, lanesNow } from "../scheduling/door.ts";
 import type { Claims, PickFacts } from "../scheduling/door.ts";
 import { readRecord, writeRecord } from "../sessions/door.ts";
 import type { AccountsNow } from "./drain-reading.ts";
-import { underAccounts } from "./lane-places.ts";
+import { behindHere, markBehind, underAccounts } from "./lane-places.ts";
 import type { FleetDigest } from "./project-load.ts";
 import type { Target } from "./step-claims.ts";
+import { budgetLanes } from "./step-place.ts";
 import type { Mode, Say, Step, StepFacts } from "./step.ts";
 
 type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun"> };
@@ -34,7 +35,6 @@ function claimsBehind(
   { target: { project }, claims, machine, read }: Claimed,
   backOn?: (topic: string) => string,
 ) {
-  if (claims.ownOnly) return [];
   const { parked, unsure } = lanesNow(read);
   return claims.claims.flatMap(({ topic, account: was, ...c }) => {
     if (c.project !== project || c.machine !== machine || c.state !== "running") return [];
@@ -42,6 +42,68 @@ function claimsBehind(
     const account = accountOn(p, topic, !was, backOn);
     return account && account !== was ? [{ topic, account }] : [];
   });
+}
+
+/**
+ * The accounts of this project's lanes here that no claim is known for, of claims that are the cache's alone
+ * (`ownOnly`): the hub may count each on another account, or not at all (RISA-6261).
+ */
+function accountsUntold(
+  p: Facts["p"],
+  { target: { project }, claims, machine, read }: Claimed,
+  backOn?: (topic: string) => string,
+): string[] {
+  const own = claims.claims.filter((c) => c.project === project && c.machine === machine);
+  const told = new Set(own.filter((c) => c.state === "running").map((c) => c.topic));
+  const { parked, unsure } = lanesNow(read);
+  const kinds = branchKinds();
+  return (read.worktrees ?? []).flatMap(({ branch }) => {
+    const topic = kinds.nameOf(branch, "prd");
+    if (!topic || told.has(topic) || parked.has(topic) || unsure.has(topic)) return [];
+    return accountOn(p, topic, true, backOn) ?? [];
+  });
+}
+
+/**
+ * CHANGES less those whose account has no room left on the hub: a lane's claim goes to its new account first, held to
+ * the account's budget in the write itself, so two machines can't both move one into the last place (RISA-5357). One
+ * refused stays where it is, said. With no answer, or no claim of its own, a lane moves as it did: what it leaves may
+ * have run dry. SEATED: the topics whose claims have gone. SILENT: the accounts moved to with no answer.
+ */
+function withRoom<C extends { name: string; account: string }>(
+  changes: C[],
+  { fleet, env, now }: { fleet: FleetDigest; env: NodeJS.ProcessEnv; now: number },
+  { target: { project, store }, claims, machine, read }: Claimed,
+  say: Say,
+): { kept: C[]; seated: Set<string>; silent: string[] } {
+  const seated = new Set<string>();
+  const silent: string[] = [];
+  const { parked, unsure } = lanesNow(read);
+  const ours = claims.claims.filter(
+    (c) => c.project === project && c.machine === machine && c.state === "running",
+  );
+  const kept = changes.filter(({ name, account }) => {
+    const topic = name.replace(/^prd-/, "");
+    // A parked lane's claim is on no account, and one nobody can tell of keeps its own.
+    if (!ours.some((c) => c.topic === topic) || parked.has(topic) || unsure.has(topic)) return true;
+    try {
+      const budget = budgetLanes(fleet, store, account, env);
+      if (budget === null) return true;
+      const at = new Date(now).toISOString();
+      const got = fleet.renewIn!(store, { project, topic, machine, at, account, budget });
+      if (got.over) {
+        say(`lanes: ${name} stays where it is: ${account} is at its budget across the fleet`);
+        return false;
+      }
+      if (got.written) seated.add(topic);
+      if (got.written === false) silent.push(account);
+    } catch (e) {
+      say(`lanes: whether ${account} has room for ${name} can't be asked: ${(e as Error).message}`);
+      silent.push(account);
+    }
+    return true;
+  });
+  return { kept, seated, silent };
 }
 
 /**
@@ -73,9 +135,11 @@ function claimsFollow(
 /**
  * A lane whose own account runs dry, stalls or is logged out moves: each change is written to its record, and
  * the context hook tells the session to hand off. Its claim goes with it, in one go under the machine's lock on the
- * accounts' lanes, where the move is decided again: another project may have claimed the place meanwhile. CLAIMED null:
- * no claims were read. BACKON: the account a lane whose record names none runs on. Its result: the accounts that have a
- * lane its claim doesn't show yet (claimsFollow), where no start takes a place (RISA-6204).
+ * accounts' lanes, where the move is decided again: another project may have claimed the place meanwhile; and the hub
+ * is asked for a place on an account with a budget before the record is written (withRoom). CLAIMED null: a project
+ * with no claims. BACKON: the account a lane whose record names none runs on. Its result: the accounts that have a
+ * lane its claim doesn't show yet (claimsFollow), or may have (accountsUntold), where no start takes a place
+ * (RISA-6204); the machine's other projects are told of them too (markBehind).
  */
 export const laneAccountsStep: Step<
   {
@@ -92,12 +156,13 @@ export const laneAccountsStep: Step<
   fails: "said",
   step({ p, g, env, mode }, { fleet, acct, claimed, backOn }, say) {
     const decide = () => laneAccounts(p, { fleet, env, now: g.facts.now, acct });
-    const act = ({ changes, unlocked, lines }: ReturnType<typeof decide>) => {
+    const act = ({ changes, unlocked, lines }: ReturnType<typeof decide>, kept = changes) => {
       // Before the moves: one of these lanes may move too.
       for (const name of unlocked) writeRecord(p.sessions, name, { accountLock: undefined });
-      for (const { name, account, accountAt, accountLock } of changes)
+      for (const { name, account, accountAt, accountLock } of kept)
         writeRecord(p.sessions, name, { account, accountAt, accountLock });
-      lines.forEach(say);
+      // A line for each change, in order (laneAccounts); one that is no change's stands.
+      lines.filter((_, i) => !changes[i] || kept.includes(changes[i])).forEach(say);
       return [];
     };
     const first = decide();
@@ -107,10 +172,29 @@ export const laneAccountsStep: Step<
     }
     const renewIn = fleet?.renewIn;
     if (!claimed || !renewIn) return act(first);
-    if (!first.changes.length && !claimsBehind(p, claimed, backOn).length) return act(first);
+    const { now } = g.facts;
+    // One marked stays so until the claims are read from the hub: the cache alone may never show it was behind.
+    const untold = () =>
+      claimed.claims.ownOnly ? [...accountsUntold(p, claimed, backOn), ...behindHere(env, p.sessions)] : [];
+    if (!first.changes.length && !claimsBehind(p, claimed, backOn).length && !untold().length) {
+      markBehind(env, p.sessions, []);
+      return act(first);
+    }
     return underAccounts(env, () => {
-      act(first.changes.length ? decide() : first);
-      return claimsFollow(g.facts.now, renewIn, claimsBehind(p, claimed, backOn), claimed, say);
+      const plan = first.changes.length ? decide() : first;
+      const { kept, seated, silent } = withRoom(plan.changes, { fleet, env, now }, claimed, say);
+      // Before the records say so: cut off here, the other projects still know.
+      if (kept.length)
+        markBehind(env, p.sessions, [...new Set([...kept.map((c) => c.account), ...untold()])]);
+      act(plan, kept);
+      const behind = claimsBehind(p, claimed, backOn).filter(({ topic }) => !seated.has(topic));
+      // The cache's own claim may be older than the hub's, and say the new account by chance.
+      const unsure = claimed.claims.ownOnly ? silent : [];
+      const short = [
+        ...new Set([...claimsFollow(now, renewIn, behind, claimed, say), ...untold(), ...unsure]),
+      ];
+      markBehind(env, p.sessions, short);
+      return short;
     });
   },
 };

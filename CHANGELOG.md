@@ -20,6 +20,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A topic whose slices are all handed off or merged can end at rest:** any slice worktree counted as one in flight, so a topic waiting on something named was reopened as if it had died, and kept its lane for hours with nothing to do. A slice counts now only while it is worked on: its session or an agent at work, a file not committed, or no hand-off of its last commit (RISA-6259)
 - **Mail held because nobody can tell whether its session still runs is said:** once a message in the message watcher's log, and after 30 minutes in a report to you. It waited on the hub in silence. A project does nothing (RISA-6148)
 - **A project the machine sweep cloned gets its first start even if the first try fails:** a failed job install or dispatcher start is reported once and tried again, the start each hour. Only the sweep that cloned it ever tried, so the project stayed idle with one line in a log (RISA-5470)
+- **A lane that changes account takes its place there first:** two machines moving lanes at once could both take the last place of an account's lane budget. The hub now holds a move to the budget as it does a start; a lane it refuses stays where it is, and says so. With the hub silent a lane still moves (RISA-5357)
+- **No start takes a place on an account whose lanes the hub may count too few of,** also on a tick that couldn't read the claims, or where another project on the machine moved the lane (RISA-6261)
+- **The report of a finished topic isn't lost when it can't be filed:** it is kept in `.loops/.finish-unfiled/` and filed by a later tick. Its worktree is gone by then, and only the dispatcher's log had it (RISA-5675)
+- **`risa cost --lanes` no longer says "built nothing" of a topic that landed work:** what landed in the topic's name counts for it, wherever its items are filed since, by commit where it names none; and an item still open isn't listed as landed (RISA-5931)
 
 ## v0.65.2
 

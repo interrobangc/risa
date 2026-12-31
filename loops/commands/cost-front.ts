@@ -298,6 +298,9 @@ const gitOut = (dir: string, ...args: string[]) => {
   }
 };
 
+/** An item's status while work on it is left: a landing that names it finished none of it, or a part. */
+const UNFINISHED = new Set(["inbox", "triaged", "in-progress", "blocked"]);
+
 /** When WORKTREE was made (ms): git writes its .git file once, then; undefined when it is gone from disk. */
 const madeAt = (worktree: string) => statSync(join(worktree, ".git"), { throwIfNoEntry: false })?.mtimeMs;
 
@@ -314,6 +317,7 @@ async function lanesFacts(mainDir: string, from: number, to: number): Promise<La
   const { config } = loadConfig();
   const read = readBacklog(config, mainDir, { fetch: false, archived: true });
   const ids = backlogIds(config);
+  const all = [...read.items(), ...read.archivedItems()];
   const kinds = branchKinds();
   const laneOfBranch = (branch: string) => {
     const topic = kinds.nameOf(branch, "prd");
@@ -343,7 +347,8 @@ async function lanesFacts(mainDir: string, from: number, to: number): Promise<La
   }
   return {
     landed: landedBetween(mainDir, kinds.trunk, { from, to, ids }),
-    itemTopic: itemTopics([...read.items(), ...read.archivedItems()], ids),
+    itemTopic: itemTopics(all, ids),
+    unfinished: new Set(all.filter((i) => UNFINISHED.has(i.status)).map((i) => ids.normalize(i.id))),
     unlanded,
     open,
     isHotfix: (line) => kindOfName(line) === "hotfix",

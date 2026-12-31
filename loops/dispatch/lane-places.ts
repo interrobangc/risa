@@ -27,8 +27,8 @@ const folderOf = (env: NodeJS.ProcessEnv) => {
   const file = machineConfigPath(env);
   return file ? dirname(file) : null;
 };
-const fileOf = (folder: string, sessions: string) =>
-  join(folder, `${PREFIX}${createHash("sha256").update(sessions).digest("hex").slice(0, 16)}${SUFFIX}`);
+const fileOf = (folder: string, sessions: string, prefix = PREFIX) =>
+  join(folder, `${prefix}${createHash("sha256").update(sessions).digest("hex").slice(0, 16)}${SUFFIX}`);
 
 /** Takes a place for session NAME of the project whose records are in SESSIONS. Called under the machine's lanes' lock. */
 export function takePlace(env: NodeJS.ProcessEnv, sessions: string, name: string) {
@@ -73,30 +73,32 @@ function held({ dir, name, pid, started, at }: Place): boolean {
   return !(record && (launchOut(record, Date.now()) || recordLive(record)));
 }
 
+/** What the machine's other projects, SESSIONS being this one's records, wrote under PREFIX. Throws when one can't be read. */
+function othersFiles<T>(env: NodeJS.ProcessEnv, sessions: string, prefix: string): T[] {
+  const folder = folderOf(env);
+  if (!folder) return [];
+  const own = fileOf(folder, sessions, prefix);
+  const files = readdirSync(folder)
+    .filter((f: string) => f.startsWith(prefix) && f.endsWith(SUFFIX))
+    .map((f: string) => join(folder, f))
+    .filter((f: string) => f !== own);
+  return files.flatMap((file: string) => {
+    try {
+      return [JSON.parse(readFileSync(file, "utf8")) as T];
+    } catch (e) {
+      // Taken away since the folder was read.
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw e;
+    }
+  });
+}
+
 /**
  * How many starts of the machine's other projects, SESSIONS being this one's records, hold a place. Throws when it
  * can't be told.
  */
-function placesOut(env: NodeJS.ProcessEnv, sessions: string): number {
-  const folder = folderOf(env);
-  if (!folder) return 0;
-  const own = fileOf(folder, sessions);
-  const files = readdirSync(folder)
-    .filter((f: string) => f.startsWith(PREFIX) && f.endsWith(SUFFIX))
-    .map((f: string) => join(folder, f))
-    .filter((f: string) => f !== own);
-  return files.filter((file: string) => {
-    let text: string;
-    try {
-      text = readFileSync(file, "utf8");
-    } catch (e) {
-      // Given back since the folder was read.
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
-      throw e;
-    }
-    return held(JSON.parse(text) as Place);
-  }).length;
-}
+const placesOut = (env: NodeJS.ProcessEnv, sessions: string): number =>
+  othersFiles<Place>(env, sessions, PREFIX).filter(held).length;
 
 /**
  * The lanes taken on MACHINE as session NAME of the project whose records are in SESSIONS asks for one: those the
@@ -111,6 +113,42 @@ export function lanesTaken(
 ): number {
   const places = placesOut(env, sessions);
   return places + count(machine, { but: { dir: sessions, name } });
+}
+
+const BEHIND = ".lane-behind.";
+/** A mark older than this holds nothing: its dispatcher writes it anew each tick, a worktree's setup and a removal in it. */
+const BEHIND_MOST_MS = PLACE_MOST_MS + 30 * 60_000;
+
+/**
+ * Tells this machine's other projects that ACCOUNTS have a lane of this one's (SESSIONS: its records) that its claim
+ * doesn't show yet, so the hub counts one too few there (RISA-6261); none takes the mark away.
+ */
+export function markBehind(env: NodeJS.ProcessEnv, sessions: string, accounts: string[]) {
+  const folder = folderOf(env);
+  if (!folder) return;
+  const file = fileOf(folder, sessions, BEHIND);
+  if (!accounts.length) return rmSync(file, { force: true });
+  writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify({ accounts, at: Date.now() }));
+  renameSync(`${file}.${process.pid}.tmp`, file);
+}
+
+/** The accounts this project itself has marked so, SESSIONS being its records; none with no mark. */
+export function behindHere(env: NodeJS.ProcessEnv, sessions: string): string[] {
+  const folder = folderOf(env);
+  if (!folder) return [];
+  try {
+    return (JSON.parse(readFileSync(fileOf(folder, sessions, BEHIND), "utf8")) as { accounts: string[] })
+      .accounts;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw e;
+  }
+}
+
+/** The accounts this machine's projects but the one with its records in SESSIONS marked so. Throws when it can't be told. */
+export function behindBeside(env: NodeJS.ProcessEnv, sessions: string): string[] {
+  const marks = othersFiles<{ accounts: string[]; at: number }>(env, sessions, BEHIND);
+  return marks.filter(({ at }) => Date.now() - at < BEHIND_MOST_MS).flatMap(({ accounts }) => accounts);
 }
 
 /**

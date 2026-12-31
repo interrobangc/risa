@@ -151,8 +151,8 @@ export interface StepDoor extends LeadDoor {
   recordKept(kind: string, lead?: AreaLead | null): void;
   /** Opens kept session KIND in the background. */
   openKept(kind: string): Outcome;
-  /** Ends a landed topic's sessions and removes its worktree, or files why not. */
-  finish(d: FinishDecision, name: string): ReturnType<typeof applyFinish>;
+  /** Ends a landed topic's sessions and removes its worktree, or files why not. TIP: its branch's. */
+  finish(d: FinishDecision, name: string, tip?: string | null): ReturnType<typeof applyFinish>;
   /** Opens a hotfix of the dispatcher's own; whether it opened. A failed one is told to the coordinator once. */
   hotfix(h: Parameters<typeof openHotfix>[1], now: number, say: Say): boolean;
   /** Tells the coordinator's mailbox TEXT once per KEY. */
@@ -378,8 +378,8 @@ function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
     writeRecord: (session, fields) => void writeRecord(p.sessions, session, fields),
     clearIdleEnd: (session, at) =>
       writeRecord(p.sessions, session, { idleEnd: undefined }, { ifIdleEnd: at }) !== null,
-    finish(d, name) {
-      const did = applyFinish(d, { main: p.main, env: { ...env, RISA_ASKS_DIR: p.asks }, name });
+    finish(d, name, tip) {
+      const did = applyFinish(d, { main: p.main, env: { ...env, RISA_ASKS_DIR: p.asks }, name, tip });
       // An act ends sessions and removes the worktree: later steps read ps again (RISA-3046).
       if (d.kind === "act") g.processes.stale();
       return did;

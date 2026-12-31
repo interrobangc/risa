@@ -2,11 +2,11 @@
 // the keys of the reports filed, in the dispatcher's state.
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { asksDirOf } from "../attention/door.ts";
 import { rmRules } from "../build/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { nameOf } from "../roles/door.ts";
 import type { FinishDecision } from "./finish.ts";
+import { fileReport, keepUnfiled } from "./finish-unfiled.ts";
 import { pathsOf, readStateFile, updateStateFile } from "./lock-holder.ts";
 import { run } from "./run.ts";
 import type { DispatchState } from "./state.ts";
@@ -47,11 +47,17 @@ type Bash = (
 
 /**
  * Applies an act or report decision: closes the topic (closeTopic) and files the report; a run past its limit is
- * killed and has failed (RISA-5585). Returns what it did. opts.name: the worktree's name for rm.
+ * killed and has failed (RISA-5585). An act's report that can't be filed is kept, as nothing would make it again
+ * (finish-unfiled.ts, RISA-5675). Returns what it did. opts.name: the worktree's name for rm; TIP: its branch's tip.
  */
 export function applyFinish(
   d: FinishDecision,
-  { main, env = process.env, name = d.topic }: { main: string; env?: NodeJS.ProcessEnv; name?: string },
+  {
+    main,
+    env = process.env,
+    name = d.topic,
+    tip,
+  }: { main: string; env?: NodeJS.ProcessEnv; name?: string; tip?: string | null },
 ): Finished {
   const bash: Bash = (script, args, timeout = runLimit()) => {
     const r = run("bash", [join(HERE, script), ...args], { cwd: main, env, timeout });
@@ -65,34 +71,25 @@ export function applyFinish(
     if (did.kept)
       return { ok: true, ended: did.ended, report: did.text.join("\n"), filed: false, kept: true };
     ({ ok, ended, text } = did);
+    // A failure at another tip is another one.
+    if (!ok && tip) text.push(`  (at ${tip.slice(0, 9)})`);
   } else if (d.kind === "report") {
     text = [
       `${toolCmd.prd} finish ${d.topic}: kept it, nothing ended (at ${d.key.split("\t")[2]?.slice(0, 9)}):`,
       ...d.reasons.map((r) => `- ${r.why}${r.line ? ` (${r.line})` : ""}`),
     ];
   } else return { ok, ended, report: null, filed: false, kept: false };
-  const r = run(
-    process.execPath,
-    [
-      join(HERE, "commands", "ask-front.ts"),
-      "ask",
-      "--topic",
-      d.topic,
-      "--session",
-      "finish",
-      "--report",
-      text.join("\n"),
-      // Tried again after a limit that ended it once it was filed, it is no second one: a kept topic's names its tip,
-      // so another tip's is (RISA-5585).
-      "--unless-same",
-    ],
-    {
-      cwd: main,
-      env: { ...env, RISA_ASKS_DIR: asksDirOf(main, env) },
-    },
-  );
+  const report = { topic: d.topic, text: text.join("\n") };
+  const r = fileReport(report, { main, env });
   if (!r.ok) console.error(`finish: couldn't file the report: ${r.err}`);
-  return { ok: ok && r.ok, ended, report: text.join("\n"), filed: r.ok, kept: false };
+  if (!r.ok && d.kind === "act")
+    try {
+      keepUnfiled(pathsOf(main).loops, report);
+    } catch (e) {
+      // The caller says the whole text, which is then in its log alone.
+      console.error(`finish: the report couldn't be kept either: ${(e as Error).message}`);
+    }
+  return { ok: ok && r.ok, ended, report: report.text, filed: r.ok, kept: false };
 }
 
 /** Says on stderr that WHAT couldn't be read. */

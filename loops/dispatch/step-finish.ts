@@ -12,6 +12,7 @@ import type { LiveState } from "../sessions/door.ts";
 import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { readBacklogOf } from "./facts.ts";
 import { GitUnread, gatherFinish, waitUnread } from "./finish-facts.ts";
+import { dueUnfiled, fileKept } from "./finish-unfiled.ts";
 import { failedKey, finishDecision, finishPick } from "./finish.ts";
 import type { FinishDecision } from "./finish.ts";
 import { noteUnread } from "./landed-now.ts";
@@ -242,7 +243,7 @@ export function actOnFinish(
   const filed: string[] = [];
   const d = picked?.decision;
   if (picked && d) {
-    const did = door.finish(d, picked.name);
+    const did = door.finish(d, picked.name, picked.tip);
     if (d.kind === "report" && did.filed) filed.push(d.key);
     if (d.kind === "act" && !did.ok) filed.push(failedKey(d.topic, picked.tip));
     const [first, ...rest] = (did.report ?? "").split("\n");
@@ -267,9 +268,9 @@ export function finishFirst(
   for (;;) {
     const picked = next(left);
     let again = false;
-    const finish: StepDoor["finish"] = (d, name) => {
-      const did = door.finish(d, name);
-      again = did.kept || (d.kind === "report" && !did.filed);
+    const finish: StepDoor["finish"] = (...of) => {
+      const did = door.finish(...of);
+      again = did.kept || (of[0].kind === "report" && !did.filed);
       return did;
     };
     const acted = actOnFinish(picked, { candidates, reported }, { ...door, finish }, say);
@@ -304,5 +305,23 @@ export const finishStep: Step<{ drain: Drain; candidates: Candidate[] }> = {
     const again = (topic: string) => readOrWait(topic, (t) => decideAgain(facts, t, reported));
     const next = (left: Candidate[]) => firstThatStands(left, { reported }, again, say);
     return finishFirst(next, { candidates, reported }, stepDoor(facts), say);
+  },
+};
+
+/** Files one report an earlier finish couldn't (finish-unfiled.ts, RISA-5675). */
+export const unfiledStep: Step<object, void> = {
+  name: "finish",
+  runs: (mode) => !mode.hubDown,
+  fails: "said",
+  step({ p, env, mode }, _, say) {
+    if (mode.dryRun) {
+      for (const file of dueUnfiled(p.loops, Date.now()).slice(0, 1))
+        say(`finish: would file a report kept in ${file}`);
+      return;
+    }
+    const did = fileKept(p.loops, { main: p.main, env, asks: p.asks });
+    if (did?.failed != null)
+      say(`finish: ${did.topic}'s report still can't be filed, kept in ${did.file}: ${did.failed}`);
+    else if (did) say(`finish: filed ${did.topic}'s report, kept since it couldn't be`);
   },
 };

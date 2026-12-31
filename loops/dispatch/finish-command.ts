@@ -70,7 +70,7 @@ export function finishCommand(argv: string[], { signalReport }: Pick<Handed, "si
     } catch {
       // fallback: a signal never fails its caller
     }
-  const did = applyFinish(d, { main: mainDir, name: facts?.worktree?.name ?? named });
+  const did = applyFinish(d, { main: mainDir, name: facts?.worktree?.name ?? named, tip: facts?.tip });
   if (d.kind === "report" && did.filed) addReported(mainDir, d.key);
   if (json) console.log(JSON.stringify({ decision: d, ...did }, null, 2));
   else console.log(did.report ?? formatDecision(d, named).join("\n"));
