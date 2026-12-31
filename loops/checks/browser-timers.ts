@@ -53,6 +53,7 @@ function playwrightOf(top: string): Playwright | null {
     try {
       path = need.resolve(name);
     } catch {
+      // fallback: this one isn't installed, so the next name is tried
       continue;
     }
     return need(path) as Playwright;
