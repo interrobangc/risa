@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.67.1
+
 ### Changes a project may need to act on
 
 - **The time you last typed in a session is yours alone:** the prompt Risa opens a session with, and mail that came while a session worked, both set it (`userAt` in `risa context --all --json`), so sessions you never wrote to read as just used by you, and Risa took you for present. It holds for sessions started on this release: one open since before keeps the old rule until it is restarted. A project that reads `userAt` does nothing else (RISA-6286)
