@@ -35,15 +35,20 @@ export function worktreeHeads(main: string): Map<string, string> {
  * couldn't be read (a missing branch, a broken worktree): then `merged` is false. MERGES, when
  * given, keeps PRD's merges for the other slices of one pass over one repo, so each topic's are
  * read once (RISA-4485). KNOWN is DIR's HEAD when the caller has it (worktreeHeads). A merge never reaches its own second parent, so HEAD leaves none out.
+ * TIMEOUT: the longest each git call may take (ms), then git's failure too.
  */
 export function readBranchMerged(
   dir: string,
   prd: string,
   merges?: Map<string, string>,
   known?: string,
+  timeout?: number,
 ): { merged: boolean; error: string | null } {
   const git = (args: string[]) =>
-    execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("git", ["-C", dir, ...args], {
+      ...{ encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      ...(timeout === undefined ? {} : { timeout, killSignal: "SIGKILL" }),
+    });
   try {
     const head = known ?? git(["rev-parse", "HEAD"]).trim();
     const text =

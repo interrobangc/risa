@@ -54,18 +54,19 @@ export function sliceWorktrees(loops: string) {
  * the watch shares (build/slice-merged.ts). The prd branch is the one `.loops/<topic>`
  * checks out, else `prd/<topic>`. `error`: git's failure, when it couldn't be read (then not
  * merged, so the slice may count live, and the reading names it). MERGES: readBranchMerged's;
- * HEADS: the repo's worktreeHeads.
+ * HEADS: the repo's worktreeHeads; TIMEOUT: the longest each git call may take (ms).
  */
 export function isMergedSlice(
   loops: string,
   name: string,
   merges?: Map<string, string>,
   heads?: Map<string, string>,
+  timeout?: number,
 ): { merged: boolean; error: string | null } {
   const m = /^(.+)-(\d+)$/.exec(name);
   if (!m) return { merged: false, error: null };
   const prd = branchOf(join(loops, m[1])) ?? `prd/${m[1]}`;
-  return readBranchMerged(join(loops, name), prd, merges, heads?.get(join(loops, name)));
+  return readBranchMerged(join(loops, name), prd, merges, heads?.get(join(loops, name)), timeout);
 }
 
 /** Every process's start time (ms), by pid, from one ps. */

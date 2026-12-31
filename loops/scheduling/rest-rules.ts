@@ -10,8 +10,10 @@ export type RestFacts = {
   words: string[];
   /** a go given since the session started */
   go: boolean;
-  /** its slices' worktrees */
+  /** its slices still being worked on */
   slices: string[];
+  /** its slices handed off and at rest, not merged yet */
+  handed: string[];
   /** its open questions, by id */
   questions: string[];
   /** its live declared waits: `named` with the two names, `over` past its time */
@@ -46,6 +48,7 @@ export function restOf(facts: RestFacts): Rest {
       ...(waits.length ? { waits } : {}),
       ...(after.length ? { after } : {}),
     };
+  if (facts.handed.length) return { why: `a slice's work isn't merged (${facts.handed.join(", ")})` };
   if (facts.edits) return { why: "a file isn't committed" };
   if (facts.unsaved) return { why: "its plan isn't saved" };
   if (facts.unlanded) return { why: "a commit isn't landed" };

@@ -16,6 +16,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A tag proposal weighs a landing's breaking words by whose they are:** with one item of a landing taken back, a breaking subject that speaks of the other's work still counts, so a breaking change can't go out as a patch (RISA-5898); and an older fix put back alone no longer brings the breaking words of what landed beside it (RISA-5899)
 - **The slow-test review sees a row added to a tagged table,** `it.each` with a template: it was left out (RISA-6096)
 - **A rule on how Risa's sessions behave becomes a Risa fix, not a preference:** the backlog session's desk skill now asks first where a rule belongs, and saves a stand-in only when you ask for one. A project does nothing (RISA-6019)
+- **A topic whose slices are all handed off or merged can end at rest:** any slice worktree counted as one in flight, so a topic waiting on something named was reopened as if it had died, and kept its lane for hours with nothing to do. A slice counts now only while it is worked on: its session or an agent at work, a file not committed, or no hand-off of its last commit (RISA-6259)
 
 ## v0.65.2
 

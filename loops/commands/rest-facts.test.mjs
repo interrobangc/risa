@@ -150,6 +150,65 @@ describe("restHere", () => {
     expect(look()).toHaveProperty("why");
   });
 
+  describe("with a slice's worktree", () => {
+    const slice = () => join(main, ".loops", "garden-1");
+    const head = () => git(slice(), "rev-parse", "HEAD");
+    const put = (/** @type {string} */ file, /** @type {object} */ what) => {
+      mkdirSync(dirname(join(main, ".loops", file)), { recursive: true });
+      writeFileSync(join(main, ".loops", file), JSON.stringify(what));
+    };
+    const handOff = (more = {}) =>
+      put(".handoffs/garden/1.json", { text: "Hand-off: slice 1", final: true, head: head(), ...more });
+    const RESTS = { waits: ["w-1"] };
+    beforeEach(() => {
+      git(main, "worktree", "add", "-q", "-B", "part/garden/1", slice(), "main");
+      commit(slice(), "bed.txt");
+      job("w-1", NAMES);
+    });
+
+    it("rests on a named wait once the slice handed off its last commit, and not before, nor with a fix begun", () => {
+      expect(look()).toHaveProperty("why");
+      handOff({ final: false });
+      expect(look()).toHaveProperty("why");
+      handOff();
+      expect(look()).toEqual(RESTS);
+      writeFileSync(join(slice(), "fix.txt"), "x\n");
+      expect(look()).toHaveProperty("why");
+      commit(slice(), "fix.txt");
+      expect(look()).toHaveProperty("why");
+      handOff();
+      expect(look()).toEqual(RESTS);
+      rmSync(join(main, ".loops", ".jobs"), { recursive: true });
+      expect(look()).toHaveProperty("why");
+    });
+
+    it("rests with the slice merged, by its hand-off or none", () => {
+      git(tree, "merge", "-q", "--no-ff", "-m", "feat(garden): a bed", "part/garden/1");
+      expect(look()).toEqual(RESTS);
+    });
+
+    it("isn't while the slice's session, or an agent in it, is at work", () => {
+      handOff();
+      const idle = { stoppedAt: "2027-01-15T02:00:00Z" };
+      for (const [session, more] of [
+        ["slice-garden-1", {}],
+        ["prd-garden", { agent: "a1", worktree: "garden-1" }],
+      ]) {
+        put(`.sessions/${session}.json`, { name: session, pid: 4242 });
+        put(`.heartbeat/${session}/h.json`, { pid: 4242, ...Object(more) });
+        expect(look(), String(session)).toHaveProperty("why");
+        put(`.heartbeat/${session}/h.json`, { pid: 4242, ...Object(more), ...idle });
+        expect(look(), String(session)).toEqual(RESTS);
+      }
+    });
+
+    it("isn't where git can't say how the slice stands", () => {
+      handOff();
+      writeFileSync(join(slice(), ".git"), "gitdir: /nowhere\n");
+      expect(look()).toHaveProperty("why");
+    });
+  });
+
   it("isn't where a message or its go is there and can't be read", () => {
     const box = join(main, ".loops", ".messages-to", "prd-garden");
     mkdirSync(box, { recursive: true });
