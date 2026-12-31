@@ -33,7 +33,9 @@ export function unhandledError(text: string): boolean {
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 /** Vitest's own limit on a test or a hook, as its error's first line. */
-const TIMED_OUT = /^(?:Error: )?(?:Test|Hook) timed out in \d+ms\b/;
+/** Vitest's words for a test or a hook past its own time limit. */
+export const PAST_LIMIT = /(?:Test|Hook) timed out in \d+ms\b/;
+const TIMED_OUT = new RegExp(`^(?:Error: )?${PAST_LIMIT.source}`);
 const FAIL = /^\s*FAIL\s+(.+)$/;
 const SUMMARY = /^\s*Test Files\s+(?:(\d+) failed)?/;
 /** Stdout's lines, which the check's two tees may set among stderr's failures. */

@@ -49,7 +49,10 @@ function linesOf(log: string, since: number | "last"): string[] {
   return since === "last" ? lines.slice(-LAST_LINES) : lines;
 }
 
-/** A check log line in words: its outcome, then the line. */
+/**
+ * A check log line in words: its outcome, then the line. Only a check that went quiet is called a hang: one
+ * stopped at its budget may have been printing still (RISA-6307).
+ */
 function checkWords(line: string): string {
   const f = line.split("\t");
   const [start, , , mode, reason, secs, , , exit] = f;
@@ -58,7 +61,7 @@ function checkWords(line: string): string {
     exit === "0"
       ? "passed"
       : exit === "124"
-        ? `stopped at its ${breach || "limit"} (a hang)`
+        ? `stopped at its ${breach || "limit"}${breach === "silence" ? " (a hang)" : ""}`
         : exit === "125"
           ? "a time breach (its tests passed)"
           : `failed (exit ${exit})`;

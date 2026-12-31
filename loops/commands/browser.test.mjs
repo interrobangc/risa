@@ -158,7 +158,7 @@ beforeAll(() => {
     RISA_BROWSER_SUITE: "",
     RISA_BROWSER_SUITE_CAP: "",
     RISA_BROWSER_RETRY: "1",
-    // A one-check run never consults the load gate; off, so a suite's doesn't wait
+    // A one-check run asks only its ceiling; off, so a suite's doesn't wait
     // on the real machine's load either (the busy-gate test sets it back).
     RISA_LOAD_GATE: "off",
     FAKE_STATE: join(root, "state"),
@@ -392,7 +392,8 @@ describe("one spec", SLOW, () => {
 
   it("prints the same for a clean spec with the load gate busy (one spec never waits on it)", async () => {
     const loadFile = join(root, "busy-load");
-    writeFileSync(loadFile, "99 99 99\n");
+    // Under the ceiling on any machine: over it the wait is another (RISA-6305).
+    writeFileSync(loadFile, "3 3 3\n");
     const busy = {
       RISA_LOAD_GATE: "",
       RISA_LOAD_FILE: loadFile,
@@ -405,9 +406,38 @@ describe("one spec", SLOW, () => {
     expect(one.out).not.toMatch(/\bbusy\b|\bload\b.*(dropped|Gave up)|Gave up.*\bload\b/);
     // The gate is busy: a suite (which does wait on it) says so.
     const suite = await run(["--suite"], { ...busy, RISA_BROWSER_SUITE: "specpass" });
-    expect(suite.out).toMatch(/\bbusy\b(?=.*\bload 99\b)(?=.*over 1\b)/);
+    expect(suite.out).toMatch(/\bbusy\b(?=.*\bload 3\b)(?=.*over 1\b)/);
     expect(suite.out).toMatch(/^Gave up\b(?=.*\bload\b)(?=.*\b\d+s\b)/m);
   });
+
+  it.each([
+    ["suite", ["--suite"]],
+    ["named check", ["specpass"]],
+  ])(
+    "starts no %s while the load is over the ceiling, whatever the ordinary limit (RISA-6305)",
+    async (_, args) => {
+      const loadFile = join(root, "ceiling-load");
+      writeFileSync(loadFile, "9000 8000 7000\n");
+      const r = start(args, {
+        RISA_BROWSER_SUITE: "specpass",
+        RISA_LOAD_GATE: "",
+        RISA_LOAD_FILE: loadFile,
+        RISA_LOAD_BUSY: "10000",
+        RISA_LOAD_WAIT: "600",
+        RISA_LOAD_POLL: "0.2",
+        RISA_LEASE_ROOT: join(root, "ceiling-leases"),
+      });
+      let out = "";
+      r.child.stdout.on("data", (d) => (out += d));
+      expect(await until(() => /\bload 8000\b.*\bwaiting\b/.test(out), 60_000), out).toBe(true);
+      await new Promise((res) => setTimeout(res, 1000));
+      expect(out).not.toMatch(/^▶ specpass\b/m);
+      writeFileSync(loadFile, "1 1 1\n");
+      const { stdout, status } = await r.done;
+      expect(status, stdout).toBe(0);
+      expect(stdout).toMatch(/^▶ specpass\b/m);
+    },
+  );
 
   it("logs a PASS line per test and step, and the tally", async () => {
     const { out } = await run(["--verbose", "specpass"]);

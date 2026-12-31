@@ -33,13 +33,15 @@ describe("a check's results", () => {
   it("say how each ended, and are no failure of the wait's", () => {
     const ended = [
       row("a", { exit: 124, more: ["unit", "", "", "budget"] }),
+      row("a", { exit: 124, more: ["unit", "", "", "silence"] }),
       row("a", { exit: 125 }),
       row("a", { exit: 1, more: ["unit", "x.test.mjs", "y.test.mjs", ""] }),
     ];
     writeFileSync(log, ended.join(""));
     const { words, exit } = results("check", "a", 0);
     expect(exit).toBe(RECORDED);
-    expect(words).toContain("stopped at its budget (a hang): the slice");
+    expect(words).toContain("stopped at its budget: the slice");
+    expect(words).toContain("stopped at its silence (a hang): the slice");
     expect(words).toContain("a time breach (its tests passed): the slice");
     expect(words).toMatch(/failed \(exit 1\): .*; step unit; failed: x\.test\.mjs; flaky: y\.test\.mjs$/m);
   });

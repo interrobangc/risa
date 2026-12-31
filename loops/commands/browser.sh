@@ -338,6 +338,12 @@ acquire() {
   lease_take browser "$1" "$wait_max" || exit # 75 refused, 1 a take that broke
   lease_unleased_drop # only now: the worktree is covered at every moment (RISA-2000)
 }
+# under_ceiling: waits while the load is over the ceiling, over which nothing starts (RISA-6117,
+# RISA-6305), before the lease so a wait blocks no one; a run that goes ahead over it is reported.
+under_ceiling() {
+  load_ceiling_wait "the browser checks" "${RISA_LOAD_WAIT:-600}" "$(load_gate)"
+  [[ -z $load_gave_up ]] || start_over_told "browser run" "$load_gave_up"
+}
 # quiet_for CHECK → nothing for a check that isn't a timing one. For one, waits under the
 # run's own lease for a quiet machine, holding other takes off till lease_quiet_end; fails with
 # its verdict when it isn't to run: NOT-RUN when the machine stayed busy, FAIL when the wait broke.
@@ -681,6 +687,10 @@ if [[ $mode == one ]]; then
     names+=("$name")
   done
   start_server
+  # A run of timing checks alone waits for far less, under its lease (quiet_for).
+  for name in "${names[@]}"; do
+    is_timing "$name" || { under_ceiling && break; }
+  done
   acquire "$(shown "${names[0]}")"
   first_rc=0 i=0
   for name in "${names[@]}"; do
@@ -800,6 +810,7 @@ read -r -a suite <<< "${suite[*]}"
 start_server
 # The load gate (queueing/load-gate.ts, limit 20), before the lease so a wait blocks no one.
 load_gate_wait "the browser checks"
+under_ceiling # that wait ends on a load still rising
 acquire "$mode"
 rows=() failed=0 notrun=0 busy_out="" i=0 suite_start=$(date +%s)
 if [[ -z $suite_cap ]]; then

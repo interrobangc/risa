@@ -21,7 +21,11 @@
 # usual time of passing checks like this one, scaled for load, between 10
 # minutes and the hard limit (RISA_CHECK_LIMIT, else 1200 s for a slice or
 # quick check and 2400 for a full one); the silence limit, RISA_CHECK_SILENCE
-# (480 s) scaled the same way, on the command's output. Past either, COMMAND and
+# (480 s) scaled the same way, on the command's output. Past its budget a check that
+# still prints goes on, to the hard limit at most, and says so once (RISA-6307: tests still
+# reporting on a busy machine were stopped at 614 s of a check that had taken 1016 s there,
+# and their results lost): the budget stops one that has printed nothing for the silence
+# limit, its processor time no longer counting as output. Past either, COMMAND and
 # everything under it get TERM, then KILL after RISA_CHECK_KILL_GRACE (10 s);
 # the check prints the step and its last 30 lines, keeps its whole output in the
 # worktree's .loops/.check-last.log (any mode, as every check does), and exits 124. A gap of over
@@ -100,6 +104,9 @@
 # files. A breach (past the aim or the cutoff) only warns: the check's exit comes
 # from its steps alone (RISA-2910). A full check, a failed or stopped one, or a
 # gate that can't read its data logs no verdict.
+#
+# A failed check whose tests timed out says when the machine's browser timers are slow
+# (checks/browser-timers.ts; RISA-6296).
 #
 # Every check that ended (not 124, which keeps its own as above), in any mode,
 # pass or fail, copies its whole output to the worktree's .loops/.check-last.log,
@@ -278,7 +285,8 @@ tees_done() {
 cleanup() { rm -rf "$state" "$counts"; }
 trap 'stop_tree "$child"; tees_done; cleanup; exit 143' TERM
 trap 'stop_tree "$child"; tees_done; cleanup; exit 130' INT
-breach="" used=0 slept=0 last=$t0 heard=$t0 size=0 beat="" lw="" st="" now_step="" step_at=0
+# heard: the last output, or sign of work; printed: the last output (or wait's beat) alone.
+breach="" used=0 slept=0 last=$t0 heard=$t0 printed=$t0 past="" size=0 beat="" lw="" st="" now_step="" step_at=0
 # The lease waits: the takes closed (seconds), each take still beating ("pid
 # kind seconds", the highest seen), the kinds waited for, and the seconds the
 # budget leaves out. Takes queued at once beat in turns (RISA-3122).
@@ -341,20 +349,24 @@ while kill -0 "$child" 2>/dev/null; do
   t=$(now)
   raise_budget
   # A long gap between two readings: the machine slept (or the clock jumped).
-  if ((t - last > sleep_gap)); then slept=$((slept + t - last)); heard=$t; fi
+  if ((t - last > sleep_gap)); then slept=$((slept + t - last)); heard=$t printed=$t; fi
   last=$t
   sz=$(wc -c < "$out" 2>/dev/null || echo 0); sz=${sz//[^0-9]/}
-  if ((${sz:-0} != size)); then size=${sz:-0}; heard=$t; fi
+  if ((${sz:-0} != size)); then size=${sz:-0}; heard=$t printed=$t; fi
   # Where the running step's output starts: the first step owns all before it.
   st=""; [[ ! -f $state/step ]] || read -r st < "$state/step" 2>/dev/null
   if [[ -n $st && $st != "$now_step" ]]; then [[ -z $now_step ]] || step_at=$size; now_step=$st; fi
   lw=""; [[ ! -f $state/lease-wait ]] || read -r lw < "$state/lease-wait" 2>/dev/null
-  if [[ -n $lw && $lw != "$beat" ]]; then beat=$lw; heard=$t; lease_beat "$lw"; fi
+  if [[ -n $lw && $lw != "$beat" ]]; then beat=$lw; heard=$t printed=$t; lease_beat "$lw"; fi
   lw=""; [[ ! -f $state/load-wait ]] || read -r lw < "$state/load-wait" 2>/dev/null
-  if [[ -n $lw && $lw != "$lw_load" ]]; then lw_load=$lw; heard=$t; load_beat "$lw"; fi
+  if [[ -n $lw && $lw != "$lw_load" ]]; then lw_load=$lw; heard=$t printed=$t; load_beat "$lw"; fi
   paused=$((lease_paused + load_waited))
   used=$((t - t0 - slept - paused))
-  if ((used >= budget)); then breach=budget; break; fi
+  if ((used >= hard || (used >= budget && t - printed > silence))); then breach=budget; break; fi
+  if ((used >= budget)) && [[ -z $past ]]; then
+    past=1
+    echo "Past its budget of ${budget}s, but it printed something in the last ${silence}s: the check goes on while it does, to the hard limit of ${hard}s at most."
+  fi
   look=$((silence / 8)); ((look <= 60)) || look=60; ((look >= 1)) || look=1
   if ((t - heard >= look && (t - looked >= look || t - heard > silence))); then
     # Over the limit with no reading since the last output: one is taken, judged at the next look.
@@ -363,6 +375,7 @@ while kill -0 "$child" 2>/dev/null; do
   fi
   sleep "$poll"
 done
+stopped_at=$last
 [[ -z $breach ]] || stop_tree "$child"
 wait "$child" 2>/dev/null
 code=$?
@@ -398,7 +411,11 @@ if [[ -n $breach ]]; then
   code=124
   {
     if [[ $breach == budget ]]; then
-      echo "The check passed its budget of ${budget}s in the ${step:-first} step and was stopped (${basis:+$basis; }the hard limit, RISA_CHECK_LIMIT, is ${hard}s)."
+      if ((used >= hard && budget < hard)); then
+        echo "The check passed the hard limit of ${hard}s (RISA_CHECK_LIMIT) in the ${step:-first} step and was stopped, past its budget too${basis:+ ($basis)}."
+      else
+        echo "The check passed its budget of ${budget}s in the ${step:-first} step and was stopped (${basis:+$basis; }the hard limit, RISA_CHECK_LIMIT, is ${hard}s)."
+      fi
       # The files done: the last progress line of Vitest's (loops/test-support/test-progress.mjs) in
       # the step's own output, never an earlier step's (RISA-2396).
       done_line=$(tail -c +$((step_at + 1)) "$out" 2>/dev/null | grep -Eo 'Vitest: [0-9]+ of [0-9]+ test files done' | tail -n 1)
@@ -410,7 +427,11 @@ if [[ -n $breach ]]; then
     # "in the unit step" whose static step took 516 of its 600 s said nothing of it.
     node "$here/check-budget.ts" --spent "$state/times" --scripts "$state/static-times" \
       --step "${step:-}" --total "$used" 2> /dev/null || true
-    echo "A stopped check is a hang, not a test failure. Its last 30 lines:"
+    if [[ $breach == budget ]] && ((stopped_at - printed <= silence)); then
+      echo "It still printed as it was stopped: too slow for its limit, no hang and no test failure (5-minute load $(load5), $l0 at its start). Its last 30 lines:"
+    else
+      echo "A stopped check is a hang, not a test failure. Its last 30 lines:"
+    fi
     tail -n 30 "$out" | sed 's/^/  | /'
     # Its whole output kept, as a failed slice check's is (RISA-2396).
     mkdir -p "$top/.loops" 2> /dev/null
@@ -468,6 +489,10 @@ if [[ -z $breach ]]; then
   else
     echo "The full log couldn't be kept at $last_log." >&2
   fi
+fi
+# Tests timed out: whether this machine's browser timers are slow now (RISA-6296). Not in the check's seconds.
+if [[ -z $breach && -z $moved ]] && ((code)); then
+  node "$here/checks/browser-timers.ts" --out "$out" --top "$top" || true
 fi
 # A slice check that failed: the digest of its output.
 if [[ $mode == slice && -z $breach && -z $moved ]] && ((code != 0 && code != 124)); then
