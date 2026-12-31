@@ -29,6 +29,7 @@
 // These are only the first reads. What guards a signal or a stop is read again by the script
 // right before it: sessions.ts target (the pid is the session's claude), sessions.ts live.
 import { randomUUID } from "node:crypto";
+import { toolCmd } from "../config/config.ts";
 import { oursAbove } from "../providers/door.ts";
 import { processTable } from "../shared/processes.ts";
 import { endWaits } from "./chat-close.ts";
@@ -181,7 +182,13 @@ function restOf(
   } catch (e) {
     return not(`it can't be judged (${messageOf(e)})`);
   }
-  if (!rest) return undefined;
+  if (!rest) {
+    // Told here, since its row reads the same whether its worktree goes or stays (RISA-5658).
+    console.error(
+      `${topic} is a standing topic, never at rest: with work waiting a fresh session is opened, with none its worktree keeps the lane until \`${toolCmd.prd} rm ${topic}\` (a plain \`${toolCmd.prd} rotate ${topic}\` in place of this end closes both).`,
+    );
+    return undefined;
+  }
   if ("why" in rest) return not(rest.why);
   // As it is now: a removal or a rotation may have begun during the look.
   return mayRest(recordNow()) ? { at, items: ids, self: true, ...rest } : undefined;

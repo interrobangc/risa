@@ -215,7 +215,7 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
       why = rests(`${what} ended itself; not reopened while ${waitHold.line}`);
     else if (!idle && w.kind === "prd" && idleStanding(row))
       why = staysDown(
-        `${what} died with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its hot files)`,
+        `${what} ${s.selfEnded ? "ended itself" : "died"} with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its hot files)`,
       );
     else if (
       !idle &&
