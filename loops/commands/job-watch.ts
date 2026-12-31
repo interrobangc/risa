@@ -27,7 +27,7 @@ import type { JobRecord, NewWait } from "../jobs/door.ts";
 import { TOPIC_NAME, sessionOf, told, toldOf } from "../messaging/door.ts";
 import type { Told } from "../messaging/door.ts";
 import { nameOf } from "../roles/door.ts";
-import { keepsOneWait } from "../sessions/door.ts";
+import { contextLink, keepsOneWait } from "../sessions/door.ts";
 import { checkoutOf, headCommit } from "../shared/checkout.ts";
 import { parseAt } from "../shared/parse-at.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
@@ -119,6 +119,19 @@ function checkOf(
 /** A string quoted for bash. */
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
+/**
+ * The shell line that tells the wait's role: by the release LINK resolves to once the wait ends, as a session's hooks
+ * run (context-link.sh), since the one it was declared on may refuse a config written meanwhile (RISA-6244). This
+ * release's own with no LINK, or where the one it names has no such module.
+ */
+export function tellLine(link: string): string {
+  const file = "loops/commands/wait-tell.ts";
+  const own = `${module(file).map(shellQuote).join(" ")} tell "$RISA_JOB_ID"`;
+  if (!link) return own;
+  const linked = `t=$(readlink -f ${shellQuote(link)}) && f="\${t%/bin/risa}/${file}" && [ -f "$f" ]`;
+  return `if ${linked}; then ${shellQuote(process.execPath)} "$f" tell "$RISA_JOB_ID"; else ${own}; fi`;
+}
+
 /** A wait's caller's data: the telling's facts, the topic it is for, and a wait by order's two names. */
 type Data = { watch: Told; topic?: string; named?: { blocked: string; meanwhile: string } };
 
@@ -134,7 +147,15 @@ export function declare(
     branch = null,
     head = null,
     now = new Date(),
-  }: { checkout?: string | null; branch?: string | null; head?: string | null; now?: Date } = {},
+    link = "",
+  }: {
+    checkout?: string | null;
+    branch?: string | null;
+    head?: string | null;
+    now?: Date;
+    /** The linked `risa` on PATH (contextLink), "" for none. */
+    link?: string;
+  } = {},
 ): NewWait & { data: Data } {
   const opts: Record<string, string> = {};
   let i = 0;
@@ -156,7 +177,7 @@ export function declare(
   return {
     check: checkOf(condition, { checkout, head }),
     condition: condition.text,
-    then: `${module("loops/commands/wait-tell.ts").map(shellQuote).join(" ")} tell "$RISA_JOB_ID"`,
+    then: tellLine(link),
     label: opts.label?.trim() || condition.kind,
     about: `for ${condition.text}, tell ${role}`,
     data: {
@@ -226,7 +247,11 @@ export function jobWatch(args: string[], env: Env, cwd: string, out: (s: string)
     stopWatches(args, env, cwd, out);
     return 0;
   }
-  const wait = declare(args, { checkout: checkoutOf(cwd), branch: branchOf(cwd), head: headCommit(cwd) });
+  const link = contextLink(join(import.meta.dirname, ".."), env.PATH);
+  const wait = declare(args, {
+    ...{ checkout: checkoutOf(cwd), branch: branchOf(cwd), head: headCommit(cwd) },
+    link,
+  });
   // A mistyped id would read as a job long gone, so over.
   const job = /^job:(.+)$/.exec(wait.condition)?.[1];
   if (job && !readRecord({ env, cwd }, job))

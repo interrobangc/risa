@@ -1,7 +1,7 @@
 // `risa job watch` (commands/job-watch.ts, RISA-1708): its words read into a wait, and the command
 // itself in a temp git repo (the fictional project `sample`), its `cmd` condition a flag file. The
 // wait's own life is jobs/waits.test.mjs's, the telling messaging/wait-tell.test.mjs's.
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ import { jobsIn, tickNow } from "../test-support/job-record.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { waitRecord } from "../test-support/wait-record.ts";
-import { BARE, declare, parseCondition, sameWatch } from "./job-watch.ts";
+import { BARE, declare, parseCondition, sameWatch, tellLine } from "./job-watch.ts";
 
 const NOW = new Date("2026-06-01T10:00:00Z");
 const MAIN = "/tmp/sample-main";
@@ -249,6 +249,36 @@ describe("risa job watch", () => {
     const box = mailbox();
     expect(box).toHaveLength(1);
     expect(box[0].text).toContain("then land");
+  });
+
+  it("tells it by the release the link names when the wait ends, else by its own; a failure is the line's (RISA-6244)", () => {
+    const home = join(root, "linked");
+    const link = join(home, "risa");
+    /** A release NAME, its telling CODE; the link is moved to it. */
+    const release = (/** @type {string} */ name, /** @type {string} */ code) => {
+      mkdirSync(join(home, name, "bin"), { recursive: true });
+      writeFileSync(join(home, name, "bin/risa"), "");
+      if (code) {
+        mkdirSync(join(home, name, "loops/commands"), { recursive: true });
+        writeFileSync(join(home, name, "loops/commands/wait-tell.ts"), code);
+      }
+      rmSync(link, { force: true });
+      symlinkSync(join(home, name, "bin/risa"), link);
+    };
+    const run = (line = tellLine(link)) =>
+      runGroup("bash", ["-c", line], {
+        ...{ cwd: main, encoding: "utf8", limit: 30 },
+        env: { ...env, RISA_JOB_ID: "w1" },
+      });
+    release("newer", 'console.log("newer", ...process.argv.slice(2));');
+    expect(run()).toMatchObject({ status: 0, stdout: "newer tell w1\n" });
+    release("faulty", "process.exit(3);");
+    expect(run().status).toBe(3);
+    // Its own, which finds no such job here.
+    release("without", "");
+    for (const line of [tellLine(link), tellLine("")]) expect(run(line).stderr).toContain("no job w1");
+    rmSync(link);
+    expect(run().stderr).toContain("no job w1");
   });
 
   it("tells a topic's wait without its two names so, a slice's too, and no other wait (RISA-5295)", () => {
