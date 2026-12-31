@@ -3,7 +3,7 @@
 // landing. Pure: check-and-land.ts prints it and writes the run log's `land-check` events it reads.
 import type { CheckAnswer, CheckFinding } from "./check-answer.ts";
 import type { LateFiled } from "./codex-late.ts";
-import type { OpenFinding } from "./file-findings.ts";
+import { type OpenFinding, becomesItem } from "./file-findings.ts";
 
 /** A check as it ended: its answer, or `out`, still running at the time limit. */
 export type CheckRun = Omit<CheckAnswer, "result"> & {
@@ -187,10 +187,18 @@ export function reportText({
       "To fix, all of it, then commit and run the same command again:",
       ...merged.flatMap(findingLines),
     );
-  if (toFile.length)
+  const small = (f: OpenFinding) => `  - ${f.id} ${f.level} ${f.where}: ${cut(f.what)}`;
+  const items = toFile.filter(becomesItem);
+  if (items.length)
     lines.push(
       "Doesn't block. Each becomes a backlog item once this lands, but for those you fixed: name them on the next call, --fixed <id>[,<id>…]:",
-      ...toFile.map((f) => `  - ${f.id} ${f.level} ${f.where}: ${cut(f.what)}`),
+      ...items.map(small),
+    );
+  const listed = toFile.filter((f) => !becomesItem(f));
+  if (listed.length)
+    lines.push(
+      "Doesn't block, and becomes no backlog item: the review's list of small things:",
+      ...listed.map(small),
     );
   const aside = checks.flatMap((c) => c.others.filter((f) => !f.level).map((f) => ({ check: c.check, f })));
   if (aside.length)

@@ -253,6 +253,10 @@ function slowCases(repo: string, added: ReturnType<typeof codePart>["added"]): C
   }
 }
 
+/** Whether the project's code reviews are short (RISA-6229), in CONFIG, this checkout's by default. */
+export const shortReviews = (config: Config = loadConfig().config): boolean =>
+  config.landing?.shortReviews === true;
+
 /** What the code brief of TOPIC at TIP in ROUND is told; PLAN and PRD null for a HOTFIX. */
 export async function codeInput(
   { topic, tip, round }: { topic: string; tip: string; round: string },
@@ -269,6 +273,7 @@ export async function codeInput(
   );
   const own = {
     ...part,
+    short: shortReviews(config),
     // Its merge list starts where the diff does: slices merged before the go already have it (RISA-3099).
     merged: mergedOf(repo, start, tip, topic),
     // The running topics' hot files, for the slice rules' code checks (RISA-2117).

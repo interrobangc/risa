@@ -9,7 +9,8 @@ import { codeBriefStart, codePart } from "./code-brief.ts";
 import { recordAnswer } from "./record-answer.ts";
 import { listRecords } from "./record-store.ts";
 import { recordVerdict } from "./records.ts";
-import { codeBriefBase, codeRoundRefusal } from "./rounds.ts";
+import { markLanded } from "./marks.ts";
+import { codeBriefBase, codeNextRound, codeRoundRefusal } from "./rounds.ts";
 import { SkepticError } from "./verdict-values.ts";
 
 /** A code verdict's values as its flags would give them. */
@@ -62,6 +63,7 @@ describe("a code review's round 3 (RISA-2916)", () => {
           repo: () => repo,
           listed: () => ({ shown: [], parts: false }),
           goals: () => [],
+          short: () => false,
         },
       ),
     );
@@ -165,6 +167,57 @@ describe("a code review's round 3 (RISA-2916)", () => {
     expect(brief(fix3, 3)).not.toBeNull();
     expect(record(fix3, 3)).not.toBeNull();
     expect(listRecords(dir)).toHaveLength(4);
+  });
+
+  it("a short review sends work back twice, the second read for the named faults alone (RISA-6229)", () => {
+    initRepo();
+    const back = (tip, round, rounds) =>
+      recordVerdict(dir, { kind: "code", verdict: "blockers", why: "w", topic: "t", tip, round, rounds });
+    const [wave, fix1, fix2] = ["wave.txt", "fix1.txt", "fix2.txt"].map(commit);
+    const next = (tip) => codeNextRound(dir, "t", tip, repo);
+    const named = (tip, round) => codePart(at(tip), round, true).namedOnly;
+    expect(named(wave, "1")).toBe(false);
+    back(wave, 1, 2);
+    expect(next(fix1)).toBe(2);
+    expect(named(fix1, "2")).toBe(true);
+    back(fix1, 2, 2);
+    // No third read, on the blockers' own tip or a fix past it.
+    expect([next(fix1), next(fix2)]).toEqual([4, 4]);
+    for (const round of [2, 3]) expect(refused(fix2, round)).toBe("round-4");
+    // Landed, the next work starts afresh; so does a fix past a go, whose blockers were answered.
+    markLanded(dir, "t", Date.now() + 1);
+    expect(next(fix2)).toBe(1);
+  });
+
+  it("a short review keeps three rounds once any read names an area that does, or came before the setting", () => {
+    for (const [first, second] of [
+      [3, 2],
+      [2, 3],
+      [undefined, 2],
+    ]) {
+      dir = mkdtempSync(join(root, "store-"));
+      initRepo();
+      const [wave, fix1, fix2] = ["wave.txt", "fix1.txt", "fix2.txt"].map(commit);
+      const back = (tip, round, rounds) =>
+        recordVerdict(dir, { kind: "code", verdict: "blockers", why: "w", topic: "t", tip, round, rounds });
+      back(wave, 1, first);
+      back(fix1, 2, second);
+      expect(codeNextRound(dir, "t", fix2, repo)).toBe(2);
+      expect(codePart(at(fix2), "2", true).namedOnly).toBe(false);
+    }
+  });
+
+  it("a short review past a go counts its reads afresh", () => {
+    initRepo();
+    const tips = ["wave.txt", "fix.txt", "ci-fix.txt", "fix2.txt", "fix3.txt"].map(commit);
+    const say = (i, verdict, round) =>
+      recordVerdict(dir, { kind: "code", verdict, why: "w", topic: "t", tip: tips[i], round, rounds: 2 });
+    say(0, "blockers", 1);
+    say(1, "go", 2);
+    say(2, "blockers", 1);
+    expect(codeNextRound(dir, "t", tips[3], repo)).toBe(2);
+    say(3, "blockers", 2);
+    expect(codeNextRound(dir, "t", tips[4], repo)).toBe(4);
   });
 
   it("starts a brief of slices at the last go alone, and one of parts or a hotfix at the last review, blockers too", () => {

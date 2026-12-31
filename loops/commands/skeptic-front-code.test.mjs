@@ -3,9 +3,9 @@
 // and for each way it ends a refusal. Nothing reads or writes the real .loops/.skeptic, and no run reads the live registry: each gets
 // the fixture config, no machine config and no hub, so a brief's running topics (card-facts.ts
 // runningTopics) are the throwaway repo's own plans/backlog.md, one fictional topic (RISA-2869).
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { lineWith } from "../test-support/line-with.ts";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import {
   ANSWER_REFUSED_EXIT,
@@ -218,6 +218,29 @@ describe("rounds and the brief, in a repo", async () => {
     expect(refused.err).toMatch(/--round 2/);
     expect((await brief(fix, 1)).err).toMatch(/--round 2/);
     expect(listRecords(dir)).toHaveLength(1);
+  });
+
+  it("with landing.shortReviews the brief asks for the area line, and two reads are all (RISA-6229)", async () => {
+    // The fixture project's folder whole: a config's rule docs are read beside it.
+    const project = testTempDir("short-reviews-");
+    cpSync(dirname(FIXTURE_CONFIG), project, { recursive: true });
+    const config = join(project, basename(FIXTURE_CONFIG));
+    const own = JSON.parse(readFileSync(config, "utf8"));
+    writeFileSync(config, JSON.stringify({ ...own, landing: { shortReviews: true } }));
+    const short = (...args) => runAs({ RISA_CONFIG: config }, ...args);
+    const part = async (by, name, tip, round) => {
+      const asked = ["brief", "code", "--topic", "t", "--tip", tip, "--round", round, "--parts"];
+      const { out } = await by(...asked, "--evidence", evidence("diff: /tmp/w.diff\n"));
+      return JSON.parse(out).find((p) => p.part === name);
+    };
+    expect(await part(run, "job", wave1, "1")).toMatchObject({ short: false, namedOnly: false });
+    expect(await part(short, "job", wave1, "1")).toMatchObject({ short: true, namedOnly: false });
+    const answer = evidence("blockers\nwhy\narea: none\nblocker loops/x.mjs:1 slice 1: ONE\n");
+    expect((await record(wave1, 1, "blockers", answer, short)).err).toBe("");
+    expect(listRecords(dir)[0].rounds).toBe(2);
+    expect(await part(short, "job", fix, "2")).toMatchObject({ short: true, namedOnly: true });
+    expect((await record(fix, 2, "blockers", answer, short)).code).toBe(0);
+    expect(codeNextRound(dir, "t", wave2, repo)).toBe(4);
   });
 
   it("record --findings keeps every finding line; a code go without it records nothing (RISA-2748)", async () => {

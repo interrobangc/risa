@@ -460,7 +460,7 @@ export function usage(n: Names): string {
                               [--trigger charters|running|sent-back]   (hard: Fable's HARD call)
                               [--tip <full sha> --action force|no-review|"decline <thread>"]
                               [--tip <full sha> --action past-rounds --as coordinator]   (land: a yes, go, or a no
-                              to landing that tip past round-3 blockers, from the coordinator's own session; the
+                              to landing that tip past its review rounds, from the coordinator's own session; the
                               Fable skeptic's own run records its: skeptic run --past-rounds)
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
                               [--pass 1|2]   (plan; 1 by default, 2 only after a pass-1 redesign, no third)
@@ -669,7 +669,7 @@ export function usage(n: Names): string {
                               the landing's call, past a sync or ordinary docs; exit 0 a go
     check-and-land … --fixed <id>[,<id>…]   the small review findings you fixed, by the report's ids: once landed,
                               every other one is filed as a backlog item
-    check-and-land … --by-user   past round-3 blockers, where no review is left to run: the code review passes on
+    check-and-land … --by-user   past the last round's blockers, where no review is left to run: the code review passes on
                               the user's word, the other checks still run
     check-and-land … --order <p-id>   the same on a standing order of the user's (fleet prefs) in place of their
                               word: refused unless it holds, is marked as such an order (fleet prefer past-rounds)
