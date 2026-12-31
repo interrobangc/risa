@@ -1,6 +1,7 @@
 // start-claim.ts: the claim on a session's start, `<name>.pending` beside its record (RISA-1961), and
 // what holds a name so that a start of it must start nothing.
 import {
+  existsSync,
   linkSync,
   mkdirSync,
   readdirSync,
@@ -48,6 +49,13 @@ export function claimFile(f: string): { there: boolean; claim: Claim | null; unr
 /** NAME's claim as written, or null. */
 export const readPending = (dir: string, name: string): Claim | null =>
   claimFile(pendingFileOf(dir, name)).claim;
+
+/** Each claim in DIR by its session's name, null for one that can't be read; a session with none isn't there. No folder: none. */
+export function readPendings(dir: string): Map<string, Claim | null> {
+  if (!existsSync(dir)) return new Map();
+  const names = readdirSync(dir).flatMap((f) => (f.endsWith(".pending") ? [f.slice(0, -8)] : []));
+  return new Map(names.filter((n) => isSessionName(n)).map((n) => [n, readPending(dir, n)]));
+}
 
 /** The pid of a live wrapper still starting NAME (its claim's pid, started when the claim says), or null. */
 export function pendingPid(

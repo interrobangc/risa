@@ -38,7 +38,7 @@ export {
   wrappedAs,
 } from "./liveness.ts";
 export type { LiveState } from "./liveness.ts";
-export { pendingPid, readPending, startHolder, startingNames } from "./start-claim.ts";
+export { pendingPid, readPending, readPendings, startHolder, startingNames } from "./start-claim.ts";
 export { holdFolder, lookIn, openedMs, recordEnds } from "./removal-hold.ts";
 export type { Judged, Look } from "./removal-hold.ts";
 export { LEAD_ROLE, areaOf, isLead } from "./lead-name.ts";

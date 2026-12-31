@@ -16,6 +16,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { keptFolder } from "../shared/kept-files.ts";
+import { endRound, startRound } from "../shared/tick-memo.ts";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 import {
   dropRecord,
@@ -274,6 +276,41 @@ describe("the un-ended records (RISA-5323)", () => {
     // The same file, length and time: only a read of it could tell.
     put("prd-old", { pid: 2, start: ENDED });
     expect(names()).toEqual(["prd-oven"]);
+  });
+
+  it("are read once a folder in a round of the state tender, and afresh in the next (RISA-6106)", () => {
+    put("prd-oven", { pid: 1 });
+    try {
+      startRound();
+      expect(names()).toEqual(["prd-oven"]);
+      put("prd-jam", { pid: 2 });
+      expect(names()).toEqual(["prd-oven"]);
+      expect(readUnended(testTempDir("unended-other-"))).toEqual([]);
+      startRound();
+      expect(names()).toEqual(["prd-jam", "prd-oven"]);
+    } finally {
+      endRound();
+    }
+    dropRecord(dir, "prd-jam");
+    expect(names()).toEqual(["prd-oven"]);
+  });
+
+  it("and every other, by a reader of the caller's own, are opened again only once changed (RISA-6106)", () => {
+    const kept = /** @type {import("../shared/kept-files.ts").KeptFolder<any>} */ (keptFolder());
+    const all = () => readRecords(dir, undefined, { kept }).map(({ name, record }) => [name, record.pid]);
+    put("prd-oven", { pid: 1 });
+    put("prd-old", { pid: 2, ended: ENDED });
+    expect(all()).toEqual([
+      ["prd-old", 2],
+      ["prd-oven", 1],
+    ]);
+    // The same file, length and time: only a read of it could tell.
+    put("prd-old", { pid: 9, ended: ENDED });
+    writeRecord(dir, "prd-oven", { pid: 3 });
+    expect(all()).toEqual([
+      ["prd-old", 2],
+      ["prd-oven", 3],
+    ]);
   });
 
   it("read every record where the index is missing, cut short, no index or can't be read", () => {

@@ -3,6 +3,7 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import * as records from "./record.ts";
+import type { KeptFolder } from "../shared/kept-files.ts";
 import type { JobRecord } from "./record.ts";
 
 type Env = Record<string, string | undefined>;
@@ -45,10 +46,14 @@ export function readRecord(jobs: Jobs, id: string, unread?: (why: unknown) => vo
   return record && readIn(dir, record);
 }
 
-/** Every record, oldest first; UNREAD hears the id of each that is there and can't be read. */
-export function readRecords(jobs: Jobs, unread?: (id: string) => void): ReadJob[] {
+/** Every record, oldest first; UNREAD hears the id of each that is there and can't be read. KEPT: record.ts's. */
+export function readRecords(
+  jobs: Jobs,
+  unread?: (id: string) => void,
+  kept?: KeptFolder<JobRecord>,
+): ReadJob[] {
   const dir = folderOf(jobs);
-  return records.readRecords(dir, unread).map((r) => readIn(dir, r));
+  return records.readRecords(dir, unread, kept).map((r) => readIn(dir, r));
 }
 
 /** The folder of job ID its caller may keep files in: jobs never reads it, and prunes it with the job. */

@@ -1,8 +1,9 @@
 // The record's reader: the state of a live record whose runner is gone, which files are records,
 // and the door loading as sessions/context.ts loads it.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { keptFolder } from "../shared/kept-files.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {
   RECORD_FORMAT,
@@ -78,6 +79,17 @@ describe("the folder", () => {
     mkdirSync(join(dir, "loaf-1.d"));
     expect(readRecords(dir).map((/** @type {{ id: string }} */ r) => r.id)).toEqual(["loaf-1"]);
   });
+});
+
+it("a kept record still ends by its command's exit file, which leaves the record as it was (RISA-6106)", () => {
+  const dir = testTempDir("risa-job-record-");
+  const kept = /** @type {import("../shared/kept-files.ts").KeptFolder<any>} */ (keptFolder());
+  cutOff(dir, "loaf-1");
+  utimesSync(join(dir, "loaf-1.json"), 1_700_000_000, 1_700_000_000);
+  const exits = () => readRecords(dir, undefined, kept).map((r) => r.commandExit);
+  expect(exits()).toEqual([undefined]);
+  writeFileSync(join(dir, "loaf-1.exit"), "3\n");
+  expect(exits()).toEqual([3]);
 });
 
 describe("the door", () => {

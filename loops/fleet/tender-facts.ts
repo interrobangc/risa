@@ -26,6 +26,7 @@ import { machineName } from "../config/machine-name.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
+import { keptFolder } from "../shared/kept-files.ts";
 import { releaseOf } from "../shared/this-release.ts";
 import { scanAccounts } from "./state-accounts.ts";
 import type { AccountScanners } from "./state-accounts.ts";
@@ -240,6 +241,10 @@ function activityFacts(rows: Row[], project: string): Fact[] {
   });
 }
 
+/** The job records this process has read, by their files' stamps: a round opens only those that changed (RISA-6106). */
+const jobFiles: Parameters<typeof readJobRecords>[2] = keptFolder();
+const keptJobs = (jobs: Parameters<typeof readJobRecords>[0]) => readJobRecords(jobs, undefined, jobFiles);
+
 /**
  * One `session-record` fact per record of PROJECT's (SESSIONRECORDS), keyed `<project>/<name>`: the
  * record's fields without `command` (the whole prompt), its project and name, and its pending start
@@ -249,7 +254,7 @@ function activityFacts(rows: Row[], project: string): Fact[] {
 export function recordFacts(
   { project, path, log }: { project: string; path: string; log: (line: string) => void },
   sessionRecords: Scanners["sessionRecords"],
-  readJobs: typeof readJobRecords = readJobRecords,
+  readJobs: (jobs: { main: string }) => ReturnType<typeof readJobRecords> = keptJobs,
 ): Fact[] {
   const facts: Fact[] = [];
   try {
