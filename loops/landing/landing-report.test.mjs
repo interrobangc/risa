@@ -1,7 +1,7 @@
 // The report of a `risa check-and-land` attempt (landing-report.ts): findings merged across checks,
 // what blocks apart from what doesn't, and the attempts counted from the last landing.
 import { describe, expect, it } from "vitest";
-import { attemptsOf, mergeFindings, reportText } from "./landing-report.ts";
+import { attemptsOf, mergeFindings, reportText, timesLines } from "./landing-report.ts";
 
 const at = (where, what = "wrong", more = {}) => ({ where, what, ...more });
 const check = (name, more = {}) => ({
@@ -84,5 +84,13 @@ describe("the report", () => {
     expect(text).toContain("T_1");
     expect(text).toContain("s4.2 follow-up src/b.ts:2");
     expect(text).toContain("/logs");
+  });
+
+  it("never says passed of a check that reviewed nothing, in its line, the summary or the times (RISA-6262)", () => {
+    const codex = check("Codex", { unreviewed: "not asked", attempt: 1 });
+    const text = [report([check("code review"), codex]), ...timesLines([codex])].join("\n");
+    expect(text).toContain("code review: passed");
+    expect(text.match(/Codex: not asked/g)).toHaveLength(3);
+    expect(text).not.toContain("Codex: passed");
   });
 });

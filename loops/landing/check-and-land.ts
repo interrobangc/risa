@@ -351,8 +351,9 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
       git: inTree,
       staticOnGithub: false,
       record(run) {
-        const { check, result, round, start, seconds } = run;
-        const fields = { attempt: n, check, result, ...(round ? { round } : {}), start, seconds };
+        const { check, result, unreviewed, round, start, seconds } = run;
+        const more = { ...(unreviewed ? { unreviewed } : {}), ...(round ? { round } : {}) };
+        const fields = { attempt: n, check, result, ...more, start, seconds };
         times.push(fields);
         const { attempt: _, ...ahead } = fields;
         if (o.reviewOnly) appendEvent(runLog, "land-review", { topic, branch, tip: a.tip, ...ahead });

@@ -1587,10 +1587,14 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1],
     expect(fixed.code, fixed.text).toBe(0);
     expect([...new Set(events().map((e) => e.attempt))]).toEqual([1, 2]);
     expect(landed()).toContain("--no-review");
+    expect(fixed.text).toContain("Codex: no review");
+    expect(fixed.text).not.toContain("Codex: passed");
     on("review", `echo '{"state":"no-environment","findings":[]}'; exit 5`);
     on("land", `printf '%s|' "$@" > "$CASE/landed"; exit 3`);
     expect((await fix()).code).toBe(3);
     expect(landed()).not.toContain("--no-review");
+    on("review", `echo '{"state":"not-needed"}'`);
+    expect((await fix()).text).toContain("Codex: not asked");
   });
 
   it("is refused outside its worktree, and --pr on a topic", async () => {

@@ -40,7 +40,10 @@ function codexAnswer(code: number, json: string, log: string): CheckAnswer | Out
     return notRun("its verdict can't be read: see its log");
   }
   const findings = findingsOf(verdict);
-  if (code === 0) return passed(verdict.state === "not-needed" ? said || "none needed" : "clean");
+  if (code === 0)
+    return verdict.state === "not-needed"
+      ? passed(said || "none needed", { unreviewed: "not asked" })
+      : passed("clean");
   if (code === 1) {
     const codexPasses = Number(verdict.passes) || 0;
     return { result: "failed", note: `${findings.length} finding(s)`, findings, others: [], codexPasses };
@@ -48,6 +51,7 @@ function codexAnswer(code: number, json: string, log: string): CheckAnswer | Out
   return passed(`no review (${verdict.state}): the code review stands alone`, {
     others: findings,
     codexState: verdict.state,
+    unreviewed: verdict.state === "off" ? "not asked" : "no review",
   });
 }
 
@@ -120,7 +124,9 @@ export async function runChecks(
     const run_ = a.record({ check, ...ended, ...took });
     running.delete(check);
     const left = running.size ? `; still out: ${[...running].join(", ")}` : "";
-    a.out(`check-and-land: ${check}: ${run_.result} after ${Math.round(run_.seconds / 60)} min${left}`);
+    a.out(
+      `check-and-land: ${check}: ${run_.unreviewed ?? run_.result} after ${Math.round(run_.seconds / 60)} min${left}`,
+    );
     return run_;
   };
   /** Told by name which branch it is of, as the worktree is on none: this release's own commands alone. */
