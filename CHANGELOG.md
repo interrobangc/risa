@@ -7,6 +7,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **The time you last typed in a session is yours alone:** the prompt Risa opens a session with, and mail that came while a session worked, both set it (`userAt` in `risa context --all --json`), so sessions you never wrote to read as just used by you, and Risa took you for present. It holds for sessions started on this release: one open since before keeps the old rule until it is restarted. A project that reads `userAt` does nothing else (RISA-6286)
+- **A preview's link goes by the machine's Tailscale HTTPS name** (`https://<machine>.<tailnet>.ts.net:8791/…`), not an address over http. The preview server sets one `tailscale serve` line for it by itself, on the first free port from 8791 to 8799, on your tailnet only and never by funnel; it reads what is served first and changes no other line. Where the tailnet has no HTTPS certificates or Tailscale refuses, the link goes by the address as before and the command says why. Links given before still open. `risa preview off` removes that line too. A project does nothing (RISA-6293)
 
 ### Other changes
 
