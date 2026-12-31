@@ -180,6 +180,7 @@ describe("a code review's round 3 (RISA-2916)", () => {
     back(wave, 1, 2);
     expect(next(fix1)).toBe(2);
     expect(named(fix1, "2")).toBe(true);
+    expect(codePart(at(fix1), "2", true).keepsBar).toBe(false);
     back(fix1, 2, 2);
     // No third read, on the blockers' own tip or a fix past it.
     expect([next(fix1), next(fix2)]).toEqual([4, 4]);
@@ -203,7 +204,7 @@ describe("a code review's round 3 (RISA-2916)", () => {
       back(wave, 1, first);
       back(fix1, 2, second);
       expect(codeNextRound(dir, "t", fix2, repo)).toBe(2);
-      expect(codePart(at(fix2), "2", true).namedOnly).toBe(false);
+      expect(codePart(at(fix2), "2", true)).toMatchObject({ namedOnly: false, keepsBar: true });
     }
   });
 
@@ -214,6 +215,8 @@ describe("a code review's round 3 (RISA-2916)", () => {
       recordVerdict(dir, { kind: "code", verdict, why: "w", topic: "t", tip: tips[i], round, rounds: 2 });
     say(0, "blockers", 1);
     say(1, "go", 2);
+    // Past a go the area isn't settled yet: the round picks its own bar.
+    expect(codePart(at(tips[2]), "2", true)).toMatchObject({ namedOnly: false, keepsBar: false });
     say(2, "blockers", 1);
     expect(codeNextRound(dir, "t", tips[3], repo)).toBe(2);
     say(3, "blockers", 2);
