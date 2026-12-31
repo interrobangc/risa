@@ -75,6 +75,8 @@ After the commit, triage and PRD row: `{{prd}} land plan/<topic> -m "docs(<topic
 
 A store topic's checkout is detached at the trunk: `plans save` in place of the commit, then the same `land plan/<topic>`, which finishes the plan in the store and lands a docs branch only if there is one (`git switch -c plan/<topic>`, for area docs only).
 
+**The topic's commits are public within minutes** where the repo is: the dispatcher pushes every `prd/` and `slice/` branch. A plan that says nothing is pushed before the user's yes needs `{{backlog}} prd set <topic> flags+=hold-pushes` before it lands, and says who takes it off.
+
 ## A builder topic's plan
 
 For a row flagged `builder` (your start sets it unless `builder.default` or the flag `slices` says no): one session builds it from parts; this replaces _The plan's shape_. One needing a `Repo:` slice swaps (`{{backlog}} prd set <topic> flags-=builder flags+=slices`), then reprints its prompt (`{{prd}} prompt plan <topic>`).
