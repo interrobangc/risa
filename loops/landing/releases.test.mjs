@@ -616,6 +616,7 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     for (const [subject, stays] of [
       ["feat(cli)!: remove --legacy (BAKE-2, BAKE-3)", true],
       ["feat(api)!: a token, and options (BAKE-2, BAKE-3)", false],
+      ["feat(api)!: remove --legacy (BAKE-2, BAKE-3)", true],
       ["feat(shop)!: require a token, and remove --legacy (BAKE-2, BAKE-3)", false],
       ["feat!: remove --legacy (BAKE-2, BAKE-3)", true],
     ]) {
@@ -631,6 +632,7 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     for (const [message, breaking] of [
       ["feat: tokens and logs (BAKE-2, BAKE-3)\n\nBREAKING CHANGE: calls need a token", false],
       ["feat(api)!: require a token and trim logs (BAKE-2, BAKE-3)", false],
+      ["feat(api)!: trim lines (BAKE-2, BAKE-3)", true],
       ["feat: tokens and logs (BAKE-2, BAKE-3)\n\nBREAKING CHANGE: logs lose their colour", true],
     ]) {
       const { git, land, now } = landedRepo();

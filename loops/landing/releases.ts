@@ -85,19 +85,22 @@ const saidIn = (subject: string) => {
 
 /**
  * Whether all that LANDING says is breaking is said by BREAKING, commits it brought: each such line, and a breaking
- * subject where one of them has its scope or its words. In doubt it is the landing's own word, as a release that
- * hides a breaking change costs more than one that names too many.
+ * subject where one of them has its words, or its scope and no commit of REST, the other work there, has its words.
+ * In doubt it is the landing's own word, as a release that hides a breaking change costs more than one that names
+ * too many.
  */
-function repeats(landing: Commit, breaking: Commit[]): boolean {
+function repeats(landing: Commit, breaking: Commit[], rest: Commit[]): boolean {
   const lines = (m: string) => m.split("\n").filter((l) => breakingSince([`\n${l}`]));
   const said = new Set(breaking.flatMap((o) => lines(o.message)));
   if (lines(landing.message).some((l) => !said.has(l))) return false;
   if (!breakingSince([landing.subject])) return true;
   const its = saidIn(landing.subject);
-  return breaking.some((o) => {
-    const { scope, text } = saidIn(o.subject);
-    return (scope !== "" && scope === its.scope) || (text !== "" && its.text.includes(text));
-  });
+  const inWords = (o: Commit) => {
+    const { text } = saidIn(o.subject);
+    return text !== "" && its.text.includes(text);
+  };
+  const inScope = its.scope !== "" && breaking.some((o) => saidIn(o.subject).scope === its.scope);
+  return breaking.some(inWords) || (inScope && !rest.some(inWords));
 }
 
 /** What a message says it reverts, by a commit's id as short as the backlog may keep it, and the parent a merge's goes back to. */
@@ -399,7 +402,7 @@ export function workBetween(
       .split("\n")
       .flatMap((id) => (id && id !== w.id ? (commitNamed(id) ?? []) : []))
       .filter((o) => breakingSince([o.message]));
-    return others.length > 0 && repeats(landing, others);
+    return others.length > 0 && repeats(landing, others, [w]);
   };
   /** The work of an older release that C puts back, an earlier revert having taken it out: a merge's is what it brought. */
   const restored = (c: Commit): Work[] =>
@@ -562,7 +565,8 @@ export function workBetween(
         breakingSince([o.message]) &&
         (!its.length || itemsOf(o).some((id) => its.includes(id))),
     );
-    return breaking.length > 0 && !breaking.some(stands) && repeats(c, breaking);
+    const rest = workUnder(c.id).filter((o) => !breaking.includes(o) && stands(o));
+    return breaking.length > 0 && !breaking.some(stands) && repeats(c, breaking, rest);
   };
   /** What C put back of an older release, but for what was taken back again since: by its commit, or its items by name. */
   const stillBack = (c: Commit) =>
