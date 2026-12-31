@@ -10,20 +10,21 @@ const launchd = (/** @type {string} */ id) =>
 /** A table of the commands ARGS, by pid. */
 const table = (/** @type {Record<number, string>} */ args) =>
   new Map(Object.entries(args).map(([pid, a]) => [Number(pid), { ppid: 1, args: a }]));
+/** The pids of the sessions among ARGS. */
+const sessionsIn = (/** @type {Record<number, string>} */ args) =>
+  Object.keys(args)
+    .map(Number)
+    .filter((pid) => args[pid]?.startsWith("claude"));
 /** What tidy finds when each pid began at STARTS; null: the sessions' can't be read. */
 const found = (
   /** @type {Record<number, string>} */ args,
   /** @type {Record<number, number>} */ starts,
   sessionsRead = true,
 ) =>
-  collectSimulators(
-    table(args),
-    {},
-    {
-      exact: (pid) => starts[pid] ?? null,
-      all: (pids) => (sessionsRead ? new Map(pids.map((p) => [p, { startedMs: starts[p] ?? 0 }])) : null),
-    },
-  );
+  collectSimulators(table(args), () => sessionsIn(args), {
+    exact: (pid) => starts[pid] ?? null,
+    all: (pids) => (sessionsRead ? new Map(pids.map((p) => [p, { startedMs: starts[p] ?? 0 }])) : null),
+  });
 
 it("tells one that every session began after from one a session may have booted", () => {
   const args = { 10: launchd(LAMP), 11: launchd(DESK), 20: "claude --resume garden", 21: "claude" };
@@ -49,5 +50,5 @@ it("takes no other process for one, and then reads no session", () => {
   const read = () => {
     throw new Error("nothing more is read");
   };
-  expect(collectSimulators(table(args), {}, { exact: read, all: read })).toEqual([]);
+  expect(collectSimulators(table(args), read, { exact: read, all: read })).toEqual([]);
 });

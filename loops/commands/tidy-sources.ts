@@ -157,6 +157,6 @@ export function collectTidyFacts({
     sessionTmp: collectSessionTmp({ main, env, now, probe, pass }),
     ...(releases ? { releases } : {}),
     pictures: collectPictures({ env, now }),
-    simulators: procs ? collectSimulators(procs, env) : [],
+    simulators: procs ? collectSimulators(procs, () => sessionPids(procs, env)) : [],
   };
 }
