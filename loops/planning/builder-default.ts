@@ -20,6 +20,8 @@ export function builderDefault(config: Setting, machine: Setting): { on: boolean
 export type Start = {
   /** The worktree being made: a planner's, or the topic's own. */
   kind: "plan" | "prd";
+  /** Whether it is a fix topic, by its name (isFixTopic): a numbered one's row isn't `standing` (RISA-6282). */
+  fixes: boolean;
   /** The row's flags; none for a topic with no row yet. */
   flags: string[];
   /** The topic's plan, empty when it has none. */
@@ -31,18 +33,25 @@ export type Start = {
 };
 
 /** Whether this start marks the row `builder`, and why or why not. */
-export function markBuilder({ kind, flags, plan, unlanded, on }: Start): { mark: boolean; why: string } {
+export function markBuilder({ kind, fixes, flags, plan, unlanded, on }: Start): {
+  mark: boolean;
+  why: string;
+} {
   const leave = (why: string) => ({ mark: false, why });
   const own = ["builder", "slices", "lander"].find((f) => flags.includes(f));
   if (own) return leave(`its row has ${own}`);
   if (!on) return leave("builder.default is off");
-  const sliced = sliceSections(plan).some((s) => s.kind === "slice");
+  const sections = sliceSections(plan);
+  const sliced = sections.some((s) => s.kind === "slice");
+  const standing = flags.includes("standing");
   if (kind === "plan") {
-    if (flags.includes("standing")) return leave("a standing topic has no planner");
+    if (standing) return leave("a standing topic has no planner");
     return sliced ? leave("its plan is in slices") : { mark: true, why: "a new topic" };
   }
-  if (!flags.includes("standing")) return leave("its planner's start decided");
+  if (!standing && !fixes) return leave("its planner's start decided");
   if (unlanded) return leave("its branch holds code that hasn't landed");
+  // Its planner cut it in parts, which only a builder builds.
+  if (!standing && sections.length && !sliced) return { mark: true, why: "a fix topic planned in parts" };
   const left = slicesLeft(plan);
   if (left?.length) return leave(`its plan has work left (${left.join(", ")})`);
   if (!left && sliced) return leave("its plan has slices and no readable Status table");

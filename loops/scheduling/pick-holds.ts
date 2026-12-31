@@ -6,10 +6,13 @@ import { NEVER_HOT, liveHot } from "../config/config.ts";
 import { topicOfName } from "../roles/door.ts";
 import { downIdle } from "../sessions/door.ts";
 import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
+import { parkedRow } from "../shared/parked-row.ts";
 import { worktreeKind } from "./caps.ts";
 import { entryOf, planning } from "./pick-facts.ts";
 import type { Ask } from "../attention/door.ts";
 import type { LandedUnread, PickFacts, PickRow, PickWorktree } from "./pick-facts.ts";
+
+export { parkedRow };
 
 /**
  * A .loops worktree's kind and topic: its branch's (worktreeKind), or a detached
@@ -71,15 +74,6 @@ export function hotHold(row: PickRow, running: PickRow[]): { topic: string; file
     if (file) return { topic: o.topic, file };
   }
   return null;
-}
-
-/**
- * Whether `row` is parked (RISA-1268): nothing open or waiting, and at least one item blocked
- * (waiting on another item). It has work ahead that can't start: it is never started, planned,
- * counted toward the lookahead, or offered as done (rules 4 and 6).
- */
-export function parkedRow(row: PickRow): boolean {
-  return (row.open ?? row.waiting ?? 0) === 0 && (row.waiting ?? 0) === 0 && (row.blocked ?? 0) > 0;
 }
 
 /**

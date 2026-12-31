@@ -51,6 +51,7 @@ Intro.
 | \`fx\` | standing | — | — | a fixes topic |
 | \`fy\` | standing | — | — | another fixes topic |
 | \`w\` | — | — | — | a PRD |
+| \`fixes-9\` | — | — | — | numbered fixes |
 
 ## Items
 ${items}`;
@@ -279,6 +280,51 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       expect(record("prd-fx")).toMatchObject({ builder: true });
       expect(record("prd-fx").pid).not.toBe(pid);
       await settled();
+    });
+  });
+
+  describe("a numbered fix topic, its row not standing (RISA-6277)", () => {
+    afterEach(() => {
+      const dir = join(loops, "fixes-9");
+      if (existsSync(dir)) git(main, "worktree", "remove", "--force", dir);
+      if (git(main, "branch", "--list", "prd/fixes-9")) git(main, "branch", "-D", "prd/fixes-9");
+      git(main, "rm", "-q", "plans/fixes-9-plan.md");
+    });
+
+    it("closes once it landed whole with only blocked items left, its row neither done nor started again; before that says why it goes on", () => {
+      const dir = join(loops, "fixes-9");
+      setUp(item("B-1", "fixes-9"));
+      git(main, "worktree", "add", "-q", "-b", "prd/fixes-9", dir, "dev");
+      writeFileSync(join(dir, "lamp.txt"), "lit\n");
+      writeFileSync(join(dir, "plans/fixes-9-plan.md"), plan(MERGED));
+      git(dir, "add", "lamp.txt", "plans/fixes-9-plan.md");
+      git(dir, "commit", "-q", "-m", "fix: the lamp");
+      git(main, "merge", "-q", "--no-ff", "-m", "fix(fixes-9): the lamp", "prd/fixes-9");
+      const verdict = () =>
+        run("commands/close-verdict.ts", ["closes", "fixes-9", main, "dev", "prd/fixes-9"], caps);
+      const goesOn = (/** @type {string} */ why) => {
+        const r = verdict();
+        expect(r.status, r.stdout + r.stderr).toBe(1);
+        expect(r.stdout).toEqual(lineWith(/^why\t/, why));
+      };
+      goesOn("B-1");
+      // A hotfix's claim: no owner, and rm would land the item.
+      backlog("set", "B-1", "status=in-progress");
+      goesOn("B-1");
+      backlog("set", "B-1", "status=triaged");
+      backlog("set", "B-1", "waits=RC-1");
+      backlog("prd", "set", "fixes-9", "flags+=hold");
+      goesOn("on hold");
+      backlog("prd", "set", "fixes-9", "flags-=hold");
+      const { pid } = standIn();
+      const started = new Date(/** @type {any} */ (processOf(pid)).startedMs).toISOString();
+      writeRecord(sessions, "prd-fixes-9", { kind: "prd", topic: "fixes-9", pid, started, dir });
+      const r = run("sessions/rotate.sh", ["fixes-9"], caps);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toEqual(lineWith("Closing prd-fixes-9", "only blocked items", "isn't standing"));
+      expect(existsSync(dir)).toBe(false);
+      const row = JSON.parse(backlog("prd", "list", "--json")).find((x) => x.topic === "fixes-9");
+      expect(row.flags).toEqual([]);
     });
   });
 

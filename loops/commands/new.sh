@@ -19,7 +19,7 @@
 # saved); a failed pull warns and the cut goes on. A plan worktree also runs `backlog
 # prefs pull` (the store's preferences, when it holds them). Without the setting, no pull.
 #
-# A planner's start, and a standing topic's prd worktree, mark the row `builder` unless the
+# A planner's start, and a standing or fixes-* topic's prd worktree, mark the row `builder` unless the
 # setting, the row or the plan says otherwise (commands/builder-default.ts, RISA-4691).
 #
 # A headless slice (RISA-912): on a machine whose config's `headless` lists
@@ -534,6 +534,14 @@ builder_asked() {
 builder_said() {
   echo "$topic: one builder builds it ($builder_why); to keep it on slices: risa backlog prd set $topic flags-=builder flags+=slices"
 }
+# Marks a row that is there, saying so; a failed write warns.
+mark_builder() {
+  if (cd "$main" && backlog_run prd set "$topic" flags+=builder >/dev/null); then
+    builder_said
+  else
+    echo "Warning: couldn't mark $topic builder in the PRD registry (risa backlog prd set $topic flags+=builder)" >&2
+  fi
+}
 # The row's flags, comma-separated, - for none; nothing with no row. Nothing and 1, the read's
 # error on stderr, when the registry can't be read (a hub that is down).
 read_row_flags() {
@@ -582,19 +590,22 @@ if [[ $kind == plan && $topic != fixes-* ]]; then
   fi
   [[ -z $and_builder ]] || builder_said
 fi
-# A standing topic's fresh worktree: no planner marks its row, so its own start does (RISA-4691).
+# A fix topic's planner writes no draft, but its plan's shape hangs on the mark as any topic's does
+# (RISA-6282). A topic with no row has nothing to mark.
+if [[ $kind == plan && $topic == fixes-* ]]; then
+  row_flags=$(read_row_flags) || row_flags=""
+  if [[ -n $row_flags && ,$row_flags, != *,standing,* ]] && builder_asked "$row_flags"; then mark_builder; fi
+fi
+# A standing or fixes-* topic's fresh worktree: a planner may never have marked its row, so its own start
+# does (RISA-4691, RISA-6282).
 # Another project's side of a topic is its home's to mark.
 if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
   row_flags=$(read_row_flags) || {
     row_flags=""
     echo "Warning: $topic's row couldn't be read: if it is a fix topic, this run isn't marked builder (by hand: risa backlog prd set $topic flags+=builder)" >&2
   }
-  if [[ ,$row_flags, == *,standing,* ]] && builder_asked "$row_flags"; then
-    if (cd "$main" && backlog_run prd set "$topic" flags+=builder >/dev/null); then
-      builder_said
-    else
-      echo "Warning: couldn't mark $topic builder in the PRD registry (risa backlog prd set $topic flags+=builder)" >&2
-    fi
+  if [[ ,$row_flags, == *,standing,* || ($topic == fixes-* && -n $row_flags) ]] && builder_asked "$row_flags"; then
+    mark_builder
   fi
 fi
 if [[ -n $seeded ]]; then

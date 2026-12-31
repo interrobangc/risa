@@ -24,7 +24,7 @@ You are the builder for "{{topic}}": one session builds the whole topic, from it
 {{/no-card}}
 {{/fixes-builder}}
 {{#fixes-builder}}
-- **This is a fix topic:** it never finishes. You land one batch of its waiting fixes, by `risa:wave`, _A builder's fix topic_: open it before you choose the batch. One hard fix never holds up the rest.
+- **This is a fix topic:** a standing one never finishes. You land one batch of its waiting fixes, by `risa:wave`, _A builder's fix topic_: open it before you choose the batch. One hard fix never holds up the rest.
 {{/fixes-builder}}
 {{#resume}}
 

@@ -116,7 +116,7 @@ Run-through, each landing files a report: `risa ask --topic <topic> --report "<t
 
 ## A builder's fix topic
 
-A fix topic never finishes: you build one batch of its waiting fixes and land them together. Where the plan says slice, read part.
+A standing fix topic never finishes, a numbered one (its row not standing) once none of its items waits: you build one batch of its waiting fixes and land them together. Where the plan says slice, read part.
 
 1. **The batch:** the waiting items (`risa backlog list`, status triaged, prd=<topic>), urgent first, as many as fit one landing, about 100 changed files. Claim only those (`risa backlog claim`). Leave for a later batch any fix that would touch a running topic's hot files (`risa backlog prd list --fetch`). Every other one: _An item you don't take_, above. On `fixes-urgent` take too a claim a hotfix left: an in-progress one whose last such note says `Hotfix hotfix-<name> opened by … on <this machine>` and whose worktree `.loops/hotfix-<name>` in the main checkout is gone; one opened on another machine is that machine's.
 2. **The parts:** one `## Part <n>: <title> (<item id>)` per item, numbered on from `risa status-trim <topic> --next`, each with its row in _Status_, in a table headed `| Part | Title | Wave | State | Merge |` that replaces the empty slice table. The batch's rows all carry one new wave number. Retitle an unstarted `## Slice` section and its row to a part. Read `plans/fixes-rules.md` when the project has it: its _Tests_ and _Checks_ bind each fix. Then set your row's hot files to the paths the parts touch: `risa backlog prd set <topic> hot=<path prefixes>`.

@@ -26,8 +26,9 @@ ${table ? `\n| Slice | State |\n| ----- | ----- |\n| 1 | ${state} |\n` : ""}
 Build it.
 `;
   const partPlan = (state) => slicePlan(state).replaceAll("Slice", "Part");
-  const fresh = { kind: "plan", flags: [], plan: "", unlanded: false, on: true };
-  const fixes = { ...fresh, kind: "prd", flags: ["standing"] };
+  const fresh = { kind: "plan", fixes: false, flags: [], plan: "", unlanded: false, on: true };
+  const fixes = { ...fresh, kind: "prd", fixes: true, flags: ["standing"] };
+  const numbered = { ...fixes, flags: [] };
 
   it("marks a new topic, and one replanned from a plan in parts", () => {
     expect(markBuilder(fresh).mark).toBe(true);
@@ -40,7 +41,18 @@ Build it.
     expect(markBuilder({ ...fixes, plan: slicePlan("landed") }).mark).toBe(true);
   });
 
+  it("marks a numbered fix topic, its row not standing, at its own start or its planner's (RISA-6282)", () => {
+    expect(markBuilder(numbered).mark).toBe(true);
+    expect(markBuilder({ ...numbered, plan: slicePlan("landed") }).mark).toBe(true);
+    expect(markBuilder({ ...numbered, plan: partPlan("to do") }).mark).toBe(true);
+    expect(markBuilder({ ...numbered, kind: "plan" }).mark).toBe(true);
+  });
+
   it.each([
+    ["a numbered fix topic kept on slices", { ...numbered, flags: ["slices"] }],
+    ["a numbered fix topic with a slice left", { ...numbered, plan: slicePlan("to do") }],
+    ["a numbered fix topic with unlanded code", { ...numbered, unlanded: true }],
+    ["the setting off, a numbered fix topic", { ...numbered, on: false }],
     ["a row with builder", { ...fresh, flags: ["builder"] }],
     ["a row with slices", { ...fresh, flags: ["slices"] }],
     ["a row with lander", { ...fixes, flags: ["standing", "lander"] }],
@@ -49,7 +61,7 @@ Build it.
     ["a planner's standing row", { ...fresh, flags: ["standing"] }],
     ["a topic planned in slices", { ...fresh, plan: slicePlan("to do") }],
     ["a topic whose slices have landed", { ...fresh, plan: slicePlan("landed") }],
-    ["a planned topic's own start", { ...fixes, flags: [] }],
+    ["a planned topic's own start", { ...fixes, fixes: false, flags: [] }],
     ["a fix topic with unlanded code", { ...fixes, unlanded: true }],
     ["a fix topic with a slice left", { ...fixes, plan: slicePlan("in progress") }],
     ["a fix topic with slices and no table", { ...fixes, plan: slicePlan("", false) }],

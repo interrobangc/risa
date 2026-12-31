@@ -7,7 +7,9 @@
 //       but docs, or no landing and no file changed (RISA-5580), and the registry reads; 4 to close for a
 //       replan now (replanClose, a branch that landed, the main checkout on TRUNK, the branch merging
 //       cleanly), a replan that waits said on a `waits\t<why>` line; else
-//       standingClose's: 0 to close, 1 to rotate, 2 when the facts can't be read, with a `why\t<why>` line
+//       standingClose's: 0 to close, 1 to rotate, 2 when the facts can't be read, with a `why\t<why>` line;
+//       for a fix topic whose row isn't standing (a numbered one, RISA-6277) finishedRun's, the same codes,
+//       which says why it rotates too, and on a close `next\t<what becomes of the topic>`
 //   node close-verdict.ts replan-close <topic>
 //       stdin: the registry's `list --json`; exit 0 when the hand-over closes the topic for a replan,
 //       3 not; any other code: the check failed
@@ -22,10 +24,12 @@ import {
   standingClose,
   waveFiles,
 } from "../scheduling/door.ts";
+import { isFixTopic } from "../shared/fix-topic.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogOn } from "./backlog-child.ts";
 
 type Row = { topic: string; flags?: string[] };
+type Verdict = { code: number; why?: string; next?: string };
 const firstLine = (e: unknown) => String((e as Error)?.message ?? e).split("\n")[0];
 
 /**
@@ -33,11 +37,7 @@ const firstLine = (e: unknown) => String((e as Error)?.message ?? e).split("\n")
  * 0 (close, WHY says why), 1 (rotate) or 2 (the facts can't be read, WHY says what). A go is spent, and
  * logged with who and why, as handOverGo says.
  */
-async function standingRun(
-  rows: Row[],
-  topic: string,
-  main: string,
-): Promise<{ code: number; why?: string }> {
+async function standingRun(rows: Row[], topic: string, main: string): Promise<Verdict> {
   try {
     if (!rows.find((r) => r.topic === topic)?.flags?.includes("standing")) return { code: 1 };
     const claimed = claimedItems(main, topic);
@@ -52,6 +52,33 @@ async function standingRun(
     if (spend && spendGo(waveFiles(pathsOf(main).loops).waveGo, topic))
       logHere(main, `${topic}: ${spend.what} on ${goText(spend.go)}; the go is spent`);
     return why ? { code: 0, why } : { code: 1 };
+  } catch (e) {
+    return { code: 2, why: firstLine(e) };
+  }
+}
+
+/**
+ * The verdict on a fix topic whose row isn't standing: closed (0) once it landed whole and only finished or
+ * blocked items are left, whoever holds the rest (a hotfix's claim names no owner), since rm lands every
+ * in-progress one. A held topic keeps its worktree until the hold is lifted (RISA-6159). No dispatcher facts:
+ * the pick never starts a landed one again, so nothing else decides.
+ */
+async function finishedRun({ topic, flags = [] }: Row, main: string): Promise<Verdict> {
+  const goesOn = (why: string) => ({ code: 1, why });
+  if (flags.includes("hold")) return goesOn("it is on hold, which keeps its worktree");
+  try {
+    const { blockedOf, itemsLeft, itemsOf, landedTopics } = await import("../landing/door.ts");
+    const items = itemsOf(main, topic);
+    if (!items) return { code: 2, why: "its items couldn't be read" };
+    const blocked = blockedOf(items);
+    const open = itemsLeft(items).filter((id) => !blocked.includes(id));
+    if (open.length) return goesOn(`items not finished: ${open.join(", ")}`);
+    if (!landedTopics(main, [topic])[topic]) return goesOn("its plan isn't landed whole");
+    return {
+      code: 0,
+      why: blocked.length ? `only blocked items are left (${blocked.join(", ")})` : "no items left",
+      next: "its row isn't standing, so it doesn't start again: an item left there, once unblocked, needs another topic",
+    };
   } catch (e) {
     return { code: 2, why: firstLine(e) };
   }
@@ -113,8 +140,11 @@ async function closesRun(topic: string, main: string, trunk: string, branch: str
     if (!waits) return 4;
     console.log(`waits\t${waits}`);
   }
-  const verdict = await standingRun(rows, topic, main);
-  if (verdict.why) console.log(`why\t${verdict.why.replace(/[\t\n]/g, " ")}`);
+  const row = rows.find((r) => r.topic === topic);
+  const numbered = row && isFixTopic(topic) && !row.flags?.includes("standing");
+  const verdict = numbered ? await finishedRun(row, main) : await standingRun(rows, topic, main);
+  for (const k of ["why", "next"] as const)
+    if (verdict[k]) console.log(`${k}\t${verdict[k].replace(/[\t\n]/g, " ")}`);
   return verdict.code;
 }
 
