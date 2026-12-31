@@ -7,14 +7,22 @@
 // homes file is a temp bare repo's. All projects, machines and asks are fictional.
 import { execFileSync } from "node:child_process";
 import { lineWith } from "../test-support/line-with.ts";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.ts";
 import { IMPORTING, ON_HUB } from "./asks-store.ts";
-import { createAsk, getAsk, listAsks } from "./door.ts";
+import { answerAsk, createAsk, getAsk, listAsks, markMoved } from "./door.ts";
 import { readMarker } from "./asks-store.ts";
 import { toolCmd } from "../config/config.ts";
 import { leadScene } from "../test-support/test-lead.ts";
@@ -206,6 +214,7 @@ describe("a home folder's move", () => {
         restart: [],
       });
       expect(getAsk(dir, "a11").text).toBe("Stray.");
+      expect(() => getAsk(dir, "a10")).toThrow(/a10 is now a11/);
       expect(moveNote(dir)).toBeNull();
       expect(moveAsks(dir, { jobRelease: noJob })).toMatchObject({ imported: 0, strays: 0 });
       expect(rows("pantry")).toHaveLength(4);
@@ -315,7 +324,7 @@ describe("a move refused", () => {
 
 describe("a folder on a machine that isn't the lead", () => {
   it(
-    "is refused before the lead moves, renumbers a taken id after, and names the new id for a day",
+    "is refused before the lead moves; after, its own asks are set aside once none is open, and their ids refused for a day",
     () => {
       const away = checkout("orchard-larder", { name: "orchard-site", file: "orchard.md" });
       const home = checkout("orchard-galley", { name: "orchard-site", file: "orchard.md" });
@@ -333,11 +342,24 @@ describe("a folder on a machine that isn't the lead", () => {
       expect(moveAsks(home, { jobRelease: noJob })).toMatchObject({ moved: true, imported: 1 });
       vi.stubEnv("RISA_MACHINE_NAME", "larder");
       try {
-        const got = moveAsks(away, { jobRelease: noJob });
-        expect(got).toMatchObject({ moved: true, imported: 1, renumbered: [{ from: "a1", to: "a2" }] });
-        expect(readMarker(away).renumbered).toEqual([{ from: "a1", to: "a2" }]);
-        expect(() => getAsk(away, "a1")).toThrow(/a1 is now a2/);
-        expect(getAsk(away, "a2")).toMatchObject({ text: "Ladder east?", machine: "larder" });
+        createAsk(away, { kind: "report", topic: "move", text: "Ladder is east." });
+        expect(moveAsks(away, { jobRelease: noJob })).toEqual({
+          refused: lineWith("orchard's asks are on the hub already", /\ba1 still awaits an answer\b/),
+        });
+        expect(existsSync(join(away, ON_HUB))).toBe(false);
+        answerAsk(away, "a1", "yes");
+        const aside = { count: 2, folder: join(away, "aside") };
+        expect(moveAsks(away, { jobRelease: noJob })).toMatchObject({ moved: true, imported: 0, aside });
+        expect(rows("orchard")).toEqual([["a1", "Prune now?"]]);
+        expect(askFiles(away)).toEqual([]);
+        expect(fileAsk(aside.folder, "a1")).toMatchObject({ text: "Ladder east?", answer: "yes" });
+        expect(moveNote(away)).toBeNull();
+        expect(moveAsks(away, { jobRelease: noJob })).toMatchObject({ moved: false, strays: 0, aside });
+        expect(() => getAsk(away, "a1")).toThrow(/a1 was an old ask of this checkout/);
+        // The hub counts on past the numbers used here, so none it gives out is one refused here.
+        const next = createAsk(away, { kind: "report", topic: "move", text: "Pruned." });
+        expect(next).toMatchObject({ id: "a3", machine: "larder" });
+        expect(getAsk(away, "a3").text).toBe("Pruned.");
         // A day after the move, a1 through that folder is home's.
         const marker = readMarker(away);
         writeFileSync(
@@ -348,6 +370,110 @@ describe("a folder on a machine that isn't the lead", () => {
       } finally {
         vi.stubEnv("RISA_MACHINE_NAME", "galley");
       }
+    },
+    CASE_MS,
+  );
+});
+
+describe("a second checkout of a project on the hub", () => {
+  /** Two checkouts of NAME, the first moved, the second with a report of its own in files. */
+  function second(/** @type {string} */ name) {
+    const old = checkout(`${name}-old`, { name });
+    createAsk(old, { kind: "report", topic: "move", text: "Old." });
+    const home = checkout(`${name}-home`, { name });
+    question(home, "Ours?");
+    moveAsks(home, { jobRelease: noJob });
+    return old;
+  }
+
+  it(
+    "with no ask of its own is marked by its first create, which goes to the hub; a hub down leaves it in files",
+    () => {
+      const home = checkout("woad-home", { name: "woad" });
+      question(home, "Ours?");
+      moveAsks(home, { jobRelease: noJob });
+      const clone = checkout("woad-clone", { name: "woad" });
+      /** @type {string[]} */
+      const said = [];
+      const down = () => {
+        throw new HubDown("no answer");
+      };
+      expect(markMoved(clone, { hub: down, say: (l) => said.push(l) })).toBe(false);
+      expect(said).toEqual([lineWith("can't tell whether woad's asks are on the hub")]);
+      expect(existsSync(join(clone, ON_HUB))).toBe(false);
+      expect(createAsk(clone, { kind: "report", topic: "move", text: "Cloned." }).id).toBe("a2");
+      expect(askFiles(clone)).toEqual([]);
+      expect(getAsk(clone, "a1").text).toBe("Ours?");
+    },
+    CASE_MS,
+  );
+
+  it(
+    "with asks of its own, or of a project not on the hub, isn't marked by itself",
+    () => {
+      const old = second("tansy");
+      expect(markMoved(old)).toBe(false);
+      expect(markMoved(checkout("yarrow"))).toBe(false);
+      expect(existsSync(join(old, ON_HUB))).toBe(false);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "a setting aside cut short after the marker is finished by the next run, and sends nothing",
+    () => {
+      const old = second("rue");
+      const folder = join(old, "aside");
+      // Another file under the name its rename takes: it is never written over.
+      mkdirSync(folder);
+      writeFileSync(join(folder, "a1.json"), "{}");
+      expect(moveAsks(old, { jobRelease: noJob })).toEqual({
+        refused: lineWith(join(folder, "a1.json"), "run it again"),
+      });
+      expect(readMarker(old).aside).toEqual(["a1"]);
+      expect(askFiles(old)).toEqual(["a1.json"]);
+      expect(strayAsks(old)).toEqual([]);
+      rmSync(join(folder, "a1.json"));
+      expect(moveAsks(old, { jobRelease: noJob })).toMatchObject({
+        imported: 0,
+        aside: { count: 1, folder },
+      });
+      expect(askFiles(folder)).toEqual(["a1.json"]);
+      expect(rows("rue")).toEqual([["a1", "Ours?"]]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "a create that linked its file while the folder was held sends it by itself",
+    () => {
+      const old = second("savory");
+      const c = child(`store.storeHooks.beforeLink = () => { signal("checked"); until(() => seen("go")); };
+        return asks.createAsk(${JSON.stringify(old)}, { kind: "report", topic: "move", text: "Now." });`);
+      until(() => c.seen("checked"));
+      moveAsks(old, {
+        jobRelease: noJob,
+        hooks: {
+          afterLock: () => {
+            c.signal("go");
+            until(() => existsSync(join(old, "a2.json")));
+          },
+        },
+      });
+      expect(c.result().value).toMatchObject({ text: "Now.", machine: "galley" });
+      expect(rows("savory").map((/** @type {string[]} */ r) => r[1])).toEqual(["Ours?", "Now."]);
+      expect(strayAsks(old)).toEqual([]);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "an old file that can't be read refuses the command, naming it",
+    () => {
+      const old = second("hyssop");
+      writeFileSync(join(old, "a2.json"), "{");
+      expect(moveAsks(old, { jobRelease: noJob })).toEqual({ refused: lineWith(join(old, "a2.json")) });
+      expect(existsSync(join(old, ON_HUB))).toBe(false);
     },
     CASE_MS,
   );
@@ -422,11 +548,11 @@ describe("asks filed during a move", () => {
         hooks: {
           afterFirstImport: () => {
             c.signal("go");
-            until(c.done);
+            until(() => existsSync(join(dir, "a2.json")));
           },
         },
       });
-      expect(c.result().value).toMatchObject({ id: "a2", text: "Late." });
+      expect(c.result().value).toMatchObject({ id: "a2", text: "Late.", machine: "galley" });
       expect(got).toMatchObject({ moved: true, imported: 2 });
       expect(rows("chive")).toEqual([
         ["a1", "Snip?"],

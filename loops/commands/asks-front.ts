@@ -407,7 +407,8 @@ async function toCoordinator(dir: string, id: string) {
 
 /**
  * `asks --move` (fleet-state-3): the folder's asks to the hub, or a moved folder's strays
- * (attention/asks-import.ts moveAsks); one line, then one per thing to restart. Refused: exit 1.
+ * (attention/asks-import.ts moveAsks), or this checkout's own set aside where the project's are there already;
+ * a line for each, then one per thing to restart. Refused: exit 1.
  */
 async function move(dir: string) {
   const { moveAsks } = await import("../attention/asks-import.ts");
@@ -420,7 +421,15 @@ async function move(dir: string) {
   }
   const ids = r.renumbered.map((x) => `${x.from} now ${x.to}`);
   const tail = ids.length ? ` (${ids.join(", ")})` : "";
-  if (r.moved) console.log(`asks: moved to the hub (${[`${r.imported} open`, ...ids].join(", ")})`);
+  if (r.aside) {
+    const now = r.moved
+      ? "this project's asks were on the hub already; this checkout uses them"
+      : "on the hub";
+    console.log(
+      `asks: ${now}; ${r.aside.count} old ask file(s) of this checkout set aside, none sent or deleted: ${r.aside.folder}`,
+    );
+    if (r.strays) console.log(`asks: moved ${r.strays} stray file(s) to the hub${tail}`);
+  } else if (r.moved) console.log(`asks: moved to the hub (${[`${r.imported} open`, ...ids].join(", ")})`);
   else if (r.strays) console.log(`asks: moved ${r.strays} stray file(s) to the hub${tail}`);
   else console.log("asks: already on the hub");
   for (const x of r.restart) console.log(x.line);
