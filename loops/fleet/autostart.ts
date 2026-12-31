@@ -46,7 +46,7 @@ import { runningRelease } from "./pin.ts";
 import { pinIn, pinnedConfig } from "../config/project-pin.ts";
 import { sharedNames, toolCmd } from "../config/config.ts";
 import { autostartHost } from "../config/host.ts";
-import { TOOLS, jobPath, nodeBin, which } from "../config/unit-path.ts";
+import { jobPath, nodeBin, toolDirs, unitTools } from "../config/unit-path.ts";
 import { compareVersions } from "../shared/versions.ts";
 import { INTERVAL_SECS, PROCESS_TYPE, execWord, risaBin, unitText, unitWord, xml } from "./unit-words.ts";
 
@@ -382,17 +382,16 @@ export function otherReleaseLine(r: OtherRelease, cmd: string = toolCmd.prd): st
 
 /**
  * The PATH the watchdog's job gets, from ENV's PATH (Node 24's folder first, then each
- * tool's), and the tools this PATH lacks. Throws when no Node 24 is found.
+ * tool's), and the needed tools this PATH lacks. Throws when no Node 24 is found.
  */
 export function watchdogJobPath(env: NodeJS.ProcessEnv = process.env): { path: string; missing: string[] } {
   const node = nodeBin(env);
   if (!node) throw new Error("autostart: no Node 24 found (nvm install 24, or RISA_NODE_BIN)");
-  const found = TOOLS(env).map((t) => [t, which(t, env.PATH ?? "")] as const);
-  const path = jobPath(
-    dirname(node),
-    found.map(([, p]) => (p ? dirname(p) : null)),
-  );
-  return { path, missing: found.filter(([, p]) => !p).map(([t]) => t) };
+  const tools = unitTools(env.PATH ?? "", env);
+  return {
+    path: jobPath(dirname(node), toolDirs(tools)),
+    missing: tools.filter((t) => t.needed && !t.file).map((t) => t.name),
+  };
 }
 
 /** What the job's commands take from their front. */

@@ -248,6 +248,12 @@ describe("servicePath", () => {
     expect(/<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(readFileSync(file, "utf8"))?.[1]).toBe(path);
   });
 
+  it("carries the folder of every agent program found, not the default one's alone", () => {
+    const own = join(root, "codex-bin");
+    stub(own, "codex", "exit 0");
+    expect(servicePath({ ...env, PATH: `${env.PATH}:${own}` }).split(":")).toContain(own);
+  });
+
   it("names a folder risa shares with the tools once", () => {
     stub(join(root, "tools"), "risa", "exit 0");
     const dirs = servicePath(env).split(":");
