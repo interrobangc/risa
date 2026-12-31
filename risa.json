@@ -80,7 +80,7 @@
     "testDb": "node loops/test-support/test-db.mjs",
     "docBudget": "node loops/docs-budget.mjs"
   },
-  "landing": { "skipRetest": true },
+  "landing": { "skipRetest": true, "shortReviews": true },
   "testProjects": {
     "tooling": ["core:unit", "tooling:unit"],
     "browserHarness": "tooling:browser"
