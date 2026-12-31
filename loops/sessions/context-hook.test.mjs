@@ -164,6 +164,15 @@ describe("the context watch on the facts it is handed", () => {
     expect(running(backlog)).toEqual([]);
   });
 
+  it("refuses Claude's own push, a session's and a subagent's, naming what rings the phone", () => {
+    const push = { hook_event_name: "PreToolUse", tool_name: "PushNotification", tool_use_id: "p1" };
+    for (const call of [push, { ...push, agent_id: "helper-1" }]) {
+      const said = JSON.parse(turn("backlog", "backlog", 1000, call).output).hookSpecificOutput;
+      expect(said.permissionDecision).toBe("deny");
+      expect(said.permissionDecisionReason).toMatch(/ ping (?=[^]* alarm )/);
+    }
+  });
+
   it("loads no other area's jobs, plans, backlog or slices, at once or on a call", () => {
     const loaded = Array.from(
       loadedModules(join(import.meta.dirname, "context-hook.ts"), import.meta.dirname),

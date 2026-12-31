@@ -18,17 +18,36 @@ export function sessionsOnHub(
   store: string,
   { env = process.env, hub }: Asking = {},
 ): { machine: string; session: string }[] {
-  const call = hub ?? ((op, args) => hubCall(op, args, { env: hubEnv(env), timeoutMs: LIVE_CALL_MS }));
-  return presentIn(store, call("facts.list", { kind: "presence" }));
+  return presentIn(store, (hub ?? hubCallFor(env))("facts.list", { kind: "presence" }));
 }
 
-/** The sessions of STORE in LISTED, the hub's answer to a listing of the `presence` facts; throws where it keeps none. */
-export function presentIn(store: string, listed: any): { machine: string; session: string }[] {
+/** A hub call that a person waits on. */
+export const hubCallFor =
+  (env: NodeJS.ProcessEnv = process.env): HubCall =>
+  (op, args) =>
+    hubCall(op, args, { env: hubEnv(env), timeoutMs: LIVE_CALL_MS });
+
+/** The rows of STORE in LISTED, the hub's answer to a listing of the `presence` facts; throws where it keeps none. */
+function rowsOf(store: string, listed: any): { machine: string; fact: any }[] {
   const { ready, rows } = listed ?? {};
   if (ready === false || !rows) throw new Error("the hub keeps no session list yet");
-  return rows
-    .filter(({ fact }: any) => fact?.store === store)
-    .map(({ machine, fact }: any) => ({ machine: String(machine), session: String(fact.session) }));
+  return rows.filter(({ fact }: any) => fact?.store === store);
+}
+
+/** When the user last typed to the main chat of STORE, by LISTED as presentIn takes it; null: it isn't live, or its release tells no time. */
+export function typedAt(store: string, listed: any): string | null {
+  const times = rowsOf(store, listed)
+    .filter(({ fact }) => fact.session === CAPTAIN_SESSION && !Number.isNaN(Date.parse(fact.userAt)))
+    .map(({ fact }) => new Date(fact.userAt).toISOString());
+  return times.toSorted().at(-1) ?? null;
+}
+
+/** The sessions of STORE in LISTED; throws as rowsOf does. */
+export function presentIn(store: string, listed: any): { machine: string; session: string }[] {
+  return rowsOf(store, listed).map(({ machine, fact }: any) => ({
+    machine: String(machine),
+    session: String(fact.session),
+  }));
 }
 
 /**
@@ -47,7 +66,7 @@ export function sessionsLiveOnHub(store: string, asking: Asking = {}): Set<strin
 
 /**
  * Whether the main chat of the project whose store name is STORE is live now. Never throws. Unread counts as away:
- * nobody there to relay, so the question is pushed instead.
+ * nobody there to relay.
  */
 export const mainChatLive = (store: string, asking: Asking = {}): boolean =>
   sessionsLiveOnHub(store, asking)?.has(CAPTAIN_SESSION) ?? false;

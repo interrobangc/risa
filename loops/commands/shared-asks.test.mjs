@@ -125,7 +125,7 @@ describe("the main chat, with two projects that share it", () => {
 
     const judged = await said("--now", "bakery/a1", "--later", "a1,mill/a9,mill/a1");
     expect(judged.split("\n")).toEqual([
-      "bakery/a1: needs the user now",
+      expect.stringMatching(/^bakery\/a1: needs the user now/),
       "a1: can wait",
       expect.stringMatching(/^mill\/a9 not judged: no ask/),
       "mill/a1: can wait",

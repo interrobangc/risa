@@ -67,7 +67,7 @@ export function awayText({ row, unread }: AwayRead, now = Date.now()): string {
   const why = row.why ? `, "${row.why}"` : "";
   return [
     `Away mode is on${from}, since ${row.since} (${span(Math.max(0, now - Date.parse(row.since)))}), set by ${byText(row.by)}${why}; ${cardsText(row)}.`,
-    "No session opens a question dialog, for anything: file the question, and push only what the asks commands say to push.",
+    "No session opens a question dialog, for anything: file the question.",
   ].join("\n");
 }
 

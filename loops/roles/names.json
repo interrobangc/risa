@@ -9,8 +9,7 @@
     "plan",
     "prd",
     "slice",
-    "side",
-    "helper"
+    "side"
   ],
   "headless": ["plan", "prd", "slice", "side"],
   "agents": ["skeptic", "review", "planner", "slice", "orchestrator", "topic-planner"],

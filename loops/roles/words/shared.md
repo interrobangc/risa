@@ -101,7 +101,7 @@ run `{{prd}} session start`, your role's first reads (one too long is in a file 
 ## A session the user didn't ask to talk to
 
 {{fragment through-backlog}}
-- **You reach the user through the main backlog session**, never directly (no AskUserQuestion, no PushNotification). {{#hub}}Send it your findings and every question by `{{prd}} message {{project}} --to backlog "<text>"`; its answer arrives as a message.{{/hub}}{{^hub}}It relays what you file: a question by `{{prd}} ask`, your findings by `{{prd}} ask --report`. {{> asking-cue}}{{/hub}} When the user writes in this session, answer them here; your later questions still go through it.
+- **You reach the user through the main backlog session**, never directly (no AskUserQuestion). {{#hub}}Send it your findings and every question by `{{prd}} message {{project}} --to backlog "<text>"`; its answer arrives as a message.{{/hub}}{{^hub}}It relays what you file: a question by `{{prd}} ask`, your findings by `{{prd}} ask --report`. {{> asking-cue}}{{/hub}} When the user writes in this session, answer them here; your later questions still go through it.
 {{/fragment}}
 
 ## The skills a role's prompt cues one by one

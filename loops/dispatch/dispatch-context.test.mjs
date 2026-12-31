@@ -35,7 +35,7 @@ import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
-import { bgClaudeStub, bgLaunches } from "../test-support/bg-claude-stub.ts";
+import { bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
@@ -700,7 +700,7 @@ describe("the tick", () => {
     expect(readSizeFile().nudgeAt).toBe(iso(T0));
   });
 
-  it("files a defaulting question under its own session and starts the push helper", () => {
+  it("files a defaulting question under its own session, once", () => {
     readyToAsk(liveSession());
     tick();
     const [ask] = listAsks(asksDir, { owed: isLateCard });
@@ -713,7 +713,6 @@ describe("the tick", () => {
       defaults: true,
     });
     expect(contextState()["prd-x"].askId).toBe(ask.id);
-    expect(bgLaunches(stubs, "dispatch-push")).toHaveLength(1);
     tick();
     expect(listAsks(asksDir, { owed: isLateCard })).toHaveLength(1);
   });

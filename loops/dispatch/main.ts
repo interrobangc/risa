@@ -60,12 +60,8 @@
 //   - session requests (sessions/request-decision.ts), after the keep-alive and before
 //     starts: the oldest pending one opens backlog-<name>, or is refused, with a
 //     notice either way. RISA_MAX_BACKLOG_SESSIONS (4);
-//   - ask: a reopen question filed with `ask` (session "dispatch"),
-//     then a one-shot helper session (haiku, Remote Control, in a background
-//     tab) whose prompt is "send this PushNotification, then end"; a
-//     helper that can't start is ignored (the ask's own desktop notification and
-//     RISA_ASK_NOTIFY still fire). Its answer is acted on in a later tick:
-//     "reopen again" resets the count, "hold the topic" flags the row `hold`.
+//   - ask: a reopen question filed with `ask` (session "dispatch"). Its answer is acted on in a
+//     later tick: "reopen again" resets the count, "hold the topic" flags the row `hold`.
 // The session record (managed, auto) is written before a new session's tab
 // opens, so a tab that opens but never starts is reopened like a dead session.
 // An opener that fails (the tab never opened) counts as a death (RISA-4117): a reopen's
@@ -202,25 +198,13 @@
 // fleet/pin.ts's warning when the project pins another risa than the release it runs
 // from (RISA-1050), never per tick.
 //
-// Each tick, not while limited, it pushes a headless session's question (RISA-438: the
-// session has no PushNotification tool, so `ask` filed it with `push: "dispatcher"`): the
-// oldest unpushed open one goes through the helper (session-line.ts launchHelper) with the line `ask` would
-// have printed, and is marked `pushedAt` once the helper started; a helper that didn't
-// start is retried next tick (pushStep). A helper that has ended is removed from Claude Code's
-// list by a later tick (push-helpers.ts). Beside the due defaults, the go-between's
-// fallback (asks-relay; attention's fallbackPushes): a `push: "go-between"` question nobody
-// relayed or pushed, whose relay is RISA_ASK_RELAY_MIN (10) minutes overdue or whose
-// go-between (the main backlog session) has gone, and whose asker is headless, ended or
-// the dispatcher, is handed back (handToDispatcher: `push: "dispatcher"`) for pushStep to
-// send. After the due defaults, the tidy (attention's tidyAsks; a dry run skips it): a report
+// Each tick, after the due defaults, the tidy (attention's tidyAsks; a dry run skips it): a report
 // filed RISA_ASK_REPORT_DAYS (2) ago expires, as does one whose topic is done (doneTopicsFor:
 // the tick's rows flagged done and the archive's rows; never `upstream`), and an ask answered or dismissed
 // RISA_ASK_ARCHIVE_DAYS (1) ago moves to the archive, which getAsk still reads, so the
-// answer to one of its own asks is acted on. The dispatcher's own asks (the context, stuck, keep-alive and reopen questions)
-// start their helper only when `risa ask` printed its push line: while a go-between is
-// live it prints the relay line, and none starts; a stuck or context question
-// addressed to a live coordinator (COORDINATOR_LINE), or a stall one to a live tender (TENDER_LINE),
-// starts none either, and logs it as held for that one.
+// answer to one of its own asks is acted on. It pushes no question: a console rings the phone for one
+// judged `now`. An inbox session that has
+// ended leaves its program's list (step-inboxes.ts).
 //
 // The message watcher (messaging's watch): for a project with `inbox`, each tick
 // of the long-running loop, after the lead step and paused or not, starts one detached
@@ -293,7 +277,7 @@
 // The logins (login-check.ts, RISA-4269): each tick reads whether each Claude account, and Codex
 // when a role runs on it, is logged in (cached five minutes). A logged-out one takes no start and
 // its lanes move as above; with no other, starts, plans, reopens and the keep-alive wait. One
-// pushed question a machine asks for the login and closes itself. RISA_LOGIN_CHECK=off: none.
+// question a machine asks for the login and closes itself. RISA_LOGIN_CHECK=off: none.
 //
 // The claims and the claim before a start (scheduling's; step-claims.ts, step-place.ts; RISA-1194,
 // RISA-1333): on every machine, the store's claims apply to the pick's facts after the budget
@@ -333,7 +317,7 @@ import { runDispatcher } from "./run-loop.ts";
 import { setAllowance, setCap, setWaveGo, setWaveMin } from "./settings.ts";
 import type { Log } from "./settings.ts";
 import type { Handed } from "./handed.ts";
-import { lockHolder, pathsOf, stopHolder } from "./state.ts";
+import { lockHolder, pathsOf, readState, stopHolder, updateState } from "./state.ts";
 import { tick } from "./tick.ts";
 
 type Paths = ReturnType<typeof pathsOf>;
@@ -427,7 +411,11 @@ function pause(p: Paths, o: Asked) {
 /** --stop. */
 async function stop(p: Paths) {
   const holder = lockHolder(p.lock);
-  if (!holder) return console.log("No dispatcher is running.");
+  if (!holder) {
+    // One that crashed is left down on purpose from here on: no alarm rings for it.
+    if (readState(p.state).stopped?.crashed) updateState(p.state, (s) => void delete s.stopped?.crashed);
+    return console.log("No dispatcher is running.");
+  }
   console.log(
     (await stopHolder(p, holder, "--stop"))
       ? `Stopped the dispatcher (pid ${holder}).`

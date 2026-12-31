@@ -2,7 +2,7 @@
 
 Accepted by rewrite-review under the user's delegation, not by the user (RISA-5075). Every change here is read against it.
 
-**What it is:** dispatch is what runs when nobody is there. One program per project, the dispatcher, wakes on a timer, reads the facts once, asks each area its question (may this start, which is next, is this landing due, is this session stuck), acts on the answers through that area's door, and writes down what it did. Around it: the tender and the coordinator's program, which stand in for the user's eye; the watchdog, which keeps the dispatcher itself up and says once when a machine went down and came back. Dispatch owns the order of things and the persistence of trying; it owns no rule about what should run.
+**What it is:** dispatch is what runs when nobody is there. One program per project, the dispatcher, wakes on a timer, reads the facts once, asks each area its question (may this start, which is next, is this landing due, is this session stuck), acts on the answers through that area's door, and writes down what it did. Around it: the tender and the coordinator's program, which stand in for the user's eye; the watchdog, which keeps the dispatcher itself up, says once when a machine went down and came back, and rings the user's phone for what stays down. Dispatch owns the order of things and the persistence of trying; it owns no rule about what should run.
 
 ## Its door
 
@@ -66,6 +66,8 @@ The steps: before the pick, what a tick remembers (`step-memory.ts`), the asks (
 
 The front is a module a subject too: its flags (`args.ts`), the command line's cases (`main.ts`), its settings (`settings.ts`), a restart (`restart.ts`: one still in its tick after three minutes is never killed, as it may be landing or starting a session; it re-execs itself when it reads its TERM; which of the two starts the next one is settled by whichever first makes the restart's file, `restart-left.ts`), its first lines (`start-lines.ts`) and the dispatcher as it runs, its re-exec included (`run-loop.ts`).
 
+Beside the tick, the leader's watchdog: `incident.ts` judges every outage (the hub, a dispatcher, a project's backlog session, another machine that leads one, as `incident-facts.ts` reads them) and rings one alarm for each through attention's door; `phone-watch.ts` then sends what no console sent, keeps the devices beside the sender, checks that once a day, and reports a project whose questions can't be ranked. No other module judges an outage by itself.
+
 Beside the steps, a module a subject: what the brake on starts reads of this machine (`machine-load.ts`; the gather asks scheduling's `loadBrake` with it, `step-memory.ts` keeps its mark), the state's type and its one writer (`state.ts`), its log (`log.ts`), the loop, its wake and a hub that is down (`loop.ts`), the periods and the clock (`cadence.ts`), what the project's config turns on (`project-load.ts`), a command run (`run.ts`: any but git's or a `--dry-run` may have started or ended a session, so it drops the tick's kept read of them), a session's end (`end-session.ts`), its command line (`session-line.ts`) and the release it runs from (`launch-bin.ts`). The state and the facts reach no step.
 
 What is stored and what is printed for another program never changes with the code: the lock and the state are read by every release on the machine, the watchdog of one release stops and starts the dispatcher of another, and a dispatcher re-execs into a newer release mid-run (`last-release.test.mjs`).
@@ -80,7 +82,7 @@ The base (config, shared), the doors the seal names, and of the store the outage
 
 ## Formats that must not change
 
-- **In `.loops/`:** `.dispatch.lock`; `.dispatch.json` (`lastTickAt`, `finish.reported` and `tagProposal` in it, and the older `stuck.lastTickAt`, still read); the resume lines in `.dispatch.log`; `.prd-cap`; `.drain-allow`; `.watchdog.json`; `.dispatch-intent.json`; `.dispatch-left.<id>.json` and `.dispatch-left.asked.json`; `.finish-unfiled/`, the reports of a finish still to be filed (`finish-unfiled.ts`); `.headless/push-helpers.json`; `.removal-<name>.log`, how a failed start's removal went.
+- **In `.loops/`:** `.dispatch.lock`; `.dispatch.json` (`lastTickAt`, `finish.reported` and `tagProposal` in it, and the older `stuck.lastTickAt`, still read); the resume lines in `.dispatch.log`; `.prd-cap`; `.drain-allow`; `.watchdog.json`; `.dispatch-intent.json`; `.dispatch-left.<id>.json` and `.dispatch-left.asked.json`; `.finish-unfiled/`, the reports of a finish still to be filed (`finish-unfiled.ts`); `.removal-<name>.log`, how a failed start's removal went.
 - **On the machine:** `.lane-place.<id>.json` beside the machine config, a start's place before its record (`lane-places.ts`), taken and counted under `.lane-place.lock`; `.lane-behind.<id>.json`, the accounts with a lane of that project the hub may not count yet, read by the others' claims under `.lane-account.lock`; `incident.json`, `login-asks/<account>.json` and `login-asks/expiring/<account>.json`; the launchd and systemd unit files, and the words they run (`risa dispatch --every N --service`, `risa watchdog`).
 - **The hub's kinds:** `dispatch-pause`, `pin-bump`, the watchdog's notices.
 - **Commands:** every flag, line and exit of `risa dispatch`, `watchdog`, `autostart`, `tend`, `coordinator`, `finish` and `queue`.

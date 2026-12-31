@@ -15,7 +15,7 @@ import { startAccountOf } from "../scheduling/door.ts";
 import { openedOf } from "./step-limits.ts";
 import { keepFleetMode } from "../providers/fleet-mode.ts";
 import { laneAccountsTick } from "./step-calls-fixture.ts";
-import { forgetLogins, loggedInEnv, loginsOf, startHeld } from "./login-check.ts";
+import { forgetLogins, loginsOf, startHeld } from "./login-check.ts";
 import { expiryAsks } from "./login-expiry.ts";
 import { LOGGED_IN, loginAsks } from "./step-login.ts";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -147,10 +147,9 @@ describe("the logins of a tick", () => {
       const logins = w.read();
       const acct = /** @type {any} */ ({ account: "/acct/harbor", logins });
       const opens = () => openedOf(startAccountOf(w.p, { fleet: null, env: w.env, now: NOW, acct }));
-      return [opens()?.account.name, startHeld(logins, "prd", opens), loggedInEnv(w.env, logins)];
+      return [opens()?.account.name, startHeld(logins, "prd", opens)];
     };
-    const [name, held, helper] = start();
-    expect([name, held, helper.RISA_CLAUDE_CONFIG_DIR]).toEqual(["lantern", null, "/acct/lantern"]);
+    expect(start()).toEqual(["lantern", null]);
     w.logins["/acct/lantern"] = false;
     const [none, why] = start();
     expect(none).toBeUndefined();
@@ -206,8 +205,6 @@ describe("the logins of a tick", () => {
         startHeld(logins, kind, () => ({ account: ACCOUNTS[0] })),
         kind,
       ).toContain("lantern is logged out");
-    // The push helper stays off harbor too.
-    expect(loggedInEnv(w.env, logins).RISA_CLAUDE_CONFIG_DIR).toBeUndefined();
   });
 
   it("under a fleet lock a dead session's reopen is judged on its record's account, as it opens (RISA-2660)", () => {

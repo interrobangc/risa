@@ -220,6 +220,8 @@ export const routes: Route[] = [
   node("usage", "commands", "loops/cost/usage.mjs", { defaults: [usageDir], gone: true }),
   node("account", "commands", "loops/commands/account-front.ts", { defaults: [usageDir] }),
   node("away", "commands", "loops/commands/away.ts", { main: "after", gone: true }),
+  node("ping", "commands", "loops/commands/phone.ts", { passWord: true, main: "before", gone: true }),
+  node("alarm", "commands", "loops/commands/phone.ts", { passWord: true, main: "before", gone: true }),
   node("message", "commands", "loops/commands/message-front.ts", {
     spellings: ["messages"],
     passWord: true,

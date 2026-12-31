@@ -46,9 +46,9 @@ const NOT_DRY = [
   // it would start the clock of a message to the coordinator;
   "idle queue",
   // each would settle, tidy or answer asks;
-  ...["coordinator", "due defaults", "asks tidy", "ask fallback", "answers", "keep-alive answers"],
+  ...["coordinator", "due defaults", "asks tidy", "answers", "keep-alive answers"],
   // each starts a program or a session, or moves something, and has its words on the pick's or the dry words' lines.
-  ...["push helpers", "release cycle", "resume acts", "start", "reopen", "ask", "tidy", "new release"],
+  ...["ended inboxes", "release cycle", "resume acts", "start", "reopen", "ask", "tidy", "new release"],
 ];
 /**
  * With the hub down, only these go on: they read and write this machine's files, its processes and the usage
@@ -73,7 +73,7 @@ const NOT_PAUSED = [
   "tidy",
 ];
 /** Not at the usage limit: each would have a session take a turn, or open one. */
-const NOT_LIMITED = ["context", "stuck", "push", "session requests", "lane-idle"];
+const NOT_LIMITED = ["context", "stuck", "session requests", "lane-idle"];
 /** Not on a machine that isn't the project's lead: the lead does it, once. */
 const LEAD_ONLY = [
   "tag proposal",
@@ -278,10 +278,8 @@ describe("the tick's list", () => {
       given: { home: {}, fleet: { digestStep: () => {} } },
       state: { shared: { on: true, main: "oven" } },
     };
-    expect(takes("ask fallback", results, more)).toEqual({ shared: { on: true, main: "oven" } });
     expect(takes("shared backlog", results, more)).toMatchObject({ shared: null });
     const read = { ...results, shared: { on: false } };
-    expect(takes("ask fallback", read, more)).toEqual({ shared: { on: false } });
     expect(takes("shared backlog", read, more)).toMatchObject({ shared: { on: false } });
   });
 

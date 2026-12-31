@@ -1,5 +1,5 @@
 // `risa ask --question|--report` (ask-front.ts, whose head says what it takes): the checks that refuse a
-// question, its skeptic, a topic's one card, the filing, and what the asker is told to send and wait for.
+// question, its skeptic, a topic's one card, the filing, and what the asker is told to wait for.
 import {
   type Wanted,
   askSkeptic,
@@ -16,13 +16,13 @@ import {
   NEVER_DEFAULT,
   RELAY_LINE,
   TENDER_LINE,
+  UNRELAYED_LINE,
   asksProjectOf,
   createAsk,
   dismissUnanswered,
   filedReach,
   getAsk,
   hubOut,
-  pushLine,
   queueEntries,
   shorten,
   standingReportIn,
@@ -44,14 +44,7 @@ import {
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import type { Options } from "./ask-args.ts";
-import {
-  askerHeadless,
-  goBetweenAttending,
-  holdersBeside,
-  minutesOf,
-  pushLabel,
-  windowsOf,
-} from "./ask-facts.ts";
+import { goBetweenAttending, holdersBeside, minutesOf, windowsOf } from "./ask-facts.ts";
 import { askPort, askWaitCommand, prdRows } from "./card-facts.ts";
 import { itemsNamed } from "./item-texts.ts";
 import { reviewFlags, reviewerLaunch } from "./reviewer-launch.ts";
@@ -232,7 +225,7 @@ export async function fileAsk(
       return;
     }
   }
-  // Only the go-between's, the tender's and the coordinator's records decide the push: a pass over every
+  // Only the go-between's, the tender's and the coordinator's records decide who takes it: a pass over every
   // record asked the daemon of each dead headless one (2-6 minutes under load, RISA-3422). They are read
   // once, when any is asked for.
   let holders: ReturnType<typeof holdersBeside> | undefined;
@@ -240,7 +233,6 @@ export async function fileAsk(
   const reach = filedReach(
     { open: kind === "question" && !opts.decided, session, topic: input.topic },
     {
-      headless: () => askerHeadless(dir, session),
       coordinator: () => whoIsLive(beside().seats).coordinator,
       tender: () => whoIsLive(beside().seats).tender,
       attending: () => goBetweenAttending(dir, beside()),
@@ -280,19 +272,17 @@ export async function fileAsk(
   }
   if (opts.decided) {
     console.log(
-      `Decided by the skeptic: "${record.answer}" (${skeptic!.why}). Carry on with it; the user can veto it under "decided for you". Nothing to push or wait for.`,
+      `Decided by the skeptic: "${record.answer}" (${skeptic!.why}). Carry on with it; the user can veto it under "decided for you". Nothing to wait for.`,
     );
     return;
   }
   if (kind === "question") {
-    if (record.push === "dispatcher")
-      console.log("Headless session: the dispatcher pushes this question; nothing to send.");
-    else if (record.for === "coordinator") console.log(COORDINATOR_LINE);
+    if (record.for === "coordinator") console.log(COORDINATOR_LINE);
     else if (record.for === "tender") console.log(TENDER_LINE);
     else if (record.push === "go-between") console.log(RELAY_LINE);
-    else console.log(pushLine(record, pushLabel(session)));
+    else console.log(UNRELAYED_LINE);
     console.log(`Then wait in the background: ${waitCommand(`ask --wait ${record.id}`)}`);
-  } else console.log("Filed. No PushNotification for a report: only questions are pushed.");
+  } else console.log("Filed: a report, which never rings the user's phone.");
   // The coordinator's is its message, never a notification on the user's screen.
   if (record.for === "coordinator") return tellFiled(dir, record);
   await tell(record);

@@ -1,6 +1,6 @@
 ---
 name: asking
-description: How to put a question to the user, or pass on another session's. Open it before any question to the user, in your text or through risa ask, and whenever a question waits on the user.
+description: How to put a question to the user, or pass on another session's, and how to ring their phone. Open it before any question to the user, in your text or through risa ask, whenever a question waits on the user, when they ask you to ping them, and before you raise an alarm.
 ---
 
 # Asking the user
@@ -15,7 +15,7 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 
 `risa away` says whether it is on. While it is, nobody is there to answer a question in text.
 
-1. **File the question** with `risa ask` as below, send a PushNotification only if it prints one, and go on with other work.
+1. **File the question** with `risa ask` as below, and go on with other work.
 2. **Cards wait for the user,** unless `risa away` names a session that accepts them. Only that session answers one; leave every other card.
 3. **You are that session:** each card reaches you by message, in full. Read it whole, then accept it with the command the message gives. You can only accept: a steer, a stop, or a card that needs what always waits for the user (a release, going live, money, data, a hold) waits for them.
 4. **The user writes to you:** they are back. The backlog session passes that to the coordinator, the inbox runs `risa away off`, and any other session tells the backlog session. Answer them in plain text meanwhile, your own questions too, as _While they talk with you_ says.
@@ -31,7 +31,7 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 
 ## In the tab
 
-The question is text. One the user doesn't answer goes to the list of asks, which the console shows, and to their phone.
+The question is text. One the user doesn't answer goes to the list of asks, which the console shows; their phone rings for it once it is judged `now`.
 
 1. **Explain it first, in full:** the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off, the options in words and your pick. A relayed card goes in word for word.
 2. **Ask in plain text, at the end of that message.** Start a background `sleep 30` before you send it, because nothing else wakes you. **On Codex,** with no background runs, send the question as a message while your turn is still open, then run `sleep 30` in the foreground, and only then end the turn or go on to step 3.
@@ -52,8 +52,8 @@ The question is text. One the user doesn't answer goes to the list of asks, whic
    This is an ask's whole skeptic step (none for one the user left unanswered _In the tab_): `risa skeptic run --kind <land|plan|stall|hard|code>` is for the other skeptics. **On Codex**, with no background tasks, run it in the foreground with a tool timeout above 10 minutes.
 
 3. **Read what it says:**
-   - **an id and a push or relay line:** the question is filed. Go on with _Once it is filed_.
-   - **"Decided by the skeptic":** carry on with that option. The user can veto it later; push nothing and wait for nothing.
+   - **an id and what comes of it:** the question is filed. Go on with _Once it is filed_.
+   - **"Decided by the skeptic":** carry on with that option. The user can veto it later; wait for nothing.
    - **exit 3:** nothing is filed, and the skeptic wants other wording. Correct the question, then run the same command with `--reworded <id>` in place of `--evidence <file>`: no second skeptic reads it.
    - **exit 1:** nothing is filed. A refusal names its fix; with no verdict (a failed run, the time limit), run it once more.
 
@@ -67,10 +67,9 @@ The question is text. One the user doesn't answer goes to the list of asks, whic
 
 ## Once it is filed
 
-1. **Push only the line it printed for that.** "Now send a PushNotification: …" means call the PushNotification tool yourself with that line. Printed that another session relays or pushes it: send none.
+1. **It rings by itself, or not:** the backlog session judges it, and the user's phone rings only for one it judges `now`. You send no push.
 2. **Your one wait brings the answer:** keep `risa wait any` running in the background, with no `--timeout`, and go on with what doesn't depend on the answer. A slice, a task or a helper agent waits on the question alone: `risa ask --wait <id>`, in the background.
-3. **It prints a push line** when nobody relayed the question in time: send it, then start the wait again.
-4. **The user answers in your session instead:** record it with `risa answer <id> "<reply>" --said "<their words>"`.
+3. **The user answers in your session instead:** record it with `risa answer <id> "<reply>" --said "<their words>"`.
 
 ## An order you should question
 
@@ -105,25 +104,42 @@ Every message, report and ask they read, so they can skim it:
 
 ## A report is not a question
 
-`risa ask --topic <t> --report "<text>"` needs no skeptic, waits for nothing and is never pushed. It stands alone: the user reads it later, when your session may be gone.
+`risa ask --topic <t> --report "<text>"` needs no skeptic, waits for nothing and never rings. It stands alone: the user reads it later, when your session may be gone.
+
+## Ping them when they asked
+
+`risa ping "<text>" --said "<their words>"` rings the user's phone, and a tap opens your chat. The text is one line of 200 characters at most that stands alone.
+
+- **Only on their words to you** ("ping me when you're done"), quoted. Never on your own idea or another agent's word.
+- **Once,** when the thing they named is done, or has failed. Say which.
+- **Write the promise into your hand-off,** with their words, so it outlives a rotation.
+
+## Raise the alarm
+
+`risa alarm "<what is broken, and what you know>"` rings the user's phone at any hour, and tells the project's coordinator.
+
+- **Only when all three hold:** the fleet or a project can't go on; no session can put it right soon; the usual ways to reach the user don't work or are too slow.
+- **Never for** a question, a failed topic or a full account.
+- **The watchdog raises its own** when the hub, a dispatcher, a machine or a project's backlog session has been down for 10 minutes. Raise none for those.
+- **One is open at a time,** for the whole fleet. If the command says one is open and yours is another outage, run it again with `--another`.
+- **End it when it is over:** `risa alarm --over "<how it ended>"`.
 
 ## Passing on another session's question
 
 For the main backlog session, through which the other sessions' questions reach the user. Your one wait (`risa wait any`) ends on each: start it again and read `risa asks --relay`. Take each question it lists through these steps:
 
 1. **An order of the user's that plainly covers it answers it,** marked for the user or not (`risa fleet prefs`): `risa answer <id> "<option>" --order <p-id>`, never a card or a yes to a tag proposal. It is listed for their veto.
-2. **Settle it only when** it isn't marked for the user **and** the user's recorded words settle it (the preferences, `risa fleet prefs`, an earlier answer of theirs, the item's notes): `risa answer <id> "<option>" --settled`. It is refused on a marked question (a card, one that waits, one already relayed or pushed): relay that one. The dispatcher's stuck and context questions (`dispatch-stuck`, `dispatch-context`) are the live coordinator's: settle one, marked or not, only on its word. Tell the user of each settle in one line: the id, the option, and the words that settle it, quoted with their source. It is listed for their veto.
-3. **Judge the rest at once,** cards too, before you show any: `risa asks --now <ids> --later <ids>`. `now`: work stands still, or a loss grows, until the user answers. `later`: it can wait for your next pause. The console shows the user at once, and their phone gets, only what you judged `now`; one you leave unjudged is shown after 10 minutes, 2 when it blocks now. Send the push line it prints, then the mark it names. Judge again when it changes.
+2. **Settle it only when** it isn't marked for the user **and** the user's recorded words settle it (the preferences, `risa fleet prefs`, an earlier answer of theirs, the item's notes): `risa answer <id> "<option>" --settled`. It is refused on a marked question (a card, one that waits, one already relayed): relay that one. The dispatcher's stuck and context questions (`dispatch-stuck`, `dispatch-context`) are the live coordinator's: settle one, marked or not, only on its word. Tell the user of each settle in one line: the id, the option, and the words that settle it, quoted with their source. It is listed for their veto.
+3. **Judge the rest at once,** cards too, before you show any: `risa asks --now <ids> --later <ids>`. `now`: urgent (work stands still, or a loss grows, until the user answers) **and** ready (its background, options and recommendation are complete, with nothing left to look up). `later`: it can wait for your next pause. Urgent but not ready: leave it unjudged, get the gap filled, then judge it. The console shows at once what you judged `now`, and their phone rings for that alone, once they have written nothing to you for 10 minutes; one left unjudged is shown after 10 minutes, 2 when it blocks now, and never rings. Judge again when it changes.
 4. **Relay the rest verbatim,** asked as _In the tab_ says: its text, its options in their order, the recommendation marked. One judged `now` goes at once; keep the others for your next pause.
 5. **Mark each as soon as you show it, in any form,** before the user picks: `risa asks --relayed <id>`.
-6. **Push only a question `--now` or `--relay` prints a push line for,** once, with that line, then `risa asks --relayed <id> --pushed`. One you hold back rather than show at once is pushed and marked the same way.
-7. **Record the user's pick:** `risa answer <id> <option> --said "<their words>"` (a pick by number: that option). Never answer a marked question without their word: the command refuses it. Only an order (step 1) stands in for it.
+6. **Record the user's pick:** `risa answer <id> <option> --said "<their words>"` (a pick by number: that option). Never answer a marked question without their word: the command refuses it. Only an order (step 1) stands in for it.
 
 **A question named `<project>/<id>`** is one of another project that shares this backlog session. Take it through the same steps by that name (`risa asks --now <project>/<id>`, `risa asks --relayed <project>/<id>`, `risa answer <project>/<id> <option> --said "<their words>"`), but never settle it: that is its coordinator's. Ask that coordinator for what the question leaves open (`risa message <project> --to coordinator "<text>"`).
 
-**The reports** (`risa asks --relay --reports`) are a digest for your next pause, never pushed. One marked stale a helper checks first, against `risa status` and the registry (`risa backlog prd list`): one the state has moved past, dismiss with `risa asks --done <id>`. One named `<project>/<id>` is that project's coordinator's to check: ask it, then dismiss it by that name.
+**The reports** (`risa asks --relay --reports`) are a digest for your next pause. One marked stale a helper checks first, against `risa status` and the registry (`risa backlog prd list`): one the state has moved past, dismiss with `risa asks --done <id>`. One named `<project>/<id>` is that project's coordinator's to check: ask it, then dismiss it by that name.
 
-**While the user writes from the console** (a message printed `from the user (console)`, or one Risa's hook says they sent from the phone, until they type in your tab again), relay each open question as one line of text naming its id, and mark it relayed; push nothing. Your own questions stay in text too (_While they talk with you_, above). `Picked <n> for <id>` is their answer, already recorded; a pick given in words you record.
+**While the user writes from the console** (a message printed `from the user (console)`, or one Risa's hook says they sent from the phone, until they type in your tab again), relay each open question as one line of text naming its id, and mark it relayed. Your own questions stay in text too (_While they talk with you_, above). `Picked <n> for <id>` is their answer, already recorded; a pick given in words you record.
 
 ## This project's steps
 

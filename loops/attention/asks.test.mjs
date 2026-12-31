@@ -20,7 +20,7 @@ import {
   shorten,
 } from "./door.ts";
 import { withAskLock } from "./asks-store.ts";
-import { markAskerPush, markPushed, markRelayed } from "./reach-marks.ts";
+import { markRelayed } from "./reach-marks.ts";
 import { relayPlan } from "./reach.ts";
 import { age } from "../shared/age.ts";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -298,25 +298,22 @@ describe("defaults", () => {
       expect(settleAsk(dir, id, { now: T + min * MIN }).settled).toBe(true);
     };
 
-    it("pushed by its asker, relayed, or pushed by the dispatcher: the full wait from then", () => {
-      const asker = markAskerPush(dir, routed().id, { now: T + 10 * MIN });
-      expect(asker.pushed).toBe(true);
-      dueFrom("a1", 40);
+    it("relayed, or relayed and pushed by an older prompt: the full wait from then", () => {
       markRelayed(dir, routed().id, { now: T + 10 * MIN });
+      dueFrom("a1", 40);
+      markRelayed(dir, routed().id, { now: T + 10 * MIN, pushed: true });
       dueFrom("a2", 40);
-      markPushed(dir, routed({ push: "dispatcher" }).id, T + 10 * MIN);
-      dueFrom("a3", 40);
     });
 
     it("a second telling doesn't move it again", () => {
       const { id } = routed();
       markRelayed(dir, id, { now: T + 10 * MIN });
-      markPushed(dir, id, T + 20 * MIN);
+      markRelayed(dir, id, { now: T + 20 * MIN, pushed: true });
       markRelayed(dir, id, { now: T + 25 * MIN });
       dueFrom(id, 40);
     });
 
-    it("one nobody is told of, or its asker pushed at filing (no push field), keeps its filed time", () => {
+    it("one nobody is told of, or filed with no go-between there (no push field), keeps its filed time", () => {
       dueFrom(routed().id, 30);
       const { id } = defaulting();
       markRelayed(dir, id, { now: T + 10 * MIN });
@@ -331,23 +328,14 @@ describe("defaults", () => {
       expect(markRelayed(dir, id, { now: T + 35 * MIN })).toMatchObject({ defaultAt, defaulted: true });
     });
 
-    it("the go-between's push line names the time the push will set", () => {
-      routed({ blocks: "now" });
-      const [q] = relayPlan(listAsks(dir, { owed: isLateCard }), withLive({}), T + 5 * MIN).questions;
-      expect(q.pushLine).toContain(clock(new Date(T + 35 * MIN).toISOString()));
-    });
-
-    it("relayPlan gives the deadline markRelayed then stores: moved on a first telling, kept once told, none for one that waits", () => {
+    it("relayPlan gives the deadline markRelayed then stores: moved on a first telling, none for one that waits", () => {
       const at = T + 5 * MIN;
       const first = routed();
-      const told = routed();
-      markPushed(dir, told.id, T + 2 * MIN);
       const waits = question({ now: T, push: "go-between" });
       const plan = relayPlan(listAsks(dir, { owed: isLateCard }), withLive({}), at);
       const planned = Object.fromEntries(plan.questions.map((q) => [q.id, q.defaultAt]));
       expect(planned).toEqual({
         [first.id]: new Date(T + 35 * MIN).toISOString(),
-        [told.id]: new Date(T + 32 * MIN).toISOString(),
         [waits.id]: null,
       });
       for (const id of Object.keys(planned))

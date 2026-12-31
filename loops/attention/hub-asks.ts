@@ -33,7 +33,7 @@
 // mark, and starts the clock of its default.
 // - asks.claimPush({ project, id, machine }): { claimed: true, seconds }, how long the claim holds unsent; or
 //   { claimed: false, reason }: `closed`, no open question of the project has that id; `sent`, a phone took it;
-//   `waits`, it isn't one to show the user now (`ask_shows`): judged `later`, or unjudged and not past its time;
+//   `waits`, the backlog session didn't judge it `now`: judged `later`, or by nobody (reach.ts holds the same rule);
 //   `unsettled`, the digest and the lead's lease name two machines; `held`, another machine's claim still holds.
 //   The machine that has it may claim again while unsent.
 // - asks.pushSent({ project, id, machine }): { sent }, whether there was a claim to mark, whoever has it now: the
@@ -284,8 +284,8 @@ export const CLAIM_SECONDS = 120;
 
 /** An open question, by the one rule fleet_read.asks_ranked reads too (the migration's). */
 const OPEN = "public.is_open_question(a)";
-/** One to put before the user now, by the one rule fleet_read.asks_open's columns follow too. */
-const SHOWS = "public.ask_shows(a)";
+/** One that may ring: the SQL twin of the verdict reach.ts asks for. What a console shows is another rule (ask_shows). */
+const RINGS = "coalesce(public.ask_verdict(a) = 'now', false)";
 const UNSETTLED = "exists (select 1 from project_homes h where h.project = $1 and h.machine is null)";
 
 /** What A names, the hub checked to hold what MIGRATION, by its name, made. */
@@ -311,7 +311,7 @@ async function claimPush(db: Db, a: any) {
   const [claim] = await db.query(
     `insert into ask_pushes (project, id, machine, claimed_at)
        select a.project, a.id, $3, now() from asks a
-         where a.project = $1 and a.id = $2 and ${OPEN} and ${SHOWS} and not ${UNSETTLED}
+         where a.project = $1 and a.id = $2 and ${OPEN} and ${RINGS} and not ${UNSETTLED}
          for share of a
      on conflict (project, id) do update set machine = excluded.machine, claimed_at = excluded.claimed_at
        where ask_pushes.sent_at is null
@@ -324,7 +324,7 @@ async function claimPush(db: Db, a: any) {
   // Why not, for the caller to read: it decides nothing.
   const [now] = await db.query(
     `select exists (select 1 from asks a where a.project = $1 and a.id = $2 and ${OPEN}) as open,
-       exists (select 1 from asks a where a.project = $1 and a.id = $2 and ${SHOWS}) as shows,
+       exists (select 1 from asks a where a.project = $1 and a.id = $2 and ${RINGS}) as rings,
        exists (select 1 from ask_pushes p where p.project = $1 and p.id = $2 and p.sent_at is not null) as sent,
        ${UNSETTLED} as unsettled`,
     [project, id],
@@ -333,7 +333,7 @@ async function claimPush(db: Db, a: any) {
     ? "closed"
     : now.sent
       ? "sent"
-      : !now.shows
+      : !now.rings
         ? "waits"
         : now.unsettled
           ? "unsettled"

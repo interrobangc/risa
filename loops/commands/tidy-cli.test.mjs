@@ -538,14 +538,13 @@ describe("tidy --yes", () => {
     expect(existsSync(join(loops, "t-3"))).toBe(true);
     expect(git(main, "branch", "--list", "slice/t/9")).toMatch(/slice\/t\/9/);
 
-    // One report ask, with no PushNotification line (only questions push).
+    // One report ask.
     const filed = filedAsks();
     expect(filed).toHaveLength(1);
     const ask = JSON.parse(readFileSync(join(asks, filed[0]), "utf8"));
     expect(ask.kind).toBe("report");
     expect(ask.topic).toBe("tidy");
     expect(ask.text).toMatch(/branch slice\/t\/9\b.*not merged/);
-    expect(out).not.toMatch(/PushNotification: /);
 
     // Through the (stub) hooks: the orphan database and the dangling volume only.
     const calls = readFileSync(log, "utf8");

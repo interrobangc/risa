@@ -13,17 +13,14 @@ import {
   TENDER_ASKER,
   TENDER_MIN,
   createAsk,
-  fallbackPushes,
   filedReach,
   formatRelay,
   heldFor,
-  pushText,
   rankAsks,
   rankedQuestions,
   relayFrom,
   relayOverdue,
   relayPlan,
-  toPush,
 } from "./door.ts";
 
 const MIN = 60_000;
@@ -57,25 +54,19 @@ const facts = (/** @type {any} */ live = {}, rest = {}) => ({ live: { ...NOBODY,
 const ids = (/** @type {any[]} */ asks) => asks.map((a) => a.id);
 const relayed = (/** @type {any[]} */ asks, /** @type {any} */ f, /** @type {number} */ now, opts = {}) =>
   ids(relayPlan(asks, f, now, { machine: "galley", ...opts }).questions);
-const handedBack = (/** @type {any[]} */ asks, /** @type {any} */ f, /** @type {number} */ now, opts = {}) =>
-  ids(fallbackPushes(asks, f, now, { machine: "galley", ...opts }));
-
 /** Each way an ask is no longer the user's to be told of. */
 const SETTLED = [{ answeredAt: iso(T), answer: "rye" }, { doneAt: iso(T) }];
 
 describe("as it is filed", () => {
-  const there = ({ headless = false, coordinator = false, tender = false, attending = false } = {}) => ({
+  const there = ({ coordinator = false, tender = false, attending = false } = {}) => ({
     coordinator: vi.fn(() => coordinator),
-    headless: vi.fn(() => headless),
     tender: vi.fn(() => tender),
     attending: vi.fn(() => attending),
   });
   const question = { open: true, session: "prd-oven", topic: "oven" };
 
-  it("goes to a go-between that attends, a headless asker's too; else a headless asker's to the dispatcher", () => {
+  it("goes to a go-between that attends; with none it is nobody's", () => {
     expect(filedReach(question, there({ attending: true }))).toEqual({ push: "go-between" });
-    expect(filedReach(question, there({ attending: true, headless: true }))).toEqual({ push: "go-between" });
-    expect(filedReach(question, there({ headless: true }))).toEqual({ push: "dispatcher" });
     expect(filedReach(question, there())).toEqual({ push: null });
   });
 
@@ -114,50 +105,16 @@ describe("as it is filed", () => {
     const up = facts({ coordinator: true, goBetween: true });
     const end = T + COORDINATOR_MIN * MIN;
     expect(relayed([held], up, end - 1)).toEqual([]);
-    expect(handedBack([held], facts({ coordinator: true }), end - 1)).toEqual([]);
     expect(relayOverdue(held, end - 1)).toBe(false);
     expect(relayed([held], up, end)).toEqual(["a1"]);
-    expect(handedBack([held], facts({ coordinator: true }), end)).toEqual(["a1"]);
     // Dead inside its window: at once.
     expect(relayed([held], facts({ goBetween: true }), T)).toEqual(["a1"]);
-    expect(handedBack([held], facts(), T)).toEqual(["a1"]);
   });
 
-  it("a report, and one the skeptic decided, reads nobody and is nobody's to push", () => {
-    const facts = there({ headless: true, coordinator: true, tender: true, attending: true });
+  it("a report, and one the skeptic decided, reads nobody and is nobody's to relay", () => {
+    const facts = there({ coordinator: true, tender: true, attending: true });
     expect(filedReach({ open: false, session: TENDER_ASKER, topic: "oven" }, facts)).toEqual({ push: null });
     for (const read of Object.values(facts)) expect(read).not.toHaveBeenCalled();
-  });
-});
-
-describe("pushed by the dispatcher", () => {
-  it("lists the open unpushed ones marked for it, oldest first, by id at one time", () => {
-    const mine = (/** @type {string} */ id, /** @type {number} */ min, extra = {}) =>
-      ask({ id, push: "dispatcher", askedAt: iso(T + min * MIN), ...extra });
-    const list = [
-      mine("a10", 5),
-      mine("a9", 5),
-      mine("a2", 1),
-      ...SETTLED.map((s, i) => mine(`a${i + 3}`, 0, s)),
-      mine("a5", 0, { pushedAt: iso(T) }),
-      mine("a6", 0, { push: null }),
-      mine("a7", 0, { push: "go-between" }),
-      mine("a8", 0, { kind: "report" }),
-    ];
-    expect(ids(toPush(list, { machine: "galley" }))).toEqual(["a2", "a9", "a10"]);
-  });
-
-  it("another machine's question is left to that machine, one with no machine is ours", () => {
-    const list = [ask({ push: "dispatcher", machine: "pantry" }), ask({ id: "a2", push: "dispatcher" })];
-    expect(ids(toPush(list, { machine: "galley" }))).toEqual(["a2"]);
-    expect(ids(toPush(list, { machine: "pantry" }))).toEqual(["a1", "a2"]);
-  });
-
-  it("an open notice is pushed like a question", () => {
-    const notice = ask({ kind: "report", notice: true, push: "dispatcher" });
-    expect(ids(toPush([notice, { ...notice, id: "a2", doneAt: iso(T) }], { machine: "galley" }))).toEqual([
-      "a1",
-    ]);
   });
 });
 
@@ -181,38 +138,12 @@ describe("relayed by the go-between", () => {
     expect(reasons(ask({ machine: "pantry" }))).toEqual([]);
   });
 
-  it("asks for a push of a question blocking now that nobody pushed, with its asker's label", () => {
-    const plan = (/** @type {any} */ fields) =>
-      relayPlan([ask(fields)], facts({ goBetween: true }), T, { label: () => "Captain Sisko · " })
-        .questions[0];
-    expect(plan({})).toMatchObject({
-      push: true,
-      pushLine: "Now send a PushNotification: Captain Sisko · oven: Rye or spelt?",
-      needsUser: false,
-    });
-    for (const no of [
-      { blocks: "soon" },
-      { blocks: "no" },
-      { pushedAt: iso(T) },
-      { push: null },
-      { push: "dispatcher" },
-    ])
-      expect(plan(no), JSON.stringify(no)).toMatchObject({ push: false, pushLine: null });
-    expect(plan({ kind: "report", notice: true, blocks: undefined })).toMatchObject({
-      push: true,
+  it("lists an open notice of an older release, which rings nothing", () => {
+    const notice = ask({ kind: "report", notice: true, blocks: undefined, verdict: "now" });
+    expect(relayPlan([notice], facts({ goBetween: true }), T).questions[0]).toMatchObject({
+      push: false,
       urgency: null,
     });
-    expect(plan({ needsUser: true })).toMatchObject({ needsUser: true });
-  });
-
-  it("asks for none while the user is typing to the go-between: within the idle minutes of the last prompt", () => {
-    const push = (/** @type {any} */ promptAt, /** @type {number} */ now, opts = {}) =>
-      relayPlan([ask()], facts({ goBetween: true }, { promptAt }), now, opts).questions[0].push;
-    expect(push(iso(T), T + 9 * MIN)).toBe(false);
-    expect(push(iso(T), T + 10 * MIN)).toBe(true);
-    expect(push(iso(T), T + 3 * MIN, { idleMin: 2 })).toBe(true);
-    expect(push(null, T)).toBe(true);
-    expect(push("no time", T)).toBe(true);
   });
 
   it("gives a default's time as if told now, once: not again for one already told", () => {
@@ -227,7 +158,7 @@ describe("relayed by the go-between", () => {
     expect(due({ push: null })).toBe(iso(T + 30 * MIN));
   });
 
-  it("lists the standing reports, oldest first, stale past a day, and never pushes one", () => {
+  it("lists the standing reports, oldest first, stale past a day", () => {
     const report = (/** @type {string} */ id, /** @type {number} */ at, extra = {}) =>
       ask({ id, kind: "report", blocks: undefined, askedAt: iso(at), ...extra });
     const plan = relayPlan(
@@ -291,28 +222,20 @@ describe("ranked for a reader elsewhere", () => {
       id: "a2",
       urgency: "now",
       reasons: ["holds a slot", "bread waits on it"],
-      push: true,
+      push: false,
     });
   });
 
-  it("marks a push exactly where the relay does: not one relayed, held, pushed or another's to push", () => {
-    const pushes = (/** @type {any} */ f, opts = {}) =>
-      ids(rankedQuestions(list, f, T, { ...here, ...opts }).filter((q) => q.push)).toSorted();
-    const byRelay = (/** @type {any} */ f, opts = {}) =>
-      ids(
-        relayPlan(list, f, T, { ...here, ...opts }).questions.filter((a) => a.push && a.kind === "question"),
-      ).toSorted();
-    expect(pushes(there)).toEqual(["a10", "a2", "a3", "a4"]);
-    for (const [f, opts] of [
-      [there, {}],
-      [there, { tenderMin: 0 }],
-      [facts({}), {}],
-      [{ ...there, promptAt: iso(T) }, {}],
-      [{ ...there, promptAt: iso(T) }, { idleMin: 0 }],
-    ])
-      expect(pushes(f, opts)).toEqual(byRelay(f, opts));
-    expect(pushes({ ...there, promptAt: iso(T) })).toEqual([]);
-    expect(pushes(there, { tenderMin: 0 })).toContain("a7");
+  it("rings for each judged now, relayed or not, and for no other", () => {
+    const now = list.map((a) => ({ ...a, verdict: "now" }));
+    const rung = (/** @type {any[]} */ asks, /** @type {any} */ f, opts = {}) =>
+      ids(rankedQuestions(asks, f, T, { ...here, ...opts }).filter((q) => q.push)).toSorted();
+    expect(rung(list, there)).toEqual([]);
+    const all = ["a1", "a2", "a3", "a4", "a5", "a6", "a8", "a9", "a10"].toSorted();
+    expect(rung(now, there)).toEqual(all);
+    // The tender's, once its window ends or it has gone.
+    expect(rung(now, there, { tenderMin: 0 })).toContain("a7");
+    expect(rung(now, facts({}))).toContain("a7");
   });
 });
 
@@ -339,13 +262,10 @@ describe("held for the tender or the coordinator first", () => {
     expect(heldFor(a, live, end)).toBe(false);
     expect(relayed([a], live, end - 1)).toEqual([]);
     expect(relayed([a], live, end)).toEqual(["a1"]);
-    expect(handedBack([a], facts({ [holder]: true }), end - 1)).toEqual([]);
-    expect(handedBack([a], facts({ [holder]: true }), end)).toEqual(["a1"]);
     // Nobody holds it but the one it is for.
     const others = facts({ tender: holder !== "tender", coordinator: holder !== "coordinator" });
     expect(heldFor(a, others, from)).toBe(false);
     expect(relayed([a], others, from)).toEqual(["a1"]);
-    expect(handedBack([a], others, from)).toEqual(["a1"]);
   });
 
   it("its relay is overdue the relay minutes after its window, held or not", () => {
@@ -355,9 +275,6 @@ describe("held for the tender or the coordinator first", () => {
     ]) {
       expect(relayOverdue(a, end + RELAY_MIN * MIN - 1)).toBe(false);
       expect(relayOverdue(a, end + RELAY_MIN * MIN)).toBe(true);
-      const live = facts({ goBetween: true, tender: true, coordinator: true });
-      expect(handedBack([a], live, end + RELAY_MIN * MIN - 1)).toEqual([]);
-      expect(handedBack([a], live, end + RELAY_MIN * MIN)).toEqual(["a1"]);
     }
   });
 
@@ -369,35 +286,42 @@ describe("held for the tender or the coordinator first", () => {
     expect(relayed([stall], live, T + 5 * MIN, windows)).toEqual(["a1"]);
     expect(relayOverdue(stall, T + 6 * MIN, windows)).toBe(true);
     expect(relayOverdue(handed, T + 43 * MIN, windows)).toBe(true);
-    expect(handedBack([stall], facts({ tender: true, goBetween: true }), T + 6 * MIN, windows)).toEqual([
-      "a1",
-    ]);
   });
 });
 
 describe("judged by the backlog session (RISA-6249)", () => {
   const live = facts({ goBetween: true });
-  const pushes = (/** @type {any} */ fields, now = T + 5 * MIN) =>
-    relayPlan([ask(fields)], live, now, { machine: "galley" }).questions.map((a) => a.push);
+  const rings = (/** @type {any} */ fields, now = T + 5 * MIN) =>
+    rankedQuestions([ask(fields)], live, now, { machine: "galley" })[0]?.push;
   const waits = { showAt: iso(T + 10 * MIN) };
 
-  it("is pushed once judged now, whatever it blocks; never while it can wait; unjudged, not before its time", () => {
-    expect(pushes({ ...waits, verdict: "now", blocks: "no" })).toEqual([true]);
-    expect(pushes({ verdict: "later" }, T + DAY)).toEqual([false]);
-    expect(pushes(waits)).toEqual([false]);
-    expect(pushes(waits, T + 10 * MIN)).toEqual([true]);
-    expect(pushes({ ...waits, blocks: "soon" }, T + 10 * MIN)).toEqual([false]);
+  it("rings once judged now, whatever it blocks, however it was filed and whoever told the user", () => {
+    const now = { verdict: "now" };
+    for (const fields of [
+      { ...waits, blocks: "no" },
+      { relayedAt: iso(T) },
+      { pushedAt: iso(T) },
+      { push: null },
+      { push: "dispatcher" },
+    ])
+      expect(rings({ ...now, ...fields }), JSON.stringify(fields)).toBe(true);
+    for (const settled of SETTLED) expect(rings({ ...now, ...settled })).toBeUndefined();
   });
 
-  it("holds the dispatcher's pushes by the same rule, one handed back to it too", () => {
-    const mine = (/** @type {any} */ fields, /** @type {number} */ now) =>
-      ids(toPush([ask({ push: "dispatcher", ...fields })], { machine: "galley", now }));
-    expect(mine({ verdict: "later" }, T + DAY)).toEqual([]);
-    expect(mine(waits, T + MIN)).toEqual([]);
-    expect(mine(waits, T + 10 * MIN)).toEqual(["a1"]);
-    expect(mine({ ...waits, verdict: "now" }, T + MIN)).toEqual(["a1"]);
-    // Handed back at once, with nobody left to judge it: it waits there.
-    expect(handedBack([ask({ session: null, ...waits })], facts(), T + MIN)).toEqual(["a1"]);
+  it("never rings unjudged, past its time and blocking now too, nor judged able to wait", () => {
+    expect(rings(waits, T + DAY)).toBe(false);
+    expect(rings({}, T + DAY)).toBe(false);
+    expect(rings({ verdict: "later" }, T + DAY)).toBe(false);
+  });
+
+  it("rings nothing while the user types to the go-between, and again once they are quiet", () => {
+    const at = (/** @type {any} */ promptAt, /** @type {number} */ now, opts = {}) =>
+      rankedQuestions([ask({ verdict: "now" })], facts({ goBetween: true }, { promptAt }), now, opts)[0].push;
+    expect(at(iso(T), T + 9 * MIN)).toBe(false);
+    expect(at(iso(T), T + 10 * MIN)).toBe(true);
+    expect(at(iso(T), T + 3 * MIN, { idleMin: 2 })).toBe(true);
+    expect(at(null, T)).toBe(true);
+    expect(at("no time", T)).toBe(true);
   });
 
   it("is filed with the time it is shown unjudged: later for one a backlog session takes, sooner when it blocks now", () => {
@@ -406,22 +330,11 @@ describe("judged by the backlog session (RISA-6249)", () => {
       createAsk(dir, { kind: "question", topic: "oven", text: "Rye?", now: T, ...fields }).showAt;
     expect(shown({ push: "go-between", blocks: "soon" })).toBe(iso(T + 10 * MIN));
     expect(shown({ push: "go-between" })).toBe(iso(T + 2 * MIN));
-    expect(shown({ push: "dispatcher", blocks: "soon" })).toBe(iso(T));
     expect(shown({})).toBe(iso(T));
     // Held for another first: from the end of its hold, when the backlog session is offered it.
     expect(shown({ push: "go-between", for: "coordinator" })).toBe(iso(T + (COORDINATOR_MIN + 2) * MIN));
     expect(shown({ push: "go-between", for: "tender" })).toBe(iso(T + (TENDER_MIN + 2) * MIN));
     expect(createAsk(dir, { kind: "report", topic: "oven", text: "Baked", now: T }).showAt).toBeUndefined();
-  });
-
-  it("one that blocks now and nobody judged in its time is pushed then, before its relay is overdue", () => {
-    const early = { showAt: iso(T + 2 * MIN) };
-    const back = (/** @type {any} */ fields, /** @type {number} */ now) =>
-      handedBack([ask({ session: null, ...early, ...fields })], live, now);
-    expect(back({}, T + MIN)).toEqual([]);
-    expect(back({}, T + 2 * MIN)).toEqual(["a1"]);
-    expect(back({ blocks: "soon" }, T + 2 * MIN)).toEqual([]);
-    expect(back({ verdict: "later" }, T + 2 * MIN)).toEqual([]);
   });
 
   it("the list says the verdict, and offers an order's answer for any but a card", () => {
@@ -440,11 +353,12 @@ describe("overdue", () => {
     expect(relayOverdue(ask(), T + RELAY_MIN * MIN - 1)).toBe(false);
     expect(relayOverdue(ask(), T + RELAY_MIN * MIN)).toBe(true);
     expect(relayOverdue(ask({ kind: "report", notice: true }), T + RELAY_MIN * MIN)).toBe(true);
+    // An older release left it with its dispatcher, which no longer pushes.
+    expect(relayOverdue(ask({ push: "dispatcher" }), T + RELAY_MIN * MIN)).toBe(true);
     for (const no of [
       { relayedAt: iso(T) },
       { pushedAt: iso(T) },
       { push: null },
-      { push: "dispatcher" },
       { kind: "report" },
       ...SETTLED,
     ])
@@ -452,86 +366,34 @@ describe("overdue", () => {
   });
 });
 
-describe("handed back to the dispatcher", () => {
-  const session = (/** @type {string} */ name, live = true, headless = false) => ({
-    name,
-    kind: "prd",
-    live,
-    headless,
-  });
-  const from = (/** @type {string | null} */ name) => [ask({ session: name })];
-
-  it("an asker's that can't push: the dispatcher's own, a headless, an ended, one with no record or no name", () => {
-    const sessions = [session("prd-headless", true, true), session("prd-ended", false), session("dispatch")];
-    const gone = facts({}, { sessions });
-    for (const name of ["dispatch", "prd-headless", "prd-ended", "prd-unknown", null])
-      expect(handedBack(from(name), gone, T), String(name)).toEqual(["a1"]);
-  });
-
-  it("only once overdue while a go-between is live, at once when none is", () => {
-    expect(handedBack(from("prd-ended"), facts({ goBetween: true }), T + 9 * MIN)).toEqual([]);
-    expect(handedBack(from("prd-ended"), facts({ goBetween: true }), T + 10 * MIN)).toEqual(["a1"]);
-    expect(handedBack(from("prd-ended"), facts(), T)).toEqual(["a1"]);
-  });
-
-  it("never a live attended asker's, another machine's, or one told, settled or not the go-between's", () => {
-    const live = facts({}, { sessions: [session("prd-oven")] });
-    expect(handedBack([ask()], live, T + DAY)).toEqual([]);
-    for (const no of [
-      { machine: "pantry" },
-      { relayedAt: iso(T) },
-      { pushedAt: iso(T) },
-      { push: "dispatcher" },
-      { push: null },
-      { kind: "report" },
-      ...SETTLED,
-    ])
-      expect(handedBack([ask(no)], facts(), T + DAY), JSON.stringify(no)).toEqual([]);
-  });
-
-  it("with no records read, nobody is live and nothing is held", () => {
-    const list = [ask(), ask({ id: "a2", for: "tender" }), ask({ id: "a3", for: "coordinator" })];
-    expect(handedBack(list, facts(), T)).toEqual(["a1", "a2", "a3"]);
-    expect(relayed(list, facts(), T)).toEqual(["a1", "a2", "a3"]);
-  });
-});
-
 describe("the words", () => {
-  it("a push says the topic, the question cut short and a default's time", () => {
-    expect(pushText(ask({ text: "Rye? ".repeat(60) }), "Sisko · ")).toMatch(/^Sisko · oven: (Rye\? )+.*…$/);
-    expect(pushText(ask({ recommended: "rye", defaults: true, defaultAt: iso(T) }))).toMatch(
-      /^oven: Rye or spelt\? \(takes "rye" at .+ unless answered\)$/,
-    );
-  });
-
   it("the go-between's list: each question in full, its reports counted, or as a digest", () => {
     const list = [
-      ask({ needsUser: true, recommended: "rye" }),
+      ask({ needsUser: true, recommended: "rye", verdict: "now" }),
       ask({ id: "a2", kind: "report", text: "Loaves out", askedAt: iso(T - 60 * MIN) }),
       ask({ id: "a3", kind: "report", text: "Oven cold", askedAt: iso(T - 2 * DAY) }),
     ];
     const plan = relayPlan(list, facts({}, { rows: [{ topic: "shop", after: ["oven"] }] }), T);
     const count = `reports: 2 (1 stale): ${toolCmd.prd} asks --relay --reports to read them`;
     expect(formatRelay(plan, T).split("\n")).toEqual([
-      "a1  oven  0s ago, prd-oven, blocks now (shop waits on it), push yes, needs you, not judged",
+      "a1  oven  0s ago, prd-oven, blocks now (shop waits on it), rings their phone, needs you, judged: needs the user now",
       "    Rye or spelt?",
       "    1. rye  (recommended)",
       "    2. spelt",
       `    If an order of the user's plainly covers it: ${toolCmd.prd} answer a1 "<option>" --order <p-id>`,
-      "    Now send a PushNotification: oven: Rye or spelt?",
       "",
       count,
     ]);
     const digest = formatRelay({ ...plan, questions: [] }, T, { reports: true });
     expect(digest.split("\n")).toEqual([
-      "REPORTS (2; a digest, never pushed)",
+      "REPORTS (2; a digest)",
       "a3  oven  2d ago, stale: re-check before passing on: Oven cold",
       "a2  oven  1h ago: Loaves out",
     ]);
     expect(formatRelay({ ...plan, questions: [] }, T)).toBe(count);
     expect(formatRelay({ questions: [], reports: [] }, T)).toBe("Nothing to relay.");
     const notice = relayPlan([ask({ kind: "report", notice: true })], facts(), T);
-    expect(formatRelay(notice, T)).toMatch(/^a1 {2}oven {2}0s ago, prd-oven, notice, push yes\n/);
+    expect(formatRelay(notice, T)).toMatch(/^a1 {2}oven {2}0s ago, prd-oven, notice\n/);
   });
 });
 
@@ -559,7 +421,6 @@ describe("on what it is handed alone", () => {
       console.log(JSON.stringify({
         relayed: door.relayPlan(list, { live }, ${T}).questions.map((a) => a.id),
         held: list.filter((a) => door.heldFor(a, { live }, ${T})).map((a) => a.id),
-        back: door.fallbackPushes(list, { live }, ${T + DAY}).map((a) => a.id),
         reports: held.map((m) => m.id),
         areas: [...new Set(loaded.map((u) => /\\/(?:loops\\/)?(sessions|dispatch|backlog|landing|jobs|fleet|asks)\\/[^/]+$/.exec(u)?.[1]).filter(Boolean))],
       }));`,
@@ -573,7 +434,6 @@ describe("on what it is handed alone", () => {
     expect(JSON.parse(String(r.stdout))).toEqual({
       relayed: ["a1"],
       held: ["a2", "a3"],
-      back: ["a1", "a2", "a3"],
       reports: ["m1"],
       areas: [],
     });

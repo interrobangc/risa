@@ -1,12 +1,12 @@
 // Stall questions held for a live tender (queue-tender slice 2): `risa ask` from the
 // dispatcher's stall session files `for: tender` while a tender is live (ask-filing.ts
-// itself, against throwaway asks and sessions folders), and relayPlan and fallbackPushes
-// (asks.ts) leave a held question out until its window passes or the tender is gone.
+// itself, against throwaway asks and sessions folders), and relayPlan
+// (reach.ts) leaves a held question out until its window passes or the tender is gone.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { TENDER_LINE, relayPlan, createAsk, listAsks } from "../attention/door.ts";
+import { TENDER_LINE, UNRELAYED_LINE, relayPlan, createAsk, listAsks } from "../attention/door.ts";
 import { STUCK_SESSION } from "../dispatch/names.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
@@ -16,7 +16,6 @@ import { whoIsLive } from "../sessions/coordinator-live.ts";
 const withLive = (/** @type {any} */ facts) => ({ ...facts, live: whoIsLive(facts.sessions ?? []) });
 
 const ASK = new URL("./ask-front.ts", import.meta.url).pathname;
-const PUSH = /^Now send a PushNotification: /;
 
 let root, dir, sessionsDir;
 beforeEach(() => {
@@ -85,11 +84,11 @@ describe("ask from the stall session", () => {
     expect(stored("a1")).toMatchObject({ for: "tender", push: "go-between" });
   });
 
-  it("without a live tender stores no for and prints the push line as today", () => {
+  it("without a live tender stores no for, and is a question like any other", () => {
     record("tender", { kind: "tender", pid: 999_999, started: new Date().toISOString() }); // not live
     const r = fileAs(STUCK_SESSION);
     expect(r.status, r.stderr).toBe(0);
-    expect(lines(r)[1]).toMatch(PUSH);
+    expect(lines(r)[1]).toBe(UNRELAYED_LINE);
     expect(stored("a1").for).toBeUndefined();
     expect(stored("a1").push).toBeUndefined();
   });
@@ -98,7 +97,7 @@ describe("ask from the stall session", () => {
     live("tender", "tender");
     const r = fileAs("dispatch");
     expect(r.status, r.stderr).toBe(0);
-    expect(lines(r)[1]).toMatch(PUSH);
+    expect(lines(r)[1]).toBe(UNRELAYED_LINE);
     expect(stored("a1").for).toBeUndefined();
   });
 

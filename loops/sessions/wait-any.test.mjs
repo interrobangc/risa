@@ -163,13 +163,11 @@ describe("what ends it", () => {
     expect(w.out).toContain("the last line");
   });
 
-  it("what came before it started is all told, once only: answers whole, those like a filing or a push line too, a dismissed question, a job done and one failed; a lost job the dispatcher is to start again is told lost, and its real end still", async () => {
+  it("what came before it started is all told, once only: answers whole, those like a filing too, a dismissed question, a job done and one failed; a lost job the dispatcher is to start again is told lost, and its real end still", async () => {
     const plain = question();
     answerAsk(asks, plain, "drop");
     const likeFiling = question({ options: ["q1 is filed as a2", "no"] });
     answerAsk(asks, likeFiling, "1");
-    const likePush = question({ options: ["Now send a PushNotification: yes", "no"] });
-    answerAsk(asks, likePush, "1");
     const dismissed = question();
     dismissAsk(asks, dismissed);
     job("demo-1", ended());
@@ -177,9 +175,8 @@ describe("what ends it", () => {
     const end = job("demo-3", { runnerPid: 2 ** 22 + 1, rearm: true });
     const { code, out } = await wait();
     expect(code, out).toBe(0);
-    for (const id of [plain, likeFiling, likePush]) expect(out).toContain(`== ${id}`);
+    for (const id of [plain, likeFiling]) expect(out).toContain(`== ${id}`);
     expect(out).toContain("q1 is filed as a2");
-    expect(out).toContain("Now send a PushNotification: yes");
     expect(out).toContain(`${dismissed} was dismissed`);
     expect(out).toContain("demo-1");
     expect(out).toMatch(/demo-2.*exit 7/);
@@ -187,8 +184,7 @@ describe("what ends it", () => {
     end();
     const later = await wait();
     expect(later.code, later.out).toBe(0);
-    for (const id of [plain, likeFiling, likePush, dismissed, "demo-1", "demo-2"])
-      expect(later.out).not.toContain(id);
+    for (const id of [plain, likeFiling, dismissed, "demo-1", "demo-2"]) expect(later.out).not.toContain(id);
     expect(later.out).toMatch(/demo-3.*exit 4/);
   });
 
@@ -218,22 +214,20 @@ describe("what ends it", () => {
     expect(out).toContain("defaulted");
     expect(getAsk(asks, id)?.answer).toBe("keep");
   });
+});
 
-  it("the asker's own push is told, and the next wait waits on the question again", async () => {
+describe("what doesn't", () => {
+  it("a question nobody relayed, past its relay time and judged now: only its answer ends it", async () => {
     const id = question({ push: "go-between" });
     setVerdict(asks, id, "now");
-    const { code, out } = await wait("prd-demo", 4, { RISA_ASK_RELAY_MIN: "0" });
-    expect(code, out).toBe(0);
-    expect(out).toContain("PushNotification");
+    expect((await wait("prd-demo", 2, { RISA_ASK_RELAY_MIN: "0" })).code).toBe(75);
     const w = start();
     await ready(w, 2);
     answerAsk(asks, id, "keep");
     expect(await w.exit, w.out).toBe(0);
     expect(w.out).toContain(id);
   });
-});
 
-describe("what doesn't", () => {
   it("another session's question or job, a question a skeptic decided, and an answer over 7 days old or from before the first wait's session", async () => {
     answerAsk(asks, question({ asker: "prd-other" }), "keep");
     job("other-1", ended(), "prd-other");

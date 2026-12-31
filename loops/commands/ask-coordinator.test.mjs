@@ -9,7 +9,14 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { COORDINATOR_LINE, handToCoordinator, answerAsk, createAsk, setVerdict } from "../attention/door.ts";
+import {
+  COORDINATOR_LINE,
+  UNRELAYED_LINE,
+  handToCoordinator,
+  answerAsk,
+  createAsk,
+  setVerdict,
+} from "../attention/door.ts";
 import { STUCK_SESSION } from "../dispatch/names.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { hubMailbox, listHere, mailboxHub, pickupHere } from "../test-support/hub-mailbox-fixture.ts";
@@ -174,7 +181,7 @@ describe("asks --to-coordinator", () => {
     expect(relay({ RISA_COORDINATOR_MIN: "0" })).toEqual(["a1"]);
   });
 
-  it("ask --wait on a held question doesn't exit 76 inside the window", () => {
+  it("ask --wait on a held question waits for its answer, its window over too", () => {
     live("coordinator", "coordinator");
     createAsk(dir, stall());
     handToCoordinator(dir, "a1");
@@ -185,9 +192,8 @@ describe("asks --to-coordinator", () => {
         ...extra,
       });
     expect(wait().status).toBe(75);
-    // Past the window (none), the relay is overdue at once: the asker pushes it, once judged.
     setVerdict(dir, "a1", "now");
-    expect(wait({ RISA_COORDINATOR_MIN: "0" }).status).toBe(76);
+    expect(wait({ RISA_COORDINATOR_MIN: "0" }).status).toBe(75);
   });
 });
 
@@ -229,9 +235,9 @@ describe("a stuck or context question filed with a coordinator live (RISA-5231)"
     },
   );
 
-  it("with none live it is marked and pushed as before, and the backlog session settles it only once one is", async () => {
+  it("with none live it is marked as before, and the backlog session settles it only once one is", async () => {
     const r = file("dispatch-context");
-    expect(r.stdout).toMatch(/^Now send a PushNotification: /m);
+    expect(r.stdout.split("\n")[1]).toBe(UNRELAYED_LINE);
     expect(stored("a1").for).toBeUndefined();
     expect(stored("a1").needsUser).toBe(true);
     expect(await listHere(box)).toEqual([]);

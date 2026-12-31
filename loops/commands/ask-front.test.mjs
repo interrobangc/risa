@@ -21,6 +21,8 @@ import { entries as queueEntries, put as queuePut } from "../attention/asks-queu
 import { ON_HUB } from "../attention/asks-store.ts";
 import {
   DISPATCHER_SESSIONS,
+  RELAY_LINE,
+  UNRELAYED_LINE,
   answerAsk,
   awaitsAnswer,
   createAsk,
@@ -214,12 +216,12 @@ const hhmm = (iso) => {
 };
 
 describe("pnpm prd ask", () => {
-  it("files a question: prints the id, the PushNotification line, and notifies", async () => {
+  it("files a question: prints the id, what comes of it and the wait, and notifies", async () => {
     const r = front([...QUESTION, "--session", "dispatch"]);
     expect(r.status, r.stderr).toBe(0);
     const lines = r.stdout.trim().split("\n");
     expect(lines[0]).toBe("a1");
-    expect(lines[1]).toMatch(/PushNotification.*\bdemo: Land wave 1 now\?$/);
+    expect(lines[1]).toBe(UNRELAYED_LINE);
     expect(lines[2]).toMatch(/pnpm prd ask --wait a1$/);
     const stored = JSON.parse(readFileSync(join(dir, "a1.json"), "utf8"));
     expect(stored).toMatchObject({ kind: "question", topic: "demo", options: ["yes", "after the check"] });
@@ -233,11 +235,13 @@ describe("pnpm prd ask", () => {
     );
   });
 
-  it("files a report with no push line", async () => {
+  it("files a report", async () => {
     const text = `Wave 1 landed. ${"Try the list. ".repeat(20)}`;
     const r = await prd(["ask", "--topic", "demo", "--report", text, "--session", "prd-demo"]);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout.trim().split("\n")).toEqual(["a1", expect.stringMatching(/\bno PushNotification\b/i)]);
+    const lines = r.stdout.trim().split("\n");
+    // The id and one line on it: nothing that tells a session to push.
+    expect([lines[0], lines.length]).toEqual(["a1", 2]);
     expect(JSON.parse(readFileSync(join(dir, "a1.json"), "utf8")).session).toBe("prd-demo");
   });
 
@@ -645,18 +649,13 @@ describe("defaults on silence", () => {
     expect(stored("a1")).toMatchObject({ defaults: false, defaultAt: null });
   });
 
-  it("a defaulting question's push line says what it takes and when; a waiting one's is unchanged", async () => {
+  it("a defaulting question is stored with its time; a waiting one has none", async () => {
     const r = await askDefaulting(30);
     expect(r.status, r.stderr).toBe(0);
     const a = stored("a1");
     expect(a).toMatchObject({ defaults: true, recommended: "yes", defaulted: false });
     expect(Date.parse(a.defaultAt) - Date.parse(a.askedAt)).toBe(30 * 60_000);
-    expect(r.stdout.split("\n")[1]).toMatch(
-      new RegExp(`PushNotification.*\\bdemo: Land wave 1 now\\?(?=.*"yes")(?=.*${hhmm(a.defaultAt)})`),
-    );
-    expect((await askQuestion()).stdout.split("\n")[1]).toMatch(
-      /PushNotification.*\bdemo: Land wave 1 now\?$/,
-    );
+    expect((await askQuestion()).status).toBe(0);
     expect(stored("a2")).toMatchObject({ defaults: false });
   });
 
@@ -794,7 +793,6 @@ describe("pnpm prd asks", () => {
       "ask --topic",
       "--blocks now|soon|no",
       "ask --wait",
-      "76:",
       "asks [--json]",
       "asks --done",
       "asks --tidy",
@@ -888,7 +886,6 @@ describe("a skeptic before every ask", () => {
   it("an ask verdict files it as today, --defaults and --waits unchanged, carrying the verdict", async () => {
     const d = await here(question("--recommend", "keep", "--defaults", "--skeptic", verdict()));
     expect(d.status).toBe(0);
-    expect(d.stdout).toContain("PushNotification: ");
     expect(stored("a1")).toMatchObject({
       defaults: true,
       skeptic: { id: "s1", verdict: "ask", why: "the user's call" },
@@ -932,12 +929,11 @@ describe("a skeptic before every ask", () => {
   describe("--decided", () => {
     const decided = (id, ...more) => question("--decided", "--skeptic", id, "--chose", "keep", ...more);
 
-    it("files a settled record, with no push line and no notification; it is listed under decided for you with its why, --json carries it, --done dismisses it", async () => {
+    it("files a settled record, with no notification; it is listed under decided for you with its why, --json carries it, --done dismisses it", async () => {
       const hookFile = join(root, "decided-hook");
       const r = await here(decided(decide()), { RISA_ASK_NOTIFY: `touch ${hookFile}; true` });
       expect(r.status).toBe(0);
       expect(r.stdout.split("\n")[0]).toBe("a1");
-      expect(r.stdout).not.toContain("PushNotification: ");
       expect(existsSync(join(root, "osascript.args"))).toBe(false);
       expect(existsSync(hookFile)).toBe(false);
       expect(stored("a1")).toMatchObject({
@@ -981,9 +977,6 @@ describe("a skeptic before every ask", () => {
 });
 
 describe("the go-between (asks-relay)", () => {
-  /** The line after the id: the backlog session relays it, or the asker pushes it with this text. */
-  const RELAYS = /^(?=.*backlog session relays)(?!.*Land wave 1 now)/;
-  const PUSH = /PushNotification: (.* · )?demo: Land wave 1 now\?$/;
   let loopsDir, sessionsDir;
   beforeEach(() => {
     // The main checkout's layout: .loops/.asks beside .loops/.sessions and .loops/.heartbeat.
@@ -994,7 +987,7 @@ describe("the go-between (asks-relay)", () => {
     mkdirSync(sessionsDir, { recursive: true });
     env.RISA_ASKS_DIR = dir;
     env.RISA_SESSIONS_DIR = sessionsDir;
-    // Hermetic with RISA_SESSIONS_DIR unset too: the push label's records folder (sessions.ts
+    // Hermetic with RISA_SESSIONS_DIR unset too: the records folder (sessions.ts
     // defaultDir) is RISA_MAIN's, never the real main checkout's from `git worktree list` (RISA-3059).
     env.RISA_MAIN = dirname(loopsDir);
   });
@@ -1048,29 +1041,27 @@ describe("the go-between (asks-relay)", () => {
   const unset = { RISA_SESSIONS_DIR: undefined };
   const lines = (r) => r.stdout.trim().split("\n");
 
-  it("with no live backlog session a question prints the push line as today", async () => {
+  it("with no live backlog session a question is nobody's to relay, and nobody is told to push it", async () => {
     tab();
     record("backlog", { kind: "backlog", pid: GONE, started: new Date().toISOString() }); // not live
     const r = await fileAs("prd-demo");
     expect(r.status, r.stderr).toBe(0);
-    expect(lines(r)[1]).toMatch(PUSH);
+    expect(lines(r)[1]).toBe(UNRELAYED_LINE);
+    expect(r.stdout).not.toContain("PushNotification");
     expect(stored("a1").push).toBeUndefined();
   });
 
   it("with a live backlog session a question prints the relay line, push go-between (RISA_SESSIONS_DIR unset)", async () => {
     tab();
     live("backlog-triage", "backlog"); // a task backlog session is no go-between
-    expect((await fileAs("prd-demo", [], unset)).stdout).toMatch(/PushNotification: /);
+    expect(lines(await fileAs("prd-demo", [], unset))[1]).toBe(UNRELAYED_LINE);
     expect(stored("a1").push).toBeUndefined();
     expect((await here(["asks", "--go-between"], unset)).stdout).toBe("none\n");
     goBetween();
     const r = await fileAs("prd-demo", [], unset);
     expect(r.status, r.stderr).toBe(0);
-    expect(lines(r)).toEqual([
-      "a2",
-      expect.stringMatching(RELAYS),
-      expect.stringMatching(/pnpm prd ask --wait a2$/),
-    ]);
+    expect(lines(r)).toEqual(["a2", RELAY_LINE, expect.stringMatching(/pnpm prd ask --wait a2$/)]);
+    expect(r.stdout).not.toContain("PushNotification");
     expect(stored("a2").push).toBe("go-between");
     expect((await here(["asks", "--go-between"], unset)).stdout).toBe("live\n");
   });
@@ -1083,13 +1074,13 @@ describe("the go-between (asks-relay)", () => {
     writeFileSync(join(hb, "session.json"), JSON.stringify(beat));
     tab();
     expect((await here(["asks", "--go-between"])).stdout).toBe("live\n");
-    expect(lines(await fileAs("prd-demo"))[1]).toMatch(RELAYS);
+    expect(lines(await fileAs("prd-demo"))[1]).toBe(RELAY_LINE);
     const a = stored("a1");
     expect(a.push).toBe("go-between");
     expect(Date.parse(a.showAt) - Date.parse(a.askedAt)).toBe(120_000);
   });
 
-  it("asks --now prints the push to send while the user is away, once, after a relay as able to wait too", async () => {
+  it("asks --now says when their phone rings, with no push to send, and marks it so for the ranking", async () => {
     tab();
     goBetween();
     await fileAs("prd-demo");
@@ -1097,25 +1088,9 @@ describe("the go-between (asks-relay)", () => {
     expect((await here(["asks", "--later", "a1"], own)).stdout).toBe("a1: can wait\n");
     await here(["asks", "--relayed", "a1"]);
     const judged = lines(await here(["asks", "--now", "a1"], own));
-    expect(judged[0]).toBe("a1: needs the user now");
-    expect(judged[1].trim()).toMatch(PUSH);
-    expect(judged[2]).toContain("asks --relayed a1 --pushed");
-    // The user is typing to the backlog session: it shows the question there.
-    const hb = join(loopsDir, ".heartbeat", "backlog");
-    mkdirSync(hb, { recursive: true });
-    const beat = { session: "backlog", pid: process.pid, agent: null, promptAt: new Date().toISOString() };
-    writeFileSync(join(hb, "session.json"), JSON.stringify(beat));
-    expect(lines(await here(["asks", "--now", "a1"], own))).toHaveLength(1);
-    rmSync(hb, { recursive: true });
-    await here(["asks", "--relayed", "a1", "--pushed"]);
-    expect(lines(await here(["asks", "--now", "a1"], own))).toHaveLength(1);
-  });
-
-  it("a headless asker's question with no go-between live stays push: dispatcher", async () => {
-    headless();
-    const r = await fileAs("prd-demo");
-    expect(lines(r)[1]).toMatch(/^Headless\b.*dispatcher pushes/);
-    expect(stored("a1").push).toBe("dispatcher");
+    expect(judged).toEqual([expect.stringMatching(/^a1: needs the user now\b.*phone rings/)]);
+    expect(stored("a1")).toMatchObject({ verdict: "now" });
+    expect(stored("a1").pushedAt).toBeUndefined();
   });
 
   it("filing reads `claude agents --json` at most once, a report and a --decided ask not at all (RISA-3429)", async () => {
@@ -1183,21 +1158,15 @@ describe("the go-between (asks-relay)", () => {
     expect(count()).toBe(0);
   });
 
-  it("--wait on an overdue relay exits 76 with the push line once; the next --wait waits on", async () => {
+  it("--wait on a question judged now and past its relay time waits on, and marks nothing", async () => {
     tab();
     goBetween();
     await fileAs("prd-demo");
-    // Unjudged, it isn't pushed before its time.
-    expect(await start(["ask", "--wait", "a1", "--timeout", "0.5"]).exit).toBe(75);
     setVerdict(dir, "a1", "now");
-    const w = raw(["ask", "--wait", "a1", "--timeout", secs(10)], { RISA_ASK_RELAY_MIN: "0" });
-    expect(w.status, w.stderr).toBe(76);
-    expect(lines(w)[0]).toMatch(PUSH);
-    expect(lines(w)[1]).toMatch(/pnpm prd ask --wait a1$/);
-    expect(stored("a1")).toMatchObject({ push: "asker", relayedAt: null });
-    expect(typeof stored("a1").pushedAt).toBe("string");
-    const again = start(["ask", "--wait", "a1", "--timeout", "0.5"]);
-    expect(await again.exit).toBe(75);
+    env.RISA_ASK_RELAY_MIN = "0";
+    expect(await start(["ask", "--wait", "a1", "--timeout", "0.5"]).exit).toBe(75);
+    expect(stored("a1")).toMatchObject({ push: "go-between", relayedAt: null });
+    expect(stored("a1").pushedAt).toBeUndefined();
   });
 
   it("asks --tidy --json lists a question past the relay clock under marked (RISA-3087)", async () => {
@@ -1213,18 +1182,16 @@ describe("the go-between (asks-relay)", () => {
     expect(stored("a1").needsUser).toBe(true);
   });
 
-  it("a headless asker's question goes to a live go-between too (push go-between, the relay line), and its --wait never exits 76", async () => {
+  it("a headless asker's question goes to a live go-between too, and with none is nobody's", async () => {
     headless();
+    expect(lines(await fileAs("prd-demo"))[1]).toBe(UNRELAYED_LINE);
+    expect(stored("a1").push).toBeUndefined();
     goBetween();
-    const r = await fileAs("prd-demo");
-    expect(lines(r)[1]).toMatch(RELAYS);
-    expect(stored("a1").push).toBe("go-between");
-    env.RISA_ASK_RELAY_MIN = "0";
-    expect(await start(["ask", "--wait", "a1", "--timeout", "0.5"]).exit).toBe(75);
-    expect(stored("a1").pushedAt).toBeUndefined();
+    expect(lines(await fileAs("prd-demo"))[1]).toBe(RELAY_LINE);
+    expect(stored("a2").push).toBe("go-between");
   });
 
-  it("asks --relayed --pushed marks it, and a later --wait doesn't exit 76", async () => {
+  it("asks --relayed --pushed marks it, and a later --wait waits on", async () => {
     tab();
     goBetween();
     await fileAs("prd-demo");
@@ -1238,9 +1205,9 @@ describe("the go-between (asks-relay)", () => {
     expect((await here(["asks", "--pushed"])).stderr).toMatch(/goes with --relayed/);
   });
 
-  it("asks --relay --json: push only a blocked-now question the go-between took, while the user is away", async () => {
+  it("asks --relay --json: only a question judged now rings, while the user is away", async () => {
     tab();
-    await fileAs("prd-demo"); // a1: no go-between at filing, so its asker pushed
+    await fileAs("prd-demo"); // a1: no go-between at filing
     goBetween();
     await fileAs("prd-demo"); // a2: now
     await fileAs("prd-demo", ["--blocks", "soon"]); // a3: soon
@@ -1253,11 +1220,10 @@ describe("the go-between (asks-relay)", () => {
     const of = (plan, id) => plan.questions.find((q) => q.id === id);
     expect(away.questions.map((q) => q.id)).toEqual(["a1", "a2", "a3"]);
     expect(of(away, "a2")).toMatchObject({ push: true, urgency: "now" });
-    expect(of(away, "a2").pushLine).toMatch(PUSH);
-    expect(of(away, "a1")).toMatchObject({ push: false, pushLine: null });
+    expect(of(away, "a1")).toMatchObject({ push: false });
     expect(of(away, "a3")).toMatchObject({ push: false, urgency: "soon" });
     expect(away.reports.map((a) => a.id)).toEqual(["a4"]);
-    // The user typed to the go-between just now: no push.
+    // The user typed to the go-between just now: nothing rings.
     const hb = join(loopsDir, ".heartbeat", "backlog");
     mkdirSync(hb, { recursive: true });
     writeFileSync(
@@ -1269,7 +1235,7 @@ describe("the go-between (asks-relay)", () => {
         promptAt: new Date().toISOString(),
       }),
     );
-    expect(of(await relay(), "a2")).toMatchObject({ push: false, pushLine: null });
+    expect(of(await relay(), "a2").push).toBe(false);
     // An older prompt than RISA_ASK_IDLE_MIN: away again.
     const r = JSON.parse((await here(["asks", "--relay", "--json"], { RISA_ASK_IDLE_MIN: "0" })).stdout);
     expect(of(r, "a2").push).toBe(true);
@@ -1278,7 +1244,7 @@ describe("the go-between (asks-relay)", () => {
     expect((await relay()).questions.map((q) => q.id)).toEqual(["a2", "a3"]);
     const text = (await here(["asks", "--relay"])).stdout;
     expect(text).toMatch(
-      /^a2 +demo +\d+s ago(?=.*prd-demo)(?=.*blocks now)(?=.*push no)(?=.*needs you).*\n +Land wave 1 now\?\n +1\. yes +\(recommended\)/,
+      /^a2 +demo +\d+s ago(?=.*prd-demo)(?=.*blocks now)(?!.*rings)(?=.*needs you).*\n +Land wave 1 now\?\n +1\. yes +\(recommended\)/,
     );
     expect(text).toMatch(/\nreports: 1\b(?=.*\b0 stale)(?=.* asks --relay --reports\b)/);
     expect(text).not.toContain("REPORTS (");
@@ -1407,7 +1373,7 @@ require("node:module").syncBuiltinESMExports();
     headless("backlog", "backlog");
     const second = fileCard("u");
     expect(second.r.status, second.r.stderr).toBe(0);
-    expect(second.r.stdout.split("\n")[1]).toMatch(/backlog session relays/);
+    expect(second.r.stdout.split("\n")[1]).toBe(RELAY_LINE);
     expect(second.claude).toBe(1);
     expect(second.ops, second.r.stderr).toEqual(["asks.list", "asks.create", "records.list"]);
     // A second card while t's waits: refused on the one list, before any probe.

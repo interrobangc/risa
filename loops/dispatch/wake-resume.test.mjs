@@ -1,9 +1,8 @@
-// The dispatcher's background launches (offload-runner-0): session-line.ts's launchHelper starts the push
-// helper as a Claude Code background session of its own kind, and wake.ts's wake brings a
-// stopped headless session back after a usage limit with `--bg --resume`, neither through
-// open-session.sh. Against the shared stub claude (bg-claude-stub.ts) and a stub prompt.sh; the
+// The dispatcher's wake (offload-runner-0): wake.ts brings a stopped headless session back after a usage
+// limit with `--bg --resume`, not through open-session.sh. Against the shared stub claude (bg-claude-stub.ts) and a stub prompt.sh; the
 // row's pid is a real sleeping process of the test's.
 // All projects, accounts and sessions are fictional.
+// Tests ./wake.ts
 import {
   chmodSync,
   copyFileSync,
@@ -26,7 +25,6 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
-import { HELPER_SESSION } from "./names.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -37,7 +35,7 @@ const OPEN_SH = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$STUB_STATE/open.calls"
 `;
 
-let root, tool, project, worktree, state, env, sessions, base, helpers, resume, runMod, statePaths;
+let root, tool, project, worktree, state, env, sessions, resume, statePaths;
 
 /** git ARGS, failing loudly. */
 const git = (/** @type {string[]} */ args) => {
@@ -92,9 +90,7 @@ beforeAll(async () => {
   mkdirSync(join(tool, "loops"));
   copyLoops(tool, {
     roots: [
-      "loops/dispatch/session-line.ts",
       "loops/dispatch/wake.ts",
-      "loops/dispatch/run.ts",
       "loops/dispatch/state.ts",
       "loops/sessions/headless.ts",
       "loops/sessions/open-session.ts",
@@ -137,10 +133,7 @@ beforeAll(async () => {
   };
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "RISA_SESSIONS_DIR", "CLAUDE_CONFIG_DIR"])
     delete env[k];
-  base = await import(join(tool, "loops/dispatch/session-line.ts"));
-  helpers = await import(join(tool, "loops/dispatch/push-helpers.ts"));
   resume = await import(join(tool, "loops/dispatch/wake.ts"));
-  runMod = await import(join(tool, "loops/dispatch/run.ts"));
   statePaths = await import(join(tool, "loops/dispatch/state.ts"));
 }, scaledWait(60_000));
 afterAll(() => {
@@ -153,62 +146,7 @@ beforeEach(() => {
   rmSync(sessions, { recursive: true, force: true });
 });
 
-describe("the dispatcher's background launches", () => {
-  it("starts the push helper as a background session of the helper kind, on haiku, under the helper's account", () => {
-    const r = inProject(() =>
-      base.launchHelper({ main: project, sessions, line: "fictional push line", env, run: runMod.run }),
-    );
-    expect(r.err).toBe("");
-    expect(r.ok).toBe(true);
-    const bg = calls().filter((c) => c.args[0] === "--bg");
-    expect(bg).toHaveLength(1);
-    const [call] = bg;
-    expect(call.configDir).toBe("/acct/project");
-    const args = call.args;
-    expect(args[args.indexOf("--name") + 1]).toBe(HELPER_SESSION);
-    expect(args[args.indexOf("--model") + 1]).toBe("haiku");
-    expect(args[args.indexOf("--remote-control") + 1]).toBe(HELPER_SESSION);
-    expect(args.at(-1)).toContain("fictional push line");
-    // Its settings carry the helper kind's env: its own session name.
-    const settings = JSON.parse(readFileSync(args[args.indexOf("--settings") + 1], "utf8"));
-    expect(settings.env.RISA_SESSION_NAME).toBe(HELPER_SESSION);
-    expect(existsSync(join(state, "open.calls"))).toBe(false);
-  });
-
-  it("starts the push helper from a pinned older release, with no option that one refuses", () => {
-    // What v0.34.0's headless.ts takes for a fresh launch: the kind, --display and its name, then the words.
-    const bin = join(root, "older/loops");
-    mkdirSync(join(bin, "sessions"), { recursive: true });
-    writeFileSync(
-      join(bin, "sessions/headless.ts"),
-      `const [cmd, name, ...rest] = process.argv.slice(2);
-const opts = rest.slice(0, rest.indexOf("--"));
-if (cmd !== "launch" || opts.length !== 3 || opts[1] !== "--display") {
-  console.error("usage");
-  process.exit(1);
-}
-console.log("pid=1");
-`,
-    );
-    const r = inProject(() =>
-      base.launchHelper({ main: project, sessions, line: "fictional push line", env, run: runMod.run, bin }),
-    );
-    expect(r.err).toBe("");
-    expect(r.ok).toBe(true);
-  });
-
-  it("removes an ended push helper under the account it was launched under", () => {
-    inProject(() => {
-      base.launchHelper({ main: project, sessions, line: "fictional push line", env, run: runMod.run });
-      const { id } = JSON.parse(readFileSync(join(state, "claude-bg.row.json"), "utf8"));
-      rmSync(join(state, "claude-bg.row.json"));
-      helpers.removeEndedHelpers(sessions, () => {});
-      expect(calls().filter((c) => c.args[0] === "rm")).toEqual([
-        { args: ["rm", id], configDir: "/acct/project" },
-      ]);
-    });
-  });
-
+describe("the dispatcher's wake", () => {
   it("wakes a stopped headless planner after a usage limit with --bg --resume and the carry-on prompt", () => {
     // Already marked to take posts (offload-last-hop-4): the reopen leaves it as it is.
     const settingsFile = join(root, "plan-T.settings.json");

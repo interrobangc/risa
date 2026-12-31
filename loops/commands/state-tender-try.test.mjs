@@ -112,6 +112,7 @@ async function world() {
         options: [],
         blocks: "soon",
         push: "go-between",
+        verdict: "now",
         askedAt: new Date(Date.now() - 3_600_000).toISOString(),
       },
     });

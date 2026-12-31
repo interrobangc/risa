@@ -5,33 +5,20 @@
 // still find each kind on the new process args; and a pushed question leads with
 // the asking session's label (commands/ask-front.ts).
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { keptPersona, machineHeld, machinePersona, userFacing, wornBy } from "./captain.ts";
 import { label, personaFor, poolOf, shortLabel } from "../roles/persona.ts";
 import { backlogRemoteOf } from "./request-decision.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.ts";
-import { pushLabel } from "../commands/ask-facts.ts";
-import { actAs } from "../test-support/in-process.ts";
-import { recordVerdict } from "../review/door.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 
 const compileCache = useCompileCache();
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 const PROJECT = loadConfig().config.name;
 const CLAUDE = "claude-stub";
 const ENV = { RISA_CLAUDE_BIN: CLAUDE };
@@ -465,145 +452,5 @@ describe("the matchers on the new process args, unchanged", () => {
   it("an orchestrator is no backlog session", () => {
     const prd = psLine(wrapShared(...PRD_START).args);
     expect(backlogRemoteOf(prd, ENV)).toBeNull();
-  });
-});
-
-describe("a pushed question carries the asking session's label", () => {
-  let asks, skeptic, osa;
-  beforeAll(() => {
-    osa = join(root, "osa");
-    mkdirSync(osa);
-    writeFileSync(join(osa, "osascript"), "#!/bin/sh\n");
-    chmodSync(join(osa, "osascript"), 0o755);
-  });
-  beforeEach(() => {
-    asks = mkdtempSync(join(root, "asks-"));
-    skeptic = mkdtempSync(join(root, "skeptic-"));
-  });
-  const Q = "Land wave 1 now?";
-  const ask = (extra = {}, session = []) => {
-    const id = recordVerdict(skeptic, {
-      kind: "ask",
-      verdict: "ask",
-      why: "the user's call",
-      topic: "demo",
-      question: Q,
-      offers: ["yes", "no"],
-      askerClass: "waits",
-    }).id;
-    const r = spawnSync(
-      "node",
-      [
-        join(HERE, "..", "commands/ask-front.ts"),
-        "ask",
-        "--topic",
-        "demo",
-        "--question",
-        Q,
-        "--option",
-        "yes",
-        "--option",
-        "no",
-        "--waits",
-        "--skeptic",
-        id,
-        ...session,
-      ],
-      {
-        encoding: "utf8",
-        env: {
-          ...env,
-          PATH: `${osa}:${process.env.PATH}`,
-          RISA_ASKS_DIR: asks,
-          RISA_SKEPTIC_DIR: skeptic,
-          ...extra,
-        },
-      },
-    );
-    expect(r.status, r.stderr).toBe(0);
-    const stored = JSON.parse(readFileSync(join(asks, "a1.json"), "utf8"));
-    expect(stored.text).toBe(Q);
-    return r.stdout.split("\n")[1];
-  };
-
-  /** What the push of an ask leads with, asked of its function: the hotfix below runs the command. */
-  const leads = (/** @type {Record<string, string>} */ extra = {}) => {
-    const { leave } = actAs({ env: { ...env, ...extra } });
-    try {
-      return pushLabel("demo");
-    } finally {
-      leave();
-    }
-  };
-
-  it("a user-started hotfix's push leads with its persona; the ask holds the bare question", () => {
-    startedBy("hotfix-t", "user");
-    const officer = label(personaFor("hotfix", "hotfix-t"));
-    expect(ask({ RISA_SESSION_NAME: "hotfix-t" })).toBe(
-      `Now send a PushNotification: ${officer} · demo: ${Q}`,
-    );
-  });
-
-  it("an orchestrator's push, or an agent-started hotfix's, has no label (RISA-1688)", () => {
-    expect(ask({ RISA_SESSION_NAME: "prd-t" })).toBe(`Now send a PushNotification: demo: ${Q}`);
-    mkdirSync(sessions, { recursive: true });
-    writeFileSync(join(sessions, "hotfix-a.json"), JSON.stringify({ kind: "hotfix", by: "coordinator" }));
-    expect(leads({ RISA_SESSION_NAME: "hotfix-a" })).toBe("");
-  });
-
-  it("the main backlog's leads with its record's admiral", () => {
-    mkdirSync(sessions, { recursive: true });
-    writeFileSync(join(sessions, "backlog.json"), JSON.stringify({ kind: "backlog", remote: "Ross" }));
-    expect(leads({ RISA_SESSION_NAME: "backlog" })).toBe("Admiral Ross · ");
-  });
-
-  it("a researcher's push leads with its persona; a task's has none (RISA-2082)", () => {
-    mkdirSync(sessions, { recursive: true });
-    writeFileSync(
-      join(sessions, "backlog-dig.json"),
-      JSON.stringify({ kind: "backlog", role: "researcher" }),
-    );
-    expect(leads({ RISA_SESSION_NAME: "backlog-dig" })).toBe(
-      `${label(personaFor("researcher", "backlog-dig"))} · `,
-    );
-    // A task's, from the role the push reads above.
-    expect(sessionLabel({ name: "backlog-ship", kind: "backlog", role: "task" })).toBe("");
-  });
-
-  it("no label under none, without a session, or for a request session", () => {
-    startedBy("hotfix-t", "user");
-    expect(leads({ RISA_SESSION_NAME: "hotfix-t" })).not.toBe("");
-    expect(leads({ RISA_SESSION_NAME: "hotfix-t", RISA_MACHINE_CONFIG: noneConfig })).toBe("");
-    expect(leads({ RISA_SESSION_NAME: "" })).toBe("");
-    // A request session, from the kind the push reads off its name (the hotfix above).
-    expect(sessionLabel({ name: "backlog-triage", kind: "backlog", remote: null })).toBe("");
-  });
-
-  it("no label for the dispatcher's own asks", () => {
-    const r = spawnSync(
-      "node",
-      [
-        join(HERE, "..", "commands/ask-front.ts"),
-        "ask",
-        "--topic",
-        "demo",
-        "--question",
-        Q,
-        "--session",
-        "dispatch",
-      ],
-      {
-        encoding: "utf8",
-        env: {
-          ...env,
-          PATH: `${osa}:${process.env.PATH}`,
-          RISA_ASKS_DIR: asks,
-          RISA_SKEPTIC_DIR: skeptic,
-          RISA_SESSION_NAME: "prd-t",
-        },
-      },
-    );
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout.split("\n")[1]).toBe(`Now send a PushNotification: demo: ${Q}`);
   });
 });

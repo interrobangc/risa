@@ -19,10 +19,8 @@
 //                                coordinatorLiveIn over RISA_SESSIONS_DIR, else the main checkout's records; unreadable:
 //                                none) is refused too (RISA-1779), except VERSION's ship task with the
 //                                user's yes in the asks (ship-request.ts shipTaskYes, RISA-4560). The record keeps `by` and `for`; a
-//                                coordinator's report names them and is filed a notice
-//                                (`notice: true`) with `push` as a headless asker's question
-//                                is ("go-between" while one is live, else "dispatcher"), so
-//                                the user is told after.
+//                                coordinator's report names them. It is a plain report,
+//                                whoever started it: a ship never rings the user's phone.
 //                                Where the landing line is live (land-line.ts queueLive),
 //                                it is held as release/v<version> from before the first
 //                                phase until the ship ends, passed or failed (line-hold.ts,
@@ -51,7 +49,7 @@ import { createAsk } from "../attention/door.ts";
 import { backlogIds, isVersion, loadConfigOrExit, storeNameOf, toolCmd } from "../config/config.ts";
 import { QueueDown, QueueRefused, queueLive } from "./land-line.ts";
 import { holdLine, hubTooOld } from "./line-hold.ts";
-import { headlessPush, starterCheck } from "./ship-check.ts";
+import { starterCheck } from "./ship-check.ts";
 import { DEFAULT_CI_WAIT_MIN, type waitForCi } from "./ship-ci-wait.ts";
 import { type Send, runPhase, runRecord, withCiWait } from "./ship-phases.ts";
 import {
@@ -95,8 +93,6 @@ export async function runShip(
       urgentTopic: string;
       cli: string;
       send: Send;
-      /** Whether the main backlog chat is live, for the project of an asks folder that shares it; null: it doesn't. */
-      sharedChat?: (asks: string) => boolean | null;
     };
     dryRun?: boolean;
     from?: string;
@@ -179,8 +175,6 @@ export async function runShip(
     // in the first hook leaves a record a plain re-run resumes at that phase.
     if (record && JSON.stringify(record) !== JSON.stringify(rec)) writeRecord(dir, rec);
     const project = { name: config.name, cmd: toolCmd.prd };
-    const push =
-      by === "coordinator" ? await headlessPush(asks, {}, handed.sharedChat?.(asks) ?? null) : null;
     for (const name of next.run) {
       const phase = PHASES.find((p) => p.name === name) as { name: string; hook: string | null };
       const hook = phase.hook;
@@ -200,7 +194,6 @@ export async function runShip(
           topic: "ship",
           session: "ship",
           text: reportText(rec, project),
-          ...(push ? { push, notice: true } : {}),
         });
         say(`ship ${version}: ${name} failed; resume with ${toolCmd.prd} ship ${version} (report ${ask.id})`);
         return 1;
@@ -213,7 +206,6 @@ export async function runShip(
       topic: "ship",
       session: "ship",
       text: reportText(rec, project),
-      ...(push ? { push, notice: true } : {}),
     });
     const { shipEndNotice } = await import("./ship-end-notice.ts");
     shipEndNotice(version, { main: mainCheckout(), project: storeNameOf(config), say, warn });

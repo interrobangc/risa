@@ -18,6 +18,7 @@ import { removeTemp, spawnGroup, runGroup, tempDir } from "../test-support/test-
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import {
+  phoneOf,
   GIT_FLOOR,
   MachineConfigError,
   USAGE_LINES,
@@ -106,7 +107,7 @@ describe("the loader", () => {
   it("keeps a headless list, and headlessKinds answers every kind whatever it lists, or with no config", () => {
     const m = loadMachineConfig({ path: machineFile({ repos: [], headless: ["plan"] }) });
     expect(m?.headless).toEqual(["plan"]);
-    expect(headlessKinds(m)).toEqual(expect.arrayContaining(["prd", "backlog", "helper"]));
+    expect(headlessKinds(m)).toEqual(expect.arrayContaining(["prd", "backlog"]));
     expect(headlessKinds(null)).toEqual(headlessKinds(m));
   });
 
@@ -229,6 +230,38 @@ describe("builder.default (RISA-4691)", () => {
     expect(machineProblems({ repos: [], builder: { default: "no" } })).toHaveLength(1);
     expect(machineProblems({ repos: [], builder: { default: true, fixes: true } })).toHaveLength(1);
     expect(machineProblems({ repos: [], builder: false })).toHaveLength(1);
+  });
+});
+
+describe("the usage notice's lines (RISA-6314)", () => {
+  it("are one percent or a list of them; a drain or stop line is one", () => {
+    const problems = (/** @type {unknown} */ usage) =>
+      machineProblems({ repos: [], usage }).map((p) => p.split(":")[0]);
+    expect(problems({ notice: { fiveHour: 90, weekly: [90, 97] } })).toEqual([]);
+    for (const weekly of [[], [90, 101], [0], ["90"], [[90]]])
+      expect(problems({ notice: { weekly } })).toEqual(["usage.notice.weekly"]);
+    expect(problems({ drain: { weekly: [90, 97] } })).toEqual(["usage.drain.weekly"]);
+  });
+});
+
+describe("phone (RISA-6312)", () => {
+  it("names the sender's command line and, if it is kept here, the devices' file", () => {
+    const file = join(tempDir("machine-phone-"), "machine.json");
+    const phone = {
+      sender: ["node", "/apps/console/cli.js", "push-notice"],
+      devices: "/apps/phone/devices.json",
+    };
+    writeFileSync(file, JSON.stringify({ repos: [], phone }));
+    expect(phoneOf(loadMachineConfig({ path: file }))).toEqual(phone);
+    expect(phoneOf(null)).toBeNull();
+    const fields = (/** @type {unknown} */ value) =>
+      machineProblems({ repos: [], phone: value }).map((p) => p.split(":")[0]);
+    expect(fields({ sender: ["ring"] })).toEqual([]);
+    expect(fields("ring")).toEqual(["phone"]);
+    for (const sender of [undefined, "ring", [], ["ring", ""], [7]])
+      expect(fields({ sender })).toEqual(["phone.sender"]);
+    expect(fields({ sender: ["ring"], devices: "devices.json" })).toEqual(["phone.devices"]);
+    expect(fields({ sender: ["ring"], key: "x" })).toEqual(["phone.key"]);
   });
 });
 

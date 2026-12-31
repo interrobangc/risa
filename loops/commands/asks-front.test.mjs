@@ -125,7 +125,7 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     expect(Object.keys(relay)).toEqual(["questions", "reports"]);
     expect(relay.questions.map((/** @type {any} */ a) => a.id)).toEqual([q.id]);
     expect(Object.keys(relay.questions[0])).toEqual(
-      expect.arrayContaining([...FIELDS, "blocks", "card", "urgency", "reasons", "push", "pushLine"]),
+      expect.arrayContaining([...FIELDS, "blocks", "card", "urgency", "reasons", "push"]),
     );
   });
 

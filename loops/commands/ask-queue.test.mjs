@@ -3,7 +3,6 @@
 // dead hub; the wait through the hub's return runs in-process (waitAsk) on one hub (freshHub: a
 // test Postgres database or a `pglite:` folder), so no child holds the folder while the test writes. All projects, machines and asks are
 // fictional.
-import { askWaitCommand } from "./card-facts.ts";
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -120,7 +119,7 @@ const skepticFor = (/** @type {string} */ skeptics) =>
 
 describe("ask with the hub down", () => {
   it(
-    "queues a report and a question: the q<n> id first, the queue named, the wait line and no push",
+    "queues a report and a question: the q<n> id first, the queue named, the wait line",
     () => {
       const c = checkout();
       const r = run(c, ASK, ["ask", "--topic", "pantry", "--report", "Flour delivered."]);
@@ -134,7 +133,6 @@ describe("ask with the hub down", () => {
       const out = lines(q.stdout);
       expect(out[0]).toBe("q2");
       expect(out.at(-1)).toMatch(/ask --wait q2$/);
-      expect(q.stdout).not.toMatch(/PushNotification/);
       expect(entries(c.dir).map((e) => e.id)).toEqual(["q1", "q2"]);
     },
     CASE_MS,
@@ -233,7 +231,6 @@ describe("ask --wait on a queued id", () => {
         recommended: "rye",
         defaults: true,
         waitMin: 30,
-        push: "dispatcher",
         queue: true,
         now: Date.now() - 120 * MIN,
       });
@@ -256,9 +253,6 @@ describe("ask --wait on a queued id", () => {
           throw new Error(msg);
         },
         print: (line) => printed.push(line),
-        headless: () => true,
-        label: () => "",
-        waitLine: (a) => askWaitCommand(a),
         poll: 50,
         waiter,
         // Read once as the wait starts, then once in each look that finds it still queued.
@@ -276,51 +270,6 @@ describe("ask --wait on a queued id", () => {
         vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
       }
       expect(printed).toEqual(["q1 is filed as a1", "spelt"]);
-    },
-    CASE_MS,
-  );
-});
-
-describe("wave 2's review fixes", () => {
-  it(
-    "an attended asker's queued question, filed, is pushed by the asker: the push and --wait lines, 76 (RISA-1868)",
-    async () => {
-      const c = checkout();
-      createAsk(c.dir, {
-        kind: "question",
-        topic: "pantry",
-        session: "prd-pantry",
-        text: Q,
-        options: OFFERS,
-        queue: true,
-      });
-      /** @type {string[]} */
-      const printed = [];
-      vi.stubEnv("RISA_ASKS_DIR", c.dir);
-      vi.stubEnv("RISA_HUB_URL", hub);
-      try {
-        const code = await waitAsk(c.dir, "q1", {
-          fail: (msg) => {
-            throw new Error(msg);
-          },
-          print: (line) => printed.push(line),
-          headless: () => false,
-          label: () => "pantry",
-          waitLine: (a) => askWaitCommand(a),
-          poll: 50,
-          waiter: { next: async () => "timeout", close: async () => {} },
-        });
-        expect(code).toBe(76);
-      } finally {
-        vi.stubEnv("RISA_HUB_URL", DEAD);
-        vi.stubEnv("RISA_ASKS_DIR", join(root, "no-asks"));
-      }
-      const id = entries(c.dir)[0].hubId;
-      expect(printed[0]).toBe(`q1 is filed as ${id}`);
-      expect(printed[1]).toMatch(/^Now send a PushNotification: /);
-      // Which wait it names is the caller's kind's (sessions/wait-words.ts).
-      expect(printed[2]).toMatch(new RegExp(`: \\S.* (?:wait any|ask --wait ${id})$`));
-      expect(printed).toHaveLength(3);
     },
     CASE_MS,
   );

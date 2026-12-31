@@ -15,6 +15,7 @@ const ROWS = [
     pid: 4207,
     state: "working",
     since: "2026-12-01T09:00:00.000Z",
+    userAt: "2026-12-01T08:59:00.000Z",
     transcript: "/home/baker/.claude/projects/bakery/run-aa11.jsonl",
     cli: null,
     sessionId: null,
@@ -55,6 +56,7 @@ describe("presenceFacts", () => {
       account: "pastry",
       store: "bakery-store",
       presence: "working",
+      userAt: "2026-12-01T08:59:00.000Z",
     });
     expect(codex.fact).toMatchObject({
       id: "galley/bakery/proofing",

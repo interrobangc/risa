@@ -119,8 +119,11 @@ export type DispatchState = PauseState & {
     every?: number;
     startsAgain?: boolean;
   };
-  /** The last end's mark: BY is the stop request's (--stop, --restart), absent for a stray signal or a crash. */
-  stopped?: { pid: number; stoppedAt: string; why: string; by?: string } | null;
+  /**
+   * The last end's mark: BY is the stop request's (--stop, --restart), absent for a stray signal or a crash. CRASHED:
+   * an error of its own ended a lasting dispatcher, until it starts again or a --stop says to leave it.
+   */
+  stopped?: { pid: number; stoppedAt: string; why: string; by?: string; crashed?: boolean } | null;
   stopRequest?: StopRequest | null;
   /** The pid a --restart through the service stopped: the service's start reads it as --restarted, then clears it. */
   restartedFrom?: number | null;

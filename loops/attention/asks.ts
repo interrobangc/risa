@@ -36,12 +36,11 @@ type WriteOpts = { now?: number; lockWaitMs?: number };
  * File a question or a report; returns the stored ask.
  * defaults: the question may take its recommendation after waitMin minutes unanswered.
  * skeptic: the verdict it went past. chose: the option a skeptic decided (files it settled).
- * push: "dispatcher" for a headless session's question (the dispatcher pushes it), "go-between"
- * for one a live go-between relays.
+ * push: "go-between" for a question a live go-between, or its holder first, takes; null: nobody is live to.
  * blocks: how blocking a question is (BLOCKS; default "now"); a report has none.
  * for: "tender" for a stall question held for a live tender, "coordinator" for one held for a live
  * coordinator (heldFor): filed so (filedReach), or handed on (handToCoordinator, with `handedAt`).
- * notice: a report that is pushed, then dismissed (openNotice).
+ * notice: a report the go-between relays, then dismissed (openNotice): only an older release files one.
  * card: the question is its topic's card (`ask --card`); unwaited: a card no plan waits on
  * (`--no-wait`, a `no-card-wait` row). Each stored only when set.
  * queue: on a folder on the hub that can't reach it (HubDown), queue the ask on this machine

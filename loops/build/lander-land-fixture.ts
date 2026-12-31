@@ -150,7 +150,7 @@ export function fixture(o: FixtureOptions = {}) {
           delete inject.crash;
           throw new Error("killed after the report was filed");
         }
-        return ok(`${id}\nFiled. No PushNotification for a report: only questions are pushed.\n`);
+        return ok(`${id}\nFiled: a report.\n`);
       }
       if (args[0] === "asks") return ok(JSON.stringify(asks));
       if (args[0] === "rm") {

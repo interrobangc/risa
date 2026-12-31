@@ -30,11 +30,11 @@ export async function capTick(
 
 /**
  * The cap's asker on MAIN: files through the release's own `ask` (as a dispatcher session,
- * --waits), handing the push to the dispatcher's push step when nobody relays it, and reads the
+ * --waits), and reads the
  * answer from MAIN's asks.
  */
 export async function capAskerOf(main: string, here: string, env: NodeJS.ProcessEnv): Promise<CapAsker> {
-  const { getAsk, queuePush } = await import("../attention/door.ts");
+  const { getAsk } = await import("../attention/door.ts");
   const asks = pathsOf(main, env).asks;
   return {
     file: (text, options) => {
@@ -60,7 +60,6 @@ export async function capAskerOf(main: string, here: string, env: NodeJS.Process
         );
         return null;
       }
-      if (/Now send a PushNotification/.test(r.stdout)) queuePush(asks, id);
       return id;
     },
     answer: (id) => getAsk(asks, id)?.answer ?? null,

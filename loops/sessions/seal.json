@@ -185,7 +185,6 @@
     "releaseCommand",
     "releaseScript",
     "remoteNameOf",
-    "removeEnded",
     "removeEndedInboxes",
     "reportGoneCompanion",
     "requestDecision",

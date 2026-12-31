@@ -28,7 +28,7 @@ import { realWatcher, stopWatcher } from "./watcher.ts";
 
 type Paths = ReturnType<typeof pathsOf>;
 type Run = Pick<Asked, "every" | "once" | "json" | "service" | "reexec" | "restarted">;
-type How = { line?: string | null; release?: boolean; by?: string };
+type How = { line?: string | null; release?: boolean; by?: string; crashed?: boolean };
 /** Marks this dispatcher's end, once: WHY, its log line, and whether its lock goes. */
 type MarkEnd = (why: string, how?: How) => void;
 type Staleness = ReturnType<typeof staleness>;
@@ -61,7 +61,10 @@ function holdLock(p: Paths, o: Run, before: DispatchState, log: Log) {
  */
 function endMarker(p: Paths, log: Log): { markEnd: MarkEnd; hasEnded: () => boolean } {
   let ended = false;
-  const markEnd: MarkEnd = (why, { line = `stopped (${why})`, release = true, by = "" } = {}) => {
+  const markEnd: MarkEnd = (
+    why,
+    { line = `stopped (${why})`, release = true, by = "", crashed = false } = {},
+  ) => {
     if (ended) return;
     ended = true;
     const now = nowOf();
@@ -72,7 +75,13 @@ function endMarker(p: Paths, log: Log): { markEnd: MarkEnd; hasEnded: () => bool
     }
     try {
       updateState(p.state, (s) => {
-        s.stopped = { pid: process.pid, stoppedAt: stamp(now), why, ...(by ? { by } : {}) };
+        s.stopped = {
+          pid: process.pid,
+          stoppedAt: stamp(now),
+          why,
+          ...(by ? { by } : {}),
+          ...(crashed ? { crashed } : {}),
+        };
         s.stopRequest = null;
       });
     } catch {
@@ -130,7 +139,7 @@ function onEnds(
   };
   const crash = (what: string, e: unknown) => {
     console.error(e instanceof Error ? (e.stack ?? firstLine(e)) : e);
-    markEnd(`${what}: ${firstLine(e)}`);
+    markEnd(`${what}: ${firstLine(e)}`, { crashed: !once });
     process.exit(1);
   };
   process.on("SIGTERM", () => stop("SIGTERM"));

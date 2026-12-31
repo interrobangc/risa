@@ -5,7 +5,7 @@ import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAsk, getAsk } from "../attention/door.ts";
-import { HELPER_SESSION, REOPEN_RESET_MS } from "../dispatch.mjs";
+import { REOPEN_RESET_MS } from "../dispatch.mjs";
 import { REOPEN_OPTIONS } from "../scheduling/pick-facts.ts";
 import {
   git,
@@ -17,7 +17,6 @@ import {
   scripts,
   calls,
   openCalls,
-  helperStarts,
   ok,
   dstate,
   logText,
@@ -45,11 +44,6 @@ describe("deaths and the reopen ask", () => {
     deadRecord("prd-a");
     setRows([{ topic: "a", state: "running" }]);
   };
-  /** Two reopens already counted, written directly: the first test counts them tick by tick (RISA-1262). */
-  const reopenedTwice = () => {
-    dying();
-    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ reopens: { "prd-a": 2 } }));
-  };
   /** Where the first test leaves it (two reopens, ask a1 open), written directly. */
   const asked = () => {
     dying();
@@ -67,7 +61,7 @@ describe("deaths and the reopen ask", () => {
     });
   };
 
-  it("the third death files one ask and pushes it, with no fourth reopen", () => {
+  it("the third death files one ask, with no fourth reopen", () => {
     dying();
     ok();
     ok();
@@ -78,17 +72,10 @@ describe("deaths and the reopen ask", () => {
     const ask = askFile("a1");
     expect(ask).toMatchObject({ kind: "question", topic: "a", session: "dispatch" });
     expect(ask.options).toEqual(REOPEN_OPTIONS);
-    // The helper starts in the background (the stub claude's --bg launch), not through the opener.
-    expect(openCalls()).toHaveLength(2);
-    const [helper] = helperStarts();
-    expect(helper[helper.indexOf("--model") + 1]).toBe("haiku");
-    expect(helper[helper.indexOf("--remote-control") + 1]).toBe(HELPER_SESSION);
-    expect(helper.at(-1)).toEqual(lineWith("prd-a (a)", /\b2\b/));
     expect(dstate().asked).toEqual({ "prd-a": { id: "a1", topic: "a" } });
     // While it's open: no fourth reopen and no second ask.
     expect(ok()).toEqual(lineWith(/\ba: /, /\b2\b/, "ask a1"));
     expect(openCalls()).toHaveLength(2);
-    expect(helperStarts()).toHaveLength(1);
     expect(readdirSync(asks).filter((f) => f.endsWith(".json"))).toEqual(["a1.json"]);
   });
 
@@ -112,19 +99,8 @@ describe("deaths and the reopen ask", () => {
     expect(held).toEqual(lineWith("ask a2", '"hold the topic"'));
     expect(calls("backlog")).toEqual(["prd set a flags+=hold"]);
     expect(held).toEqual(lineWith(/\ba: /, "on hold"));
-    // Two reopens, and the helper's background start for a2.
     expect(openCalls()).toHaveLength(2);
-    expect(helperStarts()).toHaveLength(1);
     expect(ok()).not.toContain("filed ask");
-  });
-
-  it("a helper that can't start changes nothing", () => {
-    reopenedTwice();
-    const out = ok(["--once"], { STUB_BG_FAIL: HELPER_SESSION });
-    expect(out).toContain("filed ask a1");
-    expect(out).toEqual(lineWith(HELPER_SESSION, "ignored"));
-    expect(dstate().asked).toEqual({ "prd-a": { id: "a1", topic: "a" } });
-    expect(ok()).toContain("ask a1");
   });
 
   it("forgets the count once the session has stayed live, or its worktree is gone", async () => {

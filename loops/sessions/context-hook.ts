@@ -6,7 +6,7 @@
 // context-size.ts sessionSize), writes the size record and stays silent under the limit; past it, it
 // adds a reminder to the agent's context (context-reminder.ts). It blocks only a PreToolUse call a
 // guard refuses (guardDenial: a Bash kill by pattern, an Agent or Task prompt that is a
-// `$(…)` or a placeholder, a question dialog in away mode or where nobody watches) and a retired
+// `$(…)` or a placeholder, a question dialog, Claude's own push) and a retired
 // session's (standDownOf). Whose session the hook runs for, a tab's or a headless one's,
 // is heartbeat.ts sessionPidFor's rule.
 //
@@ -34,7 +34,7 @@ import {
 } from "../providers/door.ts";
 import { countsAs, topicOfName } from "../roles/door.ts";
 import { updateRecord } from "../shared/update-record.ts";
-import { denyCall, denyDialog } from "./away.ts";
+import { denyCall, denyDialog, denyPush } from "./away.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
 import { hookDecision, inboxRotate, planCarryOnLine } from "./context-reminder.ts";
 import type { Reason } from "./context-reminder.ts";
@@ -230,7 +230,8 @@ function standDownOf(
  * systemMessage (RISA-2928). A heavy check typed straight into the shell is refused in this process, by what
  * testing says of it (`heavyCheck`, RISA-6020). An AskUserQuestion call is refused in this process, by away.ts, with no
  * field of it read: the hand (chat-hand.ts) refuses it too, and here it keeps the heartbeat from
- * holding a call that never opened.
+ * holding a call that never opened. So is a PushNotification call, a subagent's too: what rings the phone goes
+ * through Risa (`ask`, `ping`, `alarm`).
  */
 function guardDenial(raw: string, facts: Pick<HookFacts, "heavyCheck">, env: NodeJS.ProcessEnv): string {
   let text: unknown;
@@ -242,6 +243,7 @@ function guardDenial(raw: string, facts: Pick<HookFacts, "heavyCheck">, env: Nod
     if (input?.hook_event_name !== "PreToolUse") return "";
     if (input.tool_name === "AskUserQuestion")
       return denyDialog({ subagent: Boolean(hookInput(input)?.agent), env });
+    if (input.tool_name === "PushNotification") return denyPush();
     if (!Object.hasOwn(GUARDS, input?.tool_name)) return "";
     guards = GUARDS[input.tool_name]!;
     text = input?.tool_input?.[guards[0]!.field];

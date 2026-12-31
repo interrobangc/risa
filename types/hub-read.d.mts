@@ -521,6 +521,30 @@ export interface AwayModeRow {
   cards_session: string | null;
 }
 
+/**
+ * A notice for the user's phone (`fleet_read.phone_notices`), a question aside: every one not yet expired, sent and
+ * claimed ones too, oldest first. To send: SENT_AT and FAILED_AT both null. Claim each before each try (`risa --no-pin
+ * fleet push --notice <id>`), send none without the claim given, then mark it (`--sent`, or `--failed "<why>"` once you
+ * give up). An alarm whose outage ended before it was sent isn't here, and has no `over`. A hub without the view answers
+ * Postgres' undefined-table error (42P01): no notices.
+ */
+export interface PhoneNoticeRow {
+  id: string;
+  kind: "ping" | "alarm" | "over" | "usage"; // `over`: the outage its alarm told of ended
+  project: string;
+  session: string | null; // whose chat a tap opens, as `session_list` names it
+  title: string;
+  text: string;
+  tag: string | null; // one per outage: an alarm and its `over` share it
+  machine: string; // who filed it
+  created_at: string;
+  expires_at: string;
+  claimed_by: string | null;
+  claimed_at: string | null;
+  sent_at: string | null; // a phone took it
+  failed_at: string | null; // its sender gave up
+}
+
 /** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
 export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
 
@@ -560,6 +584,7 @@ export interface HubReader {
   provider_usage(): Promise<ProviderUsageRow[]>;
   provider_usage_history(): Promise<ProviderUsageHistoryRow[]>;
   away_mode(): Promise<AwayModeRow[]>;
+  phone_notices(): Promise<PhoneNoticeRow[]>;
 }
 
 export function createReader(query: HubQuery): HubReader;

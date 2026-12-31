@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { HubDown, HubOld } from "./hub-db.ts";
 import { heldHub } from "./hub-worker.ts";
 import { hubOutage, runLoop } from "../dispatch/loop.ts";
-import { OUTAGE_FILE, SEEN_DIR, check, gateLine, line } from "./hub-outage.ts";
+import { OUTAGE_FILE, SEEN_DIR, check, gateLine, hubReading, line } from "./hub-outage.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = fileURLToPath(new URL("../attention/notice.ts", import.meta.url));
@@ -44,6 +44,22 @@ const counted = (fn) => {
   p.calls = 0;
   return p;
 };
+
+describe("hubReading", () => {
+  it("is down once the outage is shown, up after an answer, and unknown between and with no late check", () => {
+    const { env } = setup();
+    const at = (/** @type {number} */ now) => hubReading({ env, now });
+    expect(at(T0)).toEqual({ state: "unknown" });
+    check({ env, now: T0, probe: up });
+    expect(at(T0)).toEqual({ state: "up" });
+    check({ env, now: T0 + 5 * MIN, probe: down });
+    expect(at(T0 + 5 * MIN)).toEqual({ state: "unknown" });
+    check({ env, now: T0 + 10 * MIN, probe: down });
+    expect(at(T0 + 10 * MIN)).toEqual({ state: "down", since: T0 + 5 * MIN });
+    expect(at(T0 + 26 * MIN)).toEqual({ state: "unknown" });
+    expect(hubReading({ env: setup({ hub: "" }).env, now: T0 })).toEqual({ state: "up" });
+  });
+});
 
 describe("check", () => {
   it("raises on the second spaced failure, naming the first failure's time", () => {

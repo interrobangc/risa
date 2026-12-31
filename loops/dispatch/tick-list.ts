@@ -15,7 +15,7 @@ import { settleLeftStep } from "./launch-left.ts";
 import type { FleetDigest, homeModule } from "./project-load.ts";
 import { askStep, reopenDeadStep } from "./step-act.ts";
 import { awayStep } from "./step-away.ts";
-import { answeredStep, dueDefaultsStep, fallbackStep, keptAnswersStep, tidyAsksStep } from "./step-asks.ts";
+import { answeredStep, dueDefaultsStep, keptAnswersStep, tidyAsksStep } from "./step-asks.ts";
 import { jobsStep, landerTickStep, pickupStep } from "./step-children.ts";
 import { claimedStep, claimsStep, ranksStep } from "./step-claims.ts";
 import type { ClaimsNow, PickFacts, Target } from "./step-claims.ts";
@@ -53,7 +53,7 @@ import type { PinMarks } from "./step-pin.ts";
 import { claimStartStep } from "./step-place.ts";
 import { sideDownStep } from "./step-side-down.ts";
 import type { PickWithout, Started } from "./step-place.ts";
-import { helpersStep, pushStep } from "./step-push.ts";
+import { endedInboxesStep } from "./step-inboxes.ts";
 import { reopenStep } from "./step-reopen.ts";
 import { requestsStep } from "./step-requests.ts";
 import { actsHere, resumeActsStep, resumeStep, resumingStep } from "./step-resume.ts";
@@ -215,7 +215,6 @@ const BEFORE: Line<Taken, Results>[] = [
   { name: "hold", step: holdStep, takes: ({ given: { releases, hub } }) => ({ releases, hub }) },
   { name: "due defaults", step: dueDefaultsStep, takes: nothing },
   { name: "asks tidy", step: tidyAsksStep, takes: nothing },
-  { name: "ask fallback", step: fallbackStep, takes: (t) => ({ shared: sharedAs(t) }) },
   { name: "answers", step: answeredStep, takes: nothing },
   { name: "counts", step: countsStep, takes: nothing },
   { name: "keep-alive answers", step: keptAnswersStep, takes: nothing },
@@ -470,8 +469,7 @@ const BESIDE: Line<Taken, Results>[] = [
   { name: "idle marks", step: idleMarksStep, takes: nothing },
   { name: "context", step: contextStep, takes: gatesOf, acts: true },
   { name: "stuck", step: stuckStep, takes: gatesOf, acts: true },
-  { name: "push helpers", step: helpersStep, takes: nothing },
-  { name: "push", step: pushStep, takes: (t) => ({ logins: need(t, "limits").acct.logins }), acts: true },
+  { name: "ended inboxes", step: endedInboxesStep, takes: nothing },
   // Before the finish: one that couldn't be filed this tick waits for a later one (RISA-5675).
   { name: "finish reports", step: unfiledStep, takes: nothing },
   {

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { activityRows } from "../sessions/activity.ts";
 import { createAsk, listAsks, rankAsks } from "./door.ts";
-import { handToCoordinator, markPushed, markRelayed } from "./reach-marks.ts";
+import { handToCoordinator, markRelayed } from "./reach-marks.ts";
 import { jobsIn } from "../test-support/job-record.ts";
 import { declaredFields, fieldDrift } from "../test-support/test-type-fields.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -112,7 +112,6 @@ describe("AskRow", () => {
       push: "go-between",
     });
     createAsk(dir, { ...base, kind: "report", text: "Wave 1 landed." });
-    markPushed(dir, decided.id, NOW);
     const ranked = rankAsks(
       listAsks(dir, { owed: isLateCard }),
       { sessions: [{ name: "prd-demo", kind: "prd", live: true }] },

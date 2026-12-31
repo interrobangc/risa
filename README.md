@@ -72,7 +72,7 @@ database, `{ "url": "postgres://…" }`; `RISA_HUB_URL` overrides it, empty for 
 starts in, `auto` by default; `"inboxModel": "sonnet"`: the model the inbox session
 opens on, an alias or a full model id, `sonnet` by default; `"landerModel": "sonnet"`: the
 model of a `lander` topic's orchestrator, below a project's `lander.model`, `opus` by
-default; `"tenderTools": "Bash,Read,Write,Agent,ToolSearch,SendMessage,ListAgents,PushNotification"`:
+default; `"tenderTools": "Bash,Read,Write,Agent,ToolSearch,SendMessage,ListAgents"`:
 the tender's built-in tool list, comma-separated Claude Code tool names passed as its `--tools`,
 off (every tool) when unset; no other session reads it. That value, the one recommended, keeps
 every tool the tender's prompt names and cut a probe session's base from 29,309 to 16,186 tokens a
@@ -125,9 +125,17 @@ The dispatcher reads them every tick, so an edit counts at the next one with no 
 `RISA_USAGE_DRAIN` and `RISA_USAGE_STOP` override them, for both windows. Like `hub`, set
 it only once every project on the machine pins a release that reads it.
 
-`usage.notice` (same shape, no default: off when unset, a window left out off) is the
-watchdog's notice line: once per account and window, at or over its line, it pushes you a
-notice, kept on the hub so two machines don't both tell.
+`usage.notice` (same shape, no default: off when unset, a window left out off) sets when your
+phone rings for usage. A window takes one percent or a list, `"weekly": [90, 97]`: each rings
+once per account until the window resets, and one that jumps past several rings for the highest
+alone. The hub keeps what was told, so two machines don't both ring. Set a list only once every
+project on the machine pins a release that reads one.
+
+`phone` (`{ "sender": ["<command>", "<arg>", …], "devices": "<file>" }`, off when unset) lets this
+machine ring your phone by itself when the hub or the console is down: `sender` is the command
+line that sends one notice, `risa-console push-notice` for risa-console's, and `devices` (left
+out on the console's own machine) an absolute path where the watchdog keeps the devices you
+signed up. The same caveat as `hub`'s.
 
 **The fleet folder** is `~/git/risa-fleet` (`RISA_WORKSPACE` overrides it): every project
 lives in it under its configured name, the same on every machine. To move a machine's
@@ -324,9 +332,9 @@ lane changes account and no orchestrator starts.
 The dispatcher reads every account's login (`claude auth status`, and `codex login status` when
 a role runs on Codex) at most every five minutes. Nothing starts on a logged-out one, its
 orchestrators and planners move to a logged-in account (with none, they wait), and one question
-a machine, pushed, gives the command that logs it in; it closes itself once that has worked. A
+a machine gives the command that logs it in; it closes itself once that has worked. A
 background launch on a logged-out account is refused with the same command. Four days before a Claude
-login runs out, and again a day and a half before, a pushed question gives that command too.
+login runs out, and again a day and a half before, a question gives that command too.
 `RISA_LOGIN_CHECK=off` turns this off.
 
 To add a backup account, list it in `accounts`, sign in once with `CLAUDE_CONFIG_DIR` set

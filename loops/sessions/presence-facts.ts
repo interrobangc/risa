@@ -3,13 +3,14 @@
 //
 // - presenceFacts(rows, project, { machine, store, sessions, accounts, home }): one fact of
 //   kind `presence` per activity row of PROJECT, keyed `<project>/<name>`: { id, project,
-//   session, run, tool, model, account, context, store, presence, since }. id is
+//   session, run, tool, model, account, context, store, presence, since, userAt }. id is
 //   `<machine>/<project>/<name>`; run its program's id for the row's run
 //   (providers' door, null without one, or for a program this release doesn't know), as messaging's turn-publish.ts numbers runs; tool the row's
 //   cli or `claude`; account, for a Claude row, the `account` of the session fact (SESSIONS,
 //   scanSessions') with the row's pid, for a Codex row the name in ACCOUNTS whose folder is the
 //   row's configDir (state-scan.ts accountOf), else null (and null without one); context the row's context use as
-//   given; store STORE (the project's storeNameOf); presence and since the row's state and since.
+//   given; store STORE (the project's storeNameOf); presence and since the row's state and since; userAt when the user last typed
+//   there, null with no such time.
 import { homedir } from "node:os";
 import type { MachineAccount } from "../config/machine.ts";
 import { adapterFor, onOwnAccount, programOf, unknownProgram } from "../providers/door.ts";
@@ -58,6 +59,7 @@ export function presenceFacts(
         store,
         presence: r.state ?? null,
         since: r.since ?? null,
+        userAt: r.userAt ?? null,
       },
     };
   });

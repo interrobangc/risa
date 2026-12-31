@@ -1,4 +1,4 @@
-// The words an ask reaches the user in: the push, the line a filing prints in its place, the go-between's list.
+// The words an ask reaches the user in: what a filing says comes of it, and the go-between's list.
 import { toolCmd } from "../config/config.ts";
 import { age } from "../shared/age.ts";
 import { awaitsAnswer, isUsers, needsUser, optionLine, verdictOf } from "./ask-record.ts";
@@ -6,26 +6,19 @@ import type { Ask } from "./ask-record.ts";
 import { clock, countdown, nameOfAsk, shorten } from "./ask-text.ts";
 import type { RelayPlan } from "./reach.ts";
 
-/** The line a filing prints in place of the push line while a go-between is live. */
+/** What a filing says comes of its question while a go-between is live. */
 export const RELAY_LINE =
-  "The backlog session relays it to the user: send no PushNotification unless a wait on it prints one.";
+  "The backlog session judges it and relays it to the user: their phone rings only if it is urgent and ready.";
 
-/** The line a filing prints in place of the push line when the tender takes the question. */
-export const TENDER_LINE = "The tender takes it: send no PushNotification.";
+/** The same with no go-between live. */
+export const UNRELAYED_LINE =
+  "No backlog session is live: the user finds it in the console, and their phone doesn't ring for it until one judges it.";
 
-/** The line a filing prints in place of the push line when the coordinator takes the question. */
-export const COORDINATOR_LINE = "The coordinator takes it: send no PushNotification.";
+/** The same when the tender takes the question. */
+export const TENDER_LINE = "The tender takes it first.";
 
-/** The push's own words (after the asker's LABEL): the topic, the text and any default's time. */
-export const pushText = (ask: Ask, label: string = ""): string =>
-  `${label}${ask.topic}: ${shorten(ask.text, 120)}` +
-  (ask.defaults
-    ? ` (takes "${shorten(ask.recommended, 40)}" at ${clock(ask.defaultAt)} unless answered)`
-    : "");
-
-/** The line that tells a session to push an ask. */
-export const pushLine = (ask: Ask, label: string = ""): string =>
-  `Now send a PushNotification: ${pushText(ask, label)}`;
+/** The same when the coordinator takes the question. */
+export const COORDINATOR_LINE = "The coordinator takes it first.";
 
 /** What the backlog session judged of a question, or by when it must. */
 function judged(a: Ask): string {
@@ -39,7 +32,7 @@ function relayedQuestion(a: Ask, now: number): string {
   const head = [
     `${nameOfAsk(a)}  ${a.topic}  ${age(a.askedAt, now)} ago${a.session ? `, ${a.session}` : ""}`,
     `${a.urgency ? `blocks ${a.urgency}` : "notice"}${a.reasons.length ? ` (${a.reasons.join("; ")})` : ""}`,
-    `push ${a.push ? "yes" : "no"}`,
+    ...(a.push ? ["rings their phone"] : []),
     ...(a.defaults ? [countdown(a, now)] : []),
     ...(needsUser(a) ? ["needs you"] : []),
     ...(awaitsAnswer(a) ? [judged(a)] : []),
@@ -52,7 +45,6 @@ function relayedQuestion(a: Ask, now: number): string {
           `If an order of the user's plainly covers it: ${toolCmd.prd} answer ${nameOfAsk(a)} "<option>" --order <p-id>`,
         ]
       : []),
-    ...(a.pushLine ? [a.pushLine] : []),
   ];
   return [head, ...body.map((l) => `    ${l}`)].join("\n");
 }
@@ -68,7 +60,7 @@ export function formatRelay(
   if (reports.length && digest)
     parts.push(
       [
-        `REPORTS (${reports.length}; a digest, never pushed)`,
+        `REPORTS (${reports.length}; a digest)`,
         ...reports.map(
           (r) =>
             `${nameOfAsk(r)}  ${r.topic}  ${age(r.askedAt, now)} ago${r.stale ? ", stale: re-check before passing on" : ""}: ${shorten(r.text, 160)}`,

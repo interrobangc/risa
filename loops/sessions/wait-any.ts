@@ -71,7 +71,6 @@ const LOOPS = join(dirname(fileURLToPath(import.meta.url)), "..");
 /** The most children at once: the messages' and the relay's, then the things waited on, oldest first. */
 export const MAX_CHILDREN = 20;
 const TIMED_OUT = 75;
-const PUSH_YOURSELF = 76;
 /**
  * The hub calls a messages' wait may make in one turn before it prints what it took (messaging/wait.ts's take):
  * its own box's list and stamp, then the mailbox's, with two looks (READS_MS each) at whether it is the box's reader. No signal is heard between them, and one is before the next turn (its signalsHeard).
@@ -254,10 +253,6 @@ function resultOf({ thing, out, code, err }: Child, asksDir: string, from: Jobs 
   const said = out.slice(renamed ? renamed[0].length : 0).trim();
   if (thing.kind === "ask") {
     const heard = [...thing.ids, ...filed];
-    // The asker's own push: told, and still waiting for its answer.
-    // Stopped just after it printed the line, it has a signal's code; an answer (0) may say anything.
-    if (code === PUSH_YOURSELF || (code !== 0 && said.startsWith("Now send a PushNotification: ")))
-      return { title: thing.title, text: said, heard: [] };
     if (said || code === 0) return { title: thing.title, text: said, heard };
     // Dismissed, or refused by the hub: over, with no answer.
     return code === 1 && overUnanswered(asksDir, heard.at(-1) as string)

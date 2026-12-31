@@ -52,6 +52,11 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 unsent, or {"claimed":false,"reason":"sent"|"held"|"closed"|"waits"|"unsettled"}
                                 (waits: the backlog session judged it can wait, or still may);
                                 exit 1 when the hub can't serve; run it as risa --no-pin fleet push
+  fleet push --notice <id> [--sent | --failed "<why>"]
+                                the same for a phone notice (a ping, an alarm, its end, a usage warning):
+                                claim it, or mark it sent, or given up; reason "sent"|"failed"|"held"|"closed"
+  fleet push --devices          keep the devices to push to, the whole list as JSON on stdin
+                                ({"devices":[…]}), for a sender on another machine; prints {"stored":<n>}
   fleet rank <project>[/<topic>] [--order <n>] [--hold | --no-hold] [--lanes <n>] --why "<text>"
              --source user|opus|fable [--hard <id>] [--cites <pref id>]
                                 set a rank (one row per project and topic; a set replaces it): order

@@ -23,11 +23,10 @@ const on = { session: "prd-x", pid: 100, topic: "x" };
 const ask = /** @type {const} */ ({ type: "ask", ...on, since: NOW - 5, text: "quiet", idle: false });
 
 describe("the stuck check's act", () => {
-  it("files a question that waits for its answer, notes the stall, then pushes it", () => {
+  it("files a question that waits for its answer, and notes the stall", () => {
     const { calls, stuck } = act([{ ...ask, options: STUCK_OPTIONS }]);
     expect(calls).toEqual([
       ["ask", { topic: "x", text: "quiet", session: STUCK_SESSION, options: STUCK_OPTIONS }],
-      ["push", "the line to push"],
     ]);
     expect(stuck.sessions).toEqual({ "prd-x": { pid: 100, since: NOW - 5, askId: "a7" } });
     const idle = act([{ ...ask, options: STUCK_IDLE_OPTIONS, idle: true }]);

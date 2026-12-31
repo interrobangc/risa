@@ -1,5 +1,5 @@
 // `risa asks` (ask-front.ts, whose head says what each option does): the list, the review, the relay, the
-// tidy, the watch, the hand-overs and the move to the hub. Who relays, pushes or holds an ask is attention's.
+// tidy, the watch, the hand-overs and the move to the hub. Who relays or holds an ask, and which rings, is attention's.
 import type { MoveResult } from "../attention/asks-import.ts";
 import {
   ALL_THERE,
@@ -27,13 +27,11 @@ import {
   listAsks,
   markRelayed,
   movedPastWhy,
-  pushLine,
   rankAsks,
   recordShown,
   relayPlan,
   setVerdict,
   tidyAsks,
-  verdictPushes,
   watchAsks,
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
@@ -50,13 +48,10 @@ import {
 import { age } from "../shared/age.ts";
 import { daysOf, dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import {
-  askerLabel,
   askersBeside,
   gatherFacts,
   goBetweenWord,
-  holdersBeside,
   relayFacts,
-  relayFactsOf,
   relayTimes,
   whoIsLiveIn,
   windowsOf,
@@ -161,7 +156,7 @@ export async function asks(argv: string[]) {
       fail(
         `${a.id} not handed: ${awaitsAnswer(a) ? "it isn't held for the tender or the coordinator" : "it awaits no answer"}`,
       );
-    console.log(`${a.id} handed to the user: the next relay or fallback takes it`);
+    console.log(`${a.id} handed to the user: the next relay takes it`);
     return;
   }
   if (opts["to-coordinator"] != null) return toCoordinator(dir, opts["to-coordinator"]);
@@ -196,16 +191,13 @@ export async function asks(argv: string[]) {
     const now = nowOf();
     const shared = await sharedHere(dir);
     const ours = ownBeside(() => listAsks(dir, { owed: isLateCard }), shared);
-    const own = relayPlan(ours.asks, facts, now, {
-      ...relayTimes(),
-      label: (a) => askerLabel(dir, a.session),
-    });
+    const own = relayPlan(ours.asks, facts, now, relayTimes());
     if (!opts.json) sayAway();
     // Ranked by what each ask itself says: no session or row of another project is read.
     const theirs = shared.flatMap((s) => {
       if ("unread" in s) return [];
       const there = { sessions: [], rows: [], live: ALL_THERE, promptAt: facts.promptAt };
-      return [relayPlan(s.asks, there, now, { ...relayTimes(), label: () => `${s.project} · ` })];
+      return [relayPlan(s.asks, there, now, relayTimes())];
     });
     const plan = joinPlans([own, ...theirs]);
     const unread = unreadOf(ours, shared);
@@ -249,14 +241,13 @@ export async function asks(argv: string[]) {
 
 /**
  * `asks --now <ids>` and `--later <ids>`: the main backlog session's verdict on open questions, its own project's and
- * those of the projects that share it. A line each, with the push to send of one that needs the user now; one that couldn't be judged doesn't stop the rest, and exits 1.
+ * those of the projects that share it. A line each; one that couldn't be judged doesn't stop the rest, and exits 1.
  */
 function judge(dir: string, opts: { now?: string; later?: string }) {
   const caller = callerIdentity(factsPaths(dir).main, process.env);
   // The user's own terminal has none.
   if (caller !== null && caller !== CAPTAIN_SESSION)
     fail("only the backlog session says whether a question needs the user now; nothing was judged");
-  let promptAt: string | null | undefined;
   const given = [
     ["now", opts.now],
     ["later", opts.later],
@@ -266,17 +257,9 @@ function judge(dir: string, opts: { now?: string; later?: string }) {
       if (!word) continue;
       try {
         const { at, id } = markAt(word, { dir });
-        const now = nowOf();
-        const a = setVerdict(at, id, verdict, { now });
-        const name = askNamed(at, id);
-        console.log(`${name}: ${verdict === "now" ? "needs the user now" : "can wait"}`);
-        if (verdict !== "now") continue;
-        promptAt ??= relayFactsOf(holdersBeside(dir)).promptAt ?? "";
-        if (!verdictPushes(a, { promptAt, now, idleMin: relayTimes().idleMin })) continue;
-        console.log(
-          `    ${pushLine(a, typeof at === "string" ? askerLabel(dir, a.session) : `${at.project} · `)}`,
-        );
-        console.log(`    Then: ${toolCmd.prd} asks --relayed ${name} --pushed`);
+        setVerdict(at, id, verdict, { now: nowOf() });
+        const rings = `needs the user now: their phone rings once they wrote nothing to you for ${relayTimes().idleMin} min`;
+        console.log(`${askNamed(at, id)}: ${verdict === "now" ? rings : "can wait"}`);
       } catch (e) {
         if (!(e instanceof AskError)) throw e;
         console.log(`${word} not judged: ${e.message}`);
@@ -305,7 +288,7 @@ function sayAway() {
     const { row } = awayNow();
     if (row?.on)
       console.log(
-        `Away mode is on since ${row.since}: show none of these in a dialog, push only one marked push, and leave the rest for the user's return.\n`,
+        `Away mode is on since ${row.since}: show none of these in a dialog, judge each, and leave them for the user's return.\n`,
       );
   } catch (e) {
     console.error(`warning: away mode couldn't be read: ${e instanceof Error ? e.message : String(e)}`);

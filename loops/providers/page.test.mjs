@@ -17,7 +17,7 @@ const modules = readdirSync(HERE, { recursive: true, encoding: "utf8" }).filter(
 );
 
 /** Kinds and roles whose name is also a plain word of code or English here (`.slice(`, an account's plan). */
-const PLAIN = ["slice", "side", "helper", "plan", "review"];
+const PLAIN = ["slice", "side", "plan", "review"];
 
 /** What a role or a kind of session is called, where mail goes, and what scheduling places: whole words, plural or not. */
 const NEVER = new Set(

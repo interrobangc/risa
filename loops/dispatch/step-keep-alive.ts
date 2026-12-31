@@ -30,7 +30,7 @@ import { clock, envAccount } from "../usage/door.ts";
 import type { ModelLimit } from "../usage/door.ts";
 import { modelLimitOn, modelLimitWhere } from "./model-limit.ts";
 import { readState } from "./state.ts";
-import { sayAsked, stepDoor } from "./step-door.ts";
+import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import { keptOf } from "./step-area-leads.ts";
 import type { KeptLead } from "./step-area-leads.ts";
@@ -276,7 +276,7 @@ function openOne(
   return true;
 }
 
-/** Files D's question, notes it and pushes it. It waits, like the reopen question: an open burns usage. */
+/** Files D's question and notes it. It waits, like the reopen question: an open burns usage. */
 function askOne({ kind, deaths, text = "", options = [] }: KeepDecision, door: StepDoor, say: Say) {
   const asked = door.ask({ topic: kind, text, session: KEEP_SESSION, options, pinned: true });
   if ("failed" in asked) return say(`  filing the keep-alive ask failed: ${asked.said}`);
@@ -285,7 +285,6 @@ function askOne({ kind, deaths, text = "", options = [] }: KeepDecision, door: S
     s.keepAlive = { ...s.keepAlive, [kind]: { ...s.keepAlive?.[kind], deaths, asked: { id } } };
   });
   say(`  filed ask ${id}`);
-  sayAsked(asked, door, say, (f) => f.said);
 }
 
 /** Applies DECISIONS in order through DOOR. Returns whether it opened or asked. */

@@ -100,20 +100,17 @@ describe("the login question", () => {
     return { id, calls, lines };
   };
 
-  it("waits for its answer, and is left to the push step", () => {
+  it("waits for its answer", () => {
     const { id, calls } = file();
     expect(id).toBe("a7");
     expect(calls[0]).toEqual([
       "ask",
       { topic: "login", text: "harbor is out", session: LOGIN_SESSION, options: ["yes", "no"], pinned: true },
     ]);
-    expect(calls[1]).toEqual(["queuePush", "a7"]);
+    expect(calls).toHaveLength(1);
   });
 
-  it("isn't pushed where a go-between relays it, and is no id when the filing failed", () => {
-    const relayed = file({ asked: { id: "a8", push: null, noPush: "the backlog session relays it" } });
-    expect([relayed.id, relayed.calls.length]).toEqual(["a8", 1]);
-    expect(relayed.lines.join()).toContain("the backlog session relays it");
+  it("is no id when the filing failed", () => {
     const failed = file({ asked: { failed: "no hub", exit: 1, said: "failed (exit 1): no hub" } });
     expect([failed.id, failed.lines.length]).toEqual([null, 1]);
   });

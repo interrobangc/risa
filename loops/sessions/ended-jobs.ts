@@ -2,7 +2,7 @@
 // there, and nothing else takes it out. Only a job Risa recorded at its launch is ever removed, never one found by
 // name, and only once it is known to have ended.
 //
-// The push helper's jobs are the dispatcher's to keep (dispatch/push-helpers.ts). An inbox session's are kept here, a
+// An inbox session's jobs are kept here, a
 // file a job, as its record names only the newest:
 //   <sessions>/.headless/inbox-jobs/<bgId>.json
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -36,7 +36,7 @@ const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * nothing is left to do. One still running is left alone, as is one whose state can't be read, until that has lasted
  * a day. A failed removal is said once, at the first, and tried REMOVE_TRIES times in all. WHAT names it to OUT.
  */
-export function removeEnded<J extends LaunchedJob>(
+function removeEnded<J extends LaunchedJob>(
   job: J,
   what: string,
   out: (line: string) => void,

@@ -1,4 +1,4 @@
-// The needs-you mark (ask-record.ts markNeedsUser): set at filing, on a relay, on a push, on a hand to the user,
+// The needs-you mark (ask-record.ts markNeedsUser): set at filing, on a relay, on a hand to the user,
 // and by the tidy for an overdue relay; never on a report or a decided question. Fictional data.
 import { describe, expect, it } from "vitest";
 import {
@@ -7,8 +7,6 @@ import {
   getAsk,
   needsUser,
   handToUser,
-  markAskerPush,
-  markPushed,
   markRelayed,
   formatRelay,
   relayPlan,
@@ -40,12 +38,12 @@ const q = (/** @type {string} */ dir, extra = {}) =>
   });
 
 describe("the mark at filing", () => {
-  it("marks a card, a waiting question and a dispatcher push, with needsUserAt", () => {
+  it("marks a card, a waiting question and one nobody is live to relay, with needsUserAt", () => {
     const dir = testTempDir("needs-user-");
     for (const a of [
       q(dir, { card: true, defaults: false }),
       q(dir, { defaults: false }),
-      q(dir, { push: "dispatcher" }),
+      q(dir, { push: null }),
     ]) {
       expect(needsUser(a)).toBe(true);
       expect(getAsk(dir, a.id)).toMatchObject({ needsUser: true, needsUserAt: iso(T0) });
@@ -76,33 +74,13 @@ describe("the mark at filing", () => {
 });
 
 describe("marking a filed question", () => {
-  it("markRelayed marks it; a later push keeps the first needsUserAt", () => {
+  it("markRelayed marks it; a later one keeps the first needsUserAt", () => {
     const dir = testTempDir("needs-user-");
     const a = q(dir);
     markRelayed(dir, a.id, { now: T0 + MIN });
     expect(getAsk(dir, a.id)).toMatchObject({ needsUser: true, needsUserAt: iso(T0 + MIN) });
-    markPushed(dir, a.id, T0 + 5 * MIN);
+    markRelayed(dir, a.id, { now: T0 + 5 * MIN, pushed: true });
     expect(getAsk(dir, a.id)).toMatchObject({ needsUserAt: iso(T0 + MIN), pushedAt: iso(T0 + 5 * MIN) });
-  });
-
-  it("markPushed marks it; a relay after keeps the first needsUserAt", () => {
-    const dir = testTempDir("needs-user-");
-    const a = q(dir);
-    markPushed(dir, a.id, T0 + 2 * MIN);
-    expect(getAsk(dir, a.id)).toMatchObject({ needsUser: true, needsUserAt: iso(T0 + 2 * MIN) });
-    markRelayed(dir, a.id, { now: T0 + 3 * MIN });
-    expect(getAsk(dir, a.id).needsUserAt).toBe(iso(T0 + 2 * MIN));
-  });
-
-  it("markAskerPush marks an overdue relay", () => {
-    const dir = testTempDir("needs-user-");
-    const a = q(dir);
-    expect(markAskerPush(dir, a.id, { now: T0 + 11 * MIN }).pushed).toBe(true);
-    expect(getAsk(dir, a.id)).toMatchObject({
-      push: "asker",
-      needsUser: true,
-      needsUserAt: iso(T0 + 11 * MIN),
-    });
   });
 
   it("handToUser marks a coordinator's question", () => {
@@ -130,10 +108,10 @@ describe("marking a filed question", () => {
     expect(getAsk(dir, a.id).needsUserAt).toBe(iso(T0));
   });
 
-  it("a pushed notice is not marked", () => {
+  it("a relayed notice is not marked", () => {
     const dir = testTempDir("needs-user-");
     const n = createAsk(dir, { kind: "report", topic: "demo", text: "Heads up.", notice: true, now: T0 });
-    markPushed(dir, n.id, T0 + MIN);
+    markRelayed(dir, n.id, { now: T0 + MIN });
     expect(needsUser(getAsk(dir, n.id))).toBe(false);
   });
 });

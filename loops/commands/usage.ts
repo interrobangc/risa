@@ -287,6 +287,13 @@ export function usage(n: Names): string {
     away off                  turn it off again
     away --console            risa-console's own: your tap there, a signed request on stdin; prints JSON, and
                               messages the live backlog sessions and coordinators
+    ping "<text>" --said "<words>"   ring the user's phone, for a session the user asked to be pinged by: at most
+                              200 characters, their words quoted; a tap opens that session's chat
+    alarm "<text>" [--another]   ring the user's phone: the fleet or a project can't go on, no session can put it
+                              right soon, and the usual ways to reach them don't work or are too slow; also tells the
+                              project's coordinator. One is open at a time for the whole fleet, and a second rings only
+                              with --another
+    alarm --over ["<text>"] [--id <id>]   your alarm is over, or ID: one line on the phone if the alarm rang there
     rotate [<topic>] [--mid-wave] [--reason <text>] [--model <m>]   replace an orchestrator's session with a
                               fresh one; --model: on that model, which it keeps as open's does (a planner's too, then:
                               plan-<topic>)
@@ -402,9 +409,9 @@ export function usage(n: Names): string {
                               --unanswered in place of them all: you put it to the user in text yourself and they
                               didn't answer, so it is filed at once, with no skeptic
                               (the dispatcher's own need none); --blocks: blocked
-                              now (the default), soon, or not; prints its id and the PushNotification line to send,
-                              or, while the main backlog session is live, the relay line (it relays it: send no
-                              push; the dispatcher pushes a headless or ended asker's once overdue); a desktop
+                              now (the default), soon, or not; prints its id and what comes of it: the main backlog
+                              session judges and relays it, and the user's phone rings only for one it judges
+                              now; a desktop
                               notification, and $RISA_ASK_NOTIFY <id> <kind> <topic> <text> when set
                               (failures ignored). With a recommendation, --defaults takes it after
                               $RISA_ASK_DEFAULT_MIN (30) min unanswered; --waits (money, data, a live
@@ -414,12 +421,11 @@ export function usage(n: Names): string {
                               --card (with --waits): the topic's card; --no-wait: one no plan waits on
                               (a no-card-wait row)
     ask --decided --skeptic <id> --topic <t> --question <text> --option <a>… --chose <a|n>   file what a
-                              skeptic decided: settled, never pushed, listed under decided for you
-    ask --topic <t> --report <text>   file a report (a landed wave, what to try); never pushed (no
-                              PushNotification line); the same desktop notification and hook
+                              skeptic decided: settled, listed under decided for you
+    ask --topic <t> --report <text>   file a report (a landed wave, what to try); it never rings
+                              the phone; the same desktop notification and hook
     ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0; 75 at the timeout);
-                              applies a due default and says so; 76: no go-between relayed it in
-                              $RISA_ASK_RELAY_MIN (10) min: send the printed push line, then --wait again
+                              applies a due default and says so
     asks [--json]             the open asks: topic, age, options numbered, the recommended one marked,
                               a defaulting one's countdown; then the ones decided for you
     asks --short              one line on what waits on the user: open questions oldest first, then counts
@@ -428,13 +434,13 @@ export function usage(n: Names): string {
                               $RISA_ASK_REPORT_DAYS (2) days; answered and dismissed asks archive after
                               $RISA_ASK_ARCHIVE_DAYS (1), read-only and still found by id
     asks --go-between         live or none: whether the main backlog session relays questions; away: the project
-                              shares another's (backlog.shared), which isn't live: file the question and push it
+                              shares another's (backlog.shared), which isn't live
     asks --show|--relayed|--done <project>/<id>   in the main project's backlog session, an ask of a project that
                               shares it (answer takes the name too); --relay, --short and --watch list them
-    asks --relay [--reports] [--json]   the go-between's list: unrelayed questions in full, ranked, push yes or no; a count of the reports (--reports: their digest)
-    asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
-    asks --now <ids> | --later <ids>   the main backlog session's verdict on questions: only one judged now is pushed
-                              (it prints the push to send), or one unjudged after 10 minutes, 2 when it blocks now
+    asks --relay [--reports] [--json]   the go-between's list: unrelayed questions in full, ranked, and which ring their phone; a count of the reports (--reports: their digest)
+    asks --relayed <id> [--pushed]   mark a question relayed (--pushed: an older prompt's word for one it pushed too)
+    asks --now <ids> | --later <ids>   the main backlog session's verdict on questions: only one judged now rings
+                              their phone; the console also shows one unjudged after 10 minutes, 2 when it blocks now
     asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
     asks --to-coordinator <id>   the tender hands it to a live coordinator (held $RISA_COORDINATOR_MIN, 60, min)
     asks --move               this checkout's questions to the hub, once (again: the strays); refused with the reasons
@@ -831,6 +837,8 @@ export function summaries(n: Names): Record<string, string> {
     usage: "the plan's usage limits as the sessions last read them",
     account: "the machine's Claude accounts: status, setup, use, swap",
     away: "away mode: nobody is there to answer, so every question is filed; on, off, who accepts cards",
+    ping: "ring the user's phone, as they asked you to",
+    alarm: "ring the user's phone: something is badly broken; --over ends it",
     message: "send a line to another project's backlog session; read and mark this one's",
     fleet: "every project's state, readiness, machines, claims and queue",
     db: "the fleet hub's database: migrate, status, state, setup, dumps, roles",

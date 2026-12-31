@@ -98,7 +98,6 @@ const BUILDERS = [
   "headlessPrompt",
   "carryOnPrompt",
   "agentPrompt",
-  "helperPrompt",
   "shipBrief",
   "draftPrompt",
   "codeBlockerBrief",
@@ -337,7 +336,7 @@ describe("every command the prompts and docs name answers --help", () => {
     const help = new Map([["config check", "usage: risa config check [--json]\n"]]);
     const text =
       "Run `risa frobnicate now`, then:\n\n```sh\nrisa config check --no-such-flag  # --fine\n```\n";
-    const render = `${RENDERS.helperPrompt}\n${text}`;
+    const render = `${RENDERS.draftPrompt}\n${text}`;
     for (const t of [text, render]) {
       expect(unknownWords(named([t]).words)).toEqual(["frobnicate"]);
       expect(missingFlags(flags(rootSpans(t)), help)).toEqual(["config check --no-such-flag"]);
