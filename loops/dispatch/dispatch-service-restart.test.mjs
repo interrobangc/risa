@@ -264,7 +264,7 @@ describe("dispatch through the dispatcher service (RISA-4129)", () => {
       writeFileSync(join(loops, ".dispatch.json"), JSON.stringify(running));
       const r = dispatch(["--restart"], { RISA_DISPATCH_STOP_SECS: "1" });
       expect(r.status).toBe(1);
-      expect(r.stderr).toEqual(lineWith(/\bagain\b.*\btick\b/));
+      expect(r.stderr).toEqual(lineWith(/\brun\b[^:;]*\bagain\b/, /\btick\b/));
       expect(r.stderr).not.toContain("nothing more to do");
       expect([alive(child.pid), verbs().includes("bootstrap")]).toEqual([true, false]);
       // It ignores TERM: the cleanup would wait its whole 10 s for it.
