@@ -324,19 +324,35 @@ async function runTests(o: Options, command: string) {
   return { code, tail, seconds: Math.floor((Date.now() - started) / 1000) };
 }
 
+/** The files O's branch changed against the trunk; null when git can't say. */
+const changedBy = (o: Pick<Options, "main" | "base" | "ref">): string[] | null =>
+  gitIn(o.main)("diff", "--name-only", "--no-renames", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ??
+  null;
+
+/** Whether FILES, none of them docs, change PROJECT's tooling; null when the check plan can't tell, which is said. */
+function isTooling(o: Pick<Options, "main">, files: string[], project = loadConfig()): boolean | null {
+  try {
+    return Boolean(checkPlanFor(project, { repo: o.main }).planCheck(files, "quick").tooling);
+  } catch (e) {
+    warn(`check-plan: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+/**
+ * Whether the tooling gate runs its tests for O's branch, as `toolingGate` judges it: a sync at tier none has
+ * them to read its result (RISA-6255). What can't be read is no.
+ */
+export function testsTooling(o: Pick<Options, "main" | "base" | "ref">): boolean {
+  const code = (changedBy(o) ?? []).filter((file) => !isDocsFile(file));
+  return code.length > 0 && isTooling(o, code) === true;
+}
+
 export async function toolingChecks(o: Options): Promise<PhaseResult> {
   const project = loadConfig();
   const { config } = project;
   const git = gitIn(o.main);
   const ask = gitIn(o.main, "ignore");
-  const tooling = (files: string[]) => {
-    try {
-      return Boolean(checkPlanFor(project, { repo: o.main }).planCheck(files, "quick").tooling);
-    } catch (e) {
-      warn(`check-plan: ${(e as Error).message}`);
-      return null;
-    }
-  };
   const names = sharedNames(config);
   const inGitDir = (name: string) => () => {
     // The builder's: a landing's own worktree is new, and a record says itself which tip or tree it is of.
@@ -351,9 +367,8 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
     trunk: o.base,
     worktree: o.worktree,
     synced: o.synced,
-    changed: () =>
-      git("diff", "--name-only", "--no-renames", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ?? null,
-    tooling,
+    changed: () => changedBy(o),
+    tooling: (files) => isTooling(o, files, project),
     command: () => config.commands?.toolingTests ?? config.commands?.check ?? null,
     ready: readyAt(o),
     record: {

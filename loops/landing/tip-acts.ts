@@ -38,6 +38,7 @@ import type { PhaseResult } from "./phase-result.ts";
 import { writePhase } from "./phase-result.ts";
 import { startLive, trimmed } from "./phase-run.ts";
 import { type Where, libLive } from "./shell-lib.ts";
+import { testsTooling } from "./tip-checks.ts";
 import { runGate } from "./tip-gate-acts.ts";
 import { FRESH, type TipState, judgeDrift, judgeEntry, stateOf } from "./tip-judge.ts";
 import { joinSays } from "./tip-queue.ts";
@@ -65,8 +66,11 @@ async function answer(stage: string, o: Options, state: TipState): Promise<Phase
     const before = read.sha();
     const set = Number(process.env.RISA_LAND_SYNC_MAX || SYNCS);
     const most = Number.isFinite(set) ? set : SYNCS;
-    const r = await syncTip(l, { reason: o.reason, tier: o.tier, forTooling: o.tooling, most }, facts);
-    if (r.outcome === "go" && o.tooling) {
+    // At tier none the gate that comes next, the queue's alone, tests a tooling change: the diff has no other
+    // code, which would have a tier (RISA-6255).
+    const forTooling = o.tooling || (o.queue && o.tier === "none" && testsTooling(o));
+    const r = await syncTip(l, { reason: o.reason, tier: o.tier, forTooling, most }, facts);
+    if (r.outcome === "go" && forTooling) {
       // The tooling tests run on this tip; its context check was the one before's.
       state.toolingSynced = read.sha();
       if (state.context === before) state.context = state.toolingSynced;
