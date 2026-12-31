@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A topic's branches can be kept off GitHub until your yes:** the dispatcher pushes each topic's branch within minutes of a commit, to a public repo too, so a plan's "push nothing before the user's yes" couldn't be kept. With `risa backlog prd set <topic> flags+=hold-pushes`, set before the first commit, it pushes none of that topic's branches until `flags-=hold-pushes`; a landing, `risa pr` or a CI run still pushes. A project sets it only once every machine that runs it has this release. While the topics' rows can't be read (the hub down), no branch is pushed, and the dispatcher's log says so. The builder handbook has a new section, `loops/docs/builder.md` _Your branch is pushed_ (RISA-6231)
+
 ## v0.65.2
 
 ### Other changes
