@@ -11,6 +11,7 @@ import { adapterFor, type DriverState } from "../providers/door.ts";
 import { codexShim, fakeRecord } from "./fake-codex-app-server.ts";
 import { scaledWait } from "./test-limits.mjs";
 import { spawnGroup, testTempDir } from "./test-temp.mjs";
+import { wholeLines } from "./whole-lines.ts";
 
 export const NAME = "slice-fable-1";
 export const STARTED = "2026-12-16T00:00:00Z";
@@ -152,10 +153,9 @@ export function startSession({
     state,
     /** The session's own lines of the log with EVENT, the driver's and its companion's. */
     logged: (event: string): any[] =>
-      readFileSync(log, "utf8")
-        .split("\n")
-        .filter((l: string) => l.startsWith('{"risa"'))
-        .map((l: string) => JSON.parse(l))
+      wholeLines(log)
+        .filter((l) => l.startsWith('{"risa"'))
+        .map((l) => JSON.parse(l))
         .filter((l: { event?: string }) => l.event === event),
     sent: (method: string) => fakeRecord(record).filter((m) => m.method === method),
     /** The texts the thread was given with METHOD. */

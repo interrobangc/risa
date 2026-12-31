@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { completed, start, wait, withCompanion } from "../../test-support/codex-driver-fixture.ts";
 import { scaledWait } from "../../test-support/test-limits.mjs";
 import { testTempDir } from "../../test-support/test-temp.mjs";
+import { wholeLines } from "../../test-support/whole-lines.ts";
 import { saidHash } from "../said.ts";
 import { chatFileOf } from "./chat-file.ts";
 import { wrote } from "./wrote.ts";
@@ -230,11 +231,7 @@ it(
     expect(existsSync(chatFile)).toBe(true);
     d.cue([{ on: "turn/steer", send: [answer("a1", "very")] }]);
     d.say({ say: "take", id: "t1", text: "is it hot?", once: true });
-    const lines = () =>
-      readFileSync(chatFile, "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((l) => JSON.parse(l));
+    const lines = () => wholeLines(chatFile).map((l) => JSON.parse(l));
     await wait(() => lines().length === 2, "both messages");
     expect(lines()).toMatchObject([
       {

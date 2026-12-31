@@ -1,2 +1,1 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
-loops/landing/plan-finish.test.mjs	finishing a store topic's plan refuses a plan branch's draft with no verdict at the early check, under the cause skeptic; on a go lands its area docs, and refuses it carrying plan files	RISA-6288

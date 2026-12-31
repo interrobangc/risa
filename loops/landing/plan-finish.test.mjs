@@ -73,7 +73,8 @@ const checkout = (branch, files = {}) => {
   expect(backlog(wt, "plans", "pull", "throwaway-x").status).toBe(0);
   if (Object.keys(files).length) {
     for (const [path, text] of Object.entries(files)) writeFileSync(join(wt, path), text);
-    git("-C", wt, "add", ...Object.keys(files));
+    // Forced: a checkout ignores its plans/.
+    git("-C", wt, "add", "-f", ...Object.keys(files));
     git("-C", wt, "commit", "-qm", "work");
   }
   return wt;
@@ -143,15 +144,18 @@ describe("finishing a store topic's plan", () => {
       .filter((e) => e.kind === "land-end")
       .at(-1)?.cause;
 
-  it("with no plan branch, refuses a draft whose PRD carries no card with the gate on, under the cause card, and lands it with the gate off on a go older than an hour, clearing draft; its command ends 2 on a usage error", () => {
+  // One landing a case: each is some twenty node starts, so three in one passed a case's limit on a slow runner (RISA-6288).
+  it("ends its command 2 on a usage error", () => {
     const usage = runGroup(
       "node",
       [join(repo, "loops/commands/plan-finish-front.ts"), "--skeptic-dir", skeptics],
       { cwd: repo, encoding: "utf8", env },
     );
     expect(usage.status, usage.stderr).toBe(2);
-    const off = readFileSync(config, "utf8");
-    const { planning: _off, ...gated } = JSON.parse(off);
+  });
+
+  it("with no plan branch and the gate on, refuses a draft whose PRD carries no card, under the cause card", () => {
+    const { planning: _off, ...gated } = JSON.parse(readFileSync(config, "utf8"));
     writeFileSync(config, JSON.stringify(gated, null, 2));
     checkout(null);
     verdict("go", 90 * MIN);
@@ -160,8 +164,11 @@ describe("finishing a store topic's plan", () => {
     expect(refused.stderr).toContain("card throwaway-x");
     expect(set()).toBe("");
     expect(cause()).toBe("card");
+  });
 
-    writeFileSync(config, off);
+  it("with no plan branch and the gate off, lands a draft on a go older than an hour, clearing draft", () => {
+    checkout(null);
+    verdict("go", 90 * MIN);
     const r = land(["draft"]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stdout).toContain("throwaway-x: plan finished");
@@ -169,28 +176,33 @@ describe("finishing a store topic's plan", () => {
   });
 
   // RISA-3465: land.sh's early check runs in its own shell, so its refusal keeps its cause.
-  it("refuses a plan branch's draft with no verdict at the early check, under the cause skeptic; on a go lands its area docs, and refuses it carrying plan files", () => {
-    const wt = checkout("plan/throwaway-x", { "docs-area.md": "# Area\n" });
-    let r = land(["draft"]);
+  it("refuses a plan branch's draft with no verdict at the early check, under the cause skeptic", () => {
+    checkout("plan/throwaway-x", { "docs-area.md": "# Area\n" });
+    const r = land(["draft"]);
     expect(r.status).toBe(1);
     expect(codeOf(r), r.stderr).toBe("draft-no-verdict");
     expect(cause()).toBe("skeptic");
     expect(set()).toBe("");
+  });
 
+  it("on a go lands a plan branch's area docs, clearing draft", () => {
+    checkout("plan/throwaway-x", { "docs-area.md": "# Area\n" });
     verdict("go", 5 * MIN);
-    r = land(["draft"]);
+    const r = land(["draft"]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(git("log", "-1", "--format=%s", "dev")).toBe("docs(throwaway-x): t");
+    expect(git("show", "dev:docs-area.md")).toBe("# Area");
     expect(set()).toBe("throwaway-x flags-=draft\n");
+  });
 
-    writeFileSync(join(wt, "plans", "other-plan.md"), "# Plan: another\n");
-    git("-C", wt, "add", "-f", "plans/other-plan.md");
-    git("-C", wt, "commit", "-qm", "leak");
-    r = land(["draft"]);
+  it("refuses a plan branch carrying plan files, on a go too", () => {
+    checkout("plan/throwaway-x", { "plans/other-plan.md": "# Plan: another\n" });
+    verdict("go", 5 * MIN);
+    const r = land(["draft"]);
     expect(r.status).toBe(1);
     expect(codeOf(r), r.stderr).toBe("plans-leak");
     expect(r.stderr).toContain("plans/other-plan.md");
-    expect(set()).toBe("throwaway-x flags-=draft\n");
+    expect(set()).toBe("");
   });
 
   it("lands a repo-home topic's plan branch that adds its plan file", () => {
