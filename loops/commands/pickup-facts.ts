@@ -24,6 +24,7 @@ import { processLive } from "../shared/live.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { unserved } from "../store/live-backend.ts";
 import { claimHolder } from "./claim-holder.ts";
+import { projectEnv, reportOnce } from "./report-once.ts";
 import { sharesNow } from "./shared-facts.ts";
 
 /**
@@ -168,12 +169,26 @@ export function whereOf(
   };
 }
 
+/** Reports to the user of MAIN's project the mail long held here for a session nobody can tell is up (RISA-6148). */
+const tellUnsure: PickupFacts["tellUnsure"] = async (main, env, { text, key }) => {
+  try {
+    await reportOnce({ main, env: projectEnv(main, env as NodeJS.ProcessEnv) }, { topic: "mail", text, key });
+    return true;
+  } catch (e) {
+    console.error(
+      `pickup: the report of held mail wasn't filed: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return false;
+  }
+};
+
 export const pickupFacts: PickupFacts = {
   where: whereOf,
   shared: sharesNow,
   liveSessions,
   liveNow,
   leadHere,
+  tellUnsure,
   // Its own check: a zombie and another user's process both count as running.
   dispatcherLive: (main) => dispatcherHere(main, { alive: processLive }).alive,
   sweep,

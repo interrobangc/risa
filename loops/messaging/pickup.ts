@@ -105,10 +105,13 @@ import {
   forOtherLead,
   forReader,
   forSession,
+  heldUnsure,
   isForLead,
 } from "./deliver-here.ts";
 import type { Live, Where } from "./deliver-here.ts";
 import { OTHER_LEAD, OUTBOX, drain, queueSigned } from "./outbox.ts";
+import { keepUnsure, unsureTold } from "./unsure-mail.ts";
+import type { HeldMail } from "./unsure-mail.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf, watcherLive } from "./watch-lock.ts";
 
 type Env = Record<string, string | undefined>;
@@ -146,6 +149,8 @@ export type PickupFacts = {
   liveNow?: (main: string) => LiveNow;
   /** The request of the lead whose record MAIN holds as SESSION (deliver-here.ts Where); unset: no session is a lead. */
   leadHere?: (main: string, session: string) => string | null | undefined;
+  /** Tells the user of MAIN's project of mail long held here (unsure-mail.ts); whether it was told. Never throws. */
+  tellUnsure?: (main: string, env: Env, held: HeldMail) => Promise<boolean>;
   /** Whether MAIN's dispatcher runs. */
   dispatcherLive: (main: string) => boolean;
   /** Tells each live session of MAIN the mail it reads; how is not messaging's to know. Never throws. */
@@ -204,6 +209,7 @@ export function pickup({
   stateDir,
   liveSessions,
   liveNow,
+  tellUnsure,
   now,
   where = ALONE,
 }: {
@@ -216,10 +222,24 @@ export function pickup({
   stateDir?: string;
   liveSessions: LiveSessions;
   liveNow?: PickupFacts["liveNow"];
+  tellUnsure?: PickupFacts["tellUnsure"];
   now?: number;
   where?: Where | (() => Where);
 }): PickupResult | Promise<PickupResult> {
-  return pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, liveSessions, liveNow, now, where });
+  return pickupFromHub({
+    main,
+    project,
+    dryRun,
+    out,
+    env,
+    hub,
+    stateDir,
+    liveSessions,
+    liveNow,
+    tellUnsure,
+    now,
+    where,
+  });
 }
 
 /**
@@ -281,6 +301,7 @@ function sortEntries(
     has: (name: string) => (listed ??= liveSessions(main, now)).has(name),
   };
   const steps = entryStep(entries, { live: here, now, where, machine });
+  const unsure = heldUnsure(entries, steps, { live: here, now, where, machine });
   const delivered: object[] = [];
   const boxed: { id: string; box: string; verified: boolean }[] = [];
   const already: string[] = [];
@@ -346,7 +367,7 @@ function sortEntries(
       out(`pickup: ${m.id} from ${who} was in the mailbox already`);
     }
   });
-  return { delivered, already, copied, dropped, otherLead, ledIds, boxed };
+  return { delivered, already, copied, dropped, otherLead, ledIds, boxed, unsure };
 }
 
 /** F applied to V, or to what V resolves to. */
@@ -499,6 +520,7 @@ export function pickupFromHub({
   stateDir,
   liveSessions,
   liveNow,
+  tellUnsure,
   now,
   where = ALONE,
 }: {
@@ -511,6 +533,7 @@ export function pickupFromHub({
   stateDir?: string;
   liveSessions: LiveSessions;
   liveNow?: PickupFacts["liveNow"];
+  tellUnsure?: PickupFacts["tellUnsure"];
   now?: number;
   where?: Where | (() => Where);
 }): PickupResult | Promise<PickupResult> {
@@ -519,7 +542,22 @@ export function pickupFromHub({
   const via: Via = (op, args) => viaHub(() => call(op, args), { log: out, dir, kind: "messages" });
   const moved = movedBox(mailboxDir(main));
   const pick = () =>
-    pickRows({ main, project, dryRun, out, env, call, dir, via, liveSessions, liveNow, now, where, moved });
+    pickRows({
+      main,
+      project,
+      dryRun,
+      out,
+      env,
+      call,
+      dir,
+      via,
+      liveSessions,
+      liveNow,
+      tellUnsure,
+      now,
+      where,
+      moved,
+    });
   if (!moved || dryRun) return pick();
   return chain(
     sweepFiles({ main, via, out, liveSessions }),
@@ -705,6 +743,7 @@ function pickRows({
   via,
   liveSessions,
   liveNow,
+  tellUnsure,
   now,
   where,
   moved,
@@ -719,6 +758,7 @@ function pickRows({
   via: Via;
   liveSessions: LiveSessions;
   liveNow?: PickupFacts["liveNow"];
+  tellUnsure?: PickupFacts["tellUnsure"];
   now?: number;
   where: Where | (() => Where);
   moved: ReturnType<typeof movedBox>;
@@ -847,12 +887,53 @@ function pickRows({
           return chain(
             notices.length ? drainOutbox({ env, call, out, stateDir: dir, now: at }) : undefined,
             () => pushReads({ main, env, via, liveSessions, now: at }),
+            () => tellHeld(s.unsure, { main, env, project, machine, dir, now: at, out, tellUnsure }),
             () => ({ ...result, removed: taken, dropped: droppedIds }),
           );
         },
       );
     });
   });
+}
+
+/** Says and, once it has lasted, tells the user of ROWS, mail held here for a session nobody can tell is up. Never throws. */
+function tellHeld(
+  rows: any[],
+  {
+    main,
+    env,
+    dir,
+    project,
+    machine,
+    now,
+    out,
+    tellUnsure,
+  }: {
+    main: string;
+    env: Env;
+    dir: string;
+    project: string;
+    machine: string;
+    now: number;
+    out: Out;
+    tellUnsure?: PickupFacts["tellUnsure"];
+  },
+): void | Promise<void> {
+  const failed = (e: unknown) =>
+    out(
+      `pickup: the mail held for a session that can't be told live couldn't be told of: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  try {
+    const due = keepUnsure(rows, { dir, project, machine, now, out });
+    if (!due.length || !tellUnsure) return;
+    // A promise only when there is something to tell: a pickup over a hub in this process stays one call.
+    return (async () => {
+      for (const held of due)
+        if (await tellUnsure(main, env, held)) unsureTold(held.session, { dir, project, out });
+    })().catch(failed);
+  } catch (e) {
+    failed(e);
+  }
 }
 
 /**
@@ -1077,6 +1158,7 @@ export async function pickupPass({
       stateDir,
       liveSessions,
       liveNow: facts.liveNow,
+      tellUnsure: facts.tellUnsure,
       where: mine,
     });
     await facts.sweep({ main, env: penv, out: err, hub: call, stateDir, backoff: passBackoff });

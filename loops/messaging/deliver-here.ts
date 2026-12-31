@@ -163,3 +163,19 @@ export function deliverSteps(
     return led.live.unsure?.(row.session ?? "") ? "leave" : "drop";
   });
 }
+
+/**
+ * The rows of ROWS, STEPS their decisions, left on the hub only because whether their session is up here can't be told
+ * (Live.unsure): were it live, this machine would take them (RISA-6148).
+ */
+export function heldUnsure<R extends Row>(
+  rows: R[],
+  steps: ("copy" | "leave" | "drop")[],
+  { live, ...rest }: Parameters<typeof deliverSteps>[1],
+): R[] {
+  const { unsure } = live;
+  const left = rows.filter((_, i) => steps[i] === "leave");
+  if (!unsure || !left.length) return [];
+  const maybe = deliverSteps(left, { ...rest, live: { has: (name) => live.has(name) || unsure(name) } });
+  return left.filter((_, i) => maybe[i] === "copy");
+}
