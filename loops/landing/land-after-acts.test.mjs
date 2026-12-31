@@ -181,6 +181,41 @@ describe("the steps past a merge, from a journal", () => {
     expect(readFileSync(join(repo, ".git", "risa-land-install.log"), "utf8")).toBe("out of date\n");
   });
 
+  describe("the project's own command after a landing (RISA-4755)", () => {
+    const ran = () => join(root, "landed-args");
+    /** The steps run again with COMMAND as the hook. */
+    const landed = (command) => {
+      cutOff();
+      const own = JSON.parse(readFileSync(config, "utf8"));
+      own.hooks = { ...own.hooks, landed: command };
+      writeFileSync(config, JSON.stringify(own));
+      const r = run();
+      expect(r.result, r.stderr).toContain("exit_code=0\n");
+      return r;
+    };
+    const keeps = () => `f() { printf '%s\\n' "$@" > "${ran()}"; }; f`;
+
+    it("runs, told the branch, the commit and the trunk", () => {
+      landed(keeps());
+      expect(readFileSync(ran(), "utf8").trim().split("\n")).toEqual([
+        ...["prd/throwaway-x", git("rev-parse", "dev"), "dev"],
+      ]);
+    });
+
+    it("one that fails is said with its words, and in the report; the landing stands", () => {
+      const r = landed("echo no such table >&2; exit 3 #");
+      expect(r.stderr).toMatch(/hooks\.landed\b.*\bexit 3\b.*no such table/);
+      expect(readFileSync(report(), "utf8")).toMatch(/hooks\.landed\b.*\bexit 3\b/);
+      expect(existsSync(journal())).toBe(false);
+    });
+
+    it("isn't run in a main checkout off the trunk, which is said", () => {
+      git("checkout", "-q", "-b", "elsewhere");
+      expect(landed(keeps()).stderr).toMatch(/hooks\.landed\b.*isn't on dev/);
+      expect(existsSync(ran())).toBe(false);
+    });
+  });
+
   it("restarts no service for a landing of docs alone (RISA-5117)", () => {
     // A service opted in that the project has not: the restart's request, once made, says so. The fixture
     // sets the variable back.

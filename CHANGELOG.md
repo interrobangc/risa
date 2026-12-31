@@ -14,6 +14,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A project can run its own command after each landing:** set `hooks.landed` and it runs in the main checkout with the branch, the commit and the trunk, once any landing is in and the install is done. If it fails, or the main checkout doesn't hold the landing, the landing report and the coordinator say so, and the landing stands. A project that sets none does nothing (RISA-4755)
 - **A Codex login that is refused while a session works is caught within that turn:** `codex login status` reads only what is stored, so with a revoked login Codex sessions failed each turn in silence, and new ones kept starting. A refused turn now holds Codex's starts and asks you once to log in; your answer, or a later turn that works, ends it. A project does nothing (RISA-4289)
 - **Sessions tell a thought of yours from an order, and ask when an order isn't finished:** on "probably", "should" or a complaint they answer and wait; on an order two people could build differently they ask one to three questions. An item filed on your words says what you said, what the agent filled in and what is still open (`risa backlog add --said --filled --open`), and one with an open question is blocked on it, so no builder starts first (RISA-6021)
 - **A planner is told when its checkout is behind the trunk,** as it prints the plan's checklist and the plan pass's brief, with what landed since and the command that brings it up. Plans were written, and judged, against old code (RISA-3415)

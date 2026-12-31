@@ -326,6 +326,9 @@ export const SHAPE: [string, string][] = [
   // nothing. Non-zero stops the landing.
   ["hooks.landPrepare", "command?"],
   ["hooks.landCheck", "command?"],
+  // Run in the main checkout once a landing of any kind is in the trunk, with its branch, commit and the trunk
+  // (landing/land-after-acts.ts): a failure is told, and undoes nothing.
+  ["hooks.landed", "command?"],
   // A ship's phases, each called with the version (ship.ts): its checks, its steps, its smoke test, who it tells.
   ["hooks.shipCheck", "command?"],
   ["hooks.ship", "command?"],
