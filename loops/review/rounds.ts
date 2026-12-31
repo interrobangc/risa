@@ -37,21 +37,27 @@ export const lastCodeReview = (
   repo: string,
 ): SkepticRecord | null => codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip)) ?? null;
 
-/** The blockers TIP descends from since the last go or override below it, one a tip: the reads that sent this work back. */
-function sentBack(dir: SkepticDir, topic: string, tip: string, repo: string): SkepticRecord[] {
-  const below = codeRecordsSince(dir, topic).filter((r) => isAncestor(repo, r.tip, tip));
-  const last = below.slice(below.findLastIndex((r) => r.verdict !== "blockers") + 1);
-  return last.filter((r, i) => last.findLastIndex((other) => other.tip === r.tip) === i);
+/**
+ * How often a short review (RISA-6229) has sent TIP's work back: the tips with blockers it descends from since the
+ * last go or override below it; 0 where one of those reviews left it three rounds (`rounds`, code-area.ts). Read
+ * from the records alone, so a config changed midway changes no round; git is asked of no more of them than it takes.
+ */
+function shortReads(dir: SkepticDir, topic: string, tip: string, repo: string): number {
+  const records = codeRecordsSince(dir, topic);
+  const back = new Set<string | null>();
+  if (!records.some((r) => r.rounds === 2)) return 0;
+  for (const r of records.toReversed()) {
+    if (!isAncestor(repo, r.tip, tip)) continue;
+    if (r.verdict !== "blockers") break;
+    if (r.rounds !== 2) return 0;
+    back.add(r.tip);
+  }
+  return back.size;
 }
 
-/**
- * Whether TIP's review is a short one's second (RISA-6229): work was sent back, and each review that did so left
- * it two rounds (`rounds`, code-area.ts). Read from the records alone, so a config changed midway changes no round.
- */
-export function shortReview(dir: SkepticDir, topic: string, tip: string, repo: string): boolean {
-  const back = sentBack(dir, topic, tip, repo);
-  return back.length > 0 && back.every((r) => r.rounds === 2);
-}
+/** Whether TIP's review is a short one's second, which checks the named faults alone. */
+export const shortReview = (dir: SkepticDir, topic: string, tip: string, repo: string): boolean =>
+  shortReads(dir, topic, tip, repo) > 0;
 
 /**
  * The review TIP's diff starts past, for a plan in parts (landing-call-0): the newest go or
@@ -137,7 +143,7 @@ export function codeRoundRefusal(
     (r) => r.verdict === "blockers" && isAncestor(repo, r.tip, tip),
   );
   if (blocked.some((r) => r.round === 3)) return roundError(4);
-  if (sentBack(dir, topic, tip, repo).length > 1 && shortReview(dir, topic, tip, repo)) return roundError(4);
+  if (shortReads(dir, topic, tip, repo) > 1) return roundError(4);
   if (Number(round) === 3) {
     if (blocked.some((r) => r.round === 2 && r.tip !== tip)) return null;
     return new SkepticError(
