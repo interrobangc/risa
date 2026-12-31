@@ -8,7 +8,7 @@ import { laneAccounts, lanesNow } from "../scheduling/door.ts";
 import type { Claims, PickFacts } from "../scheduling/door.ts";
 import { readRecord, writeRecord } from "../sessions/door.ts";
 import type { AccountsNow } from "./drain-reading.ts";
-import { markBehind, underAccounts } from "./lane-places.ts";
+import { behindHere, markBehind, underAccounts } from "./lane-places.ts";
 import type { FleetDigest } from "./project-load.ts";
 import type { Target } from "./step-claims.ts";
 import { budgetLanes } from "./step-place.ts";
@@ -53,7 +53,6 @@ function accountsUntold(
   { target: { project }, claims, machine, read }: Claimed,
   backOn?: (topic: string) => string,
 ): string[] {
-  if (!claims.ownOnly) return [];
   const own = claims.claims.filter((c) => c.project === project && c.machine === machine);
   const told = new Set(own.filter((c) => c.state === "running").map((c) => c.topic));
   const { parked, unsure } = lanesNow(read);
@@ -174,7 +173,9 @@ export const laneAccountsStep: Step<
     const renewIn = fleet?.renewIn;
     if (!claimed || !renewIn) return act(first);
     const { now } = g.facts;
-    const untold = () => accountsUntold(p, claimed, backOn);
+    // One marked stays so until the claims are read from the hub: the cache alone may never show it was behind.
+    const untold = () =>
+      claimed.claims.ownOnly ? [...accountsUntold(p, claimed, backOn), ...behindHere(env, p.sessions)] : [];
     if (!first.changes.length && !claimsBehind(p, claimed, backOn).length && !untold().length) {
       markBehind(env, p.sessions, []);
       return act(first);

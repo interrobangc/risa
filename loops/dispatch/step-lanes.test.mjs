@@ -558,12 +558,17 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
     const cached = (/** @type {any[]} */ claims) => ({ v: 1, claims, ownOnly: true });
     const at = { renewIn, worktrees: ["dawn"], on: "lantern" };
     expect((await stepWith({ ...at, claims: cached([]) })).short).toEqual(["lantern"]);
-    // The cache's own claim says another account, or this one.
-    expect((await stepWith({ ...at, claims: cached([dawn]) })).short).toEqual(["lantern"]);
+    // Marked, it stays so till the claims are read from the hub.
     const same = { ...dawn, account: "lantern" };
-    // Moved back with no answer: the cache has it there already, the hub may not.
-    expect((await stepWith({ ...at, on: "harbor", claims: cached([same]) })).short).toEqual(["lantern"]);
+    const read = { v: 1, claims: [same] };
+    expect((await stepWith({ ...at, claims: cached([same]) })).short).toEqual(["lantern"]);
+    expect((await stepWith({ ...at, claims: read })).short).toEqual([]);
     expect((await stepWith({ ...at, claims: cached([same]) })).short).toEqual([]);
+    // The cache's own claim says another account.
+    expect((await stepWith({ ...at, claims: cached([dawn]) })).short).toEqual(["lantern"]);
+    // Moved back with no answer: the cache has it there already, the hub may not.
+    await stepWith({ ...at, claims: read });
+    expect((await stepWith({ ...at, on: "harbor", claims: cached([same]) })).short).toEqual(["lantern"]);
     // Read from the hub, one with no claim is the claims' step's to claim.
     expect((await stepWith({ ...at, claims: { v: 1, claims: [] } })).short).toEqual([]);
   });

@@ -116,8 +116,8 @@ export function lanesTaken(
 }
 
 const BEHIND = ".lane-behind.";
-/** A mark older than this holds nothing: its dispatcher writes it anew each tick, and no tick takes as long. */
-const BEHIND_MOST_MS = PLACE_MOST_MS;
+/** A mark older than this holds nothing: its dispatcher writes it anew each tick, a worktree's setup and a removal in it. */
+const BEHIND_MOST_MS = PLACE_MOST_MS + 30 * 60_000;
 
 /**
  * Tells this machine's other projects that ACCOUNTS have a lane of this one's (SESSIONS: its records) that its claim
@@ -130,6 +130,19 @@ export function markBehind(env: NodeJS.ProcessEnv, sessions: string, accounts: s
   if (!accounts.length) return rmSync(file, { force: true });
   writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify({ accounts, at: Date.now() }));
   renameSync(`${file}.${process.pid}.tmp`, file);
+}
+
+/** The accounts this project itself has marked so, SESSIONS being its records; none with no mark. */
+export function behindHere(env: NodeJS.ProcessEnv, sessions: string): string[] {
+  const folder = folderOf(env);
+  if (!folder) return [];
+  try {
+    return (JSON.parse(readFileSync(fileOf(folder, sessions, BEHIND), "utf8")) as { accounts: string[] })
+      .accounts;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw e;
+  }
 }
 
 /** The accounts this machine's projects but the one with its records in SESSIONS marked so. Throws when it can't be told. */

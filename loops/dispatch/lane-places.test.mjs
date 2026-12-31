@@ -47,12 +47,12 @@ it("tells the other projects, never its own, of an account whose lanes are count
   expect(seen()).toEqual([["harbor"], []]);
   // A start's place is no such mark, nor the other way round.
   expect(lanesTaken(env, /** @type {any} */ ({ repos: [] }), { sessions: cellar, name: "prd-oak" })).toBe(1);
-  // A tick may take half an hour over one worktree's setup.
-  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 31 * 60_000 });
+  // A tick may take half an hour over one worktree's setup, and ten minutes over a removal.
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 41 * 60_000 });
   expect(seen()).toEqual([["harbor"], []]);
   vi.useRealTimers();
   // Its dispatcher stopped: nothing would ever take it away.
-  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 41 * 60_000 });
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 71 * 60_000 });
   expect(seen()).toEqual([[], []]);
   vi.useRealTimers();
   markBehind(env, bakery, []);
