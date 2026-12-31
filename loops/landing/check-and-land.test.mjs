@@ -263,6 +263,27 @@ describe("a prepare step that fails returns at once", () => {
     ]);
   };
 
+  it("commits only GitHub's copy of the branch has, named, before the sync (RISA-6210)", async () => {
+    // Pushed, then amended here; the pushed commit is known to GitHub alone.
+    const other = join(at, "other");
+    git(at, "clone", "-q", join(at, "origin.git"), other);
+    for (const [k, v] of [
+      ["user.email", "ada@example.com"],
+      ["user.name", "Ada"],
+      ["commit.gpgsign", "false"],
+    ])
+      git(other, "config", k, v);
+    git(other, "checkout", "-q", "-b", "prd/t");
+    const theirs = commit(other, "src/lamp.txt", "lamp\n");
+    git(other, "push", "-q", "origin", "prd/t");
+    await returned("pushed copy", "change src/lamp.txt");
+    expect(calls()).not.toContain("sync");
+    // Merged as it says, the same call goes on.
+    git(wt, "merge", "-q", "-s", "ours", "--no-edit", theirs);
+    const r = await land();
+    expect(r.code, r.text).toBe(0);
+  });
+
   it("a sync conflict", async () => {
     on("sync", "echo 'stopped on conflicts' >&2; exit 1");
     await returned("sync", "stopped on conflicts");

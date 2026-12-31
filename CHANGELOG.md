@@ -14,6 +14,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A lane that moves to another account counts there at once,** so a parked topic coming back can't take that account's last place in between (RISA-6165)
 - **A parked topic whose launch was cut off keeps its place while that launch may still come up,** and one that came up is put in its record. One that died too often is asked about though every lane is taken (RISA-6156)
 - **Four rare misreadings of who holds a lane are gone:** a fixes topic on hold that another machine runs keeps its share in a hand-over; "nobody is at work" isn't told while the limit of a topic's own program is what holds it; a sessions folder that can't be looked at stops the tick, never frees its lanes; and a machine with a private store and no hub set reopens no worktree it has no claim of its own on. A project does nothing (RISA-6186, RISA-6187, RISA-6189, RISA-6190)
+- **`risa check-and-land` says at its start when GitHub's copy of the branch has commits yours lacks** (one pushed, then amended here), naming them and how to merge them. It failed at the push before, after the sync and every prepare step. A project does nothing (RISA-6210)
+- **`risa wait any` tells the end of the last running job at its timeout too,** where it ended and was listed between two of its looks (RISA-6197)
+- **`risa tidy` goes on when a project's session records can't be read any more part way,** and says which folder: a simulator is then named only after a day (RISA-6198)
 
 ## v0.65.0
 
