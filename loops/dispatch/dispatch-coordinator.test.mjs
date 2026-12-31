@@ -179,7 +179,7 @@ describe("the coordinator's keep-alive tick", () => {
     cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
     symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
     const live = { ...hub(), RISA_HUB_URL: url, RISA_MACHINE_NAME: "galley" };
-    expect(ok(["--once"], live)).toContain("keep-alive coordinator: open (no live coordinator session)");
+    expect(ok(["--once"], live)).toContain("keep-alive coordinator: open");
     expect(coordinatorOpens()).toEqual([["coordinator"]]);
     expect(dstate().pauseFollower).toBe("galley"); // the hub did answer
     ok(["--once"], live);

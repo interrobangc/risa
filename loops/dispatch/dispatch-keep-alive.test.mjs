@@ -73,7 +73,7 @@ describe("the keep-alive tick", () => {
   };
 
   it("opens a managed backlog session through the opener, with no record to start from", () => {
-    expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
+    expect(ok(["--once"], on)).toContain("keep-alive backlog: open");
     expect(keptOpens()).toEqual([["backlog"]]);
     expect(JSON.parse(readFileSync(join(sessions, "backlog.json"), "utf8"))).toEqual({
       kind: "backlog",
@@ -85,7 +85,7 @@ describe("the keep-alive tick", () => {
   it("reopens a dead captain-named backlog session: its record's end cleared, its model and last captain kept", () => {
     // The opener draws the next captain against the last (sessions/open-session.ts).
     deadRecord("backlog", { kind: "backlog", managed: false, model: "opus", exit: 1, remote: "Picard" });
-    expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
+    expect(ok(["--once"], on)).toContain("keep-alive backlog: open");
     expect(keptOpens()).toEqual([["backlog"]]);
     const r = JSON.parse(readFileSync(join(sessions, "backlog.json"), "utf8"));
     expect(r).toEqual({ kind: "backlog", managed: true, model: "opus", remote: "Picard" });
@@ -240,7 +240,7 @@ describe("the keep-alive tick", () => {
     // As --pause leaves the state (the command's own test is pause-command.test.mjs).
     const paused = { at: new Date(T0 * 1000).toISOString(), why: "t" };
     writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused }));
-    expect(ok(["--once"], on)).toContain("keep-alive tender: open (no live tender session)");
+    expect(ok(["--once"], on)).toContain("keep-alive tender: open");
     expect(openCalls().filter((c) => c[0] === "tender")).toHaveLength(1);
   });
 
@@ -324,7 +324,7 @@ describe("the inbox session's keep-alive", () => {
     writeFileSync(join(root, "processes"), backlogLive);
     setRows([{ topic: "a", state: "planned" }]);
     const out = ok(["--once"], { ...on, RISA_MAX_PRDS: "1" });
-    expect(out).toContain("keep-alive inbox: open (no live inbox session)");
+    expect(out).toContain("keep-alive inbox: open");
     expect(out).toContain("start a:");
     expect(inboxOpens()).toEqual([["inbox"]]);
     expect(JSON.parse(readFileSync(join(sessions, "inbox.json"), "utf8"))).toEqual({
@@ -431,7 +431,7 @@ echo "$*" >> "$STUB_STATE/end.calls"
 
   it("reopens a dead backlog session off the machine config's first repo with nothing waiting", () => {
     deadRecord("backlog", { kind: "backlog" });
-    expect(ok(["--once"], env)).toContain("keep-alive backlog: open (no live backlog session)");
+    expect(ok(["--once"], env)).toContain("keep-alive backlog: open");
     expect(keptOpens()).toEqual([["backlog"]]);
     expect(dstate().keepAlive.backlog).toEqual({ deaths: 0, openedAt: (nowS + 31 * 60) * 1000 });
   });

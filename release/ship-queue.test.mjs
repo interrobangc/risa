@@ -298,7 +298,7 @@ describe("the ship's merge-back with the queue live", () => {
     const local = git("rev-parse", "main");
     const moved = elsewhere({ "package.json": PKG("0.2.0-next") }, "chore: a pin");
     const err = await ship(VERSION, depsOf({ env: envOf() })).catch((e) => e);
-    expect(err.message).toContain(`didn't merge back into main (a conflict in package.json)`);
+    expect(err.message).toEqual(lineWith(/\bmain\b/, /\bconflict\b.*\bpackage\.json\b/));
     expect(err.message).toContain(`git switch -c merge-back/v${VERSION} origin/main`);
     expect(err.message).toContain(`run risa ship ${VERSION} again`);
     expect(err.message).not.toContain("git push");

@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { endCodexRuns } from "../test-support/codex-runs.ts";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
+import { START_ROUNDING_MS } from "../shared/processes.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
@@ -258,8 +259,11 @@ describe("slice builders on Codex", () => {
 
   it("restart stops the builder and starts a fresh one with the continue prompt", async () => {
     const { pid: first, started } = record();
-    // A restart leaves alone a session started in its own second, told by whole seconds (record.ts startedSince).
-    await new Promise((res) => setTimeout(res, Date.parse(started) + 1001 - Date.now()));
+    // A restart leaves alone a session started in its own second, told by whole seconds (record.ts startedSince), and
+    // Linux's ps may give the restart's own start a second early: past both (RISA-6099).
+    await new Promise((res) =>
+      setTimeout(res, Math.max(0, Date.parse(started) + START_ROUNDING_MS + 1 - Date.now())),
+    );
     const r = launcher(["restart", "t", "2"]);
     expect(r.status, r.out).toBe(0);
     drivers.add(record().pid);

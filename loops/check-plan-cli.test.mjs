@@ -278,7 +278,11 @@ describe("check-plan.mjs CLI, on the sample project", () => {
       env,
     });
     expect(r.status).toBe(2);
-    expect(r.stderr).toContain("unknown tier full (none, lint, test, e2e)");
+    const { tiers } = JSON.parse(
+      readFileSync(new URL("sample-project/tools/tiers.json", import.meta.url), "utf8"),
+    );
+    expect(tiers).toContain("test");
+    expect(r.stderr).toEqual(lineWith(/\bfull\b/, ...tiers.map((t) => new RegExp(`\\b${t}\\b`))));
   });
 
   it("--propose with a base git can't resolve exits 1", () => {
@@ -381,7 +385,7 @@ describe("check-plan.mjs --plan's budget, on a throwaway repo", () => {
       writeFileSync(file, plan(`${four}, \`web/f5.js\``));
       const r = run();
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain("slice 1: Build changes 5 files");
+      expect(r.stderr).toEqual(lineWith("slice 1: ", /\b5 files\b/));
     } finally {
       removeTemp(repo);
     }

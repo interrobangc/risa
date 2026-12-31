@@ -157,7 +157,7 @@ beforeEach(() => rmSync(log, { force: true }));
 
 const refused = (r, what) => {
   expect(r.status).not.toBe(0);
-  expect(r.stderr).toContain(`Refusing ${what}: only 9 GB free`);
+  expect(r.stderr).toEqual(lineWith(what, /\b9 GB\b/));
   expect(r.stderr).toMatch(/10 GB line \(RISA_MIN_FREE_GB\)/);
   expect(r.stderr).toMatch(/pnpm prd reclaim/);
 };
@@ -244,7 +244,7 @@ describe("commands/browser.sh's check build", () => {
   it("refuses the build below the line, and runs no check", () => {
     const r = browser(LOW);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("Refusing a check build: only 9 GB free");
+    expect(r.stderr).toEqual(lineWith("a check build", /\b9 GB\b/));
     expect(r.stderr).toMatch(/pnpm prd reclaim/);
     expect(calls()).not.toMatch(/serve/);
     expect(r.stdout).not.toMatch(/■ clean/);

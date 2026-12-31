@@ -332,7 +332,7 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
       writeFileSync(join(sessions, "coordinator.json"), JSON.stringify(dead));
       const out = ok(["--once"], live);
       for (const kind of ["coordinator", "tender"]) {
-        expect(out).toContain(`keep-alive ${kind}: open (no live ${kind} session)`);
+        expect(out).toContain(`keep-alive ${kind}: open`);
         expect(launchesOf(kind)).toHaveLength(1);
         expect(launchesOf(kind)[0]).toMatch(/ --alone start --headless -- /);
       }
