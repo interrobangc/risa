@@ -1,11 +1,12 @@
 // The branch push (step-branch-push.ts, RISA-4171) against a bare temp origin: a topic's prd/ and slice/
 // branches reach origin within a step, nothing is pushed twice, and a branch origin has moved past is never
 // forced, reported once, and left alone until its local tip moves. The topic (rye) is fictional.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { HANDED } from "../test-support/dispatch-calls.ts";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
-import { branchRefs, pushBranches, unpushed } from "./step-branch-push.ts";
+import { branchPushStep, branchRefs, pushable, pushBranches, unpushed } from "./step-branch-push.ts";
 
 const PREFIXES = { prd: "prd/", slice: "slice/" };
 const NOW = 1767261600000;
@@ -151,6 +152,82 @@ describe("the branch push", () => {
     expect(s.said.some((l) => l.includes("prd/rye") && l.includes("next tick"))).toBe(true);
     git(s.main, "remote", "set-url", "origin", s.bare);
     expect(s.step()).toEqual(["prd/rye"]);
+  });
+
+  it("holds back a topic whose row says hold-pushes, its slices too, and no other's (RISA-6231)", () => {
+    const s = scene();
+    commit(s.tree, "loaf.txt");
+    git(s.main, "branch", "slice/rye/1", "prd/rye");
+    git(s.main, "branch", "prd/rye-2", "prd/rye");
+    const refs = /** @type {any} */ (branchRefs(s.main));
+    const held = [
+      { topic: "rye", flags: ["builder", "hold-pushes"] },
+      { topic: "rye-2", flags: ["hold"] },
+    ];
+    const free = [{ topic: "rye", flags: ["builder"] }];
+    const ask = (/** @type {any[]} */ rows, /** @type {() => any[]} */ now) =>
+      pushable(["prd/rye", "prd/rye-2"], refs, PREFIXES, rows, now);
+    const split = { push: ["prd/rye-2"], held: ["prd/rye", "slice/rye/1"] };
+    expect(ask(held, () => held)).toEqual(split);
+    // Set since the tick gathered its rows: the rows read last decide.
+    expect(ask(free, () => held)).toEqual(split);
+    expect(ask(free, () => free).push).toEqual(["prd/rye", "prd/rye-2", "slice/rye/1"]);
+  });
+
+  it("keeps a held branch's mark, so its refusal isn't reported anew once the hold is off (RISA-6231)", () => {
+    const s = scene();
+    commit(s.tree, "loaf.txt");
+    const refs = /** @type {any} */ (branchRefs(s.main));
+    s.state.pushNotice = { "prd/rye": { tip: s.tipAt(s.main, "prd/rye"), told: true } };
+    const at = {
+      main: s.main,
+      machine: "galley",
+      refs,
+      prev: s.state.pushNotice,
+      held: ["prd/rye"],
+      now: NOW,
+    };
+    const door = {
+      update: (/** @type {(s: any) => void} */ change) => change(s.state),
+      file: () => ({ id: "a1", at: NOW }),
+    };
+    pushBranches([], at, /** @type {any} */ (door), () => {});
+    expect(s.state.pushNotice["prd/rye"].told).toBe(true);
+  });
+
+  it("the step reads the flag off the topic's own row, and pushes nothing while it can't be read (RISA-6231)", () => {
+    const s = scene();
+    commit(s.tree, "loaf.txt");
+    const own = JSON.parse(readFileSync(new URL("../fixture-project/risa.json", import.meta.url), "utf8"));
+    const paths = { ...own.paths, backlog: "plans/backlog.md" };
+    const branches = {
+      ...own.branches,
+      trunk: "main",
+      protected: ["staging"],
+      prefixes: { ...own.branches?.prefixes, ...PREFIXES },
+    };
+    mkdirSync(join(s.main, "plans"));
+    writeFileSync(join(s.main, "risa.json"), JSON.stringify({ ...own, paths, branches }));
+    vi.stubEnv("RISA_CONFIG", join(s.main, "risa.json"));
+    onTestFinished(() => void vi.unstubAllEnvs());
+    /** One step with FLAGS in the row on disk; the rows gathered before it know of none. */
+    const step = (/** @type {string | null} */ flags) => {
+      const row = `| \`rye\` | ${flags} | — | — | bread |`;
+      const table = `| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n${row}`;
+      const file = join(s.main, "plans/backlog.md");
+      if (flags === null) rmSync(file);
+      else writeFileSync(file, `# Backlog\n\n${own.backlog.prdsHeading}\n\n${table}\n\n## Items\n`);
+      const facts = { worktrees: [{ branch: "prd/rye" }], rows: [], machine: "galley", now: NOW };
+      const p = { main: s.main, state: join(s.root, "state.json"), asks: join(s.root, "asks") };
+      const all = /** @type {any} */ ({ p, g: { facts }, env: process.env, handed: HANDED });
+      return branchPushStep.step(all, { hub: null }, (l) => void s.said.push(l));
+    };
+    expect(step("hold-pushes")).toEqual([]);
+    expect(s.said).toEqual([]);
+    expect(step(null)).toEqual([]);
+    expect(s.said.join()).toContain("no branch pushed");
+    expect(runGroup("git", ["-C", s.bare, "rev-parse", "--verify", "-q", "prd/rye"]).status).not.toBe(0);
+    expect(step("—")).toEqual(["prd/rye"]);
   });
 
   it("is nothing where the repository has no origin", () => {
