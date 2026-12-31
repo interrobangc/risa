@@ -80,12 +80,12 @@ const [{ connect }, { OPS }] = await Promise.all([
 const db = await connect(process.argv[2]);
 const [text, ask] = JSON.parse(process.argv[3]);
 const sent = await OPS["console.send"](db, text);
-const got = await OPS["console.take"](db, ask).catch((e) => ({ failed: e.message }));
+const got = await OPS["console.take"](db, ask);
 await db.end();
 console.log(JSON.stringify([sent.state, got]));
 `;
 
-it("a courier of v0.63.1, which knows no pictures, gives neither a message with some nor one it sent after it", async () => {
+it("a courier of v0.63.1, which knows no pictures, gives what was sent before a message with some, and neither that nor what it sent after", async () => {
   const old = unpackRelease("v0.63.1");
   onTestFinished(() => removeTemp(old));
   const files = ["-c", 'git -C "$1" archive "$2" db | tar -x -C "$3"', "unpack", REPO, "v0.63.1", old];
@@ -96,7 +96,9 @@ it("a courier of v0.63.1, which knows no pictures, gives neither a message with 
   const db = await connect(hub.url);
   onTestFinished(() => db.end());
   const m = pictured([png()], { project: "bakery" });
+  const before = envelope();
   await consoleOps["console.switch"](db, { project: "bakery" });
+  await consoleOps["console.send"](db, before);
   await consoleOps["console.send"](db, { ...m.e, data: m.data });
   /** The old release sends TEXT, then takes. */
   const oldTake = (/** @type {any} */ text) => {
@@ -109,9 +111,8 @@ it("a courier of v0.63.1, which knows no pictures, gives neither a message with 
     return JSON.parse(r.stdout);
   };
   const [first, second] = [envelope(), envelope()];
-  expect(oldTake(first)).toEqual(["queued", { failed: expect.stringContaining(m.e.id) }]);
-  // The picture cancelled, its courier gives the texts again.
-  const { id, project, sentAt } = m.e;
-  await consoleOps["console.cancel"](db, { id, project, sentAt });
-  expect(oldTake(second)).toEqual(["queued", { messages: [first, second] }]);
+  expect(oldTake(first)).toEqual(["queued", { messages: [before] }]);
+  expect(oldTake(second)).toEqual(["queued", { messages: [] }]);
+  const { messages } = await consoleOps["console.take"](db, takeAsk("bakery", { ready: [m.e.id] }));
+  expect(messages).toEqual([m.e, first, second]);
 });

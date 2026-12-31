@@ -40,8 +40,9 @@ describe("a message with pictures", () => {
     const project = await switchedProject(db);
     const files = [png("a loaf"), png("a bun")];
     const m = pictured(files, { project, text: "" });
-    expect((await send(m)).state).toBe("queued");
-    expect((await send(m)).state).toBe("queued");
+    const first = await send(m);
+    expect(first.state).toBe("queued");
+    expect(await send(m)).toEqual(first);
     expect(await kept(m.e.id)).toEqual([0, 1]);
     const { data, size } = await call("console.picture", { id: m.e.id, n: 1 });
     expect([Buffer.from(data, "base64"), size]).toEqual([files[1], files[1].length]);
@@ -50,8 +51,10 @@ describe("a message with pictures", () => {
     expect(await call("console.picture", { id: m.e.id, n: 2 })).toBeNull();
     const { rows } = await call("console.queued", { projects: [project] });
     expect(rows).toMatchObject([{ id: m.e.id, pictures: m.e.pictures }]);
-    const [row] = await db.query("select pictures from fleet_read.console_mail where id = $1", [m.e.id]);
-    expect(row.pictures).toBe(2);
+    const [row] = await db.query("select text, pictures from fleet_read.console_mail where id = $1", [
+      m.e.id,
+    ]);
+    expect(row).toEqual({ text: "", pictures: 2 });
     const other = pictured([png("a pie")], { project, id: m.e.id, text: "", sentAt: m.e.sentAt });
     expect((await send(other)).state).toBe("conflict");
   });

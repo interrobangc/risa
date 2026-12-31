@@ -123,6 +123,9 @@ async function notify(t: Tx, rows: { project: string }[]) {
     await t.query("select pg_notify('console', $1)", [project]);
 }
 
+/** Row R's text as it was sent: one with pictures keeps it apart. */
+const textOf = (r: any): string => r.caption ?? r.text;
+
 const standing = (r: any): Standing => ({
   state: r.state,
   id: r.id,
@@ -192,7 +195,7 @@ const sameEnvelope = (r: any, e: ConsoleEnvelope) =>
     (r.version === e.version &&
       r.path === e.path &&
       r.recipient === e.to &&
-      r.text === e.text &&
+      textOf(r) === e.text &&
       new Date(r.sent_at).toISOString() === e.sentAt &&
       pics.samePictures(r.pictures, e.pictures) &&
       r.sig === e.sig));
@@ -211,18 +214,28 @@ async function send(db: Db, a: any): Promise<Standing> {
     }
     const why = await refusal(t, e, a.data);
     const pictures = e.pictures ? JSON.stringify(e.pictures) : null;
-    const sent = [e.id, e.version, e.path, e.project, e.to, e.text, e.sentAt, e.sig];
+    const sent = [
+      e.id,
+      e.version,
+      e.path,
+      e.project,
+      e.to,
+      pictures ? pics.STAND_IN : e.text,
+      e.sentAt,
+      e.sig,
+    ];
     // A second attempt at the same moment waits here for the first to commit, then reads its row.
     const [made] = await t.query(
-      `insert into console_mail (id, version, path, project, recipient, text, sent_at, sig, state, reason, ended_at, pictures)
+      `insert into console_mail (id, version, path, project, recipient, text, sent_at, sig, state, reason, ended_at,
+         pictures, caption)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text, case when $10::text is not null then now() end,
-         $11::text::jsonb)
+         $11::text::jsonb, $12)
        on conflict (id) do nothing returning *`,
-      [...sent, why ? "refused" : "queued", why, pictures],
+      [...sent, why ? "refused" : "queued", why, pictures, pictures && e.text],
     );
     if (made && !why && e.pictures) await pics.putPictures(t, e.id, a.data);
     if (made) await notify(t, [made]);
-    const r = made ?? (await rowOf(t, e.id));
+    const r = made && !pictures ? made : await rowOf(t, e.id);
     return sameEnvelope(r, e) ? standing(r) : conflict(e.id);
   });
 }
@@ -297,7 +310,7 @@ const signedOf = (r: any): ConsoleEnvelope => ({
   project: r.project,
   id: r.id,
   to: r.recipient,
-  text: r.text,
+  text: textOf(r),
   sentAt: new Date(r.sent_at).toISOString(),
   ...(r.pictures ? { pictures: r.pictures } : {}),
   sig: r.sig,
@@ -308,8 +321,7 @@ async function take(db: Db, a: TakeAsk): Promise<TakeAnswer> {
   if (!Number.isFinite(a.room)) throw new Error("console.take: no room");
   await needConsole(db);
   return db.tx(async (t) => {
-    // The second lets this release claim messages with pictures (036-console-pictures.sql).
-    await t.exec(`set local statement_timeout = ${TAKE_TIMEOUT_MS}; set local risa.pictures = 'on'`);
+    await t.exec(`set local statement_timeout = ${TAKE_TIMEOUT_MS}`);
     // Two asks under one token are one take: the second waits, and finds it used.
     await t.query("select pg_advisory_xact_lock(hashtextextended($1, 5548))", [a.token]);
     const owner = await ownerOf(t, a, a.conversation);
@@ -321,7 +333,7 @@ async function take(db: Db, a: TakeAsk): Promise<TakeAnswer> {
     if (used.length) return { messages: [], used: used.map((r) => r.id) };
     // A second taker waits for these rows, then finds them claimed and passes them over.
     const rows = await t.query(
-      `select id, text, pictures from console_mail
+      `select id, coalesce(caption, text) as text, pictures from console_mail
        where project = $1 and recipient = $2 and state = 'queued'
          and sent_at > now() - make_interval(hours => $3)
        order by queued_at, id limit $4 for update`,

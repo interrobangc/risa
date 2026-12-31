@@ -18,6 +18,14 @@ export type Bytes = ReturnType<typeof Buffer.from>;
 export const MAX_PICTURES = 4;
 export const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
 export const MAX_WAITING_BYTES = 100 * 1024 * 1024;
+/**
+ * What an older release reads as the text of a message with pictures: longer than the 9,500 characters every one of them
+ * asks a take with, so its courier never takes it (036-console-pictures.sql).
+ */
+export const STAND_IN = "This message has pictures, which the Risa here is too old to give. ".padEnd(
+  20_000,
+  ".",
+);
 /** The first release whose dump of the hub leaves the pictures out. */
 export const PICTURES_SINCE = "0.65.0";
 /** The most bytes of a picture one call gives. */
