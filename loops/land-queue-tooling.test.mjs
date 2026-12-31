@@ -166,8 +166,9 @@ describe("landing/land.sh's tooling gate at tier none", () => {
       git("commit", "-qm", "dev moves");
       git("push", "-q", "origin", "dev");
     };
+    contextStub();
     dev(tool("one", "one"));
-    prdBranch({ [file]: tool("branch", "one") });
+    prdBranch({ [file]: tool("branch", "one"), "docs/context-map.json": '{ "contexts": [] }\n' });
     dev(tool("one", "two"));
     const r = land({
       TOOLING_ONCE: `cd '${repo}' && sed -i.bak 's/two/three/' ${file} && rm ${file}.bak && git commit -qam "dev moves again" && git push -q origin dev`,
@@ -177,6 +178,8 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     expect(ran()).toHaveLength(2);
     expect(git("show", `${first}:${file}`)).toBe(tool("branch", "two").trim());
     expect(git("show", `${second}:${file}`)).toBe(tool("branch", "three").trim());
+    // The map's check too: the trunk may have changed it since the first.
+    expect(out(r)).toEqual(lineWith("check: context check", "passed", second.slice(0, 7)));
     // What landed is what was tested last.
     expect(originDev()).toBe(second);
     expect(merges()).toEqual(["prd/throwaway-x"]);

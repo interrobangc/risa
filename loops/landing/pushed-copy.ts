@@ -120,6 +120,8 @@ if (isMain(import.meta.url)) {
     git: (...args) => must(git, ...args),
   });
   if (ahead)
-    console.error(`check: ${ahead.note}\nThen check again: the merge moves the tip, so no check ran.`);
+    console.error(
+      `check: ${ahead.note}\nNo check ran: once merged, check the new tip, unless a full check already recorded still stands for it.`,
+    );
   process.exitCode = ahead ? AHEAD : 0;
 }

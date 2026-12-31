@@ -327,6 +327,11 @@ function pushedAhead(dir: string, branch: string, h: Here, env: Env): boolean {
       2,
       `check: GitHub's copy of ${branch} couldn't be looked at (exit ${looked.status}): the check runs\n`,
     );
+  if (looked.status === 3 && landingDoor().landingLive(h.main, dir))
+    put(
+      2,
+      `check: a landing of ${branch} runs: where those commits are its own sync, don't merge them; wait for its end, then \`${configText(h, "tool.prd")} sync\` brings them\n`,
+    );
   return looked.status === 3;
 }
 

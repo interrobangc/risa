@@ -66,14 +66,15 @@ async function answer(stage: string, o: Options, state: TipState): Promise<Phase
     const before = read.sha();
     const set = Number(process.env.RISA_LAND_SYNC_MAX || SYNCS);
     const most = Number.isFinite(set) ? set : SYNCS;
-    // At tier none the gate that comes next, the queue's alone, tests a tooling change: the diff has no other
-    // code, which would have a tier (RISA-6255).
+    // At tier none the gate that comes next, the queue's alone, tests a tooling change, and nothing else in the
+    // diff asks for a tier (RISA-6255).
     const forTooling = o.tooling || (o.queue && o.tier === "none" && testsTooling(o));
     const r = await syncTip(l, { reason: o.reason, tier: o.tier, forTooling, most }, facts);
     if (r.outcome === "go" && forTooling) {
-      // The tooling tests run on this tip; its context check was the one before's.
+      // The tooling tests run on this tip. Where the gate asked for the sync its context check was the one
+      // before's; a trunk that moved since may have changed the map, so that one is checked again.
       state.toolingSynced = read.sha();
-      if (state.context === before) state.context = state.toolingSynced;
+      if (o.tooling && state.context === before) state.context = state.toolingSynced;
     }
     return r;
   }

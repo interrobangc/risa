@@ -173,17 +173,22 @@ export type ToolingFacts = {
   warn(text: string): void;
 };
 
+/** Whether a branch's change, docs left out, is one the tooling tests run for; or what couldn't read its files. */
+function judgeTooling(f: Pick<ToolingFacts, "changed" | "tooling">): { tests: boolean } | { unread: string } {
+  const changed = f.changed();
+  if (!changed) return { unread: "git" };
+  const code = changed.filter((file) => !isDocsFile(file));
+  const tests = code.length > 0 && f.tooling(code);
+  return tests === null ? { unread: "check-plan.mjs" } : { tests };
+}
+
 export async function toolingGate(f: ToolingFacts): Promise<PhaseResult> {
   const at = short(f.tip);
   const unread = (what: string) => refuse(`${what} for its tooling tests: nothing landed`);
   if (!f.synced) {
-    const changed = f.changed();
-    if (!changed) return unread(`couldn't read ${f.branch}'s changed files`);
-    const code = changed.filter((file) => !isDocsFile(file));
-    if (!code.length) return { outcome: "go" };
-    const tooling = f.tooling(code);
-    if (tooling === null) return unread(`check-plan.mjs couldn't read ${f.branch}'s changed files`);
-    if (!tooling) return { outcome: "go" };
+    const judged = judgeTooling(f);
+    if ("unread" in judged) return unread(`${judged.unread} couldn't read ${f.branch}'s changed files`);
+    if (!judged.tests) return { outcome: "go" };
   }
   const command = f.command();
   if (command === null)
@@ -340,12 +345,12 @@ function isTooling(o: Pick<Options, "main">, files: string[], project = loadConf
 }
 
 /**
- * Whether the tooling gate runs its tests for O's branch, as `toolingGate` judges it: a sync at tier none has
+ * Whether the tooling gate runs its tests for O's branch: a sync at tier none has
  * them to read its result (RISA-6255). What can't be read is no.
  */
 export function testsTooling(o: Pick<Options, "main" | "base" | "ref">): boolean {
-  const code = (changedBy(o) ?? []).filter((file) => !isDocsFile(file));
-  return code.length > 0 && isTooling(o, code) === true;
+  const judged = judgeTooling({ changed: () => changedBy(o), tooling: (files) => isTooling(o, files) });
+  return "tests" in judged && judged.tests;
 }
 
 export async function toolingChecks(o: Options): Promise<PhaseResult> {
