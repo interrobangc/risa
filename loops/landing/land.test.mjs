@@ -281,7 +281,8 @@ esac
       origins(reviewed);
       const finding = await landStale(c, "finding");
       expect(finding.r.status).not.toBe(0);
-      expect(finding.reviews).toHaveLength(1);
+      // Asked once; the findings are then read, for those below P1 to be filed (RISA-6054).
+      expect(finding.reviews).toEqual(["prd/throwaway-x --again --wait 20", "prd/throwaway-x --json"]);
       expect(finding.end?.cause).toBe("codex");
       expect(finding.r.stdout).not.toContain("--match-head-commit");
 

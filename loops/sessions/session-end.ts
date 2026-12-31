@@ -185,7 +185,7 @@ function restOf(
   if (!rest) {
     // Not judged here: the dispatcher parks one it has no reason to reopen, its lane free (RISA-5658, RISA-6014).
     console.error(
-      `${topic} is a standing topic: a fresh session is opened once it has work it can start, and until then its lane is free and its worktree stays. A plain \`${toolCmd.prd} rotate ${topic}\` in place of this end closes it, \`${toolCmd.prd} rm ${topic}\` after it.`,
+      `${topic} is a standing topic: a fresh session is opened once it has work it can start, and until then its lane is free, while its worktree stays and keeps its hot files. A plain \`${toolCmd.prd} rotate ${topic}\` in place of this end closes it, \`${toolCmd.prd} rm ${topic}\` after it.`,
     );
     return undefined;
   }
