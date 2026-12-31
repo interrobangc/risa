@@ -23,6 +23,7 @@ const PR = {
   tries: ["Open the garden"],
   check: "CI green at unit",
   tier: "",
+  landCheck: "",
   forced: false,
   unreviewed: false,
   notes: [],

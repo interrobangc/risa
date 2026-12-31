@@ -37,7 +37,7 @@ unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped="" code_row="
 tip_state="" land_syncs=0 synced_report="" gate_reruns=0 rerun_report="" changed="" changed_refs="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" head_pushed="" closing="" codex_off="" pr_seen="" pr_head="" pr_tip="" stand_in="" number="" url="" code_gate_read=""
 queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
-hot="" bycoord="" hot_by="" queue_joined=""
+hot="" bycoord="" hot_by="" queue_joined="" land_check=""
 queue_cli=$land_here/land-queue-cli.ts
 # queue_leave → leave the landing queue, once: the holder ends and the entry goes.
 # Called as soon as the merge has succeeded, and from land_log_end on every path out.
@@ -331,6 +331,16 @@ land_pickup_ok() {
   [[ -z $phase_cause ]] || phase_refused
   [[ $phase_outcome == go && $phase_pickup == yes ]]
 }
+# project_check → the project's hooks.landCheck on the tip, before the queue (land-check-acts.ts), so its time
+# holds up no other landing; a sync by land in the queue doesn't run it again. A plan has none, and
+# check-and-land, which lands from a worktree of its own, ran it already.
+project_check() {
+  [[ $branch != "$plan_prefix"* ]] || return 0
+  run_phase "$land_here/land-check-acts.ts" --branch "$branch" --main "$main" --loops "$loops" --worktree "$dir" \
+    --trunk "$trunk" ${force:+--force} ${landing_tree:+--ran}
+  phase_refused
+  land_check=${phase_land_check:-}
+}
 # queue_enter → with the queue live, into the project's landing queue, waited in until its head, then queue_head.
 queue_enter() {
   [[ -n $queue_live ]] || return 0
@@ -472,7 +482,7 @@ render_to_test() {
   backlog_run list --all --prd "$topic" --json 2>/dev/null |
     node "$land_here/land-report.ts" --out "$journal_body" "--topic=$topic" "--branch=$branch" "--ref=$ref" "--trunk=$trunk" \
       "--path=$path" "--worktree=$name" "--main=$main" "--subject=$msg" --heading="$(head -1 <<< "$title")" "--url=${1:-}" \
-      --commits-since "$drift_ref" "--changed=$changed" "--docs-and-tooling=$docs_only_diff" "--check=$checkline" "--tier=$tierline" \
+      --commits-since "$drift_ref" "--changed=$changed" "--docs-and-tooling=$docs_only_diff" "--check=$checkline" "--tier=$tierline" "--land-check=$land_check" \
       "--force=$force" "--no-review=$noreview" "--verdicts=$verdict_lines" "${notes[@]}" ||
     [[ -s $journal_body ]] || { echo "couldn't write the to-test file's body ($journal_body)"; return 0; }
   if [[ -n $planning ]]; then to_test_stem=$stem; else to_test_file=$file; fi
@@ -649,6 +659,7 @@ resume_landing() {
 
 if [[ $path == local ]]; then
   code_gate
+  project_check
   queue_enter
   gate_to_commit
   skeptic_report
@@ -693,6 +704,7 @@ pr_ready() {
   merge=(pr merge "$number" -R "$_gh_repo" --merge --subject "$msg" --match-head-commit "$phase_tip" --delete-branch)
 }
 pr_ready
+project_check
 queue_enter
 gate_to_commit
 [[ -z $unsynced_line ]] || merge+=(--body "$unsynced_line")

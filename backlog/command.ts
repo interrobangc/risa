@@ -118,7 +118,7 @@ const HELP = ["help", "--help", "-h"];
 
 /** The flags each checked command takes: any other is a usage error, never dropped (RISA-1377). */
 const FLAGS: Record<string, string[]> = {
-  add: ["prd", "status", "note", "details", "notify", "anyway"],
+  add: ["prd", "status", "note", "details", "notify", "anyway", "said", "filled", "open"],
   set: ["note", "archived"],
   note: ["archived"],
   unblock: ["dry-run", "json", "tell"],

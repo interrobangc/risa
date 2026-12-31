@@ -10,6 +10,7 @@ import { WAITING } from "./questions.ts";
 import { UsageError, by } from "./run.ts";
 import { ids } from "./arguments.ts";
 import { containment } from "./statuses.ts";
+import { quotesUser, saidOf } from "./said.ts";
 import { refuseFiling, refuseHeldOrder } from "./topic-facts.ts";
 import { followRedirect } from "./topic-rows.ts";
 import type { BacklogRun } from "./run.ts";
@@ -36,6 +37,12 @@ export const about = (list: string[], what: string): Describe => ({
   ids: list,
   text: `${amend.idList(list)}: ${what}`,
 });
+
+/** Throws why nothing can wait on WAITS, where the command's caller can tell. */
+function refuseWait(run: BacklogRun, waits: string): void {
+  const refused = run.once(`wait on ${waits}`, () => run.waitRefusal?.(run.mainCheckout, waits));
+  if (refused) throw new fmt.BacklogError(`waits=${waits}: ${refused}`);
+}
 
 /** P, its result's type kept between its parts. */
 const typed = <T>(p: Plan<T>): Plan => p;
@@ -83,6 +90,9 @@ export function planOf(
       if (opts.note !== undefined && opts.details !== undefined)
         throw new UsageError("add: --note and --details are one flag; give one");
       const title = words.join(" ");
+      const note = (opts.note ?? opts.details) as string | undefined;
+      const said = saidOf(opts);
+      if (said?.open) refuseWait(run, said.open);
       return typed<{ item: Item; redirected: { from: string; to: string } | null }>({
         tool: "add",
         describe: ({ item }) => ({ ids: [item.id], text: `add ${item.id} (${item.type}) ${item.title}` }),
@@ -98,7 +108,7 @@ export function planOf(
             title,
             prd: opts.prd as string | undefined,
             status: opts.status as string | undefined,
-            note: (opts.note ?? opts.details) as string | undefined,
+            note: [note, said?.note].filter(Boolean).join("\n") || undefined,
             ...ctx(),
           });
           if (opts.notify) fmt.setField(run.form, item, "notify+", String(opts.notify));
@@ -106,12 +116,24 @@ export function planOf(
           const from = item.prd;
           const to = followRedirect(run.config, item);
           refuseFiling(run, b.preamble, [item], c.copy);
+          // Last: its topic was judged as for an item that waits to be built, which it is once answered.
+          if (said?.open) fmt.setField(run.form, item, "waits", said.open);
           return { item, redirected: to ? { from, to } : null };
         },
-        lines: ({ item, redirected: r }) => [
-          `added ${item.id}`,
-          ...(r ? [`${item.id} filed in ${r.to}: the project redirects ${r.from} there`] : []),
-        ],
+        lines: ({ item, redirected: r }) => {
+          // Never refused: programs file notes that quote the user too, and a report of one mustn't be lost.
+          if (!said && !late && quotesUser(note))
+            run.warn(
+              `backlog: ${item.id}'s note quotes the user but doesn't say what was filled in or is still open (add's --said, --filled and --open). Note both on it; while anything is open, block it on the question: ${run.form.tool.backlog} set ${item.id} waits=a<n>`,
+            );
+          return [
+            `added ${item.id}`,
+            ...(r ? [`${item.id} filed in ${r.to}: the project redirects ${r.from} there`] : []),
+            ...(said?.open
+              ? [`${item.id} is blocked on ${said.open}: no builder takes it before the answer`]
+              : []),
+          ];
+        },
         added: ({ item }) => item.id,
       });
     }
@@ -141,8 +163,7 @@ export function planOf(
         .find((p) => p.startsWith("waits="))
         ?.slice("waits=".length)
         .trim();
-      const refused = waits && run.once(`wait on ${waits}`, () => run.waitRefusal?.(run.mainCheckout, waits));
-      if (refused) throw new fmt.BacklogError(`waits=${waits}: ${refused}`);
+      if (waits) refuseWait(run, waits);
       const otherStatus = pairs.find((p) => p.startsWith("status=") && p !== "status=blocked");
       if (waits && otherStatus)
         throw new fmt.BacklogError(`waits=${waits} blocks the item: it can't go with ${otherStatus}`);

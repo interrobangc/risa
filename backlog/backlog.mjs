@@ -115,11 +115,15 @@
 //                                            --json: each with its score, commit and exact (the
 //                                            same title or signal tag, else null)
 //   backlog add <type> <title…> [--prd P] [--status S] [--note TEXT] [--notify PROJECT] [--anyway]
+//               [--said WORDS --filled TEXT --open a<n>]
 //                                            a look-alike prints it and files nothing (exit 3)
 //                                            unless --anyway; ingest always files, and notes them;
 //                                            --details TEXT is --note's other name (inbox add's);
 //                                            a waiting item into a topic with no PRD row, or a done
-//                                            (retired) one, is refused (RISA-1623; set prd= the same)
+//                                            (retired) one, is refused (RISA-1623; set prd= the same);
+//                                            on the user's words: --said them, --filled what you filled in
+//                                            and --open the question they must answer first (either "nothing"
+//                                            where there is none), all three; an open one blocks the item on it
 //   backlog set B-n… key=value… [--note TEXT] [--archived]   keys: status type title prd owner commit notify waits
 //                                            several ids take the same fields in one write: one call, not one per item;
 //                                            --note (or a note=TEXT pair, alone too): each item gets the note, in the same commit;

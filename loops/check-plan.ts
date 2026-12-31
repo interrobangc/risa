@@ -854,6 +854,7 @@ export const SCRIPT_PARTS: [script: string, parts: string[]][] = [
       "land-after",
       "land-after-acts",
       "land-authorize",
+      "land-check-acts",
       "land-preconditions",
       "land-preconditions-acts",
       "land-migrations",

@@ -13,7 +13,8 @@
 //   land-check   landing/check-and-land.ts, each check of an attempt, and the prepare step
 //                one returned on: branch, tip, attempt (counted from the topic's last landed
 //                land-end), check, result (passed, failed, not-run, out), unreviewed ("not asked" or "no
-//                review", on a passed Codex that read nothing), round (the code review's), start, seconds
+//                review", on a passed Codex that read nothing), round (the code review's), start, seconds;
+//                and landing/land-check-acts.ts, the project's landCheck run by a plain land
 //   land-review  landing/check-and-land.ts, a code review run ahead of the landing (--review-only), which is
 //                no attempt: branch, tip, check, result, round, start, seconds
 //   land-static  landing/check-and-land.ts, a tip that passed the project's static check, which

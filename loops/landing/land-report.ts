@@ -40,6 +40,8 @@ export type Evidence = {
   check: string;
   /** the tier's line, when it was not the proposal */
   tier: string;
+  /** what came of the project's own check of the landing (hooks.landCheck); "" where it has none */
+  landCheck: string;
   forced: boolean;
   unreviewed: boolean;
   /** what else this landing went without or did on the way, each a line of its own */
@@ -55,12 +57,13 @@ export function uncheckedLines(e: Evidence): string[] {
   const noCheck = e.check.startsWith("none needed");
   const ran = [
     e.check && !noCheck && `The check that ran: ${e.check}.`,
+    e.landCheck && `The project's own check: ${e.landCheck}.`,
     e.tier && `The landing's ${e.tier}.`,
     e.forced && "the check was skipped (--force)",
     e.unreviewed && "merged without a clean Codex verdict (--no-review)",
     ...e.notes,
     noCheck && `no check ran: ${e.check}`,
-    "browser checks: land can't see which ran; the landing report says",
+    !e.landCheck && "browser checks: land can't see which ran; the landing report says",
   ];
   return [...new Set(ran.filter((l): l is string => Boolean(l)))];
 }
@@ -151,6 +154,7 @@ if (isMain(import.meta.url)) {
       worktree: text,
       check: text,
       tier: text,
+      "land-check": text,
       force: text,
       "no-review": text,
       note: { type: "string", multiple: true, default: [] },
@@ -185,6 +189,7 @@ if (isMain(import.meta.url)) {
       tries: tryLines(changed, v["docs-and-tooling"] !== "", v.main, names, () => hook(["try", v.main])),
       check: v.check,
       tier: v.tier,
+      landCheck: v["land-check"],
       forced: v.force !== "",
       unreviewed: v["no-review"] !== "",
       notes: v.note.filter(Boolean),

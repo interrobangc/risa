@@ -4,7 +4,7 @@
 // The cases run concurrently (RISA-3869): each is a landing or two of land.sh end to end, all
 // of it node and git starts with no fixed wait to cut. Each has its own copy of the prepared
 // repo (useLandCases), its own `expect`, and its landings run async.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
 
@@ -13,6 +13,7 @@ import { declinesSince, markLanded } from "./land-skeptic.ts";
 import { recordVerdict } from "../review/door.ts";
 import { GH_CI, useLandCases } from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { spawnGroup } from "../test-support/test-temp.mjs";
 import { lineWith } from "../test-support/line-with.ts";
 
 const BRANCH = "prd/throwaway-x";
@@ -134,6 +135,68 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
     const r = await seam(["--force", "--skeptic", a, b]);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toEqual(lineWith(`--force: skeptic ${a} go`, "the failure is unrelated"));
+  });
+
+  it("a plain land runs the project's landCheck on the tip and refuses on it; --force skips it, and the report says so (RISA-4968)", async (context) => {
+    const { expect } = context;
+    const c = forced(context);
+    const { root, repo, git, tip, seam, report } = c;
+    const tree = join(repo, ".loops", "throwaway-x");
+    git("worktree", "add", "-q", tree, BRANCH);
+    const own = JSON.parse(readFileSync(c.config, "utf8"));
+    const hook = join(root, "land-check.sh");
+    writeFileSync(hook, `echo "$1 $2" >> "${root}/ran"; echo the garden gate sticks; exit 3\n`);
+    writeFileSync(c.config, JSON.stringify({ ...own, hooks: { ...own.hooks, landCheck: `bash ${hook}` } }));
+
+    const refused = await seam([]);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toEqual(lineWith("hooks.landCheck", tip().slice(0, 7), "exit 3"));
+    expect(refused.stderr).toContain("the garden gate sticks");
+    expect(readFileSync(join(root, "ran"), "utf8")).toBe(`${tree} dev\n`);
+    const events = readFileSync(join(root, "run-log.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(events.filter((e) => e.kind === "land-check")).toMatchObject([{ tip: tip(), result: "failed" }]);
+    expect(events.at(-1)).toMatchObject({ kind: "land-end", landed: false, cause: "ci" });
+
+    // A change of code, so that the landing leaves a report.
+    writeFileSync(join(tree, "b.ts"), "2");
+    await c.run("git", ["-C", tree, "add", "b.ts"]);
+    await c.run("git", ["-C", tree, "commit", "-qm", "code"]);
+    const landed = await seam(
+      ["--force", "--no-review", "--by-user"],
+      {},
+      { ...unseamed, GH_MERGE_LOG: join(root, "merges") },
+    );
+    expect(landed.status, landed.stdout + landed.stderr).toBe(0);
+    expect(report()).toEqual(lineWith("own check", "wasn't run"));
+    expect(readFileSync(join(root, "ran"), "utf8").split("\n")).toHaveLength(2);
+  });
+
+  it("a landing stopped while landCheck runs ends the hook too (RISA-4968)", async (context) => {
+    const { expect } = context;
+    const { root, repo, git, env, config } = forced(context);
+    const tree = join(repo, ".loops", "throwaway-x");
+    git("worktree", "add", "-q", tree, BRANCH);
+    const own = JSON.parse(readFileSync(config, "utf8"));
+    const started = join(root, "hook.pid");
+    const hook = join(root, "land-check.sh");
+    writeFileSync(hook, `echo $$ > "${started}.new"; mv "${started}.new" "${started}"; sleep 60\n`);
+    writeFileSync(config, JSON.stringify({ ...own, hooks: { ...own.hooks, landCheck: `bash ${hook}` } }));
+    const args = ["--out", join(root, "phase"), "--branch", BRANCH, "--main", repo, "--loops", root];
+    const child = spawnGroup(
+      process.execPath,
+      ["loops/landing/land-check-acts.ts", ...args, "--worktree", tree, "--trunk", "dev"],
+      { cwd: repo, env: env(), stdio: "ignore", limit: 30, onFinished: context.onTestFinished },
+    );
+    const ended = new Promise((resolve) => child.on("close", resolve));
+    await expect.poll(() => existsSync(started), { timeout: scaledWait(10_000) }).toBe(true);
+    const pid = Number(readFileSync(started, "utf8"));
+    child.kill("SIGTERM");
+    expect(await ended).toBe(143);
+    expect(() => process.kill(pid, 0)).toThrow("ESRCH");
+    expect(existsSync(join(root, "phase"))).toBe(false);
   });
 
   it("a denied land call's branch skips every --skeptic id", ({ expect }) => {
