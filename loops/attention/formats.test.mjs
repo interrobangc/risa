@@ -89,8 +89,12 @@ const FILED = {
   },
 };
 const KINDS = Object.keys(OLD);
-/** What this release writes beside OLD's: when a question nobody judged is shown (RISA-6249). @type {Record<string, any>} */
-const SINCE = { a1: { showAt: at(600) }, a2: { showAt: at(0) } };
+/** What this release writes beside OLD's: when a question nobody judged is shown (RISA-6249), and its options that need the user's own words (RISA-6110). @type {Record<string, any>} */
+const SINCE = {
+  a1: { showAt: at(600), ownWords: [] },
+  a2: { showAt: at(0), ownWords: [] },
+  a4: { ownWords: [] },
+};
 const since = (/** @type {string} */ id) => SINCE[id] ?? {};
 
 const root = realpathSync(tempDir("ask-formats-"));
