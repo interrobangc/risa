@@ -18,7 +18,7 @@ import { GIT_IDENTITY } from "./git-init.mjs";
 export const NO_CLAUDE_STATE = join(dirname(FIXTURE_CONFIG), "no-claude-state", ".claude.json");
 
 /**
- * The tailscale binary every test runs in place of the machine's (jobs/service-serve.ts, as
+ * The tailscale binary every test runs in place of the machine's (jobs/service-serve.ts and config/tailnet.ts, as
  * RISA_TAILSCALE): a path that never exists, so a services status reads no real serve
  * config. A test that needs one sets its own stub.
  */
@@ -320,7 +320,8 @@ export const CHILD_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "RISA_TES
 
 /**
  * A minimal child env: NAMED's keys over the hermetic ones, CHILD_KEYS from FROM (the tests'
- * env, test-setup.mjs), no hub (RISA_HUB_URL empty), no login check (RISA_LOGIN_CHECK off) and no watcher a hook starts (RISA_WATCH_START off) unless NAMED sets its own. With no HOME
+ * env, test-setup.mjs), no hub (RISA_HUB_URL empty), no login check (RISA_LOGIN_CHECK off) no watcher a hook starts (RISA_WATCH_START off)
+ * and no tailscale (NO_TAILSCALE: a watchdog it runs would else load a preview unit into the machine's launchd) unless NAMED sets its own. With no HOME
  * of its own in NAMED it takes FROM's inbox store too, so the child never lists or clones into
  * the account's ~/.risa/inbox-store (RISA-2184); a HOME of its own already holds one. It
  * carries the temp root the test made its dirs under (FROM's RISA_TEST_TEMP, else the OS temp
@@ -344,6 +345,7 @@ export function childEnv(named, from = process.env) {
     RISA_HUB_URL: "",
     RISA_LOGIN_CHECK: "off",
     RISA_WATCH_START: "off",
+    RISA_TAILSCALE: NO_TAILSCALE,
     RISA_TEST_TEMP: from.RISA_TEST_TEMP || tmpdir(),
   };
   for (const name of CHILD_KEYS) out[name] = from[name];
