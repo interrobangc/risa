@@ -28,6 +28,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **`risa check-and-land` no longer says "Codex: passed" when Codex reviewed nothing:** its lines, its summary and the landing report's times say `not asked` where the config or the change turned it off, and `no review` where it was asked and gave none. A project does nothing (RISA-6262)
 - **An item isn't let into a topic on hold on an older copy of your orders:** with a project's preferences not fetched, the move is refused and says so, as a new order may name the item. A review still gets the older copy's orders, named as such (RISA-5888)
 - **A queued backlog move into a topic on hold isn't refused for good by a command that can't read your orders,** such as CI's filing: it waits, with what was queued after it, for the next `risa backlog` (RISA-5891)
+- **Mail nobody takes is told to you:** a message to a project's backlog or coordinator session waits on the hub while no such session is live on any machine, and nothing showed it. The project's lead now files one report once it has waited 30 minutes, and `risa message` says it waits only when no such session is known live. A project does nothing (RISA-5461)
 - **A long dispatcher tick asks again whether it still leads:** one that stood still for over ten minutes could open a standing session, or serve a request, beside the machine that had taken the lead meanwhile. A project does nothing (RISA-5482)
 - **A review model that keeps failing is told to you:** a refused model, a 403 or a 5xx fails every check that wants the model, and only each run's own error said so. The third failure in a row files one report and tells the coordinator, once until that model answers. A project does nothing (RISA-5459)
 
@@ -354,6 +355,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **Release named in attention reports:** a report names its own reporter's release, a release the reporter names stands, the version (build tags included) is read whole, and a failed look is said; a report from a release that lacks the fix notes the finished item, tagged or not. Pass `--risa` to add the running release (RISA-5462)
 - **Whole-suite warning in `anchors`:** `anchors` now warns when a slice's point asks for the whole tooling suite, reading every kind of list item. Run `anchors` to see the warning (RISA-3802)
 - **Service restarts wait for the port:** a restart now waits for the service's port to be free and says what it couldn't check; an unchecked port is never recorded, and a refused load keeps the port's warning. A project does nothing (RISA-4671)
+- **Sends that have to wait:** a send of mail for a backlog or coordinator that no machine takes now says it waits, and a queued send names its reader. A project does nothing (RISA-5461)
 
 ### Other changes
 

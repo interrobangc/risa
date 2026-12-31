@@ -216,6 +216,15 @@ describe("a send's address", () => {
     expect(sendResult(args, unread).line).toContain("(lead: not known: the hub is away)");
   });
 
+  it("says mail for a standing session waits only where none is known live (RISA-5461)", () => {
+    const s = sender();
+    const args = { project: "mill", text: TEXT, to: "backlog", ...s.opts };
+    const line = (/** @type {any} */ reader) => sendResult(args, factsOf({ reader: () => reader })).line;
+    expect(line({ lead: "alpha", up: true })).toContain("(lead: alpha)");
+    for (const reader of [{ lead: "alpha", up: false }, { lead: "alpha" }])
+      expect(line(reader)).toContain("until a machine where the backlog session is live");
+  });
+
   it("a program gives is checked in form alone, and sent with no warning", () => {
     const s = sender();
     const facts = factsOf({ address: never("an address") });

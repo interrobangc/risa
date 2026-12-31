@@ -65,6 +65,7 @@ import { sharedReadStep, sharedStep } from "./step-shared.ts";
 import { stuckStep } from "./step-stuck.ts";
 import { tidyClockStep, tidyStep } from "./step-tidy.ts";
 import { unblockStep } from "./step-unblock.ts";
+import { untakenStep } from "./step-untaken.ts";
 import { watchStep } from "./step-watch.ts";
 import type { StepFacts } from "./step.ts";
 import { tenderWaitStep } from "./tender-wait-step.ts";
@@ -489,6 +490,15 @@ const BESIDE: Line<Taken, Results>[] = [
   // Told once, by the machine that leads.
   leadAgain("the idle queue"),
   { name: "idle queue", step: idleQueueStep, takes: (t) => ({ read: readOf(t), choice: choiceOf(t) }) },
+  {
+    name: "untaken mail",
+    step: untakenStep,
+    takes: (t) => ({
+      project: need(t, "lead").target?.project ?? null,
+      shared: sharedNow(t),
+      hub: t.given.hub,
+    }),
+  },
   { name: "land-idle", step: landIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },
   // After land-idle: a standing topic with nothing runnable is its to close (RISA-5240).
   { name: "lane-idle", step: laneIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },

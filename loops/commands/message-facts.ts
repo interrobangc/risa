@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { leadsNow, leadsUnready, repoPeers } from "../fleet/door.ts";
-import { ownMailbox, sessionMailbox, topicInName } from "../messaging/door.ts";
+import { STANDING, ownMailbox, sessionMailbox, topicInName } from "../messaging/door.ts";
 import type {
   AddressFacts,
   Caller,
@@ -45,7 +45,7 @@ import { hubConfigured } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
-import { sessionsOnHub } from "./main-chat-live.ts";
+import { presentIn, sessionsOnHub } from "./main-chat-live.ts";
 import { heldHere, leadsOpen } from "./pickup-facts.ts";
 
 // What only a send or a wait asks for loads on its call: a listing of the mail (`messages`, `messages
@@ -278,12 +278,23 @@ function backlogOwned(sessions: string, env: Env): boolean {
   return record?.kind === "backlog" && record?.role === "task";
 }
 
+/** Whether SESSION is among those LISTED live; a list that can't be read knows of none. */
+function isPresent(session: string, listed: () => { session: string }[]): boolean {
+  try {
+    return listed().some((s) => s.session === session);
+  } catch {
+    // fallback: the send's line says it waits for one, as where none is known
+    return false;
+  }
+}
+
 /**
  * A send's reader asked of CALL, the send's own hub call in this process (no child: RISA-4461): TOPIC's holder
  * by the claims, else PROJECT's lead by the leases. A failure is the lead not known, and why.
  */
 async function readerHere(
   project: string,
+  session: string | null,
   topic: string | null,
   here: () => Here,
   call: (op: string, args?: any) => any,
@@ -301,7 +312,11 @@ async function readerHere(
     const listed = await call("leads.list", { project });
     const unready = leadsUnready(listed);
     if (unready !== null) throw new Error(unready);
-    return { lead: listed.leads[0]?.machine ?? null };
+    const lead: string | null = listed.leads[0]?.machine ?? null;
+    if (session === null || !STANDING.has(session)) return { lead };
+    // Its own failure leaves the lead known.
+    const present = await (async () => call("facts.list", { kind: "presence" }))().catch(() => null);
+    return { lead, up: isPresent(session, () => presentIn(project, present)) };
   } catch (e) {
     // fallback: the send goes on, its line saying the reader isn't known
     return unreadBy(e);
@@ -366,7 +381,7 @@ export function sendFacts(
     },
     reader: (project, session, inProcess) => {
       const topic = session ? (topicOfName(session, "prd") ?? topicOfName(session, "plan")) : null;
-      if (inProcess) return readerHere(project, topic, here, inProcess, { env, hub });
+      if (inProcess) return readerHere(project, session, topic, here, inProcess, { env, hub });
       try {
         const asked = topic && leased(here(), { env, hub });
         const holder = asked ? holderOf(topic, project, here(), { env, hub, log, live: true }) : null;
@@ -375,7 +390,10 @@ export function sendFacts(
         // fallback: no holder is known, so who reads it isn't, whoever leads
         return unreadBy(e);
       }
-      return leadFor(project, here(), { env, hub, log });
+      const leader = leadFor(project, here(), { env, hub, log });
+      if (session === null || !STANDING.has(session) || leader.lead === null) return leader;
+      const listed = () => sessionsOnHub(project, { env: env as NodeJS.ProcessEnv, hub });
+      return { ...leader, up: isPresent(session, listed) };
     },
   };
 }

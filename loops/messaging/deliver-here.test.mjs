@@ -1,7 +1,15 @@
 // Which machine takes a row from the hub (deliver-here.ts), with values: the claim's holder, the machine where
 // a session is live, the lead. All machines, sessions and topics are fictional.
 import { describe, expect, it } from "vitest";
-import { SESSION_KEEP_MS, deliverHere, deliverSteps, dropDue, forReader } from "./deliver-here.ts";
+import {
+  SESSION_KEEP_MS,
+  UNTAKEN_TELL_MS,
+  deliverHere,
+  deliverSteps,
+  dropDue,
+  forReader,
+  untakenLong,
+} from "./deliver-here.ts";
 
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
 const ago = (/** @type {number} */ ms) => new Date(NOW - ms).toISOString();
@@ -202,6 +210,46 @@ describe("deliverSteps", () => {
       "leave",
       "copy",
       "copy",
+    ]);
+  });
+});
+
+describe("untakenLong (RISA-5461)", () => {
+  const row = (
+    /** @type {string} */ id,
+    /** @type {any} */ session,
+    /** @type {number} */ age,
+    more = {},
+  ) => ({
+    ...{ id, session, sentAt: ago(age) },
+    ...more,
+  });
+  const OLD = UNTAKEN_TELL_MS + 1000;
+
+  it("names a standing session's mail once its oldest has waited long, the oldest first", () => {
+    const rows = [
+      row("m2", "backlog", 1000),
+      row("m1", "backlog", OLD),
+      row("m3", "coordinator", OLD - 2000),
+    ];
+    expect(untakenLong(rows, { shared: false, now: NOW })).toEqual([
+      { session: "backlog", since: ago(OLD), ids: ["m1", "m2"] },
+    ]);
+  });
+
+  it("leaves out what another rule minds: a named session's, one with no address, one kept for its sender's machine", () => {
+    const rows = [
+      row("m1", "prd-kiln", OLD),
+      row("m2", null, OLD),
+      row("m3", "backlog", OLD, { keep: true }),
+    ];
+    expect(untakenLong(rows, { shared: false, now: NOW })).toEqual([]);
+  });
+
+  it("counts a shared project's backlog row as its coordinator's", () => {
+    const rows = [row("m1", "backlog", OLD, { keep: true }), row("m2", "coordinator", 1000)];
+    expect(untakenLong(rows, { shared: true, now: NOW })).toEqual([
+      { session: "coordinator", since: ago(OLD), ids: ["m1", "m2"] },
     ]);
   });
 });
