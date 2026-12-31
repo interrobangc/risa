@@ -833,6 +833,7 @@ describe("the quiet slice check", () => {
   const NOISY =
     `i=1; while [ $i -le 196 ]; do if [ $((i % 7)) -eq 0 ]; then echo "noise line $i" >&2; else echo "noise line $i"; fi; i=$((i + 1)); done; ` +
     `n=0; while [ "$(wc -l < ${inState("out")})" -lt 196 ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; ` +
+    `[ $n -lt 600 ] || { echo "the noise was never kept"; exit 9; }; ` +
     `echo unit > ${inState("step")}; printf "src/fictional.test.ts\\n" > ${inState("failed")}; ` +
     `echo " FAIL  src/fictional.test.ts > orchard > picks a pear"; ` +
     `echo "AssertionError: expected 'plum' to be 'pear'"; ` +
@@ -843,7 +844,7 @@ describe("the quiet slice check", () => {
   it("prints a failed slice check's digest, not its output, and keeps the output in .check-last.log; a passing one after keeps its own and names it, prints the test files it will run (RISA-2688) and logs its flakes", () => {
     // The usual poll: 25 looks at 0.02 s gave a starved tee half a second before it was killed, its last lines lost (RISA-4875).
     const r = run("slice", "noisy failure", NOISY, { RISA_CHECK_POLL: "0.2" });
-    expect(r.status).toBe(2);
+    expect(r.status, r.stdout).toBe(2);
     expect(r.stdout + r.stderr).not.toMatch(/noise line/);
     expect(r.stderr).toBe("");
     const said = r.stdout.trimEnd().split("\n");
