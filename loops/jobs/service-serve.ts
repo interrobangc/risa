@@ -15,6 +15,7 @@
 // A serve line uses tailscale's own form: `<proto>:<port>[<path>] -> <target>`, as in
 // `https:443 -> http://127.0.0.1:5175` or `tcp:5432 -> tcp://127.0.0.1:5432`.
 import { spawnSync } from "node:child_process";
+import { funnelled, objectIn, servedLines } from "../config/tailnet.ts";
 
 /** The bound on the tailscale read, in ms. */
 export const SERVE_BOUND_MS = 5000;
@@ -39,55 +40,6 @@ export function parseLine(line: string) {
   return { line: `${m[1].toLowerCase()}:${m[2]}${path} -> ${m[4]}`, port: Number(m[2]) };
 }
 
-/** The port of a `host:port` key, or null. */
-const portOf = (hostPort: string) => {
-  const n = Number(hostPort.slice(hostPort.lastIndexOf(":") + 1));
-  return Number.isInteger(n) && n > 0 ? n : null;
-};
-
-const isObject = (v: unknown): v is Record<string, any> =>
-  v !== null && typeof v === "object" && !Array.isArray(v);
-
-/**
- * The serve configs in JSON: the top one and each foreground run's.
- */
-function configsOf(json: any): any[] {
-  if (!isObject(json)) return [];
-  const fg = isObject(json.Foreground) ? Object.values(json.Foreground).filter(isObject) : [];
-  return [json, ...fg];
-}
-
-/**
- * What tailscale serves, as serve lines with their ports, from JSON (`tailscale serve
- * status --json`).
- */
-export function servedLines(json: any): { line: string; port: number }[] {
-  const found: { line: string; port: number }[] = [];
-  for (const cfg of configsOf(json)) {
-    const tcp = isObject(cfg.TCP) ? cfg.TCP : {};
-    for (const [port, t] of Object.entries(tcp)) {
-      if (!isObject(t) || typeof t.TCPForward !== "string") continue;
-      const proto = t.TerminateTLS ? "tls-terminated-tcp" : "tcp";
-      found.push({ line: `${proto}:${port} -> tcp://${t.TCPForward}`, port: Number(port) });
-    }
-    const web = isObject(cfg.Web) ? cfg.Web : {};
-    for (const [hostPort, w] of Object.entries(web)) {
-      const port = portOf(hostPort);
-      if (port === null || !isObject(w) || !isObject(w.Handlers)) continue;
-      const proto = tcp[String(port)]?.HTTPS ? "https" : "http";
-      for (const [path, h] of Object.entries(w.Handlers)) {
-        if (!isObject(h)) continue;
-        const target =
-          h.Proxy ?? h.Path ?? (typeof h.Text === "string" ? `text:${JSON.stringify(h.Text)}` : null);
-        if (typeof target !== "string") continue;
-        const at = path && path !== "/" ? path : "";
-        found.push({ line: `${proto}:${port}${at} -> ${target}`, port });
-      }
-    }
-  }
-  return found;
-}
-
 /**
  * SVC's serve warnings against SERVEJSON (`tailscale serve status --json`): each
  * expected line missing (or another on its port), and funnel on for a port SVC serves
@@ -107,13 +59,8 @@ export function serveReport(svc: { port: number; serve?: string[] }, serveJson: 
       other.length ? `serve on :${port} differs: ${other.join("; ")}` : `missing serve line ${line}`,
     );
   }
-  for (const cfg of configsOf(serveJson)) {
-    const funnel = isObject(cfg.AllowFunnel) ? cfg.AllowFunnel : {};
-    for (const [hostPort, on] of Object.entries(funnel)) {
-      const port = portOf(hostPort);
-      if (on === true && port !== null && ports.has(port)) warnings.push(`funnel is on for ${hostPort}`);
-    }
-  }
+  for (const { hostPort, port } of funnelled(serveJson))
+    if (ports.has(port)) warnings.push(`funnel is on for ${hostPort}`);
   return [...new Set(warnings)];
 }
 
@@ -134,16 +81,8 @@ export function readServe(
   });
   if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return SERVE_MISSING;
   if (r.error || r.signal || r.status !== 0) return null;
-  const text = r.stdout.trim();
   // An empty serve config prints nothing, or `{}`: both mean nothing is served.
-  if (!text) return {};
-  try {
-    const parsed = JSON.parse(text);
-    return isObject(parsed) ? parsed : null;
-  } catch {
-    // fallback: null is unknown, which the callers handle
-    return null;
-  }
+  return objectIn(r.stdout);
 }
 
 /**

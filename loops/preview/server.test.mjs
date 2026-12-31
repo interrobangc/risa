@@ -3,9 +3,11 @@ import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TAILNET_NAME, servedAt, tailscaleStub } from "../test-support/tailscale-stub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { answers, previewLink, previewServer, runPreviewServer } from "./server.ts";
+import { HTTPS_PORTS, dropHttps, ensureHttps, httpsPlace } from "./https.ts";
+import { answers, plainBase, previewLink, previewServer, runPreviewServer } from "./server.ts";
 import { PREVIEW_DAYS, savePreview } from "./store.ts";
 
 const HERE = "127.0.0.1";
@@ -38,7 +40,7 @@ async function shown(/** @type {Record<string, string>} */ files) {
   }
   const { id } = savePreview(join(root, "mock"), env);
   const port = await listening(previewServer({ env, release: "0.9.0" }));
-  const link = previewLink(HERE, id, "", port);
+  const link = previewLink(plainBase(HERE, port), id, "");
   const get = (path = "", /** @type {RequestInit} */ init = {}) => fetch(new URL(path, link), init);
   return { id, port, link, get };
 }
@@ -139,7 +141,7 @@ describe("a preview's link", () => {
   });
 
   it("has no character at which a reader of links in text would stop", () => {
-    const link = previewLink("100.101.102.103", "id", "a (1)'s*!.png");
+    const link = previewLink(plainBase("100.101.102.103"), "id", "a (1)'s*!.png");
     expect(link).toMatch(/^http:\/\/100\.101\.102\.103:8790\/id\/[\w.%-]+$/);
     expect(decodeURIComponent(new URL(link).pathname)).toBe("/id/a (1)'s*!.png");
   });
@@ -147,18 +149,21 @@ describe("a preview's link", () => {
 
 it("another program on the port, or none, is not this server", async () => {
   const other = await listening(createServer((_, res) => res.end("a bakery's own")));
-  expect(await answers(HERE, other)).toBe(false);
+  expect(await answers(plainBase(HERE, other))).toBe(false);
   const own = previewServer({ env });
   const port = await listening(own);
-  expect(await answers(HERE, port)).toBe(true);
+  expect(await answers(plainBase(HERE, port))).toBe(true);
   own.closeAllConnections();
   await new Promise((done) => own.close(done));
-  expect(await answers(HERE, port)).toBe(false);
+  expect(await answers(plainBase(HERE, port))).toBe(false);
 });
 
 describe("the running server", () => {
   /** It, given what ADDRESS answers now; the ports it has served on. */
-  function running(/** @type {() => string | null} */ address, port = 0) {
+  function running(
+    /** @type {() => string | null} */ address,
+    { port = 0, https = /** @type {any} */ (null) } = {},
+  ) {
     const stop = new AbortController();
     /** @type {string[]} */ const lines = [];
     const done = runPreviewServer({
@@ -169,6 +174,7 @@ describe("the running server", () => {
       port,
       retryMs: 10,
       checkMs: 10,
+      https,
     });
     const ports = () => lines.flatMap((l) => /serving on .*:(\d+)$/.exec(l)?.[1] ?? []).map(Number);
     return { lines, ports, end: () => (stop.abort(), done) };
@@ -185,27 +191,163 @@ describe("the running server", () => {
     now = HERE;
     await soon(ports).toHaveLength(1);
     const [first = 0] = ports();
-    expect(await answers(HERE, first)).toBe(true);
+    expect(await answers(plainBase(HERE, first))).toBe(true);
     now = null;
     const before = reads.mock.calls.length;
     await soon(() => reads.mock.calls.length).toBeGreaterThan(before + 3);
-    expect(await answers(HERE, first)).toBe(true);
+    expect(await answers(plainBase(HERE, first))).toBe(true);
     now = "localhost";
     await soon(ports).toHaveLength(2);
     const [, second = 0] = ports();
-    expect([await answers("localhost", second), await answers(HERE, first)]).toEqual([true, false]);
+    expect([await answers(plainBase("localhost", second)), await answers(plainBase(HERE, first))]).toEqual([
+      true,
+      false,
+    ]);
     await end();
-    expect(await answers("localhost", second)).toBe(false);
+    expect(await answers(plainBase("localhost", second))).toBe(false);
   });
 
   it("waits for a port another program has, and takes it once free", async () => {
     const other = createServer((_, res) => res.end("a bakery's own"));
     const port = await listening(other);
-    const { lines, end } = running(() => HERE, port);
+    const { lines, end } = running(() => HERE, { port });
     await soon(() => lines.join()).toContain("EADDRINUSE");
     other.close();
     other.closeAllConnections();
-    await soon(() => answers(HERE, port)).toBe(true);
+    await soon(() => answers(plainBase(HERE, port))).toBe(true);
     await end();
+  });
+
+  it("listens on the loopback address for its https line, whose refusal leaves the plain links", async () => {
+    for (const found of [{ why: "the oven is cold" }, { base: "http://127.0.0.1:1" }]) {
+      /** @type {number[]} */ const locals = [];
+      const { lines, ports, end } = running(() => "localhost", {
+        https: async (/** @type {number} */ local) => {
+          locals.push(local);
+          return found;
+        },
+      });
+      await soon(() => lines.length).toBe(2);
+      expect(lines[1]).toContain(found.why ?? found.base);
+      expect(await answers(plainBase(HERE, locals[0]))).toBe(true);
+      expect(await answers(plainBase("localhost", ports()[0]))).toBe(true);
+      await end();
+      expect(await answers(plainBase(HERE, locals[0]))).toBe(false);
+      // Asked once, not at each look at the address.
+      expect(locals).toHaveLength(1);
+    }
+  });
+});
+
+describe("the https line", () => {
+  const LOCAL = 8790;
+  const [FIRST = 0] = HTTPS_PORTS;
+  const TARGET = `http://127.0.0.1:${LOCAL}`;
+  const at = (/** @type {number} */ port) => ({ base: `https://${TAILNET_NAME}:${port}` });
+  /** @type {ReturnType<typeof tailscaleStub>} */ let tailscale;
+  const ensure = () => ensureHttps(LOCAL, HERE, env);
+  const place = () => httpsPlace(LOCAL, env);
+  const drop = () => dropHttps(LOCAL, env);
+  /** The ports tried that no program on this machine has: what a run finds free. */
+  const freeFrom = async () => {
+    const found = await ensure();
+    if ("why" in found) throw new Error(found.why);
+    await drop();
+    tailscale.set({ changes: [] });
+    return Number(new URL(found.base).port);
+  };
+  beforeEach(() => {
+    tailscale = tailscaleStub(join(root, "bin"));
+    env = { HOME: root, PATH: "/usr/bin:/bin", RISA_TAILSCALE: tailscale.bin };
+  });
+
+  it("is set once, found by the command, and taken away alone", async () => {
+    const theirs = servedAt(443, "http://127.0.0.1:8787");
+    tailscale.set({ serve: theirs });
+    expect(await place()).toHaveProperty("why");
+    const found = await ensure();
+    expect(found).toHaveProperty("base", expect.stringContaining(`https://${TAILNET_NAME}:`));
+    expect([await ensure(), await place()]).toEqual([found, found]);
+    expect(tailscale.read().changes).toHaveLength(1);
+    expect(await drop()).toEqual({ did: "removed" });
+    expect(tailscale.read().serve).toEqual(theirs);
+    expect(await drop()).toEqual({ did: "none" });
+  });
+
+  it("takes no port another line, funnel or program has", async () => {
+    const free = await freeFrom();
+    const theirs = servedAt(free, "http://127.0.0.1:8932");
+    for (const serve of [
+      theirs,
+      { Foreground: { one: theirs } },
+      { TCP: { [free]: { TCPForward: "127.0.0.1:5432" } } },
+      { AllowFunnel: { [`${TAILNET_NAME}:${free}`]: true } },
+    ]) {
+      tailscale.set({ serve });
+      const found = await ensure();
+      expect(found).not.toEqual(at(free));
+      expect(await drop()).toEqual({ did: "removed" });
+      expect(tailscale.read().serve).toMatchObject(serve);
+    }
+    tailscale.set({ serve: {} });
+    const other = createServer((_, res) => res.end("a bakery's own"));
+    up.push(other);
+    await new Promise((done) => other.listen(free, HERE, () => done(null)));
+    expect(await ensure()).not.toEqual(at(free));
+  });
+
+  it("isn't Risa's when it didn't set it, or it leads elsewhere now, so it stays", async () => {
+    const same = servedAt(FIRST, TARGET);
+    tailscale.set({ serve: same });
+    expect([await place(), await drop()]).toEqual([{ why: expect.any(String) }, { did: "none" }]);
+    const port = await freeFrom();
+    await ensure();
+    const moved = servedAt(port, "http://127.0.0.1:8932");
+    tailscale.set({ serve: moved, changes: [] });
+    expect(await place()).toHaveProperty("why");
+    expect(await drop()).toEqual({ did: "none" });
+    expect(tailscale.read()).toMatchObject({ serve: moved, changes: [] });
+  });
+
+  it("removed by hand is set again on the port it had, so old links open", async () => {
+    const free = await freeFrom();
+    tailscale.set({ serve: servedAt(free, "http://127.0.0.1:8932") });
+    const found = await ensure();
+    expect(found).not.toEqual(at(free));
+    tailscale.set({ serve: {} });
+    expect(await ensure()).toEqual(found);
+  });
+
+  it("leaves another path on its port when it goes", async () => {
+    const found = await ensure();
+    const { port } = new URL(/** @type {any} */ (found).base);
+    const { serve } = tailscale.read();
+    const more = { "/till": { Proxy: "http://127.0.0.1:8932" } };
+    serve.Web[`${TAILNET_NAME}:${port}`].Handlers = { "/": { Proxy: TARGET }, ...more };
+    tailscale.set({ serve });
+    expect(await drop()).toEqual({ did: "removed" });
+    expect(tailscale.read().serve.Web[`${TAILNET_NAME}:${port}`].Handlers).toEqual(more);
+  });
+
+  it("gives no link with no certificates, a refusal, funnel on its port or nothing to read, and says why", async () => {
+    tailscale.set({ certs: false });
+    expect(await ensure()).toEqual({ why: expect.stringContaining("no HTTPS name") });
+    tailscale.set({ certs: true, unread: true });
+    expect(await ensure()).toEqual({ why: expect.stringContaining("couldn't be read") });
+    expect(tailscale.read().changes).toEqual([]);
+    tailscale.set({ unread: false, refuses: "access denied" });
+    expect(await ensure()).toEqual({ why: expect.stringContaining("access denied") });
+    expect(await drop()).toEqual({ did: "none" });
+    tailscale.set({ refuses: "" });
+    const { port } = new URL(/** @type {any} */ (await ensure()).base);
+    const { serve } = tailscale.read();
+    tailscale.set({ serve: { ...serve, AllowFunnel: { [`${TAILNET_NAME}:${port}`]: true } } });
+    for (const found of [await ensure(), await place()])
+      expect(found).toEqual({ why: expect.stringContaining("funnel") });
+    // Not to be read: it may be there still, so the way to end it is said and the port is remembered.
+    tailscale.set({ unread: true });
+    expect(await drop()).toEqual({ why: expect.stringContaining(`--https=${port}`) });
+    tailscale.set({ unread: false });
+    expect(await drop()).toEqual({ did: "removed" });
   });
 });

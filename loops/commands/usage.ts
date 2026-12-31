@@ -350,8 +350,8 @@ export function usage(n: Names): string {
                               (Tailscale): a temporary copy, deleted after 14 days, so keep anything lasting
                               elsewhere; hidden files and symlinks are left out; a file named off, on, status or
                               serve is given as ./off
-    preview status|off|on     this machine's preview server: whether it runs and where; off removes it until on;
-                              serve is what its unit runs
+    preview status|off|on     this machine's preview server: whether it runs and where; off removes it until on,
+                              with the one Tailscale serve line it set; serve is what its unit runs
 
   Jobs (a long command that outlives its session, in the main checkout's .loops/.jobs; from any folder)
     job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start it under a runner of
