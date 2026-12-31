@@ -14,6 +14,7 @@ import { contextHold } from "./rotate.ts";
 import { doneFlags } from "../landing/door.ts";
 import { adapterFor, oursAbove } from "../providers/door.ts";
 import { namedTarget, resumedRecord } from "./record-target.ts";
+import { START_ROUNDING_MS } from "../shared/processes.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { BRANCH } from "../store/private-store-read.ts";
@@ -705,9 +706,13 @@ Intro.
         // A code tail: no replan close is tried at all.
         commit("slice.mjs", "export const two = 2;\n", "feat(rp): slice 2, merged, not landed");
         await rotatesAsNow();
+        // rm keeps a worktree whose session started up to START_ROUNDING_MS before it did, by ps's whole seconds: a
+        // fast machine gets here that soon (RISA-6114).
+        const old = Date.parse(record("prd-rp").started) + START_ROUNDING_MS + 1000;
+        await new Promise((res) => setTimeout(res, Math.max(0, old - Date.now())));
         const r = run("commands/rm.sh", ["rp", "--replan"]);
-        expect(r.status).toBe(1);
-        expect(r.stderr).toEqual(lineWith("rm --replan: ", /\bprd\/rp\b.*\b2\b/));
+        // Read together: the exit code alone doesn't say which of rm's refusals it was (RISA-6114).
+        expect([r.status, r.stderr]).toEqual([1, lineWith("rm --replan: ", /\bprd\/rp\b.*\b2\b/)]);
         expect(existsSync(rpDir())).toBe(true);
       } finally {
         process.kill(pid, "SIGTERM");

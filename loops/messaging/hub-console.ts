@@ -1,20 +1,22 @@
 // Phone chat's own mailbox on the hub (realtime-chat-courier-1, RISA-5548): the console.* operations and
-// courier.beat, which the store serves from messaging's door over db/migrations/NNN-console-mail.sql. The one
-// writer of console_mail, console_projects, couriers and console_conversations.
+// courier.beat, which the store serves from messaging's door over db/migrations/NNN-console-mail.sql and
+// NNN-console-pictures.sql. The one writer of their tables, with hub-pictures.ts: a picture is on the hub only while its
+// message is queued, so whatever ends that wait drops it in the same transaction.
 //
 // Each operation is one transaction, judged by the hub's own clock, and answers what is committed; it notifies
 // the channel `console` with the project when a message changed, and answers HubOld below the migration.
 // A message's text is given out once, by console.take's answer: no operation gives a claimed text again, and
 // none puts a claimed message back. What became of a take whose answer was lost is console.taken's to say.
 //
-// - console.send(envelope), console.cancel({ id, project, sentAt }), console.lookup({ id }): the console's.
+// - console.send(envelope with DATA, its pictures' base64), console.cancel({ id, project, sentAt }), console.lookup({ id }): the console's.
 //   Each answers a Standing: the row's, or `none` (no such message), `unknown` (a time too old or too far
 //   ahead: nothing was made) or `conflict` (another message has the id).
 // - console.bind({ project, name, conversation }): who owns the conversation, the first to bind it.
-// - console.take({ project, name, machine, run, conversation, token, room }): the oldest queued messages
-//   that fit whole in ROOM characters, claimed under TOKEN.
+// - console.take({ project, name, machine, run, conversation, token, room, ready }): the oldest queued messages
+//   that fit whole in ROOM characters, up to the first with pictures that isn't in READY, claimed under TOKEN.
 // - console.taken({ tokens, machine }): the ids each token claimed, but for those rejected. Reads only.
 // - console.reject, seen({ id, token }); console.unanswered({ ids, machine }); console.refuse({ id, machine, reason }).
+// - console.picture, console.strays, console.sweep: hub-pictures.ts's. An expiry sweeps too, each minute.
 // - console.queued({ projects }): what waits in them, and which are switched on.
 // - console.expire(), courier.beat({ machine, … }), courier.last({ machine }).
 // - console.switch({ project, on }): the project's messages take this path (ON left out: they do), or no longer.
@@ -25,9 +27,11 @@ import { HubOld, isoOrNull, migrationFiles, schemaOf } from "../store/hub-db.ts"
 import type { Db, Tx } from "../store/hub-db.ts";
 import { envelopeId, envelopeTime, parseEnvelope } from "./console-envelope.ts";
 import type { ConsoleEnvelope } from "./console-envelope.ts";
+import * as pics from "./hub-pictures.ts";
+import type { Picture } from "./hub-pictures.ts";
 
-/** The migration's number, found by name (it is renumbered at landing). */
-export const consoleSchema = () => migrationFiles().find((f) => f.name === "console-mail")?.n ?? Infinity;
+/** The number of the newest migration needed here, found by name (it is renumbered at landing). */
+export const consoleSchema = () => migrationFiles().find((f) => f.name === "console-pictures")?.n ?? Infinity;
 
 /** The longest text that fits one take whole. */
 export const MAX_CONSOLE_TEXT = 8_000;
@@ -44,9 +48,13 @@ const TAKE_ROWS = 50;
 
 /** What stands before a message's text where the agent reads it. */
 export const consoleMark = (id: string) => `[c:${id}] `;
-/** The characters a message costs of a take's room: its line, and its id once more in the line that names the take. */
-const costOf = (m: { id: string; text: string }) =>
-  consoleMark(m.id).length + m.text.length + m.id.length + ",\n".length;
+/** The characters a message costs of a take's room: its line, those of its pictures, and its id once more in the line that names the take. */
+const costOf = (m: { id: string; text: string; pictures: Picture[] | null }) =>
+  consoleMark(m.id).length +
+  m.text.length +
+  m.id.length +
+  ",\n".length +
+  (m.pictures?.length ?? 0) * pics.PICTURE_ROOM;
 
 /** A live session as its machine's courier tells it. */
 export type CourierRun = {
@@ -58,6 +66,8 @@ export type CourierRun = {
   /** Whether this machine may take for the name: no other machine's claim holds its topic. */
   mayTake: boolean;
   idle?: boolean;
+  /** Whether its courier gives pictures: one of an older release doesn't say. */
+  pictures?: boolean;
   /** Another name's conversation, which so takes nothing. */
   otherOwner?: string;
   /** Since when it has had turns the hub hasn't got (run-publish.ts). */
@@ -87,6 +97,8 @@ export type TakeAsk = Owner & {
   conversation: string;
   token: string;
   room: number;
+  /** The messages whose pictures are on the asking machine, or lost for good. */
+  ready?: string[];
 };
 export type TakeAnswer =
   { messages: ConsoleEnvelope[]; used?: string[] } | { refused: "conversation"; owner: Owner };
@@ -110,6 +122,9 @@ async function notify(t: Tx, rows: { project: string }[]) {
   for (const project of new Set(rows.map((r) => r.project)))
     await t.query("select pg_notify('console', $1)", [project]);
 }
+
+/** Row R's text as it was sent: one with pictures keeps it apart. */
+const textOf = (r: any): string => r.caption ?? r.text;
 
 const standing = (r: any): Standing => ({
   state: r.state,
@@ -160,14 +175,17 @@ const SWITCH_WAIT_MS = 10_000;
 /** What a message still waiting is refused with as its project is switched off. */
 const OFF_WORDS = "phone chat was switched off for this project before anyone picked it up";
 
-/** Why E's message can't be taken at all, or null. */
-async function refusal(t: Tx, e: ConsoleEnvelope): Promise<string | null> {
+/** Why E's message, its pictures' bytes DATA, can't be taken at all, or null. */
+async function refusal(t: Tx, e: ConsoleEnvelope, data: unknown): Promise<string | null> {
   const [on] = await t.query("select 1 from console_projects where project = $1", [e.project]);
   if (!on) return "this project doesn't take phone chat this way yet";
   if (e.text.length > MAX_CONSOLE_TEXT)
     return `too long: ${e.text.length} characters, and a message takes at most ${MAX_CONSOLE_TEXT}`;
   const runs = await beatRuns(t, { project: e.project, name: e.to });
-  return runs.length && runs.every((r) => !r.chat) ? noChatWords(runs[0].program) : null;
+  if (runs.length && runs.every((r) => !r.chat)) return noChatWords(runs[0].program);
+  if (e.pictures && runs.length && runs.every((r) => !r.pictures))
+    return "the Risa on this session's machine is too old to take pictures";
+  return pics.picturesRefusal(t, e.pictures ?? [], data);
 }
 
 /** Whether row R is of envelope E: a cancel's row, made with no envelope, is of any of its project's. */
@@ -177,8 +195,9 @@ const sameEnvelope = (r: any, e: ConsoleEnvelope) =>
     (r.version === e.version &&
       r.path === e.path &&
       r.recipient === e.to &&
-      r.text === e.text &&
+      textOf(r) === e.text &&
       new Date(r.sent_at).toISOString() === e.sentAt &&
+      pics.samePictures(r.pictures, e.pictures) &&
       r.sig === e.sig));
 
 const conflict = (id: string): Standing => ({ state: "conflict", id, reason: "another message has this id" });
@@ -193,16 +212,30 @@ async function send(db: Db, a: any): Promise<Standing> {
       if (!r) return { state: "unknown", id: e.id, reason: off };
       return sameEnvelope(r, e) ? standing(r) : conflict(e.id);
     }
-    const why = await refusal(t, e);
+    const why = await refusal(t, e, a.data);
+    const pictures = e.pictures ? JSON.stringify(e.pictures) : null;
+    const sent = [
+      e.id,
+      e.version,
+      e.path,
+      e.project,
+      e.to,
+      pictures ? pics.STAND_IN : e.text,
+      e.sentAt,
+      e.sig,
+    ];
     // A second attempt at the same moment waits here for the first to commit, then reads its row.
     const [made] = await t.query(
-      `insert into console_mail (id, version, path, project, recipient, text, sent_at, sig, state, reason, ended_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text, case when $10::text is not null then now() end)
+      `insert into console_mail (id, version, path, project, recipient, text, sent_at, sig, state, reason, ended_at,
+         pictures, caption)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text, case when $10::text is not null then now() end,
+         $11::text::jsonb, $12)
        on conflict (id) do nothing returning *`,
-      [e.id, e.version, e.path, e.project, e.to, e.text, e.sentAt, e.sig, why ? "refused" : "queued", why],
+      [...sent, why ? "refused" : "queued", why, pictures, pictures && e.text],
     );
+    if (made && !why && e.pictures) await pics.putPictures(t, e.id, a.data);
     if (made) await notify(t, [made]);
-    const r = made ?? (await rowOf(t, e.id));
+    const r = made && !pictures ? made : await rowOf(t, e.id);
     return sameEnvelope(r, e) ? standing(r) : conflict(e.id);
   });
 }
@@ -230,6 +263,7 @@ async function cancel(db: Db, a: any): Promise<Standing> {
        where id = $1 and project = $2 and state = 'queued' returning *`,
       [id, a.project],
     );
+    if (ended) await pics.dropPictures(t);
     if (ended) await notify(t, [ended]);
     const r = ended ?? (await rowOf(t, id));
     if (!r) return { state: "unknown", id, reason: await offTime(t, sentAt) };
@@ -263,9 +297,9 @@ async function bind(db: Db, a: any): Promise<Owner> {
   return db.tx((t) => ownerOf(t, a, a.conversation));
 }
 
-/** The leading ROWS that fit whole in ROOM. */
-function fitting(rows: any[], room: number): any[] {
-  const end = rows.findIndex((r) => (room -= costOf(r)) < 0);
+/** The leading ROWS that fit whole in ROOM, up to one whose pictures aren't READY. */
+function fitting(rows: any[], room: number, ready: string[]): any[] {
+  const end = rows.findIndex((r) => (r.pictures && !ready.includes(r.id)) || (room -= costOf(r)) < 0);
   return end < 0 ? rows : rows.slice(0, end);
 }
 
@@ -276,8 +310,9 @@ const signedOf = (r: any): ConsoleEnvelope => ({
   project: r.project,
   id: r.id,
   to: r.recipient,
-  text: r.text,
+  text: textOf(r),
   sentAt: new Date(r.sent_at).toISOString(),
+  ...(r.pictures ? { pictures: r.pictures } : {}),
   sig: r.sig,
 });
 
@@ -298,13 +333,13 @@ async function take(db: Db, a: TakeAsk): Promise<TakeAnswer> {
     if (used.length) return { messages: [], used: used.map((r) => r.id) };
     // A second taker waits for these rows, then finds them claimed and passes them over.
     const rows = await t.query(
-      `select id, text from console_mail
+      `select id, coalesce(caption, text) as text, pictures from console_mail
        where project = $1 and recipient = $2 and state = 'queued'
          and sent_at > now() - make_interval(hours => $3)
        order by queued_at, id limit $4 for update`,
       [a.project, a.name, WAIT_HOURS, TAKE_ROWS],
     );
-    const ids = fitting(rows, a.room).map((r) => r.id);
+    const ids = fitting(rows, a.room, texts(a.ready)).map((r) => r.id);
     if (!ids.length) return { messages: [] };
     const claimed = await t.query(
       `update console_mail set state = 'claimed', claimed_at = now(), machine = $2, session = $3, run = $4,
@@ -312,6 +347,7 @@ async function take(db: Db, a: TakeAsk): Promise<TakeAnswer> {
        where id in (select jsonb_array_elements_text($1::text::jsonb)) returning *`,
       [JSON.stringify(ids), a.machine, a.name, a.run, a.conversation, a.token],
     );
+    await pics.dropPictures(t);
     await notify(t, claimed);
     const byId = new Map(claimed.map((r) => [r.id, r]));
     return {
@@ -391,6 +427,7 @@ async function refuse(db: Db, a: any): Promise<boolean> {
       a.id,
       a.reason,
     ]);
+    await pics.dropPictures(t);
     await notify(t, [r]);
     return true;
   });
@@ -405,12 +442,21 @@ async function expire(db: Db): Promise<number> {
       [WAIT_HOURS],
     );
     await t.query("delete from console_mail where sent_at < now() - make_interval(days => $1)", [KEPT_DAYS]);
+    // Those of a message an older release ended too, which leaves its pictures.
+    await pics.dropPictures(t);
     await notify(t, rows);
     return rows.length;
   });
 }
 
-export type QueuedRow = { id: string; project: string; to: string; queuedAt: string };
+export type QueuedRow = {
+  id: string;
+  project: string;
+  to: string;
+  queuedAt: string;
+  /** Of what types and hashes its pictures are; empty: it has none. */
+  pictures: Picture[];
+};
 
 /** What waits in the projects asked for, and which of them have this mailbox switched on, SINCE when each. */
 export type Queued = { on: string[]; since: Record<string, string>; rows: QueuedRow[] };
@@ -424,7 +470,7 @@ async function queued(db: Db, a: any): Promise<Queued> {
     [asked],
   );
   const rows = await db.query(
-    `select id, project, recipient, queued_at from console_mail
+    `select id, project, recipient, queued_at, pictures from console_mail
      where state = 'queued' and sent_at > now() - make_interval(hours => $2)
        and project in (select jsonb_array_elements_text($1::text::jsonb)) order by queued_at, id`,
     [asked, WAIT_HOURS],
@@ -437,6 +483,7 @@ async function queued(db: Db, a: any): Promise<Queued> {
       project: r.project,
       to: r.recipient,
       queuedAt: new Date(r.queued_at).toISOString(),
+      pictures: r.pictures ?? [],
     })),
   };
 }
@@ -469,6 +516,7 @@ async function switchTo(db: Db, a: any): Promise<Switched> {
            where project = $1 and state = 'queued' returning project`,
           [a.project, OFF_WORDS],
         );
+    if (ended.length) await pics.dropPictures(t);
     // A hub between the two migrations has no run_logs yet.
     const [{ there }] = await t.query("select to_regclass('run_logs') is not null as there");
     if (!on && there) {
@@ -499,6 +547,14 @@ async function switched(db: Db, a: any): Promise<SwitchState> {
   );
   return { since: isoOrNull(r.since), waiting: r.waiting };
 }
+
+/** OP on a hub that has the pictures' table. */
+const onHub =
+  <T>(op: (t: Tx, a: any) => Promise<T>) =>
+  async (db: Db, a?: any): Promise<T> => {
+    await needConsole(db);
+    return op(db, a);
+  };
 
 async function beat(db: Db, a: any): Promise<null> {
   need("courier.beat", a, "machine");
@@ -544,6 +600,9 @@ export const consoleOps = {
   "console.refuse": refuse,
   "console.expire": expire,
   "console.queued": queued,
+  "console.picture": onHub(pics.readPicture),
+  "console.strays": onHub(pics.countStrays),
+  "console.sweep": onHub(pics.dropPictures),
   "console.switch": switchTo,
   "console.switched": switched,
   "courier.beat": beat,

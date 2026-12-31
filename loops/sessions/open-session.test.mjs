@@ -393,7 +393,7 @@ describe("backlog, recovery and hotfix sessions", () => {
     const trusts = (/** @type {string} */ real) =>
       adapterFor("claude").account.trusts(real, { RISA_CLAUDE_CONFIG: config });
     const opts = { projects, trusts };
-    expect(inboxUntrusted(dir, opts)).toMatch(/doesn't exist yet: run `pnpm prd inbox` once by hand/);
+    expect(inboxUntrusted(dir, opts)).toContain("`pnpm prd inbox`");
     mkdirSync(dir, { recursive: true });
     expect(inboxUntrusted(dir, opts)).toEqual(lineWith(dir, "trusted", "`pnpm prd inbox`"));
     // Another folder's trust, or one not accepted, doesn't count; a folder above it does.

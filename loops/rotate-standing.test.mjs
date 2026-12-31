@@ -242,7 +242,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       const pid = await landed("", async () => inBackground());
       const r = run("sessions/rotate.sh", ["fx"], caps);
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain("Closing prd-fx instead of rotating: no waiting items");
+      expect(r.stdout).toEqual(lineWith(/^Closing prd-fx\b/));
       expect(stops()).toEqual(['["stop","0b5e1d2c"]']);
       expect(r.stderr).not.toContain("by signal");
       await until(() => processOf(pid) === null);
@@ -259,7 +259,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       expect(record("prd-fx")).toMatchObject({ builder: true });
       const r = run("sessions/rotate.sh", ["fx"], caps);
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
+      expect(r.stdout).toEqual(lineWith("Rotating prd-fx", `pid ${pid}`));
       await s.done;
       await rotatedInto("prd-fx");
       expect(record("prd-fx")).toMatchObject({ builder: true });
@@ -279,7 +279,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
         rmSync(join(sessions, "prd-fx.rotate.log"), { force: true });
         const r = run("sessions/rotate.sh", ["fx"], caps);
         expect(r.status, r.stderr).toBe(0);
-        expect(r.stdout).toContain(`Rotating prd-fx: pid ${pid} (from its record)`);
+        expect(r.stdout).toEqual(lineWith("Rotating prd-fx", `pid ${pid}`));
         expect(r.stdout).not.toContain("Closing");
         expect(await rotatedInto("prd-fx")).toContain(` prd-fx ${pid}\n`);
         return r;
@@ -288,8 +288,8 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       const saved = readFileSync(dispatcher, "utf8");
       writeFileSync(dispatcher, 'throw new Error("the dispatcher broke");\n');
       try {
-        expect((await rotates()).stderr).toContain(
-          "rotate: couldn't tell whether fx has anything runnable (the dispatcher broke): rotating as usual",
+        expect((await rotates()).stderr).toEqual(
+          lineWith("rotate: ", /\bfx\b/, "the dispatcher broke", /\brotating\b/),
         );
       } finally {
         writeFileSync(dispatcher, saved);

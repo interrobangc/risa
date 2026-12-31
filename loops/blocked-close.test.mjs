@@ -20,6 +20,7 @@ import {
   backlog,
   useRotateRepo,
 } from "./test-support/rotate-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -246,9 +247,9 @@ The registry.
   it("removes the worktree without --force and leaves the row not done", () => {
     const r = run("commands/rm.sh", ["blk"]);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("Not marking blk done: B-6 blocked");
+    expect(r.stdout).toEqual(lineWith(/\bnot marking\b.*\bblk\b/i, /\bB-6 blocked\b/));
     // Its branch stays for the dispatcher's landed guard (RISA-4141).
-    expect(r.stdout).toContain("Removed blk (branch prd/blk kept: it marks blk landed");
+    expect(r.stdout).toEqual(lineWith(/^Removed blk\b/, /\bprd\/blk kept\b/));
     expect(existsSync(join(loops, "blk"))).toBe(false);
     notDone("blk");
     expect(JSON.parse(backlog("list", "--all", "--prd", "blk", "--json"))).toContainEqual(

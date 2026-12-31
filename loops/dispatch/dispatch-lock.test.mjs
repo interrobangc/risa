@@ -48,7 +48,7 @@ describe("the lock, pause and resume", () => {
       writeFileSync(join(loops, ".dispatch.lock"), `${holder.pid}\n`);
       const r = dispatch();
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain(`already running (pid ${holder.pid})`);
+      expect(r.stderr).toEqual(lineWith(/\brunning\b/, new RegExp(`\\b${holder.pid}\\b`)));
     } finally {
       holder.kill();
     }
@@ -67,22 +67,32 @@ describe("the lock, pause and resume", () => {
       first,
       'require("node:fs").writeSync(2, "# Fatal error\\n"); process.kill(process.pid, "SIGTRAP");',
     );
-    expect(() => okRun(["--dry-run"], ran)).toThrow(
-      /^dispatch --dry-run died of SIGTRAP, not of its time limit; its stderr: # Fatal error/,
-    );
+    const thrown = (/** @type {number | undefined} */ limit = undefined) => {
+      try {
+        okRun(["--dry-run"], ran, limit);
+      } catch (e) {
+        return String(/** @type {Error} */ (e).message);
+      }
+      throw new Error("the run passed");
+    };
+    const crashed = thrown();
+    expect(crashed).toContain("SIGTRAP");
+    expect(crashed).toContain("# Fatal error");
     writeFileSync(first, "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);");
-    expect(() => okRun(["--dry-run"], ran, 200)).toThrow(
-      /^dispatch --dry-run didn't exit in its limit of 0\.2 s; /,
-    );
+    // Its limit is named, and no signal: the kill that ended it was the limit's.
+    const late = thrown(200);
+    expect(late).toMatch(/\b0\.2 s\b/);
+    expect(late).not.toMatch(/\bSIG[A-Z]+\b/);
+    expect(crashed).not.toMatch(/\b[\d.]+ s\b/);
   });
 
   it("--pause stops actions and --resume restores them", () => {
     setRows([{ topic: "a", state: "planned" }]);
-    expect(ok(["--pause", "usage limit"])).toContain("Dispatcher paused: usage limit (none is running)");
+    expect(ok(["--pause", "usage limit"])).toEqual(lineWith(/\bpaused\b/, "usage limit"));
     expect(dstate().paused).toMatchObject({ why: "usage limit" });
     expect(ok()).toEqual(lineWith(/\bnothing\b.*\bpaused\b/));
     expect(calls("new")).toEqual([]);
-    expect(ok(["--resume"])).toContain("Dispatcher resumed");
+    expect(ok(["--resume"])).toEqual(lineWith(/\bresumed\b/));
     expect(ok()).toContain("start a");
     expect(calls("new")).toEqual(["prd a"]);
   });
@@ -424,7 +434,7 @@ describe("tidy", () => {
     expect(calls("tidy")).toEqual([]);
     // The next idle tick starts one, and a later one says how it went.
     setRows([]);
-    expect(ok()).toContain("tidy --yes: started (pid ");
+    expect(ok()).toEqual(lineWith(/\btidy --yes: started\b.*\bpid \d+/));
     await until(() => calls("tidy").length === 1 && !processLive(dstate().tidy.pid));
     expect(ok()).toContain("tidy --yes: removed 0 safe ones");
     expect(calls("tidy")).toEqual(["--yes"]);

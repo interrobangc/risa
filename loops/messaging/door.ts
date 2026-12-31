@@ -80,6 +80,7 @@ type Wait = typeof import("./wait.ts");
 type Watcher = typeof import("./watcher.ts");
 type Courier = typeof import("./courier.ts");
 type RunTurnsOps = (typeof import("./hub-run-turns.ts"))["runTurnsOps"];
+type PictureFiles = typeof import("./picture-files.ts");
 type TopicMail = typeof import("./topic-mail.ts");
 /** The operations of phone chat's published conversations, which the courier alone calls. */
 export const runTurnsOps: RunTurnsOps = {
@@ -113,6 +114,11 @@ export const takeOwn: Wait["takeOwn"] = (...a) => (require("./wait.ts") as Wait)
 /** The undone messages a session or the user sent a session since a time; a program's notice is none. */
 export const wordsSince: TopicMail["wordsSince"] = (...a) =>
   (require("./topic-mail.ts") as TopicMail).wordsSince(...a);
+/** The pictures of phone chat's messages kept here that may go now, and their removal: how many went. */
+export const stalePictures: PictureFiles["stalePictures"] = (...a) =>
+  (require("./picture-files.ts") as PictureFiles).stalePictures(...a);
+export const dropStalePictures: PictureFiles["dropStalePictures"] = (...a) =>
+  (require("./picture-files.ts") as PictureFiles).dropStalePictures(...a);
 /** The pickup's loop, until it is stopped. */
 export const watch: Watcher["watch"] = async (...a) => (await import("./watcher.ts")).watch(...a);
 /** The courier's loop, until it is stopped. */

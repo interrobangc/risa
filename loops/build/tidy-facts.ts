@@ -146,6 +146,16 @@ export interface TidyLoose {
   worktree?: boolean | null;
 }
 
+/** The pictures of phone chat's messages that may go, on this machine and on the hub. */
+export interface TidyPictures {
+  /** a message's folder past its days, or a half-written file (messaging's stalePictures) */
+  files: { path: string; kind: "folder" | "half"; ageSecs: number }[];
+  /** how many on the hub have no waiting message */
+  strays: number;
+  /** what couldn't be read, each with why */
+  unread: { what: string; why: string }[];
+}
+
 export interface TidyFacts {
   worktrees?: TidyWorktree[];
   sessions?: TidySession[];
@@ -198,6 +208,7 @@ export interface TidyFacts {
     dirs: { name: string; path: string; ageSecs: number; live?: boolean; shallow?: boolean }[];
     skipped?: string;
   };
+  pictures?: TidyPictures;
   /** the release folders and what uses them (commands/tidy-sources-machine.ts collectReleases) */
   releases?: TidyReleases;
 }

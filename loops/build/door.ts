@@ -18,7 +18,14 @@ export type { FirstFacts as NewFirstFacts, LastFacts, SliceFacts } from "./new-s
 export type { StartWait } from "./slot-wait.ts";
 export type { SliceSources } from "./slice-prompt.ts";
 export type { StartGiven, StartOptions, StartOutcome } from "./slice-start.ts";
-export type { Finding, TidyBranch, TidyLoose, TidyRelease, TidyReleases } from "./tidy-facts.ts";
+export type {
+  Finding,
+  TidyBranch,
+  TidyLoose,
+  TidyPictures,
+  TidyRelease,
+  TidyReleases,
+} from "./tidy-facts.ts";
 export type { TopicSources } from "./topic-prompt.ts";
 export type { WatchSources } from "./watch-reading.ts";
 

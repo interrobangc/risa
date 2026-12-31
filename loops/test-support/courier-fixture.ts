@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, onTestFinished } from "vitest";
-import { KEY_TEXT, envelope, switchOn } from "../messaging/console-fixture.ts";
+import { KEY_TEXT, envelope, pictured, switchOn } from "../messaging/console-fixture.ts";
 import { runCourier } from "../messaging/courier.ts";
 import { askCourier } from "../messaging/door.ts";
 import type { CourierFacts } from "../messaging/door.ts";
@@ -133,6 +133,13 @@ export async function machine({ key = true, on = true } = {}) {
     expect((await call(db, "console.send", e)).state).toBe("queued");
     return e.id;
   };
+  /** A phone's message with FILES as its pictures to NAME, sent by the console here over the courier's socket: its id. */
+  const sendPictures = async (files: Parameters<typeof pictured>[0], { to = "scout", ...over } = {}) => {
+    const { e, data } = pictured(files, { project, to, ...over });
+    const request = { ask: "send" as const, envelope: e, pictures: data };
+    expect(await askCourier(request, { timeoutMs: 20_000, env })).toMatchObject({ state: "queued" });
+    return e.id;
+  };
   /** The courier's own process, or node's on ARGS. */
   const spawnCourier = (args = [join(import.meta.dirname, "../commands/courier.ts"), "run"]) => {
     const child = spawnGroup(process.execPath, args, {
@@ -191,7 +198,7 @@ export async function machine({ key = true, on = true } = {}) {
     if (!connectTo) await expect.poll(() => lines, { timeout: 15_000 }).toContain("serving");
     return { stop, lines, called };
   };
-  return { home, env, name, project, sessions, session, send, start, spawnCourier };
+  return { home, env, name, project, sessions, session, send, sendPictures, start, spawnCourier };
 }
 export const stateOf = async (id: string) => await call(db, "console.lookup", { id });
 export const soon = (read: () => any) => expect.poll(read, { timeout: 15_000 });

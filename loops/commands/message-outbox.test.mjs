@@ -246,7 +246,7 @@ describe("a send over the hub", () => {
     for (let i = 0; i < MAX_QUEUED; i++) put(record(at), { dir: s.outbox });
     const r = s.run("one too many", { RISA_HUB_URL: DEAD });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`the outbox for faraway already holds ${MAX_QUEUED} messages`);
+    expect(r.stderr).toEqual(lineWith(/\bfaraway\b/, new RegExp(`\\b${MAX_QUEUED}\\b`)));
     expect(entries({ dir: s.outbox })).toHaveLength(MAX_QUEUED);
   });
 

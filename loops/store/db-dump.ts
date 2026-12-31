@@ -186,9 +186,9 @@ export function dump({
   // Not of the dump pattern: never pruned as a dump, and removed on a failure.
   const tmp = join(dir, `.${name}.tmp`);
   writeFileSync(tmp, "", { mode: 0o600 });
-  const r = run(join(bin, "pg_dump"), ["--format=custom", "--no-password", "--file", tmp], {
-    env: { ...socketEnv(env), ...pgEnv(parts) },
-  });
+  // An unlogged table's rows are never kept: a crash of the database drops them too (console_pictures).
+  const args = ["--format=custom", "--no-password", "--no-unlogged-table-data", "--file", tmp];
+  const r = run(join(bin, "pg_dump"), args, { env: { ...socketEnv(env), ...pgEnv(parts) } });
   if (r.status !== 0) {
     rmSync(tmp, { force: true });
     return { ok: false, line: toolLine(r), output: `${r.err}${r.out}`.trim() };
