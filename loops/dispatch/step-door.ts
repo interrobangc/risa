@@ -157,8 +157,8 @@ export interface StepDoor extends LeadDoor {
   hotfix(h: Parameters<typeof openHotfix>[1], now: number, say: Say): boolean;
   /** Tells the coordinator's mailbox TEXT once per KEY. */
   tellOnce(key: string, text: string, now: number, say: Say): boolean;
-  /** Tells the coordinator's mailbox TEXT, or that of session TO; throws when it can't. */
-  mail(text: string, to?: string): void;
+  /** Tells the coordinator's mailbox TEXT, or that of session TO; throws when it can't. STOREID: its own id, where it may be sent again. */
+  mail(text: string, to?: string, storeId?: string): void;
   /** Tells the asker of REQUEST what came of it; returns whether it sent. */
   tell(request: Request, what: Parameters<typeof tellAsker>[2], say: Say): boolean;
   /** Puts TEXT on the notice board; throws when it can't. */
@@ -500,7 +500,7 @@ export function stepDoor(facts: DoorFacts): StepDoor {
     ...leadDoor(env, p),
     hotfix: (h, now, say) => openHotfix(p, h, { bin: launchBin({ main: p.main, env }), tell, out: say, now }),
     tellOnce: (key, text, now, say) => tellOnce(p, key, text, { tell, out: say, now }),
-    mail: (text, to) => tell(text, to),
+    mail: (text, to, storeId) => tell(text, to, storeId),
     tell: (request, what, say) => tellAsker(p, request, what, { tell, out: say }),
     notice: (text, now) =>
       void createNotice(p.notices, { text, session: DISPATCH_SESSION, minutes: 360, now }),

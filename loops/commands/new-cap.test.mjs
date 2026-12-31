@@ -1,6 +1,6 @@
 // The PRD cap a start is judged by (new-first.ts firstFacts, RISA-5240): the worktrees the script counted, less
 // each topic down since its session was ended idle, read from real records in a temp folder. All made up.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { newRules } from "../build/door.ts";
@@ -56,6 +56,19 @@ describe("a start at the cap", () => {
       parkedUnsure: ["orchard", "garden"],
     });
     writeFileSync(join(root, ".loops", ".dispatch.json"), unsure);
+    expect(prds().count).toBe(2);
+    writeFileSync(join(root, ".loops", ".dispatch.json"), state);
+    // One whose record can't be read may have somebody in it (RISA-6161).
+    const file = join(sessions, "prd-orchard.json");
+    const whole = readFileSync(file, "utf8");
+    writeFileSync(file, "{ cut");
+    expect(prds().count).toBe(1);
+    writeFileSync(file, "null");
+    expect(prds().count).toBe(1);
+    writeFileSync(file, whole);
+    expect(prds().count).toBe(0);
+    // With the dispatcher's state unreadable, every worktree counts.
+    writeFileSync(join(root, ".loops", ".dispatch.json"), "{ cut");
     expect(prds().count).toBe(2);
     writeFileSync(join(root, ".loops", ".dispatch.json"), state);
     const started = new Date(Date.now() - process.uptime() * 1000).toISOString();

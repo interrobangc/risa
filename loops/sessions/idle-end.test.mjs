@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { downIdle, idleBack, idleDownTopics, idleEndOf, namesNothing } from "./idle-end.ts";
 import { STARTED } from "./launch-find.ts";
 import { readRecord, takenBy, writeRecord } from "./record.ts";
@@ -68,14 +68,6 @@ describe("the topics down, from the records' folder", () => {
   it("names the marked one with a worktree whose session is gone, and no other", () => {
     expect(idleDownTopics(sessions, loops, state)).toEqual([{ topic: "garden", end: idleEnd }]);
     expect(idleDownTopics(sessions, loops, () => ({ state: "unknown" }))).toEqual([]);
-  });
-
-  it("is printed by the sessions command, for the status", async () => {
-    const cli = new URL("sessions.ts", import.meta.url).pathname;
-    const env = { ...process.env, RISA_SESSIONS_DIR: sessions };
-    const r = await runGroup("node", [cli, "idle-down", loops], { env, encoding: "utf8" });
-    expect(r.stdout).toContain(`garden\t${AT}\ta9 is answered`);
-    expect(r.stdout).not.toContain("orchard");
   });
 
   it("goes at a session's next start: a launch's fields, a claude's own taking, session.sh's words", async () => {

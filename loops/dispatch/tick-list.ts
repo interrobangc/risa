@@ -4,7 +4,7 @@
 // the two lists. With the hub down it is the same list: those that start, plan, reopen or ask don't run.
 import type { Release } from "../landing/door.ts";
 import { accountNameOf } from "../scheduling/door.ts";
-import type { Pick as DispatchPick } from "../scheduling/door.ts";
+import type { Claims, Pick as DispatchPick } from "../scheduling/door.ts";
 import type { SharedBacklog } from "../config/shared-backlog.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 import { deadLaneStep } from "./dead-lane.ts";
@@ -18,7 +18,7 @@ import { awayStep } from "./step-away.ts";
 import { answeredStep, dueDefaultsStep, fallbackStep, keptAnswersStep, tidyAsksStep } from "./step-asks.ts";
 import { jobsStep, landerTickStep, pickupStep } from "./step-children.ts";
 import { claimedStep, claimsStep, ranksStep } from "./step-claims.ts";
-import type { ClaimsNow, PickFacts } from "./step-claims.ts";
+import type { ClaimsNow, PickFacts, Target } from "./step-claims.ts";
 import { contextStep } from "./step-context.ts";
 import { cycleStep } from "./step-cycle.ts";
 import { digestStep } from "./step-digest.ts";
@@ -34,6 +34,7 @@ import { keptDownStep } from "./step-kept-down.ts";
 import { landIdleStep } from "./step-land-idle.ts";
 import { leadStep, otherAnswersStep, tagProposalStep } from "./step-lead.ts";
 import type { LeadNow } from "./step-lead.ts";
+import { idleQueueStep } from "./idle-queue.ts";
 import { idleMarksStep, laneIdleStep } from "./step-lane-idle.ts";
 import { branchPushStep } from "./step-branch-push.ts";
 import { laneAccountsStep, laneClaimsStep } from "./step-lanes.ts";
@@ -154,6 +155,19 @@ function claimsHere(t: Taken) {
   const { claimsTarget: target, claimsRead: claims } = need(t, "claims");
   return target && claims ? { target, claims } : null;
 }
+/** claimsHere, a read of the claims that failed standing as one that knows none of them, the others' least. */
+function claimsKnown(t: Taken): { target: Target; claims: Claims } | null {
+  const { claimsTarget: target, claimsRead } = need(t, "claims");
+  return target && { target, claims: claimsRead ?? { v: 1, claims: [], ownOnly: true } };
+}
+/** The pick's rows by the claims, in a hub outage too: none is applied for the pick then, and a resume still opens. */
+function rowsByClaims(t: Taken) {
+  const read = readOf(t);
+  const seen = claimsKnown(t);
+  const apply = fleetHere(t)?.applyClaims;
+  if (!seen || !apply) return read.rows;
+  return apply(read, seen.claims, { project: seen.target.project, machine: need(t, "lead").me }).facts.rows;
+}
 /** The account TOPIC's start opens on by name; with no start to come, the current one's. */
 const accountFor = (t: Taken) =>
   t.results.opens?.nameOf ?? (() => accountNameOf(need(t, "limits").acct.account, t.env));
@@ -266,7 +280,7 @@ const PICK: Line<Taken, Results>[] = [
     step: claimedStep,
     takes(t) {
       const fleet = fleetHere(t);
-      const read = claimsHere(t);
+      const read = claimsKnown(t);
       if (!fleet || !read) return null;
       const { target, claims } = read;
       return { fleet, read: readOf(t), claims, project: target.project, machine: need(t, "lead").me };
@@ -278,7 +292,11 @@ const PICK: Line<Taken, Results>[] = [
   {
     name: "resume",
     step: resumeStep,
-    takes: (t) => ({ drain: need(t, "limits").resumeDrain, leads: t.results.areaLeads?.open ?? null }),
+    takes: (t) => ({
+      drain: need(t, "limits").resumeDrain,
+      rows: rowsByClaims(t),
+      leads: t.results.areaLeads?.open ?? null,
+    }),
     as: "resume",
     held: "resume",
   },
@@ -445,6 +463,8 @@ const BESIDE: Line<Taken, Results>[] = [
     step: deadLaneStep,
     takes: (t) => ({ reasons: need(t, "next").pickReasons, read: readOf(t), claimed: claimedNow(t) }),
   },
+  // Told once, by the machine that leads.
+  { name: "idle queue", step: idleQueueStep, takes: (t) => ({ read: readOf(t), choice: choiceOf(t) }) },
   { name: "land-idle", step: landIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },
   // After land-idle: a standing topic with nothing runnable is its to close (RISA-5240).
   { name: "lane-idle", step: laneIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },

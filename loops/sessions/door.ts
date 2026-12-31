@@ -20,6 +20,7 @@ export {
   readRecordStrict,
   readRecords,
   recordChangedAt,
+  recordNames,
   sessionIdOf,
   startedSince,
   sessionsDirOf,

@@ -9,43 +9,74 @@
 //   merged into origin's trunk and drops it otherwise, and drops a landed claim once the lead's own row reads
 //   done.
 import { branchKinds } from "../config/config.ts";
+import { MAYBE_ELSEWHERE } from "./caps.ts";
 import type { PickFacts } from "./pick-facts.ts";
+import { worktreeOf } from "./pick-holds.ts";
 import { claimName } from "./claim-rules.ts";
 import type { Claim, Claims } from "./claim-rules.ts";
 import type { StartHere } from "./start-here.ts";
 
 /**
+ * ROWS with each topic of a worktree here that none of OURS, this machine's own claims as last read, covers marked as
+ * run elsewhere: a topic has one claim, so only that one says the lane is still this machine's (RISA-6160). One
+ * with no row is added: a backlog that couldn't be read either gives no rows at all.
+ */
+function ownedOnly(rows: PickFacts["rows"], worktrees: PickFacts["worktrees"], ours: Set<string>) {
+  const here = (worktrees ?? []).flatMap((w) => worktreeOf(w)?.topic ?? []);
+  const unsure = new Set(here.filter((topic) => !ours.has(topic)));
+  const marked = rows.map((r) =>
+    unsure.has(r.topic) && r.state !== "done" && !r.elsewhere ? { ...r, elsewhere: MAYBE_ELSEWHERE } : r,
+  );
+  const listed = new Set(rows.map((r) => r.topic));
+  const added = [...unsure].filter((topic) => !listed.has(topic));
+  return [
+    ...marked,
+    ...added.map((topic) => ({ topic, flags: [], state: "running", elsewhere: MAYBE_ELSEWHERE })),
+  ];
+}
+
+/**
  * FACTS with PROJECT's claims from other machines applied. Pure: FACTS is never changed,
  * and only `rows` is ever replaced (a copy). Another machine's running claim makes its
  * topic a running row (added when the table has none), so this machine neither starts it nor
- * counts it out of the lane cap; its landed claim makes a non-standing row done. A
+ * counts it out of the lane cap, though a worktree of it here is parked (`elsewhere`, RISA-6160); its landed claim
+ * makes a non-standing row done. A
  * standing row ignores a landed claim; a done row stays done; MACHINE's own claims are
- * left alone. NOTES: one line per effect.
+ * left alone. Of claims that are `ownOnly`, the topics here they don't cover may be another machine's (ownedOnly).
+ * NOTES: one line per effect.
  */
 export function applyClaims<F extends PickFacts>(
   facts: F,
-  claims: Pick<Claims, "claims"> | null | undefined,
+  claims: Pick<Claims, "claims" | "ownOnly"> | null | undefined,
   { project, machine }: { project: string; machine: string },
 ): { facts: F; notes: string[] } {
+  if (claims?.ownOnly) {
+    const ours = claims.claims.filter((c) => c.project === project && c.machine === machine);
+    const topics = new Set(ours.filter((c) => c.state === "running").map((c) => c.topic));
+    return { facts: { ...facts, rows: ownedOnly(facts.rows ?? [], facts.worktrees, topics) }, notes: [] };
+  }
   const theirs = (claims?.claims ?? []).filter((c) => c.project === project && c.machine !== machine);
   if (!theirs.length) return { facts, notes: [] };
   const notes: string[] = [];
   let rows = [...(facts.rows ?? [])];
+  let changed = false;
   for (const c of theirs) {
     const i = rows.findIndex((r) => r.topic === c.topic);
     const row = i >= 0 ? rows[i] : null;
     if (row?.state === "done") continue;
     if (c.state === "running") {
-      if (row?.state === "running") continue;
-      notes.push(`claim ${claimName(c)} by ${c.machine} reads as running`);
-      if (row) rows[i] = { ...row, state: "running" };
-      else rows = [...rows, { topic: c.topic, state: "running", flags: [] }];
+      const running = { state: "running", elsewhere: c.machine };
+      if (row?.state !== "running") notes.push(`claim ${claimName(c)} by ${c.machine} reads as running`);
+      if (row) rows[i] = { ...row, ...running };
+      else rows = [...rows, { topic: c.topic, flags: [], ...running }];
+      changed = true;
     } else if (c.state === "landed" && row && !(row.flags ?? []).includes("standing")) {
       notes.push(`claim ${claimName(c)} landed on ${c.machine}: reads as done`);
       rows[i] = { ...row, state: "done" };
+      changed = true;
     }
   }
-  if (!notes.length) return { facts, notes };
+  if (!changed) return { facts, notes };
   return { facts: { ...facts, rows }, notes };
 }
 

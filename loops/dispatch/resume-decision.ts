@@ -19,7 +19,7 @@
 //     it, and the mark cleared once it was;
 //   - each claim then: dropped when its worktree, managed record or topic is gone, or the session
 //     came back meanwhile (a record started after the stall); left alone while paused, draining,
-//     on hold, unread (git gives no answer on whether its topic landed), being rotated, with a landing marker (a journal for its branch, or a landing
+//     on hold, run by another machine (its claim, RISA-6160), unread (git gives no answer on whether its topic landed), being rotated, with a landing marker (a journal for its branch, or a landing
 //     under it) or, while live, running a `prd` command; a live one is ended (TERM, KILL
 //     END_WAIT_MS later), then resumed on a later tick; a dead one is resumed, the oldest claim
 //     first, one per tick;
@@ -101,7 +101,8 @@ export type ResumeFacts = {
   marks: ResumeMark[];
   sessions: ResumeSession[];
   worktrees: { name: string; branch: string }[];
-  rows?: { topic: string; state?: string; flags?: string[] }[];
+  /** ELSEWHERE: the other machine whose claim runs the topic. */
+  rows?: { topic: string; state?: string; flags?: string[]; elsewhere?: string }[];
   /** The topics git gives no answer on, landed or not (RISA-5617), and why. */
   unread?: Record<string, string>;
   claimed?: Record<string, Claim>;
@@ -226,6 +227,8 @@ function judgeClaim(
   if (row?.state === "done") return void out.drop.push({ session, why: "its topic is done" });
   if (started !== null && c.since !== null && started > c.since && !(rec.pid && rec.pid === c.pid))
     return void out.drop.push({ session, why: "it came back meanwhile (a session started after the stall)" });
+  // Neither ended nor opened: a session here would be a second one on the topic.
+  if (row?.elsewhere) return void out.waits.push({ session, why: `${row.elsewhere} runs its topic` });
   if (paused) return void out.waits.push({ session, why: "the dispatcher is paused" });
   if (drainHolds(drainOf(session), topic))
     return void out.waits.push({

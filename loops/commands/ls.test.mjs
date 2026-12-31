@@ -74,6 +74,7 @@ const repoAt = (/** @type {string} */ dir) => {
       "loops/fleet/pin.ts",
       "loops/commands/status-extra.ts",
       "loops/commands/backlog-front.ts",
+      "loops/commands/parked-lanes.ts",
       "loops/sessions/sessions.ts",
     ],
     extra: [
@@ -225,14 +226,25 @@ describe("prd status: a topic down idle (RISA-5240)", () => {
       expect(out).toMatch(/^down: garden, .*back once a9 is answered/m);
     }
     // A read that fails is said, never shown as no topic down.
-    const cli = join(main, "loops", "sessions", "sessions.ts");
+    const cli = join(main, "loops", "commands", "parked-lanes.ts");
     const code = readFileSync(cli, "utf8");
     writeFileSync(cli, 'console.error("boom"); process.exit(3);\n');
     const failed = status(main);
     writeFileSync(cli, code);
     expect(failed.stdout).toContain("PRD worktrees: 1 of 4");
-    expect(failed.stdout).toMatch(/^down: .*can't be read \(exit 3\)/m);
+    expect(failed.stdout).toMatch(/^parked: .*can't be read \(exit 3\)/m);
     expect(failed.stderr).toContain("boom");
+    // One the dispatcher found parked holds no lane either, till somebody is in it again (RISA-5999).
+    const state = join(main, ".loops", ".dispatch.json");
+    writeFileSync(state, JSON.stringify({ parkedLanes: ["garden", "gone"] }, null, 2));
+    record({});
+    const parked = status(main).stdout;
+    expect(parked).toContain("PRD worktrees: 0 of 4");
+    expect(parked).toMatch(/^parked: garden, nobody in its worktree, its lane free/m);
+    expect(parked).not.toContain("parked: gone");
+    record({ pid: process.pid, started: new Date(Date.now() - process.uptime() * 1000).toISOString() });
+    expect(status(main).stdout).toContain("PRD worktrees: 1 of 4");
+    rmSync(state);
     rmSync(join(root, "sessions", "prd-garden.json"));
     git(main, "worktree", "remove", join(main, ".loops", "garden"));
   });

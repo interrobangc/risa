@@ -7,7 +7,7 @@ import type { Journal } from "../landing/door.ts";
 import { readReadings } from "../usage/door.ts";
 import { commandUnder } from "./dispatch-context.ts";
 import { SWAP_ERROR, landingUnder } from "../scheduling/door.ts";
-import type { Drain } from "../scheduling/door.ts";
+import type { Drain, PickFacts } from "../scheduling/door.ts";
 import { DRAIN_SESSION } from "./step-end.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import type { Claim, ResumeAct, ResumeDecision, ResumeJournal } from "./resume-decision.ts";
@@ -25,6 +25,8 @@ export type ResumeFacts = DoorFacts & { mode: Pick<Mode, "dryRun"> };
  */
 type Earlier = {
   drain: Drain;
+  /** The rows the pick reads, the other machines' claims applied; unset: the tick's own. */
+  rows?: PickFacts["rows"];
   /** The sessions of the open leads of areas; null: not read. */
   leads?: Set<string> | null;
   lanes?: string[];
@@ -81,7 +83,7 @@ function landingsOf(
 /** What the decision is made from, for the sessions MINE takes. */
 function readResume(
   facts: DoorFacts,
-  { drain, journal, leads }: Earlier,
+  { drain, rows, journal, leads }: Earlier,
   { claimed, marks, mine }: { claimed: Record<string, Claim>; marks: Mark[]; mine: (s: string) => boolean },
   say: Say,
 ): Parameters<typeof resumeDecision>[0] {
@@ -117,7 +119,7 @@ function readResume(
         kind: r.record.kind ?? null,
       })),
     worktrees: g.facts.worktrees,
-    rows: g.facts.rows,
+    rows: rows ?? g.facts.rows,
     claimed,
     leads,
     landing,
