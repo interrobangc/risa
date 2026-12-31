@@ -46,6 +46,7 @@ import {
 } from "../sessions/door.ts";
 import type { HoldersWatch, SessionRecord } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
+import { projectEnv } from "./report-once.ts";
 import { sharedOf } from "./shared-facts.ts";
 import { hubConfigured } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
@@ -341,8 +342,11 @@ export function sendFacts(
   const routes = () => (copy ??= routesOf(here(), main, env));
   /** The standing session that reads a row for SESSION of PROJECT: a shared project's coordinator reads its backlog's, by the checkout here if there is one. */
   const takenBy = (project: string, session: string): string => {
-    const there = project === here().self ? main : routes().peers.find((p) => p.name === project)?.main;
-    const shared = session === "backlog" && there !== undefined && sharedOf(there, env).on;
+    const own = project === here().self;
+    const there = own ? main : routes().peers.find((p) => p.name === project)?.main;
+    // Another project is asked under its own folders, never this session's.
+    const its = () => (own || there === undefined ? env : projectEnv(there, env as NodeJS.ProcessEnv));
+    const shared = session === "backlog" && there !== undefined && sharedOf(there, its()).on;
     return rowReaderOf({ session }, { shared }) ?? session;
   };
   return {
