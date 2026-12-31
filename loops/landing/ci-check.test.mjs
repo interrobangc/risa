@@ -274,6 +274,19 @@ describe("what a verdict blocks", () => {
     expect(a.others.map((f) => f.where)).toEqual([TWO.file]);
   });
 
+  it("says as it goes that it compares with the trunk, before the trunk's run is asked for (RISA-5672)", async () => {
+    const w = world({ runs: [run()], verdicts: { 1: verdict({ kind: "file", tests: [ONE] }) } });
+    const said = [];
+    // The first word of the comparison comes with no answer yet, and by then no trunk verdict was read.
+    w.io.log = (line) => said.push({ line, calls: w.calls.length });
+    await check(w);
+    const compared = said.findIndex(({ line }) => /compar/.test(line));
+    expect(compared).toBeGreaterThan(-1);
+    expect(said[compared].calls).toBeLessThan(w.calls.length);
+    // Blame's own words go to the log too, not its JSON alone.
+    expect(said.slice(compared + 1).some(({ line }) => line.startsWith("blame:"))).toBe(true);
+  });
+
   it("failures that are all the trunk's pass, but for one on the brake list", async () => {
     const trunk = verdict({ commit: DEV, kind: "file", tests: [TWO] });
     expect(await check(red({ tests: [TWO] }, trunk))).toMatchObject({ result: "passed", findings: [] });

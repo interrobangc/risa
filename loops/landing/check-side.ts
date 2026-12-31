@@ -125,7 +125,7 @@ export async function runChecks(
       "out" in answer ? { result: "out", note: answer.out, findings: [], others: [] } : answer;
     const run_ = a.record({ check, ...ended, ...took });
     running.delete(check);
-    const left = running.size ? `; still out: ${[...running].join(", ")}` : "";
+    const left = running.size ? `; still out: ${[...running].join(", ")} (their logs: ${a.logs})` : "";
     a.out(
       `check-and-land: ${check}: ${run_.unreviewed ?? run_.result} after ${Math.round(run_.seconds / 60)} min${left}`,
     );
