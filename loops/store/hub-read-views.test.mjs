@@ -3,7 +3,7 @@
 // operations and read back through the views.
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
 import { isListed } from "../attention/ask-list.ts";
@@ -89,6 +89,18 @@ const GOLDEN = {
     ["questions", JSONB],
     ["seen_at", TIME],
     ["home", "boolean"],
+  ],
+  away_mode: [
+    ["is_on", "boolean"],
+    ["since", TIME],
+    ["at", TIME],
+    ["why", TEXT],
+    ["set_by_machine", TEXT],
+    ["set_by_project", TEXT],
+    ["set_by_session", TEXT],
+    ["set_by_role", TEXT],
+    ["cards_project", TEXT],
+    ["cards_session", TEXT],
   ],
   claims: [
     ["project", TEXT],
@@ -662,6 +674,64 @@ describe("the read views", () => {
       by_project: null,
       by_session: null,
       asked_at: null,
+    });
+  });
+
+  describe("away_mode", () => {
+    const by = { machine: "galley", project: "bakery", session: "coordinator", role: "coordinator" };
+    const on = { on: true, since: T0, by, why: "gone to bed", cards: null, at: T0 };
+    const put = (/** @type {any} */ record, at = T0) =>
+      OPS["records.put"](db, { kind: "away-mode", key: "fleet", record, at });
+    const read = async () => {
+      const { createReader } = await import("../../types/hub-read.mjs");
+      return createReader((text) => db.query(text)).away_mode();
+    };
+
+    it("has no row until it is set, then the setting as it is now", async () => {
+      await db.query("delete from records where kind = 'away-mode'");
+      expect(await read()).toEqual([]);
+      await put(on);
+      expect(await read()).toMatchObject([
+        { is_on: true, why: "gone to bed", set_by_session: "coordinator", cards_session: null },
+      ]);
+      await put({ ...on, on: false, why: null, since: T1, at: T1 }, T1);
+      const [off, ...more] = await read();
+      expect(more).toEqual([]);
+      expect([off.is_on, off.why, iso(off.since), iso(off.at)]).toEqual([false, null, T1, T1]);
+    });
+
+    it("gives null for a field of the wrong type, and still answers", async () => {
+      await put({ ...on, on: "yes", since: "soon", by: "me", cards: "taster" });
+      const [odd] = await read();
+      expect({ ...odd, at: iso(odd.at) }).toEqual({
+        ...Object.fromEntries(GOLDEN.away_mode.map(([column]) => [column, null])),
+        at: T0,
+        why: "gone to bed",
+      });
+      for (const since of [5, null, "2026-13-45T99:00:00.000Z"]) {
+        await put({ ...on, since, cards: { project: 1, session: ["taster"] } });
+        expect(await read()).toMatchObject([
+          { is_on: true, since: null, cards_project: null, cards_session: null },
+        ]);
+      }
+      await put([]);
+      expect(await read()).toMatchObject([{ is_on: null }]);
+    });
+
+    it("tells its channel of the first write and of each after, and of no other record", async () => {
+      await db.query("delete from records where kind = 'away-mode'");
+      /** @type {string[]} */
+      const heard = [];
+      const stop = await db.listen("away", (/** @type {string} */ key) => heard.push(key));
+      try {
+        await OPS["records.put"](db, { kind: "digest", key: "orchard", record: {}, at: T0 });
+        await put(on);
+        await vi.waitFor(() => expect(heard).toEqual(["fleet"]));
+        await put({ ...on, on: false }, T1);
+        await vi.waitFor(() => expect(heard).toEqual(["fleet", "fleet"]));
+      } finally {
+        await stop();
+      }
     });
   });
 

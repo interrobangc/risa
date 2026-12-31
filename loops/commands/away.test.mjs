@@ -3,7 +3,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MAX_TEXT } from "../messaging/door.ts";
+import { MAX_TEXT, awaySig } from "../messaging/door.ts";
+import { KEY, KEY_TEXT } from "../messaging/console-fixture.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -44,6 +45,9 @@ function bakery({
   const main = join(root, "bakery");
   const sessions = join(main, ".loops", ".sessions");
   mkdirSync(sessions, { recursive: true });
+  const keys = join(root, "console");
+  mkdirSync(keys);
+  writeFileSync(join(keys, "console.key"), KEY_TEXT);
   writeFileSync(join(main, "risa.json"), JSON.stringify({ ...sample, name: "bakery" }));
   for (const [name, kind] of [
     ["backlog", "backlog"],
@@ -96,6 +100,7 @@ function bakery({
         RISA_HUB_URL: "",
         RISA_MACHINE_NAME: "galley",
         RISA_SESSIONS_DIR: sessions,
+        RISA_CONSOLE_DIR: keys,
         ...(session ? { RISA_SESSION_NAME: session } : {}),
       }),
       cwd: main,
@@ -115,7 +120,18 @@ function bakery({
     });
     return { code, out: out.join("\n"), err: err.join("\n") };
   };
-  return { w, run };
+  /** The user's tap in the console, made at AT and run a second later (LATE), in SESSION's environment. */
+  const tap = async (
+    /** @type {boolean} */ on,
+    /** @type {number} */ at,
+    { late = 1000, key = KEY, session = /** @type {string | null} */ (null), given = {} } = {},
+  ) => {
+    const request = { on, sentAt: new Date(at).toISOString() };
+    const stdin = () => JSON.stringify({ ...request, sig: awaySig(key, request) });
+    const r = await run(["--console"], { session, now: at + late, given: { stdin, ...given } });
+    return { ...r, said: r.out ? JSON.parse(r.out) : null };
+  };
+  return { w, run, tap };
 }
 
 describe("the switch", () => {
@@ -238,6 +254,141 @@ it("a switch another session changed in between is read again, never written ove
   expect((await run(["off"], { given: { hub } })).code).toBe(0);
   expect(w.row.on).toBe(false);
   expect(w.row.at > other.at).toBe(true);
+});
+
+describe("the user's tap in the console", () => {
+  const min = 60_000;
+
+  it("turns it on, then off, as the console, from that moment, and answers how it stands", async () => {
+    const { w, tap } = bakery();
+    const on = await tap(true, T0);
+    const by = { machine: "galley", project: null, session: "console", role: null };
+    const at = new Date(T0 + 1000).toISOString();
+    const state = { on: true, since: at, by, why: null, cards: null, at };
+    expect([on.code, on.said]).toEqual([0, { changed: true, reason: null, state, untold: [] }]);
+    expect(w.row).toEqual(state);
+    const off = await tap(false, T0 + min);
+    const then = new Date(T0 + min + 1000).toISOString();
+    expect(off.said).toMatchObject({ changed: true, state: { on: false, since: then, by } });
+    expect(w.row).toEqual(off.said.state);
+  });
+
+  it("that comes twice, for the state it is in, or before a newer change, does nothing and answers how it stands", async () => {
+    const { w, run, tap } = bakery({ facts: [fact("galley", "backlog")] });
+    await tap(true, T0);
+    w.sent = [];
+    const same = async (/** @type {any} */ r, /** @type {string} */ reason, /** @type {any} */ was) => {
+      expect([r.code, r.said]).toEqual([0, { changed: false, reason, state: was, untold: [] }]);
+      expect(w.row).toEqual(was);
+      expect(w.sent).toEqual([]);
+    };
+    await same(await tap(true, T0, { late: 2000 }), "newer", w.row);
+    await run(["on", "--why", "gone to bed", "--cards", "taster"], { now: T0 + min });
+    const named = w.row;
+    expect(named.cards.session).toBe("taster");
+    w.sent = [];
+    await same(await tap(true, T0 + 2 * min), "same", named);
+    await run(["off"], { now: T0 + 4 * min });
+    // Sent before that off, and come only now.
+    await same(await tap(true, T0 + 3 * min, { late: 2 * min }), "newer", w.row);
+    // The one that changed nothing then, sent again: it doesn't turn it on behind the user's back.
+    await same(await tap(true, T0 + 2 * min, { late: 3 * min }), "newer", w.row);
+    expect(w.row.on).toBe(false);
+  });
+
+  it("answers off for one never set", async () => {
+    const { w, tap } = bakery();
+    const { said } = await tap(false, T0);
+    expect(said).toMatchObject({ changed: false, reason: "same", state: { on: false, since: null } });
+    expect(w.row).toBeNull();
+  });
+
+  it("is judged again when another write comes between, and one newer than the tap stands", async () => {
+    for (const [ms, changed] of /** @type {[number, boolean][]} */ ([
+      [500, false],
+      [-500, true],
+    ])) {
+      const { w, run, tap } = bakery();
+      await run(["on"], { now: T0 - min });
+      const theirs = { ...w.row, why: "theirs", at: new Date(T0 + ms).toISOString() };
+      let raced = false;
+      const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
+        if (op === "records.list") return [{ key: "fleet", record: w.row }];
+        if (op !== "records.put") return { rows: [] };
+        if (!raced) w.row = theirs;
+        raced = true;
+        if (w.row.at !== a.ifAt) return { written: false };
+        w.row = a.record;
+        return { written: true };
+      };
+      const { said } = await tap(false, T0, { given: { hub } });
+      expect([raced, said.changed, said.reason]).toEqual([true, changed, changed ? null : "newer"]);
+      expect(w.row.on).toBe(!changed);
+      expect(said.state).toEqual(w.row);
+    }
+  });
+
+  it("is refused with the hub down, though this machine's copy says it is so already, and with none configured", async () => {
+    const { w, tap } = bakery();
+    await tap(true, T0);
+    const was = w.row;
+    w.down = true;
+    const down = await tap(true, T0 + min);
+    const none = await tap(true, T0 + min, { given: { hub: undefined } });
+    for (const r of [down, none]) {
+      expect([r.code, r.out]).toEqual([1, ""]);
+      expect(r.err.trim().split("\n")).toHaveLength(1);
+    }
+    expect(w.row).toEqual(was);
+  });
+
+  it("whose write the hub never answered is known by the row: in, it changed; not in, it may have", async () => {
+    for (const kept of [true, false]) {
+      const { w, tap } = bakery();
+      const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
+        if (op === "records.list") return w.row ? [{ key: "fleet", record: w.row }] : [];
+        if (op !== "records.put") return { rows: [] };
+        if (kept) w.row = a.record;
+        throw new HubDown("no answer");
+      };
+      const r = await tap(true, T0, { given: { hub } });
+      if (kept) expect([r.code, r.said.changed, r.said.state]).toEqual([0, true, w.row]);
+      else {
+        expect([r.code, r.out]).toEqual([1, ""]);
+        expect(r.err).toMatch(/may or may not have changed/);
+      }
+    }
+  });
+
+  it("is refused with another key's signature, on one line, and takes no other argument", async () => {
+    const { w, run, tap } = bakery();
+    const r = await tap(true, T0, { key: Buffer.from("cd".repeat(32), "hex") });
+    expect([r.code, r.out]).toEqual([1, ""]);
+    expect(r.err).toMatch(/signature/);
+    expect(r.err).not.toContain("\n");
+    for (const args of [
+      ["--console", "on"],
+      ["on", "--console"],
+    ])
+      expect((await run(args)).code).toBe(2);
+    expect(w.row).toBeNull();
+  });
+
+  it("counts in the environment of a session that may not turn it, which is still refused itself", async () => {
+    const { w, run, tap } = bakery();
+    expect((await tap(true, T0, { session: "plan-tarts" })).said.changed).toBe(true);
+    expect((await run(["off"], { session: "plan-tarts", now: T0 + min })).code).toBe(1);
+    expect(w.row.on).toBe(true);
+  });
+
+  it("is told to the live main chats, and stands when who is live can't be read", async () => {
+    const { w, tap } = bakery({ facts: [fact("galley", "backlog"), fact("larder", "plan-tarts")] });
+    await tap(true, T0);
+    expect(w.sent.map((m) => m.to)).toEqual([{ project: "bakery", session: "backlog" }]);
+    w.factsFail = true;
+    const { code, said } = await tap(false, T0 + min);
+    expect([code, said.changed, said.untold.length, w.row.on]).toEqual([0, true, 1, false]);
+  });
 });
 
 it("the relay opens with what to do about dialogs only while it is on", async () => {

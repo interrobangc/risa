@@ -63,6 +63,7 @@ export {
   awayNow,
   bringsTheirWords,
   cardAnswer,
+  consoleFlip,
   denyCall,
   denyDialog,
   mayFlip,
