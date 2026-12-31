@@ -24,6 +24,7 @@ import { processLive } from "../shared/live.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { unserved } from "../store/live-backend.ts";
 import { claimHolder } from "./claim-holder.ts";
+import { projectEnv, reportOnce } from "./report-once.ts";
 import { sharesNow } from "./shared-facts.ts";
 
 /**
@@ -44,14 +45,17 @@ export const liveSessions = (
 /**
  * Whether a session is live here now, for whom its mail is taken: the records read at the first name asked, by their
  * exact names, and the sessions' service asked since then, once for all of an account's. STATE learns what it says.
- * One that can't be told live, its process gone and the service's read failed, may live on another machine: `unsure`, never `has`.
+ * One that can't be told live, its process gone and the service's read failed, may live on another machine: `unsure`, saying why, never `has`.
  */
 export function liveNow(main: string, state?: HoldersWatch["state"]): LiveNow {
   let read: ReturnType<typeof sessionFacts> | null = null;
   const facts = () => (read ??= sessionFacts(sessionsDirOf(main), { state, unended: true, fresh: true }));
   return {
     has: (name) => facts().liveOf(name).state === "live",
-    unsure: (name) => facts().liveOf(name).state === "unknown",
+    unsure: (name) => {
+      const live = facts().liveOf(name);
+      return live.state === "unknown" ? live.cause : null;
+    },
     any: () => facts().seats.some((s) => s.live),
   };
 }
@@ -168,12 +172,26 @@ export function whereOf(
   };
 }
 
+/** Reports to the user of MAIN's project the mail long held here for a session nobody can tell is up (RISA-6148). */
+const tellUnsure: PickupFacts["tellUnsure"] = async (main, env, { text, key }) => {
+  try {
+    await reportOnce({ main, env: projectEnv(main, env as NodeJS.ProcessEnv) }, { topic: "mail", text, key });
+    return true;
+  } catch (e) {
+    console.error(
+      `pickup: the report of held mail wasn't filed: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return false;
+  }
+};
+
 export const pickupFacts: PickupFacts = {
   where: whereOf,
   shared: sharesNow,
   liveSessions,
   liveNow,
   leadHere,
+  tellUnsure,
   // Its own check: a zombie and another user's process both count as running.
   dispatcherLive: (main) => dispatcherHere(main, { alive: processLive }).alive,
   sweep,

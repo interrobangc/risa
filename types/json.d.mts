@@ -92,6 +92,8 @@ export interface AskRow {
   verdictAt?: string;
   /** When a question nobody judged is shown to the user anyway. */
   showAt?: string;
+  /** Those of its options that need the user's own words with them. None: an older release's ask, which says nothing of it. */
+  ownWords?: string[];
   for?: "tender" | "coordinator";
   handedAt?: string;
   notice?: boolean;

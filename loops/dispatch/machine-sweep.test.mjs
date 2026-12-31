@@ -263,12 +263,21 @@ describe("the sweep's clone of a configured project with no checkout (RISA-4170)
     /** @type {string[]} */ const cloned = [];
     /** @type {string[]} */ const lines = [];
     const r = runs();
+    /** The command that fails, by its first word. */
+    let failing = /** @type {string | null} */ (null);
     /** One sweep at AT; FAILS: the clone's failure. */
-    const go = (/** @type {number} */ at, /** @type {string | null} */ fails = null) =>
+    const go = (
+      /** @type {number} */ at,
+      /** @type {string | null} */ fails = null,
+      main = m.repos[0].path,
+    ) =>
       sweep({
-        main: m.repos[0].path,
+        main,
         env: m.env,
-        run: r.run,
+        run: (cmd, args, o) => {
+          const done = r.run(cmd, args, o);
+          return args[0] === failing ? { status: 1, out: "no such unit" } : done;
+        },
         out: (l) => lines.push(l),
         tool: m.tool,
         now: at,
@@ -281,7 +290,8 @@ describe("the sweep's clone of a configured project with no checkout (RISA-4170)
         },
       });
     const reports = () => r.calls.filter((c) => c.args.includes("--report"));
-    return { m, acme, cloned, lines, calls: r.calls, go, reports };
+    const fail = (/** @type {string | null} */ command) => void (failing = command);
+    return { m, acme, cloned, lines, calls: r.calls, go, reports, fail };
   }
 
   it("clones it, installs its watchdog job and starts its dispatcher", () => {
@@ -299,6 +309,83 @@ describe("the sweep's clone of a configured project with no checkout (RISA-4170)
     s.go(T0 + 1000);
     expect(s.cloned).toHaveLength(1);
     expect(s.calls.filter((c) => c.args[0] === "dispatch")).toHaveLength(1);
+  });
+
+  it.each([
+    ["dispatch", "its dispatcher didn't start"],
+    ["autostart", "installing the watchdog job failed"],
+  ])(
+    "owes a clone its first start while its %s fails: reported once, made by a later sweep (RISA-5470)",
+    (step, why) => {
+      const s = scene();
+      s.fail(step);
+      s.go(T0);
+      s.go(T0 + 60_000);
+      expect(s.reports()).toHaveLength(1);
+      expect(s.reports()[0].args.join(" ")).toContain(why);
+      s.fail(null);
+      s.go(T0 + HOUR);
+      s.go(T0 + 3 * HOUR);
+      expect(s.cloned).toHaveLength(1);
+      const starts = s.calls.filter((c) => c.args[0] === "dispatch");
+      // The failed start is tried again an hour on, not each sweep; the one whose job failed was never tried before.
+      expect(starts).toHaveLength(step === "dispatch" ? 2 : 1);
+      expect(s.lines.some((l) => l.includes("started its dispatcher"))).toBe(true);
+      expect(existsSync(join(s.m.env.HOME, ".risa", "clone-tries.json"))).toBe(false);
+    },
+  );
+
+  it("a clone that leads the next sweep makes its own owed start (RISA-5470)", () => {
+    const s = scene();
+    s.fail("dispatch");
+    s.go(T0);
+    s.fail(null);
+    s.go(T0 + HOUR, null, s.acme);
+    expect(s.calls.filter((c) => c.args[0] === "dispatch").map((c) => c.cwd)).toEqual([s.acme, s.acme]);
+  });
+
+  it.each([
+    ["runs", ".dispatch.lock", String(process.pid)],
+    ["was stopped on purpose", ".dispatch.json", JSON.stringify({ stopped: { by: "--stop" } })],
+  ])("forgets an owed start once the dispatcher %s", (_, file, text) => {
+    const s = scene();
+    s.fail("dispatch");
+    s.go(T0);
+    s.fail(null);
+    mkdirSync(join(s.acme, ".loops"), { recursive: true });
+    writeFileSync(join(s.acme, ".loops", file), text);
+    s.go(T0 + HOUR);
+    expect(s.calls.filter((c) => c.args[0] === "dispatch")).toHaveLength(1);
+    expect(existsSync(join(s.m.env.HOME, ".risa", "clone-tries.json"))).toBe(false);
+  });
+
+  it("holds an owed start while the project was taken down, until a reboot", () => {
+    const s = scene();
+    s.fail("dispatch");
+    s.go(T0);
+    s.fail(null);
+    mkdirSync(join(s.acme, ".loops"), { recursive: true });
+    const down = { at: new Date(T0 + 60_000).toISOString() };
+    writeFileSync(join(s.acme, ".loops", ".down.json"), JSON.stringify(down));
+    const starts = () => s.calls.filter((c) => c.args[0] === "dispatch");
+    s.m.env.RISA_BOOT_TIME = String(T0 / 1000);
+    s.go(T0 + HOUR);
+    expect(starts()).toHaveLength(1);
+    s.m.env.RISA_BOOT_TIME = String((T0 + HOUR) / 1000);
+    s.go(T0 + 2 * HOUR);
+    expect(starts()).toHaveLength(2);
+  });
+
+  it("forgets the start owed to a project this machine no longer works on", () => {
+    const s = scene();
+    s.fail("dispatch");
+    s.go(T0);
+    const file = s.m.env.RISA_MACHINE_CONFIG;
+    const config = JSON.parse(readFileSync(file, "utf8"));
+    config.repos[1].work = false;
+    writeFileSync(file, JSON.stringify(config));
+    s.go(T0 + 60_000);
+    expect(existsSync(join(s.m.env.HOME, ".risa", "clone-tries.json"))).toBe(false);
   });
 
   it("starts the dispatcher of a clone made though the record of failed clones can't be read or kept", () => {

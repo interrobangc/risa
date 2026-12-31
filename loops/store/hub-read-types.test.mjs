@@ -158,6 +158,7 @@ const markedAsk = {
   session: "bakery-backlog",
   text: "bake it?",
   options: ["yes", "no"],
+  ownWords: ["no"],
   recommended: "yes",
   blocks: "ovens",
   card: true,
@@ -339,6 +340,7 @@ const EXPECTED = {
       default_at: T1,
       needs_user_at: T1,
       machine: "galley",
+      own_words: ["no"],
     },
   ],
   asks_open: [
@@ -359,6 +361,7 @@ const EXPECTED = {
       verdict: null,
       verdict_at: null,
       show_at: T0,
+      own_words: ["no"],
     },
   ],
   asks_ranked: [

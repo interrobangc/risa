@@ -56,6 +56,7 @@ describe("createAsk", () => {
       topic: "demo",
       text: "Land now?",
       options: ["yes", "wait for the check"],
+      ownWords: [],
       recommended: "yes",
       defaults: false,
       defaultAt: null,

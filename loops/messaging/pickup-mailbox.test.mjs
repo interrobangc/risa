@@ -218,6 +218,53 @@ describe("the pickup of a moved checkout", () => {
       expect(asked).toEqual(["backlog", "prd-piers"]);
     });
 
+    it("says once what it holds for a session that can't be told live, and reports it once it lasts (RISA-6148)", async () => {
+      await send(
+        message("a peer's", { session: "coordinator" }),
+        message("a claim's, elsewhere", { session: "prd-tarts" }),
+        message("nobody's here", { session: "prd-piers" }),
+      );
+      let up = false;
+      let told = false;
+      const said = /** @type {string[]} */ ([]);
+      const reports = /** @type {string[]} */ ([]);
+      const pass = (/** @type {number} */ min) =>
+        take({
+          where: {
+            ...where(false),
+            holderOf: (/** @type {string} */ s) => (s === "prd-tarts" ? "beta" : null),
+          },
+          now: Date.now() + min * 60_000,
+          out: (/** @type {string} */ l) => void said.push(l),
+          liveNow: () => ({
+            has: () => up,
+            unsure: (/** @type {string} */ s) => (up || s === "prd-piers" ? null : "no answer"),
+            any: () => true,
+          }),
+          tellUnsure: async (/** @type {string} */ _main, /** @type {any} */ _env, /** @type {any} */ r) => {
+            reports.push(`${r.session}: ${r.key}`);
+            return told;
+          },
+        });
+      const lines = () => said.filter((l) => l.includes("can't be told"));
+      await pass(0);
+      await pass(29);
+      expect(lines()).toHaveLength(1);
+      expect(lines()[0]).toContain("no answer");
+      expect(reports).toEqual([]);
+      // One that couldn't be filed is tried again, under its key; one that was, isn't.
+      await pass(31);
+      told = true;
+      for (const min of [40, 62, 200]) await pass(min);
+      expect(reports).toHaveLength(2);
+      expect(new Set(reports).size).toBe(1);
+      expect(await untaken()).toHaveLength(3);
+      // Told live, it is taken, and what was said of it is forgotten.
+      up = true;
+      await pass(201);
+      expect(await mail("")).toEqual(["m1 a peer's"]);
+    });
+
     it("keeps it on the hub however long no coordinator is live, a kept one too", async () => {
       await send(
         message("a peer's", { session: "backlog" }),

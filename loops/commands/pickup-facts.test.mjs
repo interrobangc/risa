@@ -142,12 +142,9 @@ describe("who runs, for a watcher that looks on and on (RISA-6127)", () => {
       put("coordinator", { kind: "coordinator", pid: 99_998 });
       writeFileSync(join(main, "claude"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
       const now = watcherFacts().liveNow?.(main);
-      expect([now?.has("coordinator"), now?.unsure?.("coordinator"), now?.any()]).toEqual([
-        false,
-        true,
-        true,
-      ]);
-      expect([now?.has("prd-tarts"), now?.unsure?.("prd-tarts")]).toEqual([false, false]);
+      expect([now?.has("coordinator"), now?.any()]).toEqual([false, true]);
+      expect(now?.unsure?.("coordinator")).toEqual(expect.stringMatching(/./));
+      expect([now?.has("prd-tarts"), now?.unsure?.("prd-tarts")]).toEqual([false, null]);
     });
   });
 

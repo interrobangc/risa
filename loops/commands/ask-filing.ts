@@ -102,6 +102,7 @@ export async function fileAsk(
       "question",
       "report",
       "option",
+      "own-words",
       "recommend",
       "session",
       "wait",
@@ -153,6 +154,7 @@ export async function fileAsk(
     fail("ask --decided needs --skeptic <id> and --chose <option>");
   if (!opts.decided && opts.chose != null) fail("--chose goes with --decided");
   if (kind === "report" && opts.blocks != null) fail("a report blocks nothing: drop --blocks");
+  if (kind === "report" && opts["own-words"]) fail("a report has no options: drop --own-words");
   if (opts["unless-same"] && kind !== "report") fail("--unless-same goes with --report");
   if (opts.once != null && (kind !== "report" || !opts.once.trim())) fail("--once <key> goes with --report");
   if (opts.blocks != null && !["now", "soon", "no"].includes(opts.blocks))
@@ -162,6 +164,7 @@ export async function fileAsk(
     topic: opts.topic || opts["here-topic"] || fail("ask needs --topic <topic> outside a worktree"),
     text: opts.question ?? opts.report,
     options: opts.option,
+    ownWords: opts["own-words"] ?? [],
     recommended: opts.recommend ?? null,
     defaults: Boolean(opts.defaults) && !opts.decided,
     waitMin,

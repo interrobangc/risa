@@ -39,8 +39,8 @@ export type Row = {
 export const forSession = (m: Row | null | undefined): boolean =>
   typeof m?.session === "string" && m.session !== "" && m.session !== "backlog";
 
-/** Whether a session is live here, by its name: asked only of one whose mail goes by it. UNSURE: whether that can't be told now. */
-export type Live = Pick<ReadonlySet<string>, "has"> & { unsure?: (session: string) => boolean };
+/** Whether a session is live here, by its name: asked only of one whose mail goes by it. UNSURE: why that can't be told now, or null. */
+export type Live = Pick<ReadonlySet<string>, "has"> & { unsure?: (session: string) => string | null };
 
 /** What a machine knows of where a project's mail goes. */
 export type Where = {
@@ -160,6 +160,27 @@ export function deliverSteps(
     if (deliverHere({ row, machine, holder, live: led.live, lead: where.lead })) return "copy";
     if (!dropDue({ row, lead: where.lead, now, leadOpen: where.leadOpen })) return "leave";
     // One that may be live here keeps its mail on the hub until that can be told.
-    return led.live.unsure?.(row.session ?? "") ? "leave" : "drop";
+    return (led.live.unsure?.(row.session ?? "") ?? null) !== null ? "leave" : "drop";
   });
+}
+
+/**
+ * The rows of ROWS, STEPS their decisions, left on the hub only because whether their session is up here can't be told
+ * (Live.unsure): were it live, this machine would take them (RISA-6148). Each with WHY it can't.
+ */
+export function heldUnsure<R extends Row>(
+  rows: R[],
+  steps: ("copy" | "leave" | "drop")[],
+  { live, ...rest }: Parameters<typeof deliverSteps>[1],
+): { row: R; why: string }[] {
+  const { unsure } = live;
+  const left = rows.filter((_, i) => steps[i] === "leave");
+  if (!unsure || !left.length) return [];
+  const maybe = deliverSteps(left, {
+    ...rest,
+    live: { has: (name) => live.has(name) || unsure(name) !== null },
+  });
+  return left.flatMap((row, i) =>
+    maybe[i] === "copy" ? [{ row, why: unsure(row.session ?? "") ?? "not known" }] : [],
+  );
 }

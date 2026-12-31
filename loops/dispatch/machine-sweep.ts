@@ -13,7 +13,7 @@
 // install when their ticks overlap, and a second install rewrites the same job.
 //
 // Before the jobs, a configured project with no checkout is cloned (sweep-clone.ts, RISA-4170); the
-// sweep then installs its job as any other's, and its dispatcher gets its first start.
+// sweep then installs its job as any other's, and its dispatcher gets its first start, owed until it is made.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -23,7 +23,7 @@ import { autostartHost } from "../config/host.ts";
 import { loadMachineConfig, type Machine } from "../config/machine.ts";
 import { HERE } from "./dispatcher-service.ts";
 import { launcherGone, risaBin, runsRelease } from "../fleet/door.ts";
-import { cloneMissing, startCloned } from "./sweep-clone.ts";
+import { cloneMissing, startOwed } from "./sweep-clone.ts";
 
 export type SweepLine = { repo: string; job: "ok" | "installed" | "failed"; line: string };
 export type Run = (
@@ -136,8 +136,13 @@ export function sweep({
     const res = one(r.path, env, run, tool);
     if (res.job !== "ok") out(res.line);
     results.push(res);
-    if (cloned.includes(resolve(r.path)) && res.job !== "failed")
-      out(startCloned(r.path, { env, run, tool }));
+  }
+  try {
+    // MAIN too, whose own job runs this: a clone listed first leads from the next tick on.
+    const own: SweepLine = { repo: main, job: "ok", line: "" };
+    startOwed({ main, cloned, jobs: [own, ...results], env, run, out, now, tool });
+  } catch (e) {
+    out(`sweep: no cloned project started this tick (${message(e)})`);
   }
   return results;
 }

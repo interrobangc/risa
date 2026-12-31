@@ -390,6 +390,7 @@ export async function watch({
             hub: call,
             liveSessions: facts.liveSessions,
             liveNow: facts.liveNow,
+            tellUnsure: facts.tellUnsure,
             where: whereNow,
           });
         } catch (e) {

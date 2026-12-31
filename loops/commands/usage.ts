@@ -388,7 +388,7 @@ export function usage(n: Names): string {
 
   Asks (questions and reports for the dev keeper, in the main checkout's .loops/.asks)
     ask --topic <t> --question <text> --evidence <file> [--option <a>]… [--recommend <a|n> --defaults|--waits]
-        [--blocks now|soon|no] [--card [--no-wait] [--replaces <id>]]
+        [--own-words <a|n>]… [--blocks now|soon|no] [--card [--no-wait] [--replaces <id>]]
                               run a fresh skeptic on a question (10 min at most: use the background), then file it,
                               or file what it decided; 1: no verdict, nothing filed; 3: nothing filed, it wants other
                               wording: file the corrected question with --reworded <id> in place of --evidence.
@@ -403,6 +403,8 @@ export function usage(n: Names): string {
                               (failures ignored). With a recommendation, --defaults takes it after
                               $RISA_ASK_DEFAULT_MIN (30) min unanswered; --waits (money, data, a live
                               deploy, a destructive step, a new dependency, compliance) waits however long
+                              --own-words: an option that needs the user to write something with it
+                              ("Other", say), so the console asks for it; a card's Steer is one by itself
                               --card (with --waits): the topic's card; --no-wait: one no plan waits on
                               (a no-card-wait row)
     ask --decided --skeptic <id> --topic <t> --question <text> --option <a>… --chose <a|n>   file what a

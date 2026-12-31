@@ -98,6 +98,8 @@ export interface Ask {
   acceptedBy?: Answerer;
   /** The session that answered it, no card, while away mode was on. */
   awayBy?: Answerer;
+  /** Its options that take the user's own words with them; unset: an older release's, which marked none (RISA-6110). */
+  ownWords?: string[];
   /** The user's words its answer was given on, by a session. */
   said?: string;
   /** The user's standing order its answer was given on, by a session. */
@@ -124,6 +126,8 @@ export interface AskInput {
   /** The session that filed it, by name: the one wait's key. */
   asker?: string | null;
   options?: string[];
+  /** The options, by text or number, that need the user's own words; a card's Steer is one by itself. */
+  ownWords?: string[];
   recommended?: string | null;
   defaults?: boolean;
   waitMin?: number;
@@ -154,9 +158,20 @@ export const nowIso = (now?: number | null) => new Date(now ?? Date.now()).toISO
 const pickOption = (options: string[], value: string): string =>
   /^\d+$/.test(value) && !options.includes(value) ? (options[Number(value) - 1] ?? value) : value;
 
+/** A card's option that sends it back with the user's words (planner's handbook, _The card_). */
+const STEER = /^steer\b/i;
+
+/** Option O of A as a listing shows it, numbered from I, with its marks. */
+export const optionLine = (
+  a: { recommended?: string | null; ownWords?: string[] },
+  o: string,
+  i: number,
+): string =>
+  `${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}${a.ownWords?.includes(o) ? "  (with your own words)" : ""}`;
+
 /**
- * Throws an AskError unless the ask can be filed, and returns its recommendation
- * and chosen option as option text. Writes nothing, so a caller can check before
+ * Throws an AskError unless the ask can be filed, and returns its recommendation,
+ * chosen option and options that need the user's own words as option text. Writes nothing, so a caller can check before
  * it spends a skeptic's record.
  */
 export function validateAsk({
@@ -164,6 +179,7 @@ export function validateAsk({
   topic,
   text,
   options = [],
+  ownWords = [],
   recommended = null,
   defaults = false,
   waitMin = DEFAULT_WAIT_MIN,
@@ -189,6 +205,11 @@ export function validateAsk({
   if (!text?.trim()) throw new AskError(`a ${kind} needs its text`);
   if (kind === "report" && (options.length || recommended)) throw new AskError("a report has no options");
   if (new Set(options).size !== options.length) throw new AskError("options must differ");
+  const marked = ownWords.map((o) => pickOption(options, o));
+  const unknown = marked.findIndex((o) => !options.includes(o));
+  if (unknown >= 0)
+    throw new AskError(`"${ownWords[unknown]}", marked for the user's own words, isn't one of the options`);
+  const worded = options.filter((o) => marked.includes(o) || (card && STEER.test(o)));
   let rec: string | null = recommended ?? null;
   if (rec != null) {
     // --recommend takes an option's text or its number.
@@ -208,7 +229,7 @@ export function validateAsk({
     picked = pickOption(options, chose);
     if (!options.includes(picked)) throw new AskError(`the choice "${chose}" isn't one of the options`);
   }
-  return { recommended: rec, chose: picked };
+  return { recommended: rec, chose: picked, ownWords: worded };
 }
 
 /**

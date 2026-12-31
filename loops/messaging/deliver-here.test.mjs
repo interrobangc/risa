@@ -147,7 +147,10 @@ describe("dropDue", () => {
 
 describe("deliverSteps", () => {
   it("neither takes nor drops a row whose session can't be told live here (RISA-6127)", () => {
-    const live = { has: () => false, unsure: (/** @type {string} */ s) => s !== "prd-glaze" };
+    const live = {
+      has: () => false,
+      unsure: (/** @type {string} */ s) => (s === "prd-glaze" ? null : "no answer"),
+    };
     const where = { lead: true, holderOf: () => null, shared: false };
     const sentAt = ago(SESSION_KEEP_MS + HOUR);
     const rows = ["coordinator", "prd-kiln", "prd-glaze"].map((session) => ({ session, sentAt }));
