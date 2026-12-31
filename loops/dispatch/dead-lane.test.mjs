@@ -1,6 +1,6 @@
 // The dead lanes (RISA-4392): the pick's `down` reasons, how long each has stood, and the one
 // message to the coordinator.
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEAD_LANE_MIN, actOnRests, deadLanes, restsOnNothing } from "./dead-lane.ts";
@@ -11,6 +11,7 @@ import { fakeDoor } from "./step-door-fixture.ts";
 import { deadLaneStep } from "./step-calls-fixture.ts";
 import { readRecord, writeRecord } from "../sessions/record.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
+import { processOf } from "../shared/processes.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
@@ -219,7 +220,7 @@ describe("the parked topics kept for the next tick (RISA-6014)", () => {
     const sessions = testTempDir("parked-place-");
     const state = join(sessions, "state.json");
     writeFileSync(state, "{}");
-    const p = /** @type {any} */ ({ state, sessions });
+    const p = /** @type {any} */ ({ state, sessions, loops: join(sessions, "loops") });
     const marked = (session, { claimed = null, ...over } = {}) => {
       writeRecord(sessions, "prd-a", { kind: "prd", topic: "a", launchingAt: new Date().toISOString() });
       const f = facts(session, over);
@@ -233,5 +234,16 @@ describe("the parked topics kept for the next tick (RISA-6014)", () => {
     // Parked on its question: given back.
     expect(marked({}, { facts: { ...failed, asks: [asked] } })).toBe(false);
     expect(marked({}, { facts: { parkedLanes: ["a"] }, claimed: "a" })).toBe(true);
+    // Its launch, cut off, is still under way: kept, though it comes back in no tick yet (RISA-6156).
+    const { startedMs } = /** @type {any} */ (processOf(process.pid));
+    const starting = { pid: process.pid, started: new Date(startedMs).toISOString() };
+    writeFileSync(join(sessions, "prd-a.pending"), JSON.stringify(starting));
+    expect(marked({}, { facts: { parkedLanes: ["a"] } })).toBe(true);
+    rmSync(join(sessions, "prd-a.pending"));
+    // Its wrapper gone, the launcher may still run.
+    writeFileSync(join(sessions, "prd-a.launching"), JSON.stringify(starting));
+    expect(marked({}, { facts: { parkedLanes: ["a"] } })).toBe(true);
+    rmSync(join(sessions, "prd-a.launching"));
+    expect(marked({}, { facts: { parkedLanes: ["a"] } })).toBe(false);
   });
 });

@@ -12,7 +12,9 @@ import { branchKinds, configPath, loadConfig, toolCmd } from "../config/config.t
 import { gitWithin, itemsLeft, planLeft, planOn } from "../landing/door.ts";
 import { downTopics, lanesNow } from "../scheduling/door.ts";
 import type { PickFacts, Reason } from "../scheduling/door.ts";
-import { launchOut, namesNothing, readRecord } from "../sessions/door.ts";
+import { launchOut, launchRuns, namesNothing, pendingPid, readRecord } from "../sessions/door.ts";
+import { adoptLaunched } from "./launch-left.ts";
+import { clearFailed } from "./start-count.ts";
 import { readState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
@@ -160,15 +162,25 @@ function keepParked(
 
 /**
  * Gives back the machine's place of each of PARKED whose last launch is still marked out: no retry is due (its
- * question is asked, or a hold came). BACK, on its way back this tick, keeps the one it was just given.
+ * question is asked, or a hold came). BACK, on its way back this tick, keeps the one it was just given, and so does one
+ * whose launch, cut off, is still coming up or can't be told of; one that came up is put in its record, and is a lane
+ * by that (RISA-6156).
  */
 function placesBack(
   parked: Set<string>,
-  { back, sessions, now }: { back: string | null; sessions: string; now: number },
-  door: Pick<StepDoor, "writeRecord">,
+  back: string | null,
+  { p, g }: Pick<StepFacts, "p" | "g">,
+  door: Pick<StepDoor, "writeRecord" | "update">,
+  say: Say,
 ) {
-  for (const name of [...parked].filter((t) => t !== back).map((t) => `prd-${t}`))
-    if (launchOut(readRecord(sessions, name) ?? {}, now)) door.writeRecord(name, { launchingAt: undefined });
+  for (const topic of parked) {
+    const session = `prd-${topic}`;
+    if (topic === back || !launchOut(readRecord(p.sessions, session) ?? {}, Date.now())) continue;
+    if (pendingPid(p.sessions, session) !== null || launchRuns(p.sessions, session)) continue;
+    const left = adoptLaunched(p, session, topic, say);
+    if (left === "none") door.writeRecord(session, { launchingAt: undefined });
+    if (left === "live") clearFailed({ session, kind: "prd", topic }, g.facts.codexFailed, door);
+  }
 }
 
 /** Not while paused: the pick then gives no reasons, and the marks stay as they are. It never counts as acting. */
@@ -185,7 +197,7 @@ export const deadLaneStep: Step<{ reasons: Reason[]; read: PickFacts; claimed: s
       const door = stepDoor(facts);
       const here = lanesNow(read);
       keepParked(here, was, door);
-      placesBack(here.parked, { back: claimed, sessions: facts.p.sessions, now: Date.now() }, door);
+      placesBack(here.parked, claimed, facts, door, say);
       actOnDeadLanes(lanes, { was, now }, door, say);
       if (landedUnread) tellUnread(facts, landedUnread, say);
       // Every mark still on a record keeps its key, one passed over this tick too.

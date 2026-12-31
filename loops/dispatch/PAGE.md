@@ -81,6 +81,6 @@ The base (config, shared), the doors the seal names, and of the store the outage
 ## Formats that must not change
 
 - **In `.loops/`:** `.dispatch.lock`; `.dispatch.json` (`lastTickAt`, `finish.reported` and `tagProposal` in it, and the older `stuck.lastTickAt`, still read); the resume lines in `.dispatch.log`; `.prd-cap`; `.drain-allow`; `.watchdog.json`; `.dispatch-intent.json`; `.dispatch-left.<id>.json` and `.dispatch-left.asked.json`; `.headless/push-helpers.json`.
-- **On the machine:** `incident.json`, `login-asks/<account>.json` and `login-asks/expiring/<account>.json`; the launchd and systemd unit files, and the words they run (`risa dispatch --every N --service`, `risa watchdog`).
+- **On the machine:** `.lane-place.<id>.json` beside the machine config, a start's place before its record (`lane-places.ts`), taken and counted under `.lane-place.lock`; `incident.json`, `login-asks/<account>.json` and `login-asks/expiring/<account>.json`; the launchd and systemd unit files, and the words they run (`risa dispatch --every N --service`, `risa watchdog`).
 - **The hub's kinds:** `dispatch-pause`, `pin-bump`, the watchdog's notices.
 - **Commands:** every flag, line and exit of `risa dispatch`, `watchdog`, `autostart`, `tend`, `coordinator`, `finish` and `queue`.

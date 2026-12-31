@@ -163,6 +163,17 @@ describe("claimIn", () => {
   });
 });
 
+it("with no hub set knows this machine's own claims alone, as with the hub down (RISA-6190)", () => {
+  const dir = testTempDir("claims-no-hub-");
+  const hub = () => {
+    throw new HubDown("no hub is set");
+  };
+  expect(claimsNow({ hub, env: {}, dir, log: () => {}, machine: "galley" }).ownOnly).toBe(true);
+  // The hub call by default, with no hub in the environment.
+  const env = { HOME: dir, RISA_MACHINE_CONFIG: join(dir, "none.json") };
+  expect(claimsNow({ env, dir: join(dir, "own"), log: () => {}, machine: "galley" }).ownOnly).toBe(true);
+});
+
 describe("risa fleet claims", () => {
   it("--json prints the cache with its age on stderr when the hub is down; drop refuses naming the hub", () => {
     const remote = join(root, "store.git");

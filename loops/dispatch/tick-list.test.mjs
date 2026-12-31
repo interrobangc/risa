@@ -35,6 +35,7 @@ const NOT_DRY = [
   ...["memory", "counts", "tidy clock", "machine move", "tag proposal", "branch push", "away mode"],
   // it tells other sessions of the change;
   "shared backlog",
+  "side sessions",
   // it would start the clock of a message to the coordinator;
   "idle queue",
   // each would settle, tidy or answer asks;
@@ -49,6 +50,7 @@ const NOT_DRY = [
 const HUB_DOWN = [
   "shared backlog read",
   ...["memory", "limits", "lead", "watcher", "claims", "resume", "resuming", "pick", "pick words"],
+  "side sessions",
   ...["lane accounts", "lane claims", "branch push", "pickup", "drain", "jobs", "resume acts"],
   "idle marks",
 ];

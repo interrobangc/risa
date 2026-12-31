@@ -8,27 +8,101 @@ import { laneAccounts, lanesNow } from "../scheduling/door.ts";
 import type { Claims, PickFacts } from "../scheduling/door.ts";
 import { readRecord, writeRecord } from "../sessions/door.ts";
 import type { AccountsNow } from "./drain-reading.ts";
+import { underAccounts } from "./lane-places.ts";
 import type { FleetDigest } from "./project-load.ts";
-import type { Mode, Step, StepFacts } from "./step.ts";
+import type { Target } from "./step-claims.ts";
+import type { Mode, Say, Step, StepFacts } from "./step.ts";
 
 type Facts = Pick<StepFacts, "p" | "g" | "env"> & { mode: Pick<Mode, "dryRun"> };
+/** The project on its store with the claims read there, this machine's name, and the pick's facts. */
+type Claimed = { target: Target; claims: Claims; machine: string; read: PickFacts };
+
+/**
+ * The account TOPIC's lane runs on by its record, or for one that names none the launch's own (BACKON) where its claim
+ * is on none either (UNNAMED), as a parked topic's is that is a lane again; null: neither.
+ */
+function accountOn(p: Facts["p"], topic: string, unnamed: boolean, backOn?: (topic: string) => string) {
+  const record = readRecord(p.sessions, `prd-${topic}`);
+  const on: unknown = record?.account;
+  if (typeof on === "string" && on) return on;
+  return record && unnamed ? (backOn?.(topic) ?? null) : null;
+}
+
+/** This machine's claims that aren't on the account their lane runs on now, each with that account. */
+function claimsBehind(
+  p: Facts["p"],
+  { target: { project }, claims, machine, read }: Claimed,
+  backOn?: (topic: string) => string,
+) {
+  if (claims.ownOnly) return [];
+  const { parked, unsure } = lanesNow(read);
+  return claims.claims.flatMap(({ topic, account: was, ...c }) => {
+    if (c.project !== project || c.machine !== machine || c.state !== "running") return [];
+    if (parked.has(topic) || unsure.has(topic)) return [];
+    const account = accountOn(p, topic, !was, backOn);
+    return account && account !== was ? [{ topic, account }] : [];
+  });
+}
+
+/**
+ * This machine's claims put on the accounts their lanes run on: a lane moved a moment ago, or back by hand, counts there
+ * before any start or return asks for a place (RISA-6165). A parked topic's counts on none. The lanes' step does the
+ * same later, and says it; here only a failure is said.
+ */
+function claimsFollow(
+  now: number,
+  renewIn: NonNullable<FleetDigest["renewIn"]>,
+  behind: ReturnType<typeof claimsBehind>,
+  { target: { project, store }, machine }: Claimed,
+  say: Say,
+) {
+  for (const { topic, account } of behind)
+    try {
+      const at = new Date(now).toISOString();
+      const got = renewIn(store, { project, topic, machine, at, account });
+      if (got.written === false) throw new Error("the hub gave no answer");
+    } catch (e) {
+      say(`fleet: ${project}/${topic}'s claim isn't on ${account} yet (${(e as Error).message})`);
+    }
+}
 
 /**
  * A lane whose own account runs dry, stalls or is logged out moves: each change is written to its record, and
- * the context hook tells the session to hand off.
+ * the context hook tells the session to hand off. Its claim goes with it, in one go under the machine's lock on the
+ * accounts' lanes, where the move is decided again: another project may have claimed the place meanwhile. CLAIMED null:
+ * no claims were read. BACKON: the account a lane whose record names none runs on.
  */
-export const laneAccountsStep: Step<{ fleet: FleetDigest | null; acct: AccountsNow }, void, Facts> = {
+export const laneAccountsStep: Step<
+  {
+    fleet: FleetDigest | null;
+    acct: AccountsNow;
+    claimed?: Claimed | null;
+    backOn?: (topic: string) => string;
+  },
+  void,
+  Facts
+> = {
   name: "lane account",
   runs: () => true,
   fails: "said",
-  step({ p, g, env, mode }, { fleet, acct }, say) {
-    const { changes, unlocked, lines } = laneAccounts(p, { fleet, env, now: g.facts.now, acct });
-    if (mode.dryRun) return lines.forEach((l) => say(`would move ${l}`));
-    // Before the moves: one of these lanes may move too.
-    for (const name of unlocked) writeRecord(p.sessions, name, { accountLock: undefined });
-    for (const { name, account, accountAt, accountLock } of changes)
-      writeRecord(p.sessions, name, { account, accountAt, accountLock });
-    lines.forEach(say);
+  step({ p, g, env, mode }, { fleet, acct, claimed, backOn }, say) {
+    const decide = () => laneAccounts(p, { fleet, env, now: g.facts.now, acct });
+    const act = ({ changes, unlocked, lines }: ReturnType<typeof decide>) => {
+      // Before the moves: one of these lanes may move too.
+      for (const name of unlocked) writeRecord(p.sessions, name, { accountLock: undefined });
+      for (const { name, account, accountAt, accountLock } of changes)
+        writeRecord(p.sessions, name, { account, accountAt, accountLock });
+      lines.forEach(say);
+    };
+    const first = decide();
+    if (mode.dryRun) return first.lines.forEach((l) => say(`would move ${l}`));
+    const renewIn = fleet?.renewIn;
+    if (!claimed || !renewIn) return act(first);
+    if (!first.changes.length && !claimsBehind(p, claimed, backOn).length) return act(first);
+    underAccounts(env, () => {
+      act(first.changes.length ? decide() : first);
+      claimsFollow(g.facts.now, renewIn, claimsBehind(p, claimed, backOn), claimed, say);
+    });
   },
 };
 
@@ -149,10 +223,7 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
     const accountOf = (topic: string) => {
       if (topic === claimed || unsure.has(topic)) return null;
       try {
-        const record = readRecord(p.sessions, `prd-${topic}`);
-        const on: unknown = record?.account;
-        if (typeof on === "string" && on) return on;
-        return record && unnamed.has(topic) ? (backOn?.(topic) ?? null) : null;
+        return accountOn(p, topic, unnamed.has(topic), backOn);
       } catch (e) {
         say(`fleet: prd-${topic}'s record unread: ${(e as Error).message}`);
         return null;

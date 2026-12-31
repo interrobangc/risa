@@ -185,8 +185,8 @@ describe("scheduling's page", () => {
     expect(door.isMergedSlice("/none", "no-number")).toEqual({ merged: false, error: null });
     expect(door.sliceQueue({ RISA_SLICE_QUEUE: "/slots" }, "/none")).toBe("/slots");
     const claims = door.claimsNow({ store: { read: () => null } });
-    expect(claims).toEqual({ v: 1, claims: [] });
-    expect(door.applyClaims(facts, claims, { project: "shelf", machine: "harbor" }).facts).toBe(facts);
+    expect(claims).toEqual({ v: 1, claims: [], ownOnly: true });
+    expect(door.applyClaims(facts, claims, { project: "shelf", machine: "harbor" }).facts).toEqual(facts);
     expect(door.formatClaims(claims, { now: 0 })).toBe("no claims");
     const picked = door.pick({ rows: [{ topic: "brackets", state: "hold" }] });
     expect(door.formatPick(picked)).toEqual(["nothing: nothing to do", "  brackets: on hold"]);

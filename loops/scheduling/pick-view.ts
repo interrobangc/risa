@@ -9,8 +9,8 @@ import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { usageWord } from "../usage/door.ts";
 import { DEFAULT_CAPS, URGENT_TOPIC } from "./caps.ts";
 import { accountDrain, drainHolds, ownProgram } from "./drain-state.ts";
-import { entryOf } from "./pick-facts.ts";
-import { openQuestions, worktreeOf } from "./pick-holds.ts";
+import { entryOf, planning } from "./pick-facts.ts";
+import { openQuestions, spentRow, worktreeOf } from "./pick-holds.ts";
 import { reopenRule } from "./pick-reopen.ts";
 import { outsideWaits } from "./pick-standing.ts";
 import { strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
@@ -182,7 +182,9 @@ export function pickView(facts: PickFacts): PickView {
   // The running topics that hold a lane: a parked one, nobody in its worktree and nothing about to be, holds none
   // (RISA-5240, RISA-6014). The rule that says which is the reopen's, asked here before the lanes are known.
   const { parked: found, unsure } = reopenRule(facts, view);
-  const parked = new Set([...found, ...(facts.parkedNow ?? [])]);
+  // A caller that hands no sessions says which are parked, and its word is all: the rule, seeing nobody anywhere, would
+  // find one that holds its lane parked again (RISA-6186).
+  const parked = facts.parkedNow ? new Set(facts.parkedNow) : found;
   return { ...view, parked, unsure, lanes: new Set([...view.running].filter((t) => !parked.has(t))) };
 }
 
@@ -190,11 +192,30 @@ export function pickView(facts: PickFacts): PickView {
  * The running topics of FACTS by lane: HELD, those that hold one, and PARKED, those of a prd/ worktree that hold none,
  * their session gone and nothing about to bring one back. A parked one keeps its hot files and its claim: the worktree
  * still has the edits. UNSURE: those of HELD parked at the last tick, of which this one can't tell, and those parked
- * here that another machine runs. DRAINED: a usage limit or a login holds the starts or the plans.
+ * here that another machine runs. DRAINED: a usage limit or a login holds the starts or the plans, or a topic with work on
+ * a program or an account of its own (RISA-6187).
  */
 export function lanesNow(
   facts: PickFacts,
 ): Record<"held" | "parked" | "unsure", Set<string>> & { drained: boolean } {
-  const { lanes: held, parked, unsure, heldKind } = pickView(facts);
-  return { held, parked, unsure, drained: heldKind !== null };
+  const {
+    lanes: held,
+    parked,
+    unsure,
+    heldKind,
+    rows,
+    flags,
+    idleStanding,
+    landedWhy,
+    holds,
+    sessions,
+  } = pickView(facts);
+  const heldTopic = rows.some((r) => {
+    if (r.state === "done" || r.state === "hold" || flags(r).includes("hold") || landedWhy(r.topic))
+      return false;
+    if (idleStanding(r) || spentRow(r, facts.worktrees)) return false;
+    const kind = planning(r.state) ? "plan" : "prd";
+    return holds(r.topic, kind, sessions.get(`${kind}-${r.topic}`));
+  });
+  return { held, parked, unsure, drained: heldKind !== null || heldTopic };
 }

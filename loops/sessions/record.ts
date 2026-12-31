@@ -188,9 +188,12 @@ export const launchOf = (record: SessionRecord): string =>
 /** RECORD's very process, `<launch>.<pid>`: a launch resumed keeps its id under another pid. */
 export const processIdOf = (record: SessionRecord): string => `${launchOf(record)}.${record.pid ?? ""}`;
 
-/** The name of every record file in DIR, one that can't be read too, which readRecords leaves out; no folder: none. */
+/**
+ * The name of every record file in DIR, one that can't be read too, which readRecords leaves out; no folder: none. A
+ * folder that can't be looked at throws: read as none, it would free every lane in it (RISA-6189).
+ */
 export const recordNames = (dir: string): string[] =>
-  existsSync(dir)
+  isThere(dir)
     ? readdirSync(dir)
         .filter((f: string) => f.endsWith(".json"))
         .map((f: string) => f.slice(0, -".json".length))
@@ -209,11 +212,9 @@ export function readRecords(
   names?: string[],
   { strict = false, kept }: { strict?: boolean; kept?: KeptFolder<SessionRecord> } = {},
 ): { name: string; record: SessionRecord }[] {
-  if (!(strict ? isThere(dir) : existsSync(dir))) return [];
+  if (!isThere(dir)) return [];
   // In their files' order, as ever: `prd-oven-2.json` comes before `prd-oven.json`.
-  const files: string[] =
-    names?.map((n) => `${n}.json`) ?? readdirSync(dir).filter((f: string) => f.endsWith(".json"));
-  const sorted = files.toSorted();
+  const sorted = (names ?? recordNames(dir)).map((n) => `${n}.json`).toSorted();
   const read = (f: string) => (strict ? readRecordStrict : readRecord)(dir, f.slice(0, -5));
   const records = kept ? kept(dir, sorted, read) : sorted.map(read);
   const found = sorted.flatMap((f, i) => {
@@ -280,7 +281,7 @@ let roundsReads: { round: object | null; folders: Map<string, Unended> } = {
 const roundFiles = keptFolder<SessionRecord>();
 
 function unendedIn(dir: string, keep: boolean): Unended {
-  if (!existsSync(dir)) return [];
+  if (!isThere(dir)) return [];
   const before = readEndedIndex(dir);
   const ended: Record<string, string> = {};
   let news = false;

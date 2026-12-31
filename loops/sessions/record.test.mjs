@@ -27,6 +27,7 @@ import {
   readRecord,
   readRecords,
   recordChangedAt,
+  recordNames,
   writeRecord,
 } from "./door.ts";
 import { markEnd, readUnended, startedSince, takeBackEnd } from "./record.ts";
@@ -140,6 +141,17 @@ describe("reads and writes", () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  it("reads no folder as no records, but never one that can't be looked at (RISA-6189)", () => {
+    const root = testTempDir("records-shut-");
+    expect(recordNames(join(root, "none"))).toEqual([]);
+    expect(readRecords(join(root, "none"))).toEqual([]);
+    // Under a link to itself: no user can look past it, root neither.
+    symlinkSync(join(root, "loop"), join(root, "loop"));
+    const shut = join(root, "loop", ".sessions");
+    expect(() => recordNames(shut)).toThrow(/ELOOP/);
+    expect(() => readRecords(shut)).toThrow(/ELOOP/);
   });
 
   it("merges fields into a record and removes empty ones", () => {

@@ -26,8 +26,9 @@ import {
 } from "./dispatch-fixture.mjs";
 import { createRequest } from "../sessions/request-store.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { spawnGroup } from "../test-support/test-temp.mjs";
-import { REMOVAL_RETRY_MS, settleOne } from "./launch-left.ts";
+import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { writeRecord } from "../sessions/record.ts";
+import { REMOVAL_RETRY_MS, adoptLaunched, readLeft, settleOne } from "./launch-left.ts";
 
 useDispatchRepo();
 
@@ -129,6 +130,35 @@ describe("a planner's launch that fails with its session up", () => {
 });
 
 // RISA-6145: adoption couldn't tell at first, so the launch still read as out: it held every start for ten minutes.
+// RISA-6156: its record keeps the earlier session's pid and end, so the driver it left was looked for by nobody.
+it("a return whose launch was cut off is settled before its retry, and a session that ended since isn't", () => {
+  const dir = testTempDir("left-return-");
+  const gone = { kind: "prd", managed: true, pid: 999_999, started: "2027-01-15T01:00:00Z", ended: "2027-01-15T01:30:00Z" }; // prettier-ignore
+  const put = (topic, over) => writeRecord(dir, `prd-${topic}`, { ...gone, topic, ...over });
+  put("cut", { launchingAt: "2027-01-15T02:00:00Z" });
+  put("since", { launchingAt: "2027-01-15T00:59:00Z" });
+  put("plain", {});
+  put("live", { launchingAt: new Date(Date.now() + 5000).toISOString(), pid: process.pid, started: new Date(Date.now() - process.uptime() * 1000).toISOString(), ended: undefined }); // prettier-ignore
+  // Its mark is the retry's lane: it isn't taken off.
+  expect([...readLeft(dir)]).toMatchObject([{ session: "prd-cut", name: "cut", launching: false }]);
+});
+
+it("a return's session is looked for among those begun since its launch, and a first start's among all", () => {
+  const dir = testTempDir("left-among-");
+  const p = /** @type {any} */ ({ sessions: dir, loops: dir });
+  const launchingAt = "2027-01-15T02:00:00Z";
+  const asked = (/** @type {any} */ record) => {
+    writeRecord(dir, "prd-rye", { kind: "prd", topic: "rye", managed: true, launchingAt, ...record });
+    /** @type {any[]} */ let how = [];
+    adoptLaunched(p, "prd-rye", "rye", () => {}, (_s, _n, _d, ...more) => ((how = more), { state: "none" })); // prettier-ignore
+    return how;
+  };
+  expect(asked({})).toEqual([undefined, undefined]);
+  const was = { pid: 999_999, started: "2027-01-15T01:00:00Z", ended: "2027-01-15T01:30:00Z" };
+  expect(asked({ ...was, sessionId: SESSION_ID })).toEqual([Date.parse(launchingAt), SESSION_ID]);
+  expect(asked({ ...was, sessionId: undefined })).toEqual([Date.parse(launchingAt), null]);
+});
+
 it.each([
   ["none", ["plan-a"]],
   ["unknown", []],

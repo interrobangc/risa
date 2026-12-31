@@ -105,6 +105,19 @@ export function withFleetLanes(
   return out;
 }
 
+/**
+ * LOCAL with MACHINE's own running claims on an account where they number more than its live lanes there: one just
+ * claimed, its session not up yet, holds its place too (RISA-6165).
+ */
+function withOwnClaims(local: Record<string, number>, claims: Claims | null, machine: string) {
+  const own: Record<string, number> = {};
+  for (const c of claims?.claims ?? [])
+    if (c.state === "running" && c.machine === machine && c.account)
+      own[c.account] = (own[c.account] ?? 0) + 1;
+  const most = Object.entries(own).map(([account, n]) => [account, Math.max(n, local[account] ?? 0)]);
+  return { ...local, ...Object.fromEntries(most) } as Record<string, number>;
+}
+
 /** Each account's newest start, by name (ms): the claims' `at`, and STARTS, this machine's own records'. */
 function newestStarts(claims: Claims | null, starts: Record<string, number>): Record<string, number> {
   const out = { ...starts };
@@ -340,7 +353,7 @@ export function laneAccounts(
   const me = opts.machine ?? thisMachine(opts.env);
   const step = laneAccountStep({
     ...local,
-    lanesByAccount: withFleetLanes(local.lanesByAccount, claims, me),
+    lanesByAccount: withFleetLanes(withOwnClaims(local.lanesByAccount, claims, me), claims, me),
     ...(onto === undefined ? {} : { onto }),
     swapLine: swapPercent(opts.env),
     now: opts.now,
