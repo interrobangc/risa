@@ -120,6 +120,44 @@ describe("risa lease run", SLOW, () => {
     }
   });
 
+  it("starts its command only once the load is under the ceiling, its words kept off stdout; one borrowing a lease at once (RISA-6305)", async () => {
+    const root = testTempDir("lease-run-load-");
+    const load = join(root, "load");
+    const ran = join(root, "ran");
+    const env = {
+      ...envFor(root),
+      RISA_LOAD_GATE: "",
+      RISA_LOAD_FILE: load,
+      RISA_LOAD_WAIT: "600",
+      RISA_LOAD_POLL: "0.2",
+    };
+    writeFileSync(load, "9000 8000 7000\n");
+    const borrowed = runGroup("bash", [RUN_SH, "run", "--borrow", "--", "echo", "at once"], {
+      env,
+      encoding: "utf8",
+    });
+    expect(borrowed.stdout, borrowed.stderr).toBe("at once\n");
+    const child = spawnGroup("bash", [RUN_SH, "run", "--", "bash", "-c", `touch "${ran}"; echo ran`], {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      limit: 90,
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    const exit = new Promise((r) => child.once("close", r));
+    await until(() => /\b8000\b/.test(err), 20_000);
+    await sleep(600);
+    expect(existsSync(ran)).toBe(false);
+    // Its slot is taken meanwhile, so no other check starts on it.
+    expect(checkLeases(root)).toHaveLength(1);
+    writeFileSync(load, "1 1 1\n");
+    expect(await exit, err).toBe(0);
+    expect(out).toBe("ran\n");
+    expect(checkLeases(root)).toEqual([]);
+  });
+
   it("kills the workers the script leaves behind when it ends", async () => {
     const root = testTempDir("lease-run-");
     const pidFile = join(root, "worker");

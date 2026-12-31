@@ -800,6 +800,9 @@ read -r -a suite <<< "${suite[*]}"
 start_server
 # The load gate (queueing/load-gate.ts, limit 20), before the lease so a wait blocks no one.
 load_gate_wait "the browser checks"
+# That wait ends on a load still rising; over the ceiling nothing starts (RISA-6117, RISA-6305).
+load_ceiling_wait "the browser checks" "${RISA_LOAD_WAIT:-600}" "$(load_gate)"
+[[ -z $load_gave_up ]] || start_over_told "browser run" "$load_gave_up"
 acquire "$mode"
 rows=() failed=0 notrun=0 busy_out="" i=0 suite_start=$(date +%s)
 if [[ -z $suite_cap ]]; then

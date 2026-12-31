@@ -25,6 +25,11 @@
 # --borrow (RISA-5817): the caller holds a check lease that outlasts the command, so none is taken, and the
 # caller's free cores stand; all else is as above, what the command left running ended too.
 #
+# Over the load's ceiling (queueing/load-gate.sh's load_ceiling_wait; RISA-6117) the command waits, its lease
+# held, as a check's tests do, up to RISA_LOAD_WAIT, then goes ahead and is reported (RISA-6305: queued
+# typechecks and simulator boots started at any load, and mmm reached 717 on 10 cores). Not under
+# --borrow, whose lease has started already, nor --quiet, which waits for far less.
+#
 # --quiet (RISA-4065): a timing run gets a quiet machine of its own. Before its
 # take it marks itself a quiet run: while the 1-minute load is within
 # RISA_LEASE_QUIET_NEAR (default twice the bound below), and from its command's start to
@@ -39,6 +44,8 @@
 
 # shellcheck source=lease.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lease.sh"
+# shellcheck source=queueing/load-gate.sh
+source "$(dirname "${BASH_SOURCE[0]}")/queueing/load-gate.sh"
 
 lease_run_usage() { sed -n '2,4p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
@@ -142,6 +149,11 @@ lease_run_main() {
   # Its answer has the free cores too and, for a quiet run, comes once the machine is quiet
   # or its wait is over, with the load.
   [[ -n $borrow ]] || lease_take check "$label" "$wait" || exit
+  # Said on stderr: stdout is the command's.
+  if [[ -z $borrow && -z $lease_quiet && ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]]; then
+    load_ceiling_wait "the command" "${RISA_LOAD_WAIT:-600}" "$(load_gate)" >&2
+    [[ -z $load_gave_up ]] || start_over_told "queued command" "$label: $load_gave_up"
+  fi
   unset RISA_LEASE_PRIORITY RISA_LEASE_EXPECT # the command's own leases take no priority, nor its time
   if [[ -n $lease_quiet ]]; then
     export RISA_QUIET_LOAD=$lease_quiet_load RISA_QUIET=$lease_quiet_ok
