@@ -52,6 +52,8 @@
 //           days after its last write, a half-written file there after an hour (messaging's
 //           stalePictures, judged again as they go), and those on the hub with no waiting
 //           message (console.sweep); never one that still waits;
+//         - a preview made for the user (`risa preview`) 14 days ago or more, and a copy of
+//           one cut short over a day ago (preview's stalePreviews, judged again as they go);
 //         - a local slice/ branch with no worktree whose tip is in the trunk
 //           (`git branch -d` in the main checkout; a refusal keeps it, as an ask).
 //         - PRD registry rows flagged done whose topic has no prd/ worktree, one
@@ -82,7 +84,7 @@
 //         just taken, finished items or a done registry row of a topic with a
 //         prd/ worktree (or with the worktrees unreadable), a release
 //         in use or unclean, every release while the keep set is unknown, pictures
-//         that couldn't be read (the hub down).
+//         or previews that couldn't be read.
 //
 // Never, whatever the facts: a dirty worktree, any build or Vite cache (unlike
 // `reclaim --yes`), the main checkout, an unmerged branch, a session itself.
@@ -115,6 +117,7 @@ const SUBJECTS: ((facts: TidyFacts) => Lists)[] = [
   rows.sentAsks,
   machine.releases,
   machine.pictures,
+  machine.previews,
   (facts) => machine.simulators(facts),
 ];
 
