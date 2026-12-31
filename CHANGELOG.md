@@ -4,6 +4,16 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A Codex session outside a lane that is killed is told of:** a hotfix, a researcher, a task or an extra backlog session whose driver went without an end stayed down in silence. The project's coordinator now gets one message, with the line that goes on with its conversation. It isn't reopened by itself. A project does nothing (RISA-6101)
+- **Two projects' starts no longer share a machine's last lane:** a start takes its place before its worktree is made, not only once its session has a record. The place is a small file beside the machine config (`.lane-place.<id>.json`), and a dispatcher that is gone holds none. A project does nothing (RISA-6164)
+- **A lane that moves to another account counts there at once,** so a parked topic coming back can't take that account's last place in between (RISA-6165)
+- **A parked topic whose launch was cut off keeps its place while that launch may still come up,** and one that came up is put in its record. One that died too often is asked about though every lane is taken (RISA-6156)
+- **Four rare misreadings of who holds a lane are gone:** a fixes topic on hold that another machine runs keeps its share in a hand-over; "nobody is at work" isn't told while the limit of a topic's own program is what holds it; a sessions folder that can't be looked at stops the tick, never frees its lanes; and a machine with a private store and no hub set reopens no worktree it has no claim of its own on. A project does nothing (RISA-6186, RISA-6187, RISA-6189, RISA-6190)
+
+## v0.65.0
+
 ### Changes a project may need to act on
 
 - **A project can name its own heavy scripts:** `commands.heavy` in its config, a list like `commands.light`, for a script whose name doesn't tell that it is heavy (one that boots a simulator). Each is one plain command; a longer line goes in a script of its own first. Such a command, whatever follows it, waits for a check lease in a job and is refused straight in a session's shell, with the line that queues it. A project with such scripts names them once its pin reads the key; any other does nothing (RISA-6150)
@@ -18,11 +28,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **The coordinator is told when nobody is at work and work is left:** after 30 minutes with every lane free, nothing that may start, and work in topics that are parked, on hold, landed with items waiting or closed, it gets one message that names them, and no other until somebody was at work again. A project does nothing (RISA-5999)
 - **Three rare miscounts of a parked worktree are gone:** one whose topic runs on another machine no longer cancels that machine's lane, and isn't reopened beside it; one whose session record can't be read counts as occupied; and a fixes topic's hand-over no longer closes it because of a parked fixes topic. A project does nothing (RISA-6160, RISA-6161, RISA-6162)
 - **The state tender reads less:** a session's or a job's record is opened again only once it changed, and each project's folder is listed once a round, not once for each project. On a machine with about 3,000 records those reads take a round about a quarter of the processor time they did. A project does nothing (RISA-6106)
-- **A Codex session outside a lane that is killed is told of:** a hotfix, a researcher, a task or an extra backlog session whose driver went without an end stayed down in silence. The project's coordinator now gets one message, with the line that goes on with its conversation. It isn't reopened by itself. A project does nothing (RISA-6101)
-- **Two projects' starts no longer share a machine's last lane:** a start takes its place before its worktree is made, not only once its session has a record. The place is a small file beside the machine config (`.lane-place.<id>.json`), and a dispatcher that is gone holds none. A project does nothing (RISA-6164)
-- **A lane that moves to another account counts there at once,** so a parked topic coming back can't take that account's last place in between (RISA-6165)
-- **A parked topic whose launch was cut off keeps its place while that launch may still come up,** and one that came up is put in its record. One that died too often is asked about though every lane is taken (RISA-6156)
-- **Four rare misreadings of who holds a lane are gone:** a fixes topic on hold that another machine runs keeps its share in a hand-over; "nobody is at work" isn't told while the limit of a topic's own program is what holds it; a sessions folder that can't be looked at stops the tick, never frees its lanes; and a machine with a private store and no hub set reopens no worktree it has no claim of its own on. A project does nothing (RISA-6186, RISA-6187, RISA-6189, RISA-6190)
 
 ## v0.64.1
 

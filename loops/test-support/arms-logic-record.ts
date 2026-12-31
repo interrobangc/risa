@@ -30,7 +30,7 @@ import { expect } from "vitest";
 import { launches, startsIn, type Seen, type Start } from "./arms-record.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { feedStdin } from "./run-async.ts";
-import { poolCores } from "./test-limits.mjs";
+import { poolCores, scaledWait } from "./test-limits.mjs";
 import { useCompileCache } from "./compile-cache.ts";
 import { copyLoops } from "./test-loops-files.mjs";
 import { copyFixture, spawnGroup, tempDir } from "./test-temp.mjs";
@@ -59,15 +59,24 @@ stub_lines "$@"
 `;
 
 /**
+ * A poll that waits, in Node: its pid named by a rename, its last act, so a signal sent once the file
+ * is there ends it at once (a bash waiting for a child could let a SIGINT pass).
+ */
+const WAITING = `const fs = require("node:fs"); const file = process.argv[1];
+fs.writeFileSync(file + ".new", String(process.pid)); fs.renameSync(file + ".new", file);
+setTimeout(() => {}, 30000);`;
+
+/**
  * The status script: what it was given, on stdout; STUB_STATUS=fail adds a line on stderr and
- * exits 1. Past STUB_STATUS_MAX calls it waits, so no frame after the last the test reads.
+ * exits 1. Past STUB_STATUS_MAX calls it waits, its pid in STUB_LOG.status-pid, so no frame after
+ * the last the test reads.
  */
 const LS_STUB = `#!/usr/bin/env bash
 ${SHELL_LINES}
 count=$STUB_LOG.status-count
 n=$(( $(cat "$count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" >"$count"
-if (( n > \${STUB_STATUS_MAX:-1} )); then sleep 30; fi
+if (( n > \${STUB_STATUS_MAX:-1} )); then exec ${JSON.stringify(NODE)} -e '${WAITING}' "$STUB_LOG.status-pid"; fi
 stub_lines "$@"
 if [[ \${STUB_STATUS:-} == fail ]]; then echo "status stub: the poll failed" >&2; exit 1; fi
 `;
@@ -235,8 +244,8 @@ export interface Case {
   tool?: (f: Project) => string;
   /** text on stdin (default: none) */
   stdin?: string;
-  /** read FRAMES time lines, then signal the group */
-  stop?: { signal: NodeJS.Signals; frames: number };
+  /** read FRAMES time lines, then signal the group; pollFirst: the waiting poll alone, then the group once the next poll waits */
+  stop?: { signal: NodeJS.Signals; frames: number; pollFirst?: boolean };
   /** the stderr holds the bash's own file and line: only "not empty" is kept */
   stderrSet?: boolean;
 }
@@ -252,6 +261,8 @@ export interface Want {
   logged?: any[][];
   first?: string;
   lines?: string[];
+  /** how many frames status-watch drew */
+  frames?: number;
   launch?: [string, string, string, string, string[]];
   installed?: boolean;
 }
@@ -289,6 +300,18 @@ function baseEnv(f: Project): Record<string, string | undefined> {
     RISA_NO_PIN: "1",
     STUB_HOOK_VAR: "set",
   };
+}
+
+/** The pid of the status stub that waits, once it isn't WAS. */
+async function waitingPoll(log: string, was = 0): Promise<number> {
+  const file = `${log}.status-pid`;
+  const end = Date.now() + scaledWait(20_000);
+  for (;;) {
+    const pid = existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
+    if (pid > 0 && pid !== was) return pid;
+    if (Date.now() > end) throw new Error(`no poll waited${was ? ` after ${was}` : ""}: ${file}`);
+    await new Promise((next) => setTimeout(next, 20));
+  }
 }
 
 /** Where a case runs, from its `at`. */
@@ -342,11 +365,24 @@ export function runDoor(f: Project, c: Case, door: string, log: string): Promise
     let out = "";
     let err = "";
     let sent = false;
+    let stopped = false;
     child.stdout?.on("data", (d: unknown) => {
       out += d;
       if (c.stop && !sent && (out.match(/Ctrl-C to stop\n/g) ?? []).length >= c.stop.frames) {
         sent = true;
-        process.kill(-(child.pid as number), c.stop.signal);
+        const { signal, pollFirst } = c.stop;
+        const stop = () => {
+          process.kill(-(child.pid as number), signal);
+          stopped = true;
+        };
+        if (!pollFirst) return void stop();
+        waitingPoll(log)
+          .then((poll) => {
+            process.kill(poll, signal);
+            return waitingPoll(log, poll);
+          })
+          .then(stop)
+          .catch(reject);
       }
     });
     child.stderr?.on("data", (d: unknown) => {
@@ -356,7 +392,8 @@ export function runDoor(f: Project, c: Case, door: string, log: string): Promise
     child.on("error", reject);
     child.on("close", (code: number | null, signal: NodeJS.Signals | null) =>
       resolve({
-        code: code ?? `signal ${signal}`,
+        code:
+          c.stop?.pollFirst && !stopped ? "ended before the group's signal" : (code ?? `signal ${signal}`),
         out,
         err,
         log: existsSync(log) ? readFileSync(log, "utf8") : "",
@@ -465,6 +502,10 @@ function check(c: LogicCase, seen: Seen) {
       nvm,
     ]);
   }
+  if (w.frames !== undefined)
+    expect(seen.lines.filter((l) => /Ctrl-C to stop$/.test(l)).length, `${at}the frames drawn`).toBe(
+      w.frames,
+    );
   if (w.lines) expect(seen.lines, `${at}the hook's lines`).toEqual(w.lines);
   if (w.launch) {
     const got = launches(seen).map((l) => [l.how, l.dir.replace("<root>/", ""), l.name, l.model, l.prompt]);

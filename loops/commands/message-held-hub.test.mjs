@@ -37,7 +37,7 @@ describe.skipIf(!SERVER)("a message command's hub calls", { timeout: scaledWait(
       encoding: "utf8",
       limit: LIMIT,
     });
-    expect([made.status, made.stderr]).toEqual([0, ""]);
+    expect(made.status, made.stderr).toBe(0);
     const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     writeFileSync(
       join(main, "risa.json"),

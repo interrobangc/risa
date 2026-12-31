@@ -255,7 +255,9 @@ describe("a second repo, from risa init to a landing", () => {
       expect(out).toEqual(lineWith("tier: tier check", "src/export.c"));
       expect(out).toContain(`code review: go on ${tip.slice(0, 7)}`);
       expect(out).toEqual(lineWith(/^codex: /, "codexReview.topic"));
-      expect(out).toEqual(lineWith(/^check: .*\bgreen\b/, tip.slice(0, 7), /\brun 11\b/));
+      expect(out).toEqual(
+        lineWith(/^check: .*\bgreen\b/, /^check: .* at check /, tip.slice(0, 7), /\brun 11\b/),
+      );
       expect(out).toEqual(lineWith("RISA_PR_THROWAWAY: ", TRUNK));
       expect(out).toContain(`--match-head-commit ${tip}`);
       // Nothing went up: origin has only its trunk, where it was.
