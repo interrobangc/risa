@@ -128,11 +128,9 @@ const under = (/** @type {number} */ pid) =>
     .map((l) => l.trim().split(/\s+/).map(Number))
     .filter(([, ppid]) => ppid === pid)
     .map(([p]) => /** @type {number} */ (p));
+const SOON = { timeout: scaledWait(15_000), interval: 50 };
 const children = async (/** @type {number} */ pid, /** @type {number} */ n) => {
-  await vi.waitFor(() => expect(under(pid).length).toBeGreaterThanOrEqual(n), {
-    timeout: scaledWait(15_000),
-    interval: 50,
-  });
+  await vi.waitFor(() => expect(under(pid).length).toBeGreaterThanOrEqual(n), SOON);
   return under(pid);
 };
 const ready = (/** @type {ReturnType<typeof start>} */ w, /** @type {number} */ n) =>
@@ -480,31 +478,37 @@ describe("a job waited on in the foreground", () => {
     },
   );
 
-  it("a listed job that ended between two looks isn't the other job its own end waits for: the way out tells it (RISA-6197)", async () => {
-    job("demo-1");
-    // One look, then none; and its child on the job is held still, so that it never sees the end.
-    const w = start("prd-demo", [], { RISA_WAIT_ANY_POLL_MS: "600000" });
-    const child = await vi.waitFor(
-      () => {
-        const table = String(runShort("ps", ["-axwwo", "pid=,ppid=,args="], { encoding: "utf8" }).stdout);
-        const found = new RegExp(`^ *(\\d+) +${w.child.pid} .*job-front\\.ts wait demo-1 *$`, "m").exec(
-          table,
-        );
-        expect(found).not.toBeNull();
-        return Number(found?.[1]);
-      },
-      { timeout: scaledWait(15_000), interval: 50 },
-    );
-    process.kill(child, "SIGSTOP");
-    job("demo-1", ended());
-    expect(list()).toContain("demo-1");
-    w.child.kill("SIGTERM");
-    // Let go once the wait has sent it its own TERM.
-    await new Promise((r) => setTimeout(r, scaledWait(500)));
-    process.kill(child, "SIGCONT");
-    await w.exit;
-    expect(w.out).toMatch(/demo-1.*exit 0/);
-  });
+  /** The pid of W's child wait whose command ends with ARGS. */
+  const childOf = (/** @type {ReturnType<typeof start>} */ w, /** @type {string} */ args) =>
+    vi.waitFor(() => {
+      const table = String(runShort("ps", ["-axwwo", "pid=,ppid=,args="], { encoding: "utf8" }).stdout);
+      const found = new RegExp(`^ *(\\d+) +${w.child.pid} .*${args} *$`, "m").exec(table);
+      expect(found, args).not.toBeNull();
+      return Number(found?.[1]);
+    }, SOON);
+  it.each([[["demo-1"]], [["demo-1", "demo-2"]]])(
+    "listed jobs %j that ended between two looks aren't the running job an end waits for: the way out tells each (RISA-6197, RISA-6219)",
+    async (ids) => {
+      for (const id of ids) job(id);
+      // One look, then none; and its children on the jobs are held still, so that they never see the end.
+      const w = start("prd-demo", [], { RISA_WAIT_ANY_POLL_MS: "600000" });
+      const messages = await childOf(w, `message-front\\.ts messages --wait --main ${main}`);
+      const held = /** @type {number[]} */ ([]);
+      try {
+        for (const id of ids) held.push(await childOf(w, `job-front\\.ts wait ${id}`));
+        for (const pid of held) process.kill(pid, "SIGSTOP");
+        for (const id of ids) job(id, ended());
+        expect(ids.filter((id) => !list().includes(id))).toEqual([]);
+        w.child.kill("SIGTERM");
+        // The wait sends all its children their TERM at once: the one on messages gone, the held ones have theirs.
+        await vi.waitFor(() => expect(alive(messages)).toBe(false), SOON);
+      } finally {
+        for (const pid of held) process.kill(pid, "SIGCONT");
+      }
+      await w.exit;
+      for (const id of ids) expect(w.out).toMatch(new RegExp(`${id}.*exit 0`));
+    },
+  );
 
   it.each([
     [
@@ -535,7 +539,7 @@ describe("a job waited on in the foreground", () => {
     const watcher = watch(dirname(file), (_, name) => (asked ||= String(name).includes(".lock.clock.")));
     try {
       const w = start();
-      await vi.waitFor(() => expect(asked, w.out).toBe(true), { timeout: scaledWait(15_000), interval: 20 });
+      await vi.waitFor(() => expect(asked, w.out).toBe(true), SOON);
       // Held off, it has written no file of its own; the foreground wait records its job and lets go.
       expect(existsSync(file)).toBe(false);
       writeFileSync(file, JSON.stringify({ since, heard: { "demo-1": ago(0) } }));
@@ -562,10 +566,7 @@ describe("a job waited on in the foreground", () => {
     mark("demo-1", watcher.pid);
     end();
     // Its child on the job has seen the end (the messages' alone is left): the wait goes on, over several of its looks.
-    await vi.waitFor(() => expect(under(Number(w.child.pid))).toHaveLength(1), {
-      timeout: scaledWait(15_000),
-      interval: 50,
-    });
+    await vi.waitFor(() => expect(under(Number(w.child.pid))).toHaveLength(1), SOON);
     await new Promise((r) => setTimeout(r, 1000));
     expect([w.child.exitCode, w.out]).toEqual([null, ""]);
     // The watcher went without recording the end (killed at its tool's limit): the wait tells it.

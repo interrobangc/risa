@@ -317,6 +317,11 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     if (c.thing.kind !== "job" || !id) return false;
     return watched(file, id) || id in (readHeard(file)?.heard ?? {});
   };
+  /** Whether job ID, running at the last look, still is: it may have ended since, its child not yet (RISA-6219). */
+  const stillWorks = (id: string): boolean => {
+    const record = readJob(jobDir, id);
+    return record !== null && workingIds([record]).length > 0;
+  };
   /** Whether an ended job, passed and listed by the session, its child ended or not yet, waits for the end of another it has running. */
   const canWait = (c: Child): boolean => {
     const [id] = c.thing.ids;
@@ -324,7 +329,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     const others = working.filter(
       (w) => w !== id && !children.some((o) => o.done && o.thing.ids.includes(w)),
     );
-    return others.some((w) => !watched(file, w)) && id in (readHeard(file)?.seen ?? {});
+    return others.some((w) => !watched(file, w) && stillWorks(w)) && id in (readHeard(file)?.seen ?? {});
   };
   const jobDir: Jobs = { env, cwd: process.cwd() };
   const owner = callerOwner(env, process.cwd());

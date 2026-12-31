@@ -1,7 +1,7 @@
 // The CI client as others take it, through the door's ciClient(): runs on GitHub, requested, listed,
 // waited for and read. Its files stay under ci/, where the workflow and other projects run them by path
 // (the seal's `layers`: the client, and the tiers' data and a verdict's kind of the shape). It loads by a function alone: ci-runs.mjs and tier-data.mjs await as they load.
-export { DEFAULT_WAIT_MIN, EXIT, realIo } from "../../ci/ci-io.mjs";
+export { DEFAULT_WAIT_MIN, EXIT, errLines, gitEnv, realIo } from "../../ci/ci-io.mjs";
 export {
   commitRuns,
   findVerdict,
