@@ -11,7 +11,8 @@
 //                             or not): a follow-on released at its checkpoint, a topic planned
 //                             before the card mark. `<project>/<id>`: one another project's store on the hub
 //                             holds; its answer is read there, never taken from the caller, and a copy
-//                             of it is filed here for the gate, once (RISA-6232)
+//                             of it is filed here for the gate, once (RISA-6232). Either is refused where
+//                             a card of the topic here was answered, or put to the user, after it
 //   card <topic> --show       print the PRD's `## Card` section; exit 1 with none
 //   card <topic> --answered "<words>" --text-file <file>
 //                             a card the user answered in a tab (RISA-2183): file FILE's text as
@@ -154,6 +155,27 @@ function fileAnswered(
   return getAsk(dir, filed.id) as CardAsk;
 }
 
+/** Refuses ASK, answered, where another card of TOPIC here was answered or put to the user after it: theirs is the newer word. */
+function refuseOutdated(port: AskPort, topic: string, ask: CardAsk): void {
+  if (!ask.answeredAt) return;
+  const at = Date.parse(ask.answeredAt);
+  const newer = port
+    .list(topic)
+    .find(
+      (a) =>
+        a.card === true &&
+        a.id !== ask.id &&
+        Date.parse((port.awaiting(a) ? a.askedAt : a.answeredAt) ?? "") > at,
+    );
+  if (!newer) return;
+  const what = newer.answeredAt
+    ? `was answered "${oneLine(newer.said || (newer.answer ?? ""))}"`
+    : "was put to the user";
+  throw new Refusal(
+    `${ask.id}'s answer is out of date: ${topic}'s card ${newer.id} ${what} after it; go by that one (\`${toolCmd.prd} card ${topic}\`)`,
+  );
+}
+
 /**
  * The question NAMED `<project>/<id>` in PROJECT's own store, copied into DIR as TOPIC's card; the copy's id. Its
  * answer, and whose it is, are what that store holds, so away mode has no say in it: the user has given it. Refuses,
@@ -164,9 +186,10 @@ function copyCard(dir: string, topic: string, named: string, go: string | null):
   const theirs = getAsk({ project }, id) as CardAsk | null;
   if (!theirs) throw new Refusal(`no ask ${named}: ${project} has no such question on the hub`);
   const seen = { ...theirs, id: named };
+  refuseOutdated(askPort(dir), topic, seen);
   const why = readWords(seen, go) === null ? whyNoGo(seen) : null;
   if (why) throw new Refusal(`${why}${orRead(seen)} attach only a question the user answered with a go`);
-  const { text, options = [], answer, answeredAt, said, acceptedBy } = theirs;
+  const { text, options = [], askedAt, answer, answeredAt, said, acceptedBy } = theirs;
   const copy = createAsk(dir, {
     kind: "question",
     topic,
@@ -175,7 +198,14 @@ function copyCard(dir: string, topic: string, named: string, go: string | null):
     card: true,
     once: `card ${topic} ${named}`,
   });
-  const given = { answer, answeredAt, ...(said ? { said } : {}), ...(acceptedBy ? { acceptedBy } : {}) };
+  // Asked when theirs was, not now: the topic's newest card is told by it.
+  const given = {
+    askedAt,
+    answer,
+    answeredAt,
+    ...(said ? { said } : {}),
+    ...(acceptedBy ? { acceptedBy } : {}),
+  };
   // One filed by a run cut off before this has no answer yet.
   if (!getAsk(dir, copy.id)?.answeredAt)
     changeAsk(dir, copy.id, (fresh) =>
@@ -209,6 +239,7 @@ function chooseCard(
       (rows().find((r) => r.topic === topic)?.flags ?? []).includes(NO_CARD_WAIT)
     )
       return { ask, unwaited: true };
+    refuseOutdated(port, topic, ask);
     const read = readWords(ask, go);
     if (read !== null) return { ask, unwaited: false, read };
     const why = whyNoGo(ask);

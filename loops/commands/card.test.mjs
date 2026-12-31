@@ -487,6 +487,32 @@ describe("risa card --ask <project>/<id> (RISA-6232)", () => {
     expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
   });
 
+  it("refuses one answered before the topic's newer card here, answered or waiting, naming it; a local one too", () => {
+    const id = hub.file("pond", answered);
+    const local = question("demo", { options: [YES] });
+    answerAsk(dir, local.id, YES, { now: T0 });
+    const newer = card("demo", {}, T0 + MIN);
+    const refused = () => {
+      for (const ask of [`pond/${id}`, local.id]) {
+        const r = run(["demo", "--ask", ask, "--go", YES]);
+        expect(r).toMatchObject({ code: 1, err: expect.stringContaining(`demo's card ${newer.id} was`) });
+      }
+      expect(asks()).toHaveLength(2);
+      expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
+    };
+    refused();
+    answerAsk(dir, newer.id, "Build it, after the other", { now: T0 + 2 * MIN });
+    refused();
+  });
+
+  it("attaches one answered after the topic's older card here, which is then its newest", () => {
+    const old = card("demo", {}, T0 - 3 * MIN);
+    answerAsk(dir, old.id, "Steer: smaller", { now: T0 - 2 * MIN });
+    const id = hub.file("pond", { ...answered, askedAt: new Date(T0 - MIN).toISOString() });
+    expect(attach(id).code).toBe(0);
+    expect(findCard(askPort(dir), "demo")).toMatchObject({ copyOf: `pond/${id}`, answer: YES });
+  });
+
   it("refuses one that isn't there, and files nothing with the hub out", () => {
     expect(attach("a9")).toMatchObject({ code: 1, err: expect.stringContaining("no ask pond/a9") });
     hub.down.add("pond");
