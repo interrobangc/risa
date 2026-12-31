@@ -22,6 +22,10 @@
 //                the seconds it ran under its lease, when it did (what the next is expected to take)
 //   land-fixed   landing/check-and-land.ts, the small review findings its --fixed named as
 //                fixed, which the landing then doesn't file: branch, ids (`s12.2`, …)
+//   land-local   landing/tip-gate-acts.ts, a recorded full check that stood in for a CI run GitHub refused for
+//                billing (local-check.ts): branch, tip, tier, run (the refused one), order
+//   land-local-run  landing/land-after-acts.ts, the trunk's CI run asked for once GitHub ran jobs again:
+//                branch (the landing that asked), tier
 //   rescue       landing/land-retry.ts, each land --resume and acting finish: command
 //                (land-resume, finish), evidence
 //   browser      commands/browser.sh, each check's result: check, result (pass, ended,

@@ -69,6 +69,8 @@ export type SideFacts = {
   reviewOnly: boolean;
   /** the user's word passes a code review past its last round's blockers */
   byUser: boolean;
+  /** the user's order on which a recorded full check stands in for a run GitHub refused; "": none */
+  localCheck: string;
   /** the goals of TOPIC's card a code review of TIP answers */
   goals(topic: string, tip: string, at: Place): string[];
 };
@@ -271,7 +273,10 @@ export async function runChecks(
     a.apart();
     if (clash) return [];
     a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}`);
-    const left = a.staticOnGithub ? ["--static", "yes"] : [];
+    const left = [
+      ...(a.staticOnGithub ? ["--static", "yes"] : []),
+      ...(f.localCheck ? ["--local-check", f.localCheck, "--home", a.home] : []),
+    ];
     const hooked = Boolean(a.config.hooks?.landCheck);
     // Async: a copy that can't be made is then this check's answer, as any other failure of its own is.
     const tests = beside("GitHub tests", async (onStart) =>

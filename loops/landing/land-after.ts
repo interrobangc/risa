@@ -53,6 +53,8 @@ export type Acts = {
   install(): void;
   /** the project's own command after a landing (hooks.landed), before the record goes: one cut off runs again on the resume */
   landed(): Promise<void>;
+  /** the trunk's one CI run owed for landings a recorded check stood in for (local-check.ts), once GitHub ran this one's */
+  owedRun(): void;
   services(): void;
   /** the journal's record goes; false when it couldn't */
   dropJournal(): boolean;
@@ -138,6 +140,7 @@ export async function landAfter(l: Landed, from: string, acts: Acts, queued = fa
   if (l.kind === "prd") acts.topicDone();
   acts.install();
   await acts.landed();
+  acts.owedRun();
   acts.services();
   if (!acts.dropJournal()) return { outcome: "go", values: { exit_code: String(JOURNAL_LEFT) } };
   acts.nextSteps();

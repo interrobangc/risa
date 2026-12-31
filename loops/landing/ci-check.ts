@@ -3,10 +3,11 @@
 // and the trunk by testing's blame (its door's ciEvidence). It decides no landing: `risa land` reads the
 // same verdict again at the queue's head.
 //
-//   node ci-check.ts <branch> --base <trunk ref> --tip <40-hex sha> --main <main checkout> --answer <file> --minutes <n> [--static yes]
+//   node ci-check.ts <branch> --base <trunk ref> --tip <40-hex sha> --main <main checkout> --answer <file> --minutes <n> [--static yes] [--local-check <p-id>] [--home <the builder's worktree>]
 //
 // Run in a worktree at the tip: the branch's, or a landing's, told which branch by name (LANDING_BRANCH). The log is stdout, the answer (check-answer.ts) goes in --answer.
 // --static yes: the landing left the project's static check to this run (static-by.ts), so no verdict of an earlier commit stands for the tip.
+// --local-check: the user's order on which a full check recorded in --home stands in for a run GitHub refused (local-check.ts).
 // Exit 0 once it has answered, whatever the answer.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -26,6 +27,7 @@ import { type CiIo, type CiRun, ciClient, ciEvidence, ciFiling } from "../testin
 import { type CheckAnswer, notRun, passed, writeAnswer } from "./check-answer.ts";
 import { type Blamed, type Judged, blamedAnswer, verdictAnswer } from "./ci-answer.ts";
 import { ciPorts } from "./ci-ports.ts";
+import { localCheck, localFacts } from "./local-check.ts";
 
 const { EXIT, kindOf, realIo, rerunInfra, verdictLines } = await ciClient();
 const { backlogCalls, fileTrunkFailures } = await ciFiling();
@@ -58,6 +60,7 @@ export async function ciCheck(
     noWorkflow,
     waitMin,
     staticTier = null,
+    standIn,
   }: {
     branch: string;
     tip: string;
@@ -66,6 +69,8 @@ export async function ciCheck(
     noWorkflow: boolean;
     waitMin: number;
     staticTier?: string | null;
+    /** what a tip whose run at TIER GitHub refused passes on, or why it doesn't (local-check.ts) */
+    standIn: (run: string, tier: string) => { word: string } | { no: string };
   },
   io: CiIo,
 ): Promise<CheckAnswer> {
@@ -97,6 +102,11 @@ export async function ciCheck(
   if (stands) io.log(`carried to ${tip.slice(0, 7)}: ${stands}`);
   let verdict: any = found.verdict;
   let run: CiRun | null = found.run;
+  /** The answer where GitHub started no job of the run asked for. */
+  const stoodIn = (refused: CiRun): CheckAnswer => {
+    const said = standIn(String(refused.databaseId), tier);
+    return "word" in said ? passed(said.word) : notRun(said.no);
+  };
   // A runner fault gets one rerun. A run asked for or joined here had it already for an infra verdict (awaitRun).
   let reran = false;
   if (verdict && run) verdict = readInfra(io, verdict, run.databaseId);
@@ -104,6 +114,7 @@ export async function ciCheck(
     const got = await joinOrRequest({ tier, branch, sha: tip, waitMin }, io);
     const { code } = got;
     ({ verdict, run } = got);
+    if (!verdict && got.refused) return stoodIn(got.refused);
     if (!verdict)
       return notRun(
         code === EXIT.timeout ? `no verdict within ${waitMin} min` : "the run gave no verdict: see its log",
@@ -134,7 +145,10 @@ export async function ciCheck(
     reran = true;
     const last: CiRun = run;
     verdict = null;
-    await rerunInfra({ run: last, tier, branch, waitMin: left(), onVerdict }, io);
+    const refused: CiRun[] = [];
+    const onRefused = (r: CiRun) => void refused.push(r);
+    await rerunInfra({ run: last, tier, branch, waitMin: left(), onVerdict, onRefused }, io);
+    if (!verdict && refused[0]) return stoodIn(refused[0]);
     if (!verdict) return notRun(`a runner fault, and its rerun gave no verdict: ${fault}${at}`);
   }
 }
@@ -187,14 +201,23 @@ if (isMain(import.meta.url)) {
   );
   if (!branch || !base || !tip || !main || !answer || !minutes)
     throw new Error(
-      "usage: ci-check.ts <branch> --base <ref> --tip <sha> --main <main> --answer <file> --minutes <n> [--static yes]",
+      "usage: ci-check.ts <branch> --base <ref> --tip <sha> --main <main> --answer <file> --minutes <n> [--static yes] [--local-check <p-id>] [--home <dir>]",
     );
   const noWorkflow = noCiWorkflow(main, tip);
   const tier = noWorkflow ? "none" : proposedTier();
   const staticTier = opts.has("--static") ? staticTierOf() : null;
   if (opts.has("--static") && !staticTier) throw new Error("--static: the tier data names no staticTier");
+  const standIn = (run: string, tier: string) => {
+    const { config } = loadConfig();
+    const [order, dir] = [opts.get("--local-check") ?? "", process.cwd()];
+    const facts = { main, home: opts.get("--home") ?? dir, dir, base, tip, config, env: process.env };
+    return localCheck(
+      { order, tip, tier, run, base, risa: config.tool.prd },
+      localFacts({ ...facts, warn: (text) => console.error(text) }),
+    );
+  };
   const result = await ciCheck(
-    { branch, tip, base, tier, noWorkflow, staticTier, waitMin: Number(minutes) },
+    { branch, tip, base, tier, noWorkflow, staticTier, standIn, waitMin: Number(minutes) },
     checkIo(),
   );
   writeAnswer(answer, result);

@@ -681,6 +681,9 @@ export function usage(n: Names): string {
                               and the coordinator (skeptic record … --action past-rounds) and a Fable skeptic
                               (skeptic run … --past-rounds) each recorded a yes to the tip, asked again before the
                               merge; a hotfix's too; it files the user's report itself
+    check-and-land … --local-check <p-id>   while GitHub starts no job, for billing: a full check recorded as passed on
+                              the tip, which holds the trunk, stands in for its tests, on an order of the user's
+                              (fleet prefs) that covers the project; GitHub is asked first; land takes it too
     land --queue              the project's landing queue: one line an entry, in order; or that it is empty
                               (this project lands through it); or no queue (no hub)
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);

@@ -1,11 +1,21 @@
 // The program of the steps past a merge (land-after-acts.ts), from a journal in the bytes an earlier
 // release wrote: the ends a whole landing seldom reaches. loops/land-resume.test.mjs and
 // loops/land-to-test.test.mjs run it through land.sh.
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  GH_CI,
   branch,
   commit,
   config,
@@ -179,6 +189,44 @@ describe("the steps past a merge, from a journal", () => {
     expect(r.result, r.stderr).toContain("exit_code=0\n");
     expect(r.stdout).toEqual(lineWith("install", /\bfailed\b/, "risa-land-install.log"));
     expect(readFileSync(join(repo, ".git", "risa-land-install.log"), "utf8")).toBe("out of date\n");
+  });
+
+  it("asks for the trunk's one CI run owed for landings a check stood in for, and again where it couldn't (RISA-6077)", ({
+    onTestFinished,
+  }) => {
+    // The stub GitHub starts a run on a pushed ci/ ref.
+    writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
+    writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {} }));
+    vi.stubEnv("PATH", `${join(root, "bin")}:${process.env.PATH}`);
+    vi.stubEnv("GH_CI", join(root, "gh-ci.mjs"));
+    vi.stubEnv("GH_CI_FIXTURE", join(root, "fixture.json"));
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const log = process.env.RISA_RUN_LOG;
+    const events = () =>
+      readFileSync(log, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+    const stood = { kind: "land-local", branch: "prd/lamp", tier: "unit", run: "12" };
+    for (const e of [stood, { kind: "land-end", branch: "prd/lamp", landed: true }])
+      appendFileSync(log, `${JSON.stringify(e)}\n`);
+    const asked = () => events().filter((e) => e.kind === "land-local-run");
+    // The first with no origin to push to.
+    const url = git("remote", "get-url", "origin");
+    git("remote", "set-url", "origin", join(root, "nowhere.git"));
+    cutOff();
+    const none = run();
+    expect(none.result, none.stderr).toContain("exit_code=0\n");
+    expect(none.stdout).toEqual(lineWith("prd/lamp", "ci run unit --ref dev"));
+    expect(asked()).toEqual([]);
+    git("remote", "set-url", "origin", url);
+    git("push", "-q", "origin", "dev");
+    cutOff();
+    const said = run();
+    expect(said.stdout, said.stderr).toEqual(lineWith("prd/lamp", "asked for a CI run of dev at unit"));
+    expect(asked()).toMatchObject([{ tier: "unit" }]);
+    cutOff();
+    expect(run().stdout).not.toContain("prd/lamp");
   });
 
   describe("the project's own command after a landing (RISA-4755)", () => {

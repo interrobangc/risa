@@ -15,7 +15,7 @@ import { VERDICT_VERSION, failsUnnamed, kindOf } from "./verdict-shape.mjs";
 if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
 const { EXIT, RUN_FIELDS, VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME, exitFor, forgetRuns } =
   await import("./ci-io.mjs");
-const { hungInSetup, readInfra } = await import("./job-causes.mjs");
+const { hungInSetup, readInfra, refusedForBilling } = await import("./job-causes.mjs");
 const { ciTiers } = await import("./tier-data.mjs");
 const { branchKinds, sharedNames, toolCmd } = await import("../loops/config/config.ts");
 
@@ -315,10 +315,11 @@ function rerunFailed(/** @type {Io} */ io, /** @type {Run} */ run) {
 /**
  * Wait for a run and read its result; an infra verdict (readInfra) is rerun once. RERAN: the
  * caller already reran it, so it gets no other, and its ref, gone or not, is left alone.
+ * ONREFUSED gets a run GitHub started no job of for billing, which leaves no verdict.
  */
 async function awaitRun(
   /** @type {Io} */ io,
-  /** @type {{ run: Run, ref: string, sha: string, tier: string, branch: string, deadline: number, onVerdict?: (v: any, run: Run) => void, reran?: boolean }} */ {
+  /** @type {{ run: Run, ref: string, sha: string, tier: string, branch: string, deadline: number, onVerdict?: (v: any, run: Run) => void, onRefused?: (run: Run) => void, reran?: boolean }} */ {
     run,
     ref,
     sha,
@@ -326,6 +327,7 @@ async function awaitRun(
     branch,
     deadline,
     onVerdict,
+    onRefused,
     reran: resumed = false,
   },
 ) {
@@ -383,6 +385,13 @@ async function awaitRun(
           await io.sleep(io.pollMs);
           verdict = readVerdict(io, run.databaseId);
         }
+        if (!verdict && refusedForBilling(io, run.databaseId)) {
+          onRefused?.(run);
+          return unknown(
+            io,
+            `GitHub started no job of run ${run.databaseId}: the account's payments or spending limit`,
+          );
+        }
         if (!verdict) return unknown(io, "the run left no verdict");
         if (verdict.commit !== sha) return unknown(io, "the verdict is for another commit");
         verdict = readInfra(io, verdict, run.databaseId);
@@ -413,15 +422,16 @@ async function awaitRun(
 /**
  * Rerun the failed jobs of a finished run whose verdict is infra, and wait for the result,
  * as requestRun does; still infra, it stays so. Null when the rerun couldn't be started.
- * @param {{ run: Run, tier: string, branch: string, waitMin: number, onVerdict?: (v: any, run: Run) => void }} request
+ * @param {{ run: Run, tier: string, branch: string, waitMin: number, onVerdict?: (v: any, run: Run) => void, onRefused?: (run: Run) => void }} request
  * @param {Io} io
  * @returns {Promise<number | null>}
  */
-export async function rerunInfra({ run, tier, branch, waitMin, onVerdict }, io) {
+export async function rerunInfra({ run, tier, branch, waitMin, onVerdict, onRefused }, io) {
   if (!rerunFailed(io, run)) return null;
   const deadline = io.now() + waitMin * 60_000;
   const ref = run.headBranch ?? ciTiers().ciRefName(tier, branch);
-  return awaitRun(io, { run, ref, sha: run.headSha, tier, branch, deadline, onVerdict, reran: true });
+  const waits = { run, ref, sha: run.headSha, tier, branch, deadline, onVerdict, onRefused, reran: true };
+  return awaitRun(io, waits);
 }
 
 /** A run on REF for SHA not in SEEN, polled for up to START_WAIT_MS; undefined when none starts. */
@@ -464,10 +474,10 @@ async function pushRetrying(/** @type {Io} */ io, /** @type {string[]} */ args) 
 }
 
 /**
- * @param {{ tier: string, branch: string, sha: string, waitMin: number | null, onVerdict?: (v: any, run: Run) => void }} request
+ * @param {{ tier: string, branch: string, sha: string, waitMin: number | null, onVerdict?: (v: any, run: Run) => void, onRefused?: (run: Run) => void }} request
  * @param {Io} io
  */
-export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) {
+export async function requestRun({ tier, branch, sha, waitMin, onVerdict, onRefused }, io) {
   const ref = ciTiers().ciRefName(tier, branch);
   // Read the ref, then push under a lease on what was read. A lease another call's push made
   // stale (two `ci run`s at once, RISA-2251) reads the ref again and decides afresh: the
@@ -528,24 +538,26 @@ export async function requestRun({ tier, branch, sha, waitMin, onVerdict }, io) 
   forgetRuns(io); // now the list names the run: dropped at the push, it could be kept without it
   if (run.url) io.log(run.url);
   if (waitMin === null) return EXIT.green;
-  return awaitRun(io, { run, ref, sha, tier, branch, deadline: io.now() + waitMin * 60_000, onVerdict });
+  const deadline = io.now() + waitMin * 60_000;
+  return awaitRun(io, { run, ref, sha, tier, branch, deadline, onVerdict, onRefused });
 }
 
 /**
  * Waits for a run of the commit already going at TIER or higher, on any ci/ ref, in place of
  * a second one (RISA-4697): requestRun joins only one on its own tier's ref. Null when none is.
- * @param {{ tier: string, branch: string, sha: string, waitMin: number, onVerdict?: (v: any, run: Run) => void }} request
+ * @param {{ tier: string, branch: string, sha: string, waitMin: number, onVerdict?: (v: any, run: Run) => void, onRefused?: (run: Run) => void }} request
  * @param {Io} io
  * @returns {Promise<number | null>}
  */
-export async function joinRun({ tier, branch, sha, waitMin, onVerdict }, io) {
+export async function joinRun({ tier, branch, sha, waitMin, onVerdict, onRefused }, io) {
   const rank = (/** @type {string} */ t) => ciTiers().TIERS.indexOf(/** @type {any} */ (t));
   for (const run of commitRuns(io, sha) ?? []) {
     const at = ciTiers().parseCiRef(run.headBranch ?? "");
     if (run.headSha !== sha || run.status === "completed" || !at || rank(at.tier) < rank(tier)) continue;
     io.log(`waiting for run ${run.databaseId}, already going at ${at.tier}: no second one`);
     const deadline = io.now() + waitMin * 60_000;
-    return awaitRun(io, { run, ref: run.headBranch ?? "", sha, tier: at.tier, branch, deadline, onVerdict });
+    const ref = run.headBranch ?? "";
+    return awaitRun(io, { run, ref, sha, tier: at.tier, branch, deadline, onVerdict, onRefused });
   }
   return null;
 }

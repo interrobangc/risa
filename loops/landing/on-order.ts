@@ -41,7 +41,7 @@ export function orderRefusedIn(
   const r = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8", timeout: 120_000 });
   return r.status === 0
     ? null
-    : r.stderr.trim() || r.error?.message || `skeptic order ended with exit ${r.status}`;
+    : r.stderr?.trim() || r.error?.message || `skeptic order ended with exit ${r.status}`;
 }
 
 /** The word O lands on, for its report, or why it doesn't. REFUSED: why the order doesn't hold, null where it does. */

@@ -2,7 +2,7 @@
 // landing-call-1).
 //
 //   check-and-land <topic>|hotfix/<name> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr]
-//                  [--fixed <id>[,<id>…]] [--by-user | --order <p-id>]
+//                  [--fixed <id>[,<id>…]] [--by-user | --order <p-id>] [--local-check <p-id>]
 //   check-and-land <topic>|hotfix/<name> --review-only [--wait <min>] [--fixed <id>[,<id>…]]
 //       the code review alone, ahead of the landing: run while the builder's own checks end (RISA-6200). Step 1,
 //       then the review on that commit, which nothing is synced into, pushed or landed. Its record is any
@@ -84,7 +84,7 @@ import {
 
 const LOOPS = join(import.meta.dirname, "..");
 const USAGE =
-  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]] [--by-user | --order <p-id> (past round-3 blockers)]\n       check-and-land <topic>|<hotfix branch> --review-only [--wait <min>] [--fixed <id>[,<id>…]]';
+  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]] [--by-user | --order <p-id> (past round-3 blockers)] [--local-check <p-id> (while GitHub refuses the jobs for billing)]\n       check-and-land <topic>|<hotfix branch> --review-only [--wait <min>] [--fixed <id>[,<id>…]]';
 
 type Env = NodeJS.ProcessEnv;
 type Config = ReturnType<typeof loadConfig>["config"];
@@ -108,8 +108,8 @@ export type Deps = {
   rowOpen(topic: string, env: Env): boolean;
   /** the goals of TOPIC's card a code review of TIP answers (commands/skeptic-front.ts goals) */
   goals(topic: string, tip: string, at: Place): string[];
-  /** why the user's order ORDER, in the ledger of their words, doesn't hold now; null: it does */
-  orderRefused(order: string, at: Place): string | null;
+  /** why the user's order ORDER, in the ledger of their words, doesn't hold now (STANDING: as any order covering that project); null: it does */
+  orderRefused(order: string, at: Place & { standing?: string }): string | null;
   /** whether a landing of BRANCH was cut off midway */
   cutOff(branch: string, config: Config): boolean;
   out(line: string): void;
@@ -128,6 +128,8 @@ type Options = {
   byUser: boolean;
   /** the order of the user's it lands on in place of their word (on-order.ts); "": none */
   order: string;
+  /** the order on which a recorded full check stands in for a run GitHub refused (local-check.ts); "": none */
+  localCheck: string;
   /** the code review alone, ahead of the landing */
   reviewOnly: boolean;
   fixed: string[];
@@ -145,6 +147,7 @@ function optionsOf(argv: string[]): Options {
     pr: false,
     byUser: false,
     order: "",
+    localCheck: "",
     reviewOnly: false,
     fixed: [],
   };
@@ -159,6 +162,9 @@ function optionsOf(argv: string[]): Options {
     else if (a === "--order") {
       o.order = argv[++i] ?? "";
       if (!isLedgerId(o.order)) throw new Refused(USAGE);
+    } else if (a === "--local-check") {
+      o.localCheck = argv[++i] ?? "";
+      if (!isLedgerId(o.localCheck)) throw new Refused(USAGE);
     } else if (a === "--fixed") {
       const ids = (argv[++i] ?? "").split(",").filter(Boolean);
       if (!ids.length) throw new Refused(USAGE);
@@ -167,7 +173,7 @@ function optionsOf(argv: string[]): Options {
       throw new Refused(`check-and-land: unknown argument ${a}\n${USAGE}`);
     else o.given = a;
   }
-  const lands = o.subject || o.stopAtReady || o.pr || o.byUser || o.order;
+  const lands = o.subject || o.stopAtReady || o.pr || o.byUser || o.order || o.localCheck;
   if (!o.given || !(o.waitMin > 0) || (o.byUser && o.order) || (o.reviewOnly ? lands : !o.subject))
     throw new Refused(USAGE);
   return o;
@@ -262,6 +268,10 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     return said.word;
   };
   orderWord(at, { cwd: d.dir, env: d.env });
+  const unheld = o.localCheck
+    ? d.orderRefused(o.localCheck, { cwd: d.dir, env: d.env, standing: config.name })
+    : null;
+  if (unheld) throw new Refused(`nothing landed: --local-check ${o.localCheck} doesn't hold: ${unheld}`);
   let fixed = fixedOf(readRunLog(runLog), branch);
   /** The small findings to file once the tip AT has landed. */
   const openAt = (at: string): OpenFinding[] => {
@@ -371,7 +381,8 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     const { tip } = a;
     const { reviewFile, ciFile, goals } = d;
     const byUser = o.byUser || Boolean(o.order);
-    const side = { reviewFile, ciFile, goals, records, byUser, reviewOnly: o.reviewOnly };
+    const { reviewOnly, localCheck } = o;
+    const side = { reviewFile, ciFile, goals, records, byUser, reviewOnly, localCheck };
     const { checks, onTheirWord } = await runChecks(a, side);
     // What a check wrote in the worktree, or committed there, is no part of the commit they were given.
     const left =
@@ -437,6 +448,7 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     ];
     // An order named stays the ground it lands on, whatever is recorded meanwhile (an override, say).
     if (onTheirWord || o.order) land.push("--by-user");
+    if (localCheck) land.push("--local-check", localCheck);
     land.push("-m", o.subject);
     // Again: the order may be dropped, or one who said yes say no, while the checks ran.
     const landsOn = orderWord(tip, { cwd: dir, env: a.env });

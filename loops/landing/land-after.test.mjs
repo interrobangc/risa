@@ -48,7 +48,7 @@ const run = async (landed, from = "mark", answers = {}, queued = false) => {
   );
   return { result: await landAfter({ ...PR, ...landed }, from, acts, queued), did };
 };
-const END = ["topicDone", "install", "landed", "services", "dropJournal", "nextSteps"];
+const END = ["topicDone", "install", "landed", "owedRun", "services", "dropJournal", "nextSteps"];
 const exit = (code) => ({ outcome: "go", values: { exit_code: code } });
 
 describe("the steps past the merge", () => {

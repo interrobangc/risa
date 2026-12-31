@@ -52,6 +52,8 @@ export type Options = {
   "queue-id": string;
   "keep-file": string;
   tier: string;
+  /** the user's order on which a recorded full check stands in for a run GitHub refused (local-check.ts) */
+  "local-check": string;
   again: boolean;
   hot: string;
   reason: string;

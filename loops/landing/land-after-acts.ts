@@ -20,6 +20,7 @@ import { hasHook, startHook } from "../config/hooks.ts";
 import { planFile, slicesLeft } from "../planning/door.ts";
 import { markLanded } from "../review/door.ts";
 import { isAncestor, isMain } from "../shared/is-main.mjs";
+import { runLogIn } from "../shared/run-log-path.ts";
 import { withLock } from "../shared/lock.ts";
 import {
   type Acts,
@@ -35,10 +36,12 @@ import { LANDED_AS } from "./land-report.ts";
 import { type Item, itemsLeft } from "./landed-items.ts";
 import { doneFlags } from "./landed.ts";
 import { hookLines, nextSteps } from "./landing-hook.ts";
+import { owedRun } from "./local-check.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { trimmed } from "./phase-run.ts";
 import { type QuarantineLines, quarantineLines } from "./quarantine-drop.ts";
 import { queueLive } from "./land-line.ts";
+import { appendEvent, readRunLog } from "./run-log.ts";
 import { isUnsaved } from "./land-preconditions.ts";
 
 const HERE = import.meta.dirname;
@@ -565,6 +568,26 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       else warn("couldn't post the install notice (ignored)");
     },
     landed: () => landedHook().catch(passOver),
+    owedRun() {
+      if (!f.gateRun) return;
+      const log = runLogIn(env, o.loops);
+      const owed = owedRun(readRunLog(log), f.gateRun);
+      if (!owed) return;
+      const { tier, branches } = owed;
+      const why = `GitHub runs jobs again, and ${branches.join(", ")} landed on a check of this machine alone`;
+      const words = ["ci", "run", tier, "--ref", o.trunk];
+      const r = spawnSync("node", [join(HERE, "../../ci/ci.mjs"), ...words.slice(1)], {
+        cwd: o.main,
+        stdio: "inherit",
+      });
+      const text =
+        r.status === 0
+          ? `${why}: asked for a CI run of ${o.trunk} at ${tier}; read it with \`${config.tool.prd} ci ${o.trunk}\``
+          : `${why}, but ${o.trunk}'s CI run couldn't be asked for: \`${config.tool.prd} ${words.join(" ")}\`, or the next landing asks again`;
+      if (r.status === 0) appendEvent(log, "land-local-run", { branch: o.branch, tier });
+      say(text);
+      addToReport(`- ${text}`);
+    },
     services() {
       if (changed.length && changed.every(isDocsFile))
         return say("services not restarted: the landing changed only docs");
@@ -619,6 +642,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       "hotfixItems",
       "topicDone",
       "install",
+      "owedRun",
       "services",
       "nextSteps",
     ] as const;
