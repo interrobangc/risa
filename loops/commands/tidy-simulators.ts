@@ -1,36 +1,53 @@
 // Tidy's facts about the iOS simulators up on this machine (RISA-6174). Nothing says whose one is, so what is
 // told is when it booted, and whether every session now running began after it: then none of them booted it.
-import { type ProcTable, processesOf, startOf } from "../shared/processes.ts";
+import { type ProcTable, isGone, processesOf, startOf } from "../shared/processes.ts";
 
 /** A booted simulator's own launchd: its device's id is in the path it is given. */
 const BOOTED = /^(?:\S*\/)?launchd_sim \S.*\/CoreSimulator\/Devices\/([0-9A-F-]{36})\//i;
 
-/** When processes began, by pid; null when it can't be read. */
-export type Starts = {
-  /** One process's, the same at every read. */
+/** What is read of processes, by pid. */
+export type Reads = {
+  /** When one began, the same at every read; null when it can't be read. */
   exact: (pid: number) => number | null;
-  /** All of PIDS that run, from one read. */
+  gone: (pid: number) => boolean;
+  /** When each of PIDS that runs began, from one read; null when it can't be read. */
   all: (pids: number[]) => Map<number, { startedMs: number }> | null;
 };
 
-/** The simulators up in the process table PROCS, SESSIONPIDS giving the pids of the sessions in it; with none up, nothing more is read. */
+/**
+ * The simulators UP in the process table PROCS, and what of them couldn't be read (UNREAD), each with why.
+ * SESSIONPIDS gives every session's pid on the machine, or null when some can't be known; with no simulator up,
+ * nothing more is read.
+ */
 export function collectSimulators(
-  procs: ProcTable,
-  sessionPids: () => number[],
-  { exact, all }: Starts = { exact: startOf, all: processesOf },
+  procs: ProcTable | null,
+  sessionPids: () => number[] | null,
+  { exact, gone, all }: Reads = { exact: startOf, gone: isGone, all: processesOf },
 ) {
-  const up = [...procs].flatMap(([pid, { args }]) => {
+  const up: { device: string; bootedMs: number; outlived: boolean }[] = [];
+  const unread: { what: string; why: string }[] = [];
+  if (!procs) return { up, unread: [{ what: "simulators", why: "the processes can't be read" }] };
+  const found = [...procs].flatMap(([pid, { args }]) => {
     const device = BOOTED.exec(args)?.[1];
-    const bootedMs = device ? exact(pid) : null;
-    // One with no start has ended meanwhile.
-    return device && bootedMs !== null ? [{ device, bootedMs }] : [];
+    if (!device) return [];
+    const bootedMs = exact(pid);
+    if (bootedMs !== null) return [{ device, bootedMs }];
+    if (!gone(pid)) unread.push({ what: device, why: "when it booted can't be read" });
+    return [];
   });
-  if (!up.length) return [];
-  const sessions = all(sessionPids());
-  return up.map(({ device, bootedMs }) => ({
-    device,
-    bootedMs,
-    // Sessions that can't be read may be older than it.
-    outlived: sessions !== null && [...sessions.values()].every(({ startedMs }) => startedMs > bootedMs),
-  }));
+  if (!found.length) return { up, unread };
+  const pids = sessionPids();
+  const sessions = pids && all(pids);
+  if (!sessions)
+    unread.push({
+      what: "simulators",
+      why: "when each session began can't be read: only one up over a day is named",
+    });
+  for (const { device, bootedMs } of found)
+    up.push({
+      device,
+      bootedMs,
+      outlived: sessions !== null && [...sessions.values()].every(({ startedMs }) => startedMs > bootedMs),
+    });
+  return { up, unread };
 }

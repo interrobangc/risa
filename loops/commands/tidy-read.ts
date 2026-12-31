@@ -1,7 +1,7 @@
 // What tidy's readers share: a command run for its output, and a path's age.
 import { spawnSync } from "node:child_process";
 import { lstatSync, statSync } from "node:fs";
-import type { passProbe } from "../sessions/door.ts";
+import { type passProbe, type SessionRecord, recordLive } from "../sessions/door.ts";
 
 export const run = (cmd: string, args: string[], opts = {}) => {
   const r = spawnSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
@@ -46,3 +46,14 @@ export const mtimeOf = (path: string) => {
 
 /** liveState's probe: one ps per pid by default, passProbe's one ps for a pass. */
 export type Probe = ReturnType<typeof passProbe>;
+
+/** The pids of the live sessions with a record in any project here, Codex's too, whose processes tell nothing; null when a project's records couldn't be read. */
+export function livePids(
+  { pass, probe, unread }: { pass: Map<string, Map<string, SessionRecord>>; probe: Probe; unread: boolean },
+  now: number,
+): number[] | null {
+  if (unread) return null;
+  return [...pass.values()]
+    .flatMap((records) => [...records.values()])
+    .flatMap((r) => (r.pid && !r.ended && recordLive(r, { now, probe }) ? [Number(r.pid)] : []));
+}

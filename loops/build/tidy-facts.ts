@@ -222,7 +222,8 @@ export interface TidyFacts {
     skipped?: string;
   };
   pictures?: TidyPictures;
-  simulators?: TidySimulator[];
+  /** the simulators up, and what of them couldn't be read, each with why */
+  simulators?: { up: TidySimulator[]; unread: { what: string; why: string }[] };
   /** the release folders and what uses them (commands/tidy-sources-machine.ts collectReleases) */
   releases?: TidyReleases;
 }

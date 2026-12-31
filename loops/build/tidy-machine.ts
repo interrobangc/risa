@@ -123,7 +123,7 @@ export function pictures(facts: TidyFacts): Lists {
 /** Simulators left up: asked about, as nothing says whose one is. The words name no age that moves, so the same one is reported once. */
 export function simulators(facts: TidyFacts, now = Date.now()): Lists {
   const lists = none();
-  for (const { device, bootedMs, outlived } of facts.simulators ?? []) {
+  for (const { device, bootedMs, outlived } of facts.simulators?.up ?? []) {
     const secs = (now - bootedMs) / 1000;
     const long = secs >= SIMULATOR_LONG_SECS;
     if (!long && !(outlived && secs >= SIMULATOR_SECS)) continue;
@@ -135,6 +135,8 @@ export function simulators(facts: TidyFacts, now = Date.now()): Lists {
       how: `if nothing needs it, xcrun simctl shutdown ${device}`,
     });
   }
+  for (const { what, why } of facts.simulators?.unread ?? [])
+    lists.kept.push({ kind: "simulator", target: what, why: `not checked: ${why}` });
   return lists;
 }
 
