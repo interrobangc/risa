@@ -257,6 +257,10 @@ describe("the blocked status", () => {
     expect(item("B-3")).toMatchObject({ status: "blocked", waits: "a216" });
     cli(main, "set", "B-2", "waits=");
     cli(main, "set", "B-3", "waits=");
+    // A sent message's hub id, kept as its send printed it (RISA-2891).
+    cli(main, "set", "B-2", "waits=Mac-b.local-1798000000000-pantry");
+    expect(item("B-2")).toMatchObject({ status: "blocked", waits: "Mac-b.local-1798000000000-pantry" });
+    cli(main, "set", "B-2", "waits=");
     expect(cliFails(main, "set", "B-2", "waits=x12")).toMatch(/waits must be/);
     expect(cliFails(main, "set", "B-2", "waits=m")).toMatch(/waits must be/);
     expect(item("B-2").status).toBe("triaged");

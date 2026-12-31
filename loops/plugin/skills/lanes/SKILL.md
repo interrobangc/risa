@@ -13,7 +13,7 @@ The coordinator reads down to _The tender's items_; the tender reads that sectio
 
 Each opens `The tender: ` or `The dispatcher: `; the mailbox shows only the project and machine it came from.
 
-- **It names an ask:** a question that is yours before the user's (a session that looks stuck, or is over its context limit). It reaches the user by itself 15 minutes after you got it, so act before then or let it go.
+- **It names an ask:** a question that is yours before the user's (a session that looks stuck, or is over its context limit). It reaches the user by itself an hour after you got it, so act before then or let it go.
   - The answer is clear from the lane's state: `risa answer <id> "<option>" --settled`, `rotate it now` included. These settle even when marked for the user.
   - It is the user's (the never list): `risa asks --to-user <id>`.
 - **Any other** (a dispatcher it couldn't restart, a report it filed that says work is stopped or lost, with the item's id, a question of its own) is a peer's: decide, heal or have it fixed, and ask the user only as your prompt allows.

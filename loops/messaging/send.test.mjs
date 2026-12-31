@@ -32,6 +32,7 @@ describe("a send", () => {
     const r = sendResult({ ...args, inReplyTo: "p1", ...s.opts }, facts);
     expect(r).toMatchObject({ route: "outbox", reader: { lead: "alpha" }, queued: false, warning: null });
     expect(r.line).toContain("over the hub");
+    expect(r.line).toMatch(/; id \S+-\d{13}-\w{6}$/);
     const [m, ...more] = s.sent();
     expect(more).toEqual([]);
     expect(m).toMatchObject({ to: "mill", session: "prd-rye", text: TEXT, inReplyTo: "p1" });

@@ -430,7 +430,7 @@ export function usage(n: Names): string {
     asks --now <ids> | --later <ids>   the main backlog session's verdict on questions: only one judged now is pushed
                               (it prints the push to send), or one unjudged after 10 minutes, 2 when it blocks now
     asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
-    asks --to-coordinator <id>   the tender hands it to a live coordinator (held $RISA_COORDINATOR_MIN, 15, min)
+    asks --to-coordinator <id>   the tender hands it to a live coordinator (held $RISA_COORDINATOR_MIN, 60, min)
     asks --move               this checkout's questions to the hub, once (again: the strays); refused with the reasons
     asks --watch              exit printing the ids of questions filed (or overdue) since it started
     answer <id> <n|text> [--said "<words>" | --order <p-id> | --settled]   answer a question by its option's
@@ -517,7 +517,8 @@ export function usage(n: Names): string {
   Messages (to another project's backlog session, by name, wherever its home is)
     message <project> "<text>" [--to <name>]   send one (text at most 2000 characters): signed over the hub
                               to whichever machine picks it up (queued in this machine's outbox while the hub
-                              is down); prints where it went; a project nothing knows (nor this one) is
+                              is down); prints where it went and its id, which an
+                              item may wait on (backlog set waits=<id>) until it is read or replied to; a project nothing knows (nor this one) is
                               refused with the reason; <project> is its store name (this one's config name too);
                               --to addresses backlog, coordinator or a session by name (console and risa refused);
                               orchestrator:<topic> or a bare registry topic reaches prd-<topic>; a name nothing

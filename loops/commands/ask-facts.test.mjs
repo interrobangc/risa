@@ -3,6 +3,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, afterEach, vi } from "vitest";
+import { COORDINATOR_MIN } from "../attention/door.ts";
 import { factsPaths } from "../sessions/facts-paths.ts";
 import { tidyFacts } from "../landing/tidy-facts.ts";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -187,6 +188,6 @@ describe("the asker", () => {
     vi.stubEnv("RISA_TENDER_MIN", "2.5");
     vi.stubEnv("RISA_COORDINATOR_MIN", "soon");
     vi.stubEnv("RISA_ASK_RELAY_MIN", "");
-    expect(windowsOf()).toEqual({ relayMin: 10, tenderMin: 2.5, coordinatorMin: 15 });
+    expect(windowsOf()).toEqual({ relayMin: 10, tenderMin: 2.5, coordinatorMin: COORDINATOR_MIN });
   });
 });

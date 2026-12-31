@@ -308,6 +308,15 @@ export async function sentList(
   return { rows: [...held, ...queued], hubDown: !!r.down };
 }
 
+/** A sent message's state, by its hub id, and why it was dropped. */
+export type SentState = Pick<SentRow, "state" | "dropReason">;
+
+/** What became of the sent messages IDS, by hub id: one the hub doesn't hold has none. A hub that can't answer throws. */
+export const sentStates = (
+  ids: string[],
+  { env = process.env, hub }: { env?: Env; hub?: HubOpts["hub"] } = {},
+): Record<string, SentState> => (hub ?? defaultHub(env))("messages.states", { ids }).states;
+
 /**
  * The hub id a thread is asked for: ID's `storeId` when ID names a message of CALLER's mailbox
  * (project or own folder, done ones too), else ID itself (a hub id).

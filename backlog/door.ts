@@ -31,7 +31,7 @@ export {
   renderRanks,
   setRank,
 } from "./ranks.ts";
-export { BacklogError } from "./items.ts";
+export { BacklogError, isSentId } from "./items.ts";
 export { hubStatuses } from "./storage/hub-home.ts";
 export type { Marked as MarkedRank, NewRank, Rank, Ranks } from "./ranks.ts";
 export { waitOnItem } from "./unblock.ts";

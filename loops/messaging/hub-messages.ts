@@ -26,6 +26,8 @@
 //   only, when given), by seq: { record, seq, state, takenAt, shownAt, readAt, droppedAt,
 //   dropReason }, STATE queued (untaken), delivered (taken), read or dropped, SHOWNAT when a
 //   session was first shown it in its mailbox (null below the mailbox migration).
+// - messages.states({ ids }): { states: { [id]: { state, dropReason } } }, messages.sent's STATE of those
+//   of IDS the table holds.
 // - messages.thread({ id }): { rows, missing } the conversation holding ID: `inReplyTo` walked up
 //   to the first row on the hub, then every row whose chain reaches it, rows as messages.sent's
 //   by seq; MISSING the id the upward walk named with no row, else null.
@@ -34,7 +36,7 @@
 //   `risa db keys --replace` (replacing a key takes the user's word).
 // - keys.get({ machines }): { keys: { [machine]: publicKey } } for those of MACHINES with one.
 // - keys.replace({ machine, publicKey }): sets MACHINE's key; { replaced: the old key | null }.
-//   read, drop, sent and keys.* answer HubOld on a hub below the messages-protocol migration,
+//   read, drop, sent, states and keys.* answer HubOld on a hub below the messages-protocol migration,
 //   as does sync with IMPORTED.
 import { mailboxOps, mailboxSchema } from "./hub-mailbox.ts";
 import { HubOld, iso, isoOrNull, migrationFiles, schemaOf } from "../store/hub-db.ts";
@@ -241,6 +243,20 @@ async function sentMessages(db: Db, a: any) {
   };
 }
 
+async function messageStates(db: Db, a: any) {
+  await needProtocol(db);
+  const ids: string[] = Array.isArray(a?.ids) ? a.ids.filter((id: unknown) => typeof id === "string") : [];
+  const rows = await db.query(
+    `select id, taken_at, read_at, dropped_at, drop_reason from messages where id in ${IDS}`,
+    [JSON.stringify(ids)],
+  );
+  return {
+    states: Object.fromEntries(
+      rows.map((r) => [r.id, { state: stateOf(r), dropReason: r.drop_reason ?? null }]),
+    ),
+  };
+}
+
 /**
  * The conversation holding ID: one recursive query walks `inReplyTo` up from ID's row to the
  * first row the hub holds, then down to every row whose chain reaches it. `rows` by seq
@@ -342,6 +358,7 @@ export const mailOps = {
   "messages.read": readMessages,
   "messages.drop": dropMessage,
   "messages.sent": sentMessages,
+  "messages.states": messageStates,
   "messages.thread": threadMessages,
   "keys.publish": publishKey,
   "keys.get": getKeys,

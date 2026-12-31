@@ -182,3 +182,4 @@ export const askOrMessage = onCall(states, "askOrMessage");
 export const askState = onCall(states, "askState");
 export const messageState = onCall(states, "messageState");
 export const messagesById = onCall(states, "messagesById");
+export const sentState = onCall(states, "sentState");

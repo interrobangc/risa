@@ -294,7 +294,7 @@ describe("pnpm prd ask", () => {
       ],
       ["--card with --report", [...R, "--card", "--waits"], "drop --report"],
       ["--card with --decided", [...CARD, "--decided"], "drop --decided"],
-      ["--card with --defaults", [...CARD, "--defaults"], "drop --defaults"],
+      ["--card with --defaults", [...CARD, "--defaults"], "flags+=no-card-wait"],
       ["--card without --waits", [...Q, "--card"], "add --waits"],
       ["--report with --defaults", [...R, "--defaults"], "drop --defaults"],
       ["--report with --waits", [...R, "--waits"], "drop --defaults/--waits"],
