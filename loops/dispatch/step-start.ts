@@ -13,6 +13,7 @@ import {
   standingRun,
 } from "../scheduling/door.ts";
 import type { Pick as DispatchPick, PickFacts } from "../scheduling/door.ts";
+import { givePlace } from "./lane-places.ts";
 import { clearFailed, countFailed, countOpened } from "./start-count.ts";
 import { jobOf, startDoor } from "./start-door.ts";
 import type { Go, Job, Launched, PlacedClaim, StartDoor } from "./start-door.ts";
@@ -216,6 +217,11 @@ export const startStep: Step<Earlier, void> = {
   step(facts, { choice, account, placed }, say) {
     const { p, g } = facts;
     const job = jobOf(choice.action === "start" ? "prd" : "plan", choice.topic as string, p.loops);
-    actOnStart(job, { read: g.facts, account }, startDoor(facts, placed), say);
+    try {
+      actOnStart(job, { read: g.facts, account }, startDoor(facts, placed), say);
+    } finally {
+      // Its record counts from here on, or nothing of it does.
+      givePlace(facts.env, p.sessions);
+    }
   },
 };

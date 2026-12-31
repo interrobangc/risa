@@ -3,7 +3,15 @@
 // fleet (the account a start opens on, RISA-1782); two machines' steps on one real hub; and a checkout that
 // takes no new work. The machines (galley, pantry), the project (bakery) and its topics are fictional.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { loadHome, refreshHome, runLoop } from "../dispatch.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -353,6 +361,52 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
       // Its launch failed: the retry is let past its own mark, and the place is still no other's.
       expect(run(mains[0])?.start).toBe(true);
       expect(run(mains[1])?.start).toBe(false);
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    it("nor does a plain start, whose session has no record till its worktree is made (RISA-6164)", () => {
+      const root = realpathSync(tempDir("dispatch-claim-place-"));
+      const file = join(root, "machine.json");
+      const [bakery, cellar] = ["bakery", "cellar"].map((name) => join(root, name));
+      writeFileSync(file, JSON.stringify({ lanes: 1, repos: [{ path: bakery }, { path: cellar }] }));
+      for (const main of [bakery, cellar]) {
+        mkdirSync(join(main, ".loops", ".sessions"), { recursive: true });
+        expect(git(main, ["init", "-q", "-b", "dev"]).status).toBe(0);
+      }
+      const env = { ...ENV, RISA_MACHINE_CONFIG: file };
+      const fleet = { claimIn: (/** @type {unknown} */ _s, /** @type {any} */ c) => ({ holder: c }) };
+      const run = (/** @type {string} */ main, /** @type {any} */ more = {}) =>
+        stepOn(main, { fleet, env, ...more }).started;
+      const refused = { claimIn: (_s, c) => ({ holder: { ...c, machine: "pantry" } }) };
+      const FULL = "the machine's lane cap is full (1 of 1)";
+      // A claim refused gives the place back.
+      expect(run(bakery, { fleet: refused })?.start).toBe(false);
+      expect(run(bakery)?.start).toBe(true);
+      // Neither another project's start nor its return gets by; its own next try does.
+      expect(run(cellar)?.choice.why).toContain(FULL);
+      expect(run(cellar, { next })?.choice.why).toContain(FULL);
+      expect(run(bakery)?.start).toBe(true);
+      // Its record out, the start is counted by that alone.
+      const record = join(bakery, ".loops", ".sessions", "prd-oven-timer.json");
+      const launched = { kind: "prd", topic: "oven-timer", managed: true };
+      writeFileSync(record, JSON.stringify({ ...launched, launchingAt: new Date().toISOString() }));
+      expect(run(cellar)?.choice.why).toContain(FULL);
+      rmSync(record);
+      // Its start over, or the tick that took the place cut off before it: the next tick gives it back.
+      const idle = {
+        choice: { action: "none", why: "nothing", reasons: [] },
+        pickReasons: [],
+        laneCare: false,
+      };
+      run(bakery, { next: idle });
+      expect(run(cellar)?.start).toBe(true);
+      // One whose dispatcher is gone holds nothing.
+      const place = join(
+        root,
+        readdirSync(root).find((f) => f.startsWith(".lane-place.") && f.endsWith(".json")) ?? "",
+      );
+      writeFileSync(place, JSON.stringify({ ...JSON.parse(readFileSync(place, "utf8")), pid: 999_999 }));
+      expect(run(bakery)?.start).toBe(true);
       rmSync(root, { recursive: true, force: true });
     });
 

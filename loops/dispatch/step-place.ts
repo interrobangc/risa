@@ -10,6 +10,7 @@ import { claimStep, claimsFirst, mayStartHere, needsOf } from "../scheduling/doo
 import type { Claims, OtherWith, Pick as DispatchPick, PickFacts } from "../scheduling/door.ts";
 import { runningLanes, writeRecord } from "../sessions/door.ts";
 import { withLock } from "../shared/lock.ts";
+import { givePlace, placesOut, takePlace } from "./lane-places.ts";
 import type { FleetDigest } from "./project-load.ts";
 import { readState } from "./state.ts";
 import type { Target } from "./step-claims.ts";
@@ -180,8 +181,11 @@ function otherWith({ others, unread }: Machines, tag: string): OtherWith {
  *
  * A parked topic's return (RISA-6014) is claimed as a start is: this machine's cap, and the budget of the account its
  * session launches on. Its worktree is here already, so neither the checkout nor its plan's tags are asked, and its
- * claim stays this machine's when it is refused. Under a cap the count and its launch's mark, which counts as a lane,
- * are one step, under a lock every project of this machine takes: two projects' returns never share the last place.
+ * claim stays this machine's when it is refused.
+ *
+ * Under a cap the count and what takes the place are one step, under a lock every project of this machine takes: a
+ * return's launch mark, which counts as a lane, or a start's place (lane-places.ts), as its session has no record till
+ * its worktree is made. So no two projects' starts or returns share the last lane (RISA-6164).
  */
 export const claimStartStep: Step<Where & { next: Next }, Started> = {
   name: "fleet",
@@ -193,6 +197,8 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
     const { dryRun } = mode;
     const { choice } = next;
     const candidate = candidateOf(next);
+    // One left by an earlier tick, cut off between its claim and its start.
+    if (!dryRun) givePlace(env, p.sessions);
     if (!candidate?.topic) return { start: false, choice };
     /** Why the checkout takes no new work now, asked once, before the first start or plan; null: it does. */
     let checkout: string | null | undefined;
@@ -278,7 +284,8 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       const session = `prd-${candidate.topic}`;
       let slot = false;
       const slotBack = () => {
-        if (slot) writeRecord(p.sessions, session, { launchingAt: undefined });
+        if (slot && returns) writeRecord(p.sessions, session, { launchingAt: undefined });
+        else if (slot) givePlace(env, p.sessions);
         slot = false;
       };
       try {
@@ -306,11 +313,16 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
               }
             : null;
         const cap = laneCapOf(m);
+        const running = () => {
+          // The clock now, not the tick's: a slow tick would misjudge which processes are the records' own.
+          const now = Date.now();
+          const at = { now, but: { dir: p.sessions, name: session } };
+          return cap === null ? 0 : runningLanes(m, at) + placesOut(env, p.sessions, now);
+        };
         const fits = (action: string, topic: string) =>
           mayStartHere({
             cap,
-            // The clock now, not the tick's: a slow tick would misjudge which processes are the records' own.
-            running: runningLanes(m, { now: Date.now(), but: { dir: p.sessions, name: session } }),
+            running: running(),
             needs: () => (action === "start" ? needs(topic) : []),
             has: tagsOf(m),
             othersHave,
@@ -320,12 +332,15 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
         const may = ({ action, topic }: { action: string; topic: string }) => {
           if (action === "plan") return { ok: true } as const;
           const file = machineConfigPath(env);
-          if (!returns || cap === null || dryRun || !file) return fits(action, topic);
+          const got = fits(action, topic);
+          if (!got.ok || cap === null || dryRun || !file) return got;
+          // Under the lock the count alone, again: what a start needs may take a fetch.
           const taken = () => {
-            const got = fits(action, topic);
-            slot = got.ok;
-            if (slot) writeRecord(p.sessions, session, { launchingAt: new Date().toISOString() });
-            return got;
+            const room = mayStartHere({ cap, running: running() });
+            slot = room.ok;
+            if (slot && returns) writeRecord(p.sessions, session, { launchingAt: new Date().toISOString() });
+            else if (slot) takePlace(env, p.sessions, session);
+            return room;
           };
           return withLock(join(dirname(file), ".lane-place.lock"), taken, { what: "the machine's lanes" });
         };
