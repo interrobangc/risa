@@ -8,6 +8,8 @@ import type { SessionRecord } from "../sessions/door.ts";
 import { type Finding, tidyLimits } from "../build/door.ts";
 import { runHook } from "../config/hooks.ts";
 import { dropStale } from "../queueing/door.ts";
+import { dropStalePictures } from "../messaging/door.ts";
+import { defaultHub } from "../store/live-backend.ts";
 import { clearSentAsks } from "../attention/asks-import.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { git, lexists, mtimeOf } from "./tidy-read.ts";
@@ -111,7 +113,7 @@ const removePath = (f: Finding, { label, step }: Acting) =>
   });
 
 /** One act does for every finding of these: the others are then already gone. */
-const ONCE = ["remote", "quarantine"];
+const ONCE = ["remote", "quarantine", "picture", "picture-strays"];
 
 /** What each kind of finding goes by. */
 const ACTS: Record<string, (f: Finding, on: Acting) => void> = {
@@ -283,6 +285,19 @@ const ACTS: Record<string, (f: Finding, on: Acting) => void> = {
     }
     if (!gone) return console.log(`kept ${label}: opened since it was read`);
     step(label, () => true);
+  },
+  picture(_f, { env, step }) {
+    // Judged again now, by the rule they were listed by.
+    step("the old and half-written pictures of messages", () => {
+      dropStalePictures(env as NodeJS.ProcessEnv);
+      return true;
+    });
+  },
+  "picture-strays"(f, { env, label, step }) {
+    step(label, () => {
+      defaultHub(env as NodeJS.ProcessEnv)("console.sweep");
+      return true;
+    });
   },
   "hang-log": removePath,
   slot: removePath,

@@ -22,7 +22,7 @@ const scout = (over = {}) => ({
   mayTake: true,
   ...over,
 });
-const ROW = { id: "m1", project: "bakery", to: "scout", queuedAt: "2026-12-26T10:00:00.000Z" };
+const ROW = { id: "m1", project: "bakery", to: "scout", queuedAt: "2026-12-26T10:00:00.000Z", pictures: [] };
 
 /** The seconds, of the first 700, at which RUN is woken with a pass each second and a message waiting from 0. */
 function wokenAt(run = {}) {
@@ -63,6 +63,34 @@ describe("a wake", () => {
     expect(none.flags).toMatchObject([{ up: false }]);
     expect(at(2000, none.waiting).wakes).toHaveLength(1);
     expect(at(2000, first.waiting).wakes).toHaveLength(0);
+  });
+});
+
+describe("a message with pictures", () => {
+  const row = (/** @type {string} */ id, n = 1) => ({
+    ...ROW,
+    id,
+    pictures: Array(n).fill({ type: /** @type {const} */ ("image/png"), sha256: "ab".repeat(32) }),
+  });
+  /** Whether scout's flag is up, and it is woken, with QUEUED waiting and those READY fetched. */
+  const told = (/** @type {any[]} */ queued, /** @type {string[]} */ ready = []) => {
+    const step = courierPass({}, { now: 0, runs: [scout()], queued, ready });
+    return [step.flags[0].up, step.wakes.length > 0];
+  };
+
+  it("raises the flag and wakes only once its pictures are settled, unless an older message can be given", () => {
+    expect(told([row("m1")])).toEqual([false, false]);
+    expect(told([row("m1")], ["m1"])).toEqual([true, true]);
+    expect(told([row("m1"), row("m2", 0)], ["m2"])).toEqual([false, false]);
+    expect(told([row("m1", 0), row("m2")])).toEqual([true, true]);
+  });
+
+  it("is fetched for a session that may take it, and for no other", () => {
+    const pictured = (run = {}) =>
+      courierPass({}, { now: 0, runs: [scout(run)], queued: [ROW, row("m2")] }).pictured.map((q) => q.id);
+    expect(pictured()).toEqual(["m2"]);
+    for (const run of [{ mayTake: false }, { closed: "rotating" }, { chat: false }])
+      expect(pictured(run)).toEqual([]);
   });
 });
 

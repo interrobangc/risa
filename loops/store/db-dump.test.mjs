@@ -100,6 +100,8 @@ describe("dump", () => {
     const [c] = f.calls;
     expect(c.cmd).toBe(join(TOOLS, "pg_dump"));
     expect(c.args).toContain("--format=custom");
+    // Pictures that wait on the hub are in an unlogged table.
+    expect(c.args).toContain("--no-unlogged-table-data");
     expect(c.args.join(" ")).not.toContain(SECRET);
     expect(c.env?.PGPASSWORD).toBe(SECRET);
     expect(c.env?.PGHOST).toBe("100.101.102.103");

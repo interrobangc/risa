@@ -82,7 +82,7 @@ A moved project's backlog is hub rows, no history; else git.
 
 ## Dumps and the drill
 
-After 03:00 the hub's tender runs `risa db dump` (`pg_dump -Fc` to `~/.risa/hub-dumps`, 7 kept; failed: hourly that day), then `db drill`; a failure files a `risa report`. `db status`: `last dump:`, `last drill:`.
+After 03:00 the hub's tender runs `risa db dump` (`pg_dump -Fc` to `~/.risa/hub-dumps`, 7 kept, waiting messages' pictures left out; failed: hourly that day), then `db drill`; a failure files a `risa report`. `db status`: `last dump:`, `last drill:`.
 
 `risa db drill` (hub's machine) migrates a scratch `fleet_drill_*`, one line each: `claims`, `messages`, `digests`, `machines`, `answers` (rows copied, read back), `facts`, `dump` (the newest restored); else `not drilled: <kind>`. Restore: `pg_restore --no-owner -d <url> <file>` into an empty one.
 
