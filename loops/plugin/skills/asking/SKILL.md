@@ -44,7 +44,7 @@ The question is text. One the user doesn't answer goes to the list of asks, whic
 
 ## Through `risa ask`
 
-1. **Write your evidence** to a file outside the worktree: what you found, where (files, commits, item ids), and why you recommend what you do. The command adds the question, its options and the text of each backlog item you name.
+1. **Write your evidence** to a file outside the worktree: what you found, where (files, commits, item ids), and why you recommend what you do. The command adds the question, its options and the text of each backlog item you name. **A question about a look** carries a link from `risa preview` in its text (the skill `risa:preview`), never a file path.
 2. **Run it in the background** (`run_in_background`): a fresh skeptic reads the question first, which can take 10 minutes.
 
    `risa ask --topic <t> --question "<text>" --option "<a>" --option "<b>" --recommend "<a>" --defaults --evidence <file>`
