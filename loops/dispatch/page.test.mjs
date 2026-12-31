@@ -154,7 +154,6 @@ describe("dispatch's page", () => {
     expect(others).toContain("loops/sessions/tend-facts.ts");
     expect(others.filter((f) => code(f).some((l) => spelled.test(l))).sort()).toEqual([
       "loops/commands/lander-front.ts", // whether a dispatcher runs here, for the lander: the lock and the state beside the sessions folder
-      "loops/commands/ls.sh", // whether the state marks a parked lane, before it starts a Node to ask
       "loops/commands/recover.sh", // the lock, the log and the intent
       "loops/commands/usage.ts", // a help text
       "loops/shared/lib.sh", // the lock, for the shell commands
