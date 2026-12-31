@@ -32,7 +32,7 @@ source "$(dirname "$0")/run-phase.sh"
 use_node || true
 
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
-tierline="" gate_base="" gate_run="" gate_flakes="" to_test_file="" to_test_stem=""
+local_check="" tierline="" gate_base="" gate_run="" gate_flakes="" to_test_file="" to_test_stem=""
 unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped="" code_row="" code_row_why="" codex_why=""
 tip_state="" land_syncs=0 synced_report="" gate_reruns=0 rerun_report="" changed="" changed_refs="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" head_pushed="" closing="" codex_off="" pr_seen="" pr_head="" pr_tip="" stand_in="" number="" url="" code_gate_read=""
@@ -95,6 +95,10 @@ while (($#)); do
       # --skeptic s1 s2: every following verdict id is one more (RISA-2562).
       while [[ ${1:-} =~ ^s[0-9]+$ ]]; do skeptics+=" $1"; shift; done ;;
     --by-user) byuser=1; shift ;;
+    --local-check)
+      local_check=${2:-}
+      [[ $local_check =~ ^p[0-9]+$ ]] || die "--local-check takes the user's order: --local-check p1 (landing/local-check.ts)"
+      shift 2 ;;
     --hot) hot=1; shift ;;
     --by-coordinator) bycoord=1; shift ;;
     --resume) resume=1; shift ;;
@@ -110,7 +114,7 @@ if [[ -n $queue_list ]]; then
   exit "$queue_rc"
 fi
 [[ -n $what ]] || die "which PRD? (${prd_cmd} land <topic>)"
-[[ -z $resume || -z $msg$force$path$noreview$tier$why$fixes$skeptics$byuser$hot$bycoord ]] ||
+[[ -z $resume || -z $msg$force$path$noreview$tier$why$fixes$skeptics$byuser$hot$bycoord$local_check ]] ||
   die "--resume takes only the branch: the journal holds the rest"
 case $what in
   "$prd_prefix"* | "$plan_prefix"* | "$hotfix_prefix"*) branch=$what ;;
@@ -146,6 +150,8 @@ case $branch in
 esac
 [[ -z $noreview || $path == pr ]] || die "--no-review is for the PR path only"
 [[ -z $tier$why$fixes || -z $force ]] || die "--force skips the gate: drop --tier, --why and --fixes"
+[[ -z $local_check || (-z $force && $branch != "$plan_prefix"*) ]] ||
+  die "--local-check is for a landing the CI gate judges: not with --force, nor for a $plan_prefix branch"
 [[ -z $skeptics || -z $byuser ]] || die "--skeptic or --by-user, not both"
 [[ -z $skeptics || -n $force$noreview ]] || die "--skeptic and --by-user go with --force or --no-review"
 # The hot lane: whose word sends the landing to the front.
@@ -289,7 +295,7 @@ precondition() {
 tip_phase() {
   run_phase "$land_here/tip-acts.ts" "$1" "--state=$tip_state" --branch "$branch" --ref "$ref" --what "$what" --path "$path" \
     --main "$main" --loops "$loops" --worktree "$dir" --home "$home" --trunk "$trunk" --base "$drift_ref" "--docs=$docs_re" \
-    --skeptic-dir "$skeptic_dir" "--row=$code_row" "--fixes=$fixes" "--tier=$tier" ${force:+--force} ${byuser:+--by-user} \
+    --skeptic-dir "$skeptic_dir" "--row=$code_row" "--fixes=$fixes" "--tier=$tier" "--local-check=$local_check" ${force:+--force} ${byuser:+--by-user} \
     ${queue_live:+--queue} "--queue-id=$queue_id" --keep-file "$queue_keep_file" "${@:2}"
   tip_state=${phase_tip_state:-$tip_state}
 }

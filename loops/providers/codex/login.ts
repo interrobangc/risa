@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { shWord } from "../../config/host.ts";
 import { LOGIN_LIMIT_MS, keptLogin, loginCheckOff } from "../login.ts";
 import type { AccountFacts, LoginRun } from "../login.ts";
+import { refusalOf } from "../login-refusals.ts";
 import { CODEX, codexHome } from "./home.ts";
 
 /** `codex login status`'s outcome: true logged in, false logged out, null neither (no codex, an odd answer). Pure. */
@@ -45,8 +46,13 @@ export const account: AccountFacts = {
     `${env.CODEX_HOME ? `CODEX_HOME=${shWord(env.CODEX_HOME)} ` : ""}codex login`,
   refusal(dir, ask = {}) {
     const { env = process.env } = ask;
-    if (loginCheckOff(env) || account.login(dir, ask).loggedIn !== false) return null;
-    return `Codex is logged out, nothing started; log in: ${account.loginLine(dir, env)}`;
+    if (loginCheckOff(env)) return null;
+    const line = account.loginLine(dir, env);
+    // Its status reads stored credentials alone, so a refused login still reads as good there.
+    if (refusalOf(env as NodeJS.ProcessEnv, account.key(env)))
+      return `Codex had its login refused, nothing started; log in: ${line}, then answer the question about it`;
+    if (account.login(dir, ask).loggedIn !== false) return null;
+    return `Codex is logged out, nothing started; log in: ${line}`;
   },
   plan: () => null,
 };

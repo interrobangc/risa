@@ -38,9 +38,10 @@ const run = (more = {}) => ({
 /**
  * A fake GitHub: RUNS are the tip's, VERDICTS a run's by its id, one an attempt; TRUNK the verdict
  * of the trunk's own run on its tip, which blame compares with. A pushed ci/ ref starts run 9.
+ * UNPAID: GitHub starts no job of a run that left no verdict, for billing.
  * SINCE is what the tip's own commit changed, on top of BEFORE; none: the tip is the branch's one commit.
  */
-function world({ runs = [], verdicts = {}, trunk = verdict({ commit: DEV }), since } = {}) {
+function world({ runs = [], verdicts = {}, trunk = verdict({ commit: DEV }), since, unpaid = false } = {}) {
   const calls = [];
   const attempts = {};
   const posted = [];
@@ -83,6 +84,13 @@ function world({ runs = [], verdicts = {}, trunk = verdict({ commit: DEV }), sin
         const id = Number(args[2]);
         if (args[1] === "list") return { ok: true, out: JSON.stringify(list(args)) };
         if (args[1] === "rerun") attempts[id] = (attempts[id] ?? 0) + 1;
+        if (unpaid && args[0] === "api")
+          return { ok: true, out: "The job was not started because recent account payments have failed" };
+        if (unpaid && args.at(-1) === "jobs")
+          return {
+            ok: true,
+            out: JSON.stringify({ jobs: [{ databaseId: 7, conclusion: "failure", steps: [] }] }),
+          };
         if (args[1] === "view") {
           const state = { status: "completed", conclusion: "success", attempt: 1 + (attempts[id] ?? 0) };
           return { ok: true, out: JSON.stringify(state) };
@@ -108,7 +116,11 @@ function world({ runs = [], verdicts = {}, trunk = verdict({ commit: DEV }), sin
 }
 const check = (w, more = {}) =>
   ciCheck(
-    { branch: "prd/t", tip: TIP, base: "dev", tier: "unit", noWorkflow: false, waitMin: 30, ...more },
+    {
+      ...{ branch: "prd/t", tip: TIP, base: "dev", tier: "unit", noWorkflow: false, waitMin: 30 },
+      standIn: (run, tier) => ({ no: `no stand-in for run ${run} at ${tier}` }),
+      ...more,
+    },
     w.io,
   );
 const asked = (w) => w.calls.filter((c) => c.startsWith("push") && c.includes(`${TIP}:refs/heads/ci/`));
@@ -329,6 +341,33 @@ describe("a runner fault", () => {
     const odd = world({ runs: [run()], verdicts: { 1: verdict({ kind: "purple" }) } });
     expect(await check(odd)).toMatchObject({ result: "not-run" });
     expect(await check(world())).toMatchObject({ result: "not-run" }); // the run it asked for left none
+  });
+});
+
+describe("a run GitHub refused for billing (RISA-6077)", () => {
+  const word = "the full check stands in";
+  const standIn = () => ({ word });
+
+  it("passes on what stands in for it, else is no pass and says what is missing", async () => {
+    expect(await check(world({ unpaid: true }), { standIn })).toMatchObject({ result: "passed", note: word });
+    const w = world({ unpaid: true });
+    const none = await check(w);
+    // Its ref goes, as a final verdict's does.
+    expect(w.calls.filter((c) => c.endsWith("origin :refs/heads/ci/unit/prd-t"))).toHaveLength(1);
+    expect(none).toMatchObject({ result: "not-run", note: "no stand-in for run 9 at unit" });
+  });
+
+  it("so does one whose rerun GitHub refused", async () => {
+    const dead = verdict({ kind: "infra", infra: { jobs: ["unit (1)"] } });
+    const w = world({ runs: [run()], verdicts: { 1: [dead, null] }, unpaid: true });
+    expect(await check(w, { standIn })).toMatchObject({ result: "passed", note: word });
+  });
+
+  it("nothing stands in for a run GitHub made, nor for one that left no verdict otherwise", async () => {
+    const red = verdict({ kind: "file", tests: [ONE] });
+    const w = world({ runs: [run()], verdicts: { 1: red }, unpaid: true });
+    expect(await check(w, { standIn })).toMatchObject({ result: "failed" });
+    expect(await check(world(), { standIn })).toMatchObject({ result: "not-run" });
   });
 });
 

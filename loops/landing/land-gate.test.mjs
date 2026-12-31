@@ -1,7 +1,7 @@
 // ./land.sh's CI gate (land.test.mjs has the rest; land-gate-brake.test.mjs its dev brake and
 // its refusals before the CI wait): the shared helpers are test-support/land-gate-fixture.mjs's.
 // The cases run concurrently, each on its own copy of the prepared repo (RISA-2241).
-import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
 
@@ -191,6 +191,32 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     expect(out(r)).toContain("Retry: pnpm prd ci run components --ref prd/throwaway-x --wait");
     expect(g.merged()).toBe(false);
     expect(g.filed()).toEqual([]);
+  });
+
+  it("a run GitHub refused for billing is left to the order --local-check names: one that doesn't hold refuses (RISA-6077)", async ({
+    expect,
+    onTestFinished,
+  }) => {
+    const g = gate({ onTestFinished });
+    // The stub gh knows no jobs: a run that left no verdict has one GitHub never started.
+    const bin = join(g.root, "bin");
+    renameSync(join(bin, "gh"), join(bin, "gh-stub"));
+    writeFileSync(
+      join(bin, "gh"),
+      `#!/usr/bin/env bash
+case "$*" in
+  "run view "*" --json jobs") echo '{"jobs":[{"databaseId":7,"conclusion":"failure","steps":[]}]}' ;;
+  *check-runs/7/annotations) echo '[{"message":"The job was not started because recent account payments have failed"}]' ;;
+  *) exec "$(dirname "$0")/gh-stub" "$@" ;;
+esac
+`,
+    );
+    chmodSync(join(bin, "gh"), 0o755);
+    // No such order in the case's ledger: named to land.sh, it is asked for at the gate.
+    const unheld = await g.land({}, ["--local-check", "p1"]);
+    expect(unheld.status, out(unheld)).toBe(5);
+    expect(unheld.stderr).toEqual(lineWith("for billing", "--local-check p1 doesn't hold", "nothing landed"));
+    expect(g.merged()).toBe(false);
   });
 
   it("a tip with docs-only commits since its verdict lands, at a tier below the proposal with --why, whose reason it prints", async ({

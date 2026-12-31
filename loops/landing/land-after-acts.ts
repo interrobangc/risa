@@ -16,9 +16,11 @@ import { parseArgs } from "node:util";
 import { noticesDirOf } from "../attention/door.ts";
 import { isDocsFile } from "../check-plan.ts";
 import { loadConfig } from "../config/config.ts";
+import { hasHook, startHook } from "../config/hooks.ts";
 import { planFile, slicesLeft } from "../planning/door.ts";
 import { markLanded } from "../review/door.ts";
 import { isAncestor, isMain } from "../shared/is-main.mjs";
+import { runLogIn } from "../shared/run-log-path.ts";
 import { withLock } from "../shared/lock.ts";
 import {
   type Acts,
@@ -34,14 +36,19 @@ import { LANDED_AS } from "./land-report.ts";
 import { type Item, itemsLeft } from "./landed-items.ts";
 import { doneFlags } from "./landed.ts";
 import { hookLines, nextSteps } from "./landing-hook.ts";
+import { owedRun } from "./local-check.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { trimmed } from "./phase-run.ts";
 import { type QuarantineLines, quarantineLines } from "./quarantine-drop.ts";
 import { queueLive } from "./land-line.ts";
+import { appendEvent, readRunLog } from "./run-log.ts";
 import { isUnsaved } from "./land-preconditions.ts";
 
 const HERE = import.meta.dirname;
 const LOOPS = join(HERE, "..");
+
+/** How long the project's own command after a landing (hooks.landed) may take. */
+const LANDED_LIMIT_MS = 10 * 60_000;
 
 /** A journal call that failed: the landing stops there, saying what it couldn't write. */
 class JournalFailed extends Error {}
@@ -67,9 +74,12 @@ function attempt(act: () => void): void {
   try {
     act();
   } catch (e) {
-    if (e instanceof JournalFailed) throw e;
-    console.error(`warning: ${(e as Error).message} (ignored)`);
+    passOver(e);
   }
+}
+function passOver(e: unknown): void {
+  if (e instanceof JournalFailed) throw e;
+  console.error(`warning: ${(e as Error).message} (ignored)`);
 }
 const remove = (file: string) => void (file && attempt(() => rmSync(file, { force: true })));
 
@@ -420,6 +430,32 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
     return why;
   };
 
+  /** The project's own command after a landing: what kept it from passing is said, reported and told to the coordinator. */
+  const landedHook = async () => {
+    if (!hasHook("landed", env)) return;
+    const { landed: commit, head, ref } = checkout();
+    const holds = () => isAncestor(o.main, commit, "HEAD");
+    const skip = commit
+      ? restartSkip({ landed: commit, head, ref, holds }, o.trunk)
+      : "no landed commit found";
+    let why = skip && `it wasn't run: ${skip}`;
+    if (!skip) {
+      say(`hooks.landed: running, for up to ${LANDED_LIMIT_MS / 60_000} min`);
+      const r = await startHook("landed", [o.branch, commit, o.trunk], { env, limitMs: LANDED_LIMIT_MS });
+      if (r.ok) return say("hooks.landed: passed");
+      for (const line of [r.out, r.err].filter(Boolean).join("\n").split("\n").slice(-20)) say(`  ${line}`);
+      why = r.timedOut
+        ? `it was ended after ${LANDED_LIMIT_MS / 60_000} min`
+        : `it failed (exit ${r.status})${r.err ? `: ${lastLine(r.err)}` : ""}`;
+    }
+    const text = `${o.branch} landed as ${commit.slice(0, 7)}, but the project's hooks.landed did not do its work: ${why}. The landing stands; run it by hand in ${o.main}`;
+    console.error(text);
+    addToReport(`- ${text}`);
+    const words = ["message", config.name, text, "--to", "coordinator", "--main", o.main];
+    const sent = spawnSync("node", [join(LOOPS, "commands/message-front.ts"), ...words], { stdio: "ignore" });
+    if (sent.status !== 0) warn("couldn't tell the coordinator (ignored)");
+  };
+
   // The one thing read before the steps that only one of them needs: it stops none of the others.
   const quarantine = await quarantineLines({
     main: o.main,
@@ -531,6 +567,27 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       if (postNotice(text)) say("notice posted for the dev keeper: the main checkout's install");
       else warn("couldn't post the install notice (ignored)");
     },
+    landed: () => landedHook().catch(passOver),
+    owedRun() {
+      if (!f.gateRun) return;
+      const log = runLogIn(env, o.loops);
+      const owed = owedRun(readRunLog(log), f.gateRun);
+      if (!owed) return;
+      const { tier, branches } = owed;
+      const why = `GitHub runs jobs again, and ${branches.join(", ")} landed on a check of this machine alone`;
+      const words = ["ci", "run", tier, "--ref", o.trunk];
+      const r = spawnSync("node", [join(HERE, "../../ci/ci.mjs"), ...words.slice(1)], {
+        cwd: o.main,
+        stdio: "inherit",
+      });
+      const text =
+        r.status === 0
+          ? `${why}: asked for a CI run of ${o.trunk} at ${tier}; read it with \`${config.tool.prd} ci ${o.trunk}\``
+          : `${why}, but ${o.trunk}'s CI run couldn't be asked for: \`${config.tool.prd} ${words.join(" ")}\`, or the next landing asks again`;
+      if (r.status === 0) appendEvent(log, "land-local-run", { branch: o.branch, tier });
+      say(text);
+      addToReport(`- ${text}`);
+    },
     services() {
       if (changed.length && changed.every(isDocsFile))
         return say("services not restarted: the landing changed only docs");
@@ -585,11 +642,12 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       "hotfixItems",
       "topicDone",
       "install",
+      "owedRun",
       "services",
       "nextSteps",
     ] as const;
     const only = Object.fromEntries(warns.map((name) => [name, () => attempt(acts[name])]));
-    return stopped(landAfter(landed, o.from, { ...acts, ...only }, queued));
+    return stopped(await landAfter(landed, o.from, { ...acts, ...only }, queued));
   } catch (e) {
     if (!(e instanceof JournalFailed)) throw e;
     return stopped({ outcome: "refuse", cause: "fence", why: e.message, exit: 1 });

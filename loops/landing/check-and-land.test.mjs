@@ -15,7 +15,7 @@ import {
 import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadConfig, sharedNames } from "../config/config.ts";
+import { loadConfig, sharedNames, storeNameOf } from "../config/config.ts";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -1267,6 +1267,30 @@ describe("past round-3 blockers (RISA-4727)", () => {
 });
 
 describe("handing back", () => {
+  it("--local-check goes to the tests' check and to land, its order asked as one that covers the project (RISA-6077)", async () => {
+    on("land", `printf '%s|' "$@" > "$CASE/landed"`);
+    const ciFile = join(at, "told-local.mjs");
+    writeFileSync(
+      ciFile,
+      `import { writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+writeFileSync(process.env.CASE + "/told-tests", args.join("|"));
+writeFileSync(args[args.indexOf("--answer") + 1], JSON.stringify({ result: "passed", note: "ok", findings: [], others: [] }));
+`,
+    );
+    const asked = [];
+    const orderRefused = (order, { standing }) => (asked.push([order, standing]), null);
+    const r = await land(["--local-check", "p9"], { ciFile, orderRefused });
+    expect(r.code, r.text).toBe(0);
+    expect(asked).toEqual([["p9", storeNameOf(loadConfig({ path: FIXTURE_CONFIG }).config)]]);
+    expect(readFileSync(join(kase, "told-tests"), "utf8")).toContain(`--local-check|p9|--home|${wt}`);
+    expect(readFileSync(join(kase, "landed"), "utf8")).toContain("--local-check|p9|");
+
+    const no = await land(["--local-check", "p9"], { orderRefused: () => "it was dropped" });
+    expect(no.code).toBe(1);
+    expect(no.text).toContain("it was dropped");
+  });
+
   const syncs = `echo made > made.txt; git add made.txt; git commit -qm "a sync's merge"`;
 
   it("a failed check moves an idle builder's branch up to the synced commit the static check was asked of, with nothing a check committed, its packages installed again as the lockfile moved; the next call lands from its new commit, with no forced push, its report holding both attempts' times", async () => {

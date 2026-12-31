@@ -21,7 +21,7 @@
 //       --worktree <the branch's> --trunk <t> --base <the trunk as the landing sees it> --docs <docs files' regex>
 //       [--ref <what git reads of it: a landing's own branch>] [--home <the builder's worktree, where --worktree is the landing's>]
 //       --skeptic-dir <d> [--row <row>] [--fixes <ids>] [--force] [--by-user] [--queue] [--queue-id <n>]
-//       [--keep-file <f>] [--tier <t>]
+//       [--keep-file <f>] [--tier <t>] [--local-check <p-id>]
 //       enter: [--fresh]   join: [--fresh] [--again] [--hot user|coordinator]   sync: --reason <why> [--tooling]
 //       gate: [--reruns <n>] [--rerun <run>] [--changed <files> --changed-at <refs>] [--skipped <the fence's skip>]
 //       commit: --gated <tip> [--skipped …]   pickup: --sha <sha>
@@ -139,6 +139,7 @@ export function optionsOf(argv: string[]) {
         docs: text,
       },
       ...{ worktree: text, trunk: text, base: text, "skeptic-dir": text, row: text, fixes: text, tier: text },
+      "local-check": text,
       ...{
         "queue-id": text,
         "keep-file": text,

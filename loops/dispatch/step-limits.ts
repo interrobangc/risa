@@ -26,7 +26,7 @@ import { hubConfigured } from "../store/hub-outage.ts";
 import { readReadings } from "../usage/door.ts";
 import { accountStateAt, accountsNow, autoSwapOf, drainOf, swapOf } from "./drain-reading.ts";
 import type { AccountsNow } from "./drain-reading.ts";
-import { loginsOf } from "./login-check.ts";
+import { loginsOf, outWords } from "./login-check.ts";
 import type { KeepOpenFacts } from "./keep-alive.ts";
 import { limitMet, modelLimitWhere, opensAt } from "./model-limit.ts";
 import type { FleetDigest } from "./project-load.ts";
@@ -105,7 +105,7 @@ function readOwnDrains(p: Paths, g: Gathered, env: NodeJS.ProcessEnv, acct: Acco
     const out = acct.logins?.all.find((l) => l.own === id && l.loggedIn === false);
     facts.ownDrains[id] =
       out && own.state !== "limited"
-        ? { state: "draining", why: `${label} is logged out (run ${out.line})`, allow: null }
+        ? { state: "draining", why: `${label} ${outWords(out)} (run ${out.line})`, allow: null }
         : { state: own.state, why: own.why, allow: own.allow ?? null };
   }
 }

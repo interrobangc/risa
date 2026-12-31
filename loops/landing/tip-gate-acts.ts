@@ -8,10 +8,13 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { MAP_PATH, sharedNames } from "../config/config.ts";
+import { runLogIn } from "../shared/run-log-path.ts";
 import { askFence, said } from "./fence-word.ts";
 import { DEFAULT_MIGRATIONS, checkBranch } from "./land-migrations.ts";
+import { localCheck, localFacts } from "./local-check.ts";
 import type { Cause, PhaseResult } from "./phase-result.ts";
 import { exitOf, gitIn, runLive, startLive } from "./phase-run.ts";
+import { appendEvent } from "./run-log.ts";
 import { lib, libQuiet } from "./shell-lib.ts";
 import { type Options, QUEUE, type Readings, say, warn } from "./tip-readings.ts";
 import { contextChecks, toolingChecks } from "./tip-checks.ts";
@@ -233,11 +236,20 @@ export async function runGate(
       Object.assign(values, { gate_run: g.run, gate_flakes: g.flakes });
       const says = gateSays(l, g, {
         ...{ tier: o.tier, reruns: Number(o.reruns || 0), syncs: state.syncs, drifted: facts.drifted },
-        ...{ say, warn },
+        ...{ say, warn, standIn: (run) => localCheck(...standing(at, run)) },
       });
       if ("rerun" in says) return { outcome: "go", values: { next: "rerun", rerun: says.rerun } };
       if (says.outcome !== "go") return says;
       if (sha() !== at) return moved(o.branch, "during the gate");
+      // Kept for the trunk's run that is owed once GitHub runs jobs again (land-after-acts.ts).
+      if (g.refused) {
+        const stood = { branch: o.branch, tip: at, tier: o.tier, run: g.refused, order: o["local-check"] };
+        if (!appendEvent(runLogIn(process.env, o.loops), "land-local", stood))
+          return refuse(
+            "ci",
+            `the run log can't be written, so nothing would ask for ${o.trunk}'s CI run once GitHub runs jobs again: nothing landed`,
+          );
+      }
       state.gate = g.kind;
       Object.assign(values, says.values);
       say(`check: ${values.checkline}`);
@@ -253,6 +265,16 @@ export async function runGate(
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  }
+
+  /** What judges a recorded check in the place of RUN, which GitHub refused. */
+  function standing(tip: string, run: string): Parameters<typeof localCheck> {
+    const { config } = read;
+    const { base } = o;
+    return [
+      { order: o["local-check"], tip, tier: o.tier, run, base, risa: config.tool.prd },
+      localFacts({ main: o.main, home: o.home, dir: o.worktree, base, tip, config, env: process.env, warn }),
+    ];
   }
 
   /**

@@ -16,6 +16,8 @@ export type GateRead = {
   flakes: string;
   /** the trunk's run on which the tests that failed here pass; "" with none */
   trunkPassed: string;
+  /** the run GitHub started no job of, for billing; "" with none */
+  refused: string;
 };
 export function gateRead(code: number, text: string): GateRead {
   const said = new Map<string, string>(
@@ -28,6 +30,7 @@ export function gateRead(code: number, text: string): GateRead {
   return {
     ...{ code, land: of("land") === "1", kind: of("kind"), ranTier: of("ranTier"), commit: of("commit") },
     ...{ run: of("run"), flakes: of("flakes"), trunkPassed: of("trunkPassed") },
+    refused: of("refused"),
   };
 }
 
@@ -38,12 +41,14 @@ export type GateAsk = {
   syncs: number;
   /** the trunk has changes the tip lacks */
   drifted(): boolean;
+  /** what a landing whose run GitHub refused lands on, or why it doesn't (local-check.ts) */
+  standIn(run: string): { word: string } | { no: string };
   say(line: string): void;
   warn(line: string): void;
 };
 
 /**
- * The gate's answer on the tip: go; `rerun`, once, for a flake in the branch's own files; `sync`, once,
+ * The gate's answer on the tip: go, or what a run GitHub refused leaves it to; `rerun`, once, for a flake in the branch's own files; `sync`, once,
  * for a red on a tip that lacks the trunk's changes, which may have fixed what failed (RISA-1691), but
  * not where the trunk's own run passed it (RISA-3845); else a refusal with the verdict's exit.
  */
@@ -53,6 +58,11 @@ export function gateSays(l: Tip, g: GateRead, a: GateAsk): PhaseResult | { rerun
       outcome: "go",
       values: { checkline: `CI ${g.kind} at ${g.ranTier} on ${g.commit.slice(0, 7)} (run ${g.run})` },
     };
+  }
+  if (g.refused) {
+    const said = a.standIn(g.refused);
+    if ("word" in said) return { outcome: "go", values: { checkline: said.word } };
+    return { outcome: "refuse", cause: "ci", why: `${said.no}: nothing landed`, exit: g.code || 5 };
   }
   if (g.kind === "flake" && a.reruns < 1) return { rerun: g.run };
   if (g.kind === "file" && !g.trunkPassed && a.syncs === 0 && !l.fixes && !l.onlySynced && a.drifted()) {

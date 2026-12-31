@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
 import { headroomAccount, laneAccountStep, usableTarget } from "../scheduling/account-choice.ts";
-import { noteLogin } from "../providers/door.ts";
+import { adapterFor, noteLogin } from "../providers/door.ts";
 import { runStopFailure } from "../usage/door.ts";
 import { tenderFacts } from "../fleet/door.ts";
 import { stubScanners } from "../test-support/stub-scanners.ts";
@@ -487,6 +487,32 @@ describe("an account refused while its status reads logged in (RISA-4275, RISA-4
     for (let i = 0; i < 2; i++) s.step(Date.now() + 190_000);
     expect(out(w)).toEqual(["harbor"]);
     expect(s.filed).toHaveLength(3);
+  });
+
+  it("holds a program with its own account too, until the answer or a good turn (RISA-4289)", () => {
+    const w = world({ agents: { orchestrator: { cli: "codex", model: "gpt-test" } } });
+    const s = stepper(w);
+    const key = adapterFor("codex").account.key(w.env);
+    const refuse = (/** @type {number} */ at) =>
+      noteLogin(w.env, key, { refusedAt: at, error: "authentication_failed" });
+    refuse(Date.now() - 60_000);
+    expect(ownOut(w.read())).toBe(true);
+    expect(adapterFor("codex").account.refusal(null, { env: w.env })).toContain("codex login");
+    s.step();
+    expect(getAsk(s.asks, s.filed[0])?.text).toContain("had its login refused");
+    answerAsk(s.asks, s.filed[0], LOGGED_IN);
+    s.step();
+    expect(ownOut(w.read())).toBe(false);
+
+    refuse(Date.now() + 60_000);
+    expect(ownOut(w.read())).toBe(true);
+    noteLogin(w.env, key, { goodAt: Date.now() + 61_000 });
+    expect(ownOut(w.read())).toBe(false);
+
+    // With nothing left here that runs on it, a refusal is still asked about: it holds a start by hand.
+    const idle = world();
+    noteLogin(idle.env, adapterFor("codex").account.key(idle.env), { refusedAt: Date.now(), error: "x" });
+    expect(ownOut(idle.read())).toBe(true);
   });
 
   /** The tender's scan over one session, its transcript in the home's own account folder. */

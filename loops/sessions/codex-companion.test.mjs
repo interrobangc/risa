@@ -13,6 +13,7 @@ import {
   sessionMailbox,
   stampGen,
 } from "../messaging/messages.ts";
+import { adapterFor, refusalOf } from "../providers/door.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -437,5 +438,28 @@ describe("recordGate", () => {
     expect(gate(false)).toEqual({ mine: null });
     record.now += 50;
     expect(gate(true)).toEqual({ end: "over" });
+  });
+});
+
+describe("a turn's word on the login (RISA-4289)", () => {
+  it("is noted for Codex's own account: a refusal opens it, a good turn since ends it", () => {
+    const root = testTempDir("cl-");
+    const env = {
+      HOME: join(root, "home"),
+      RISA_ACCOUNT_STATE: join(root, "account.json"),
+      RISA_LOGIN_CHECK: "",
+      RISA_SESSIONS_DIR: join(root, ".sessions"),
+    };
+    const c = companion({ cli: "codex", env, say: () => {}, log: () => {}, pollMs: 60_000 });
+    const hello = { session: NAME, pid: 1, startedMs: 1, idle: false, due: false, texts: [] };
+    c.hear({ tell: "hello", ...hello });
+    const open = () => refusalOf(env, adapterFor("codex").account.key(env))?.error ?? null;
+    c.hear({ tell: "login", refused: true, at: 1000 });
+    expect(open()).toBe("authentication_failed");
+    // Told again at a restart, it is the good turn that counts.
+    c.hear({ tell: "login", refused: false, at: 2000 });
+    c.hear({ tell: "login", refused: true, at: 1000 });
+    expect(open()).toBeNull();
+    return c.end();
   });
 });

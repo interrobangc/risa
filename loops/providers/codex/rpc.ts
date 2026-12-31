@@ -64,9 +64,14 @@ export interface TokenUsageBreakdown {
   reasoningOutputTokens: number;
   totalTokens: number;
 }
+/** Why a turn failed. codexErrorInfo: a word, or one key that names the failure and holds the HTTP status it had. */
+export type TurnError = {
+  message: string;
+  codexErrorInfo?: string | Record<string, { httpStatusCode?: number | null } | null> | null;
+};
 export interface TurnCompletedNotification {
   threadId: string;
-  turn: { id: string; status: string; error?: { message: string } | null };
+  turn: { id: string; status: string; error?: TurnError | null };
 }
 /** A thread item of `item/completed`: a user message carries its input parts, an agent message its text. */
 export type ThreadItem =

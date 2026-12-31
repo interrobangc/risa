@@ -150,16 +150,17 @@ function changedFiles(/** @type {Io} */ io, /** @type {string} */ base, /** @typ
  * The commit's verdict at TIER or higher: of a run going (joinRun), else of one that ended since the caller
  * looked, else of a new one. A joined run that left no such verdict (cancelled, or it reached less) stands
  * for nothing, and a runner fault found is no answer: both ask a new run. The gate and a landing's tests
- * check share it (RISA-5780, RISA-5781).
+ * check share it (RISA-5780, RISA-5781). REFUSED is the run GitHub then started no job of, for billing.
  * @param {{ tier: string, branch: string, sha: string, waitMin: number }} request
  * @param {Io} io
- * @returns {Promise<{ code: number, verdict: any, run: Run | null }>}
+ * @returns {Promise<{ code: number, verdict: any, run: Run | null, refused: Run | null }>}
  */
 export async function joinOrRequest({ tier, branch, sha, waitMin }, io) {
   const deadline = io.now() + waitMin * 60_000;
-  /** @type {{ verdict: any, run: Run | null }} */ let got = { verdict: null, run: null };
+  const none = { verdict: null, run: null, refused: null };
+  /** @type {{ verdict: any, run: Run | null, refused: Run | null }} */ let got = none;
   const onVerdict = (/** @type {any} */ verdict, /** @type {Run} */ run) => {
-    got = { verdict, run };
+    got = { verdict, run, refused: null };
   };
   const joined = await joinRun({ tier, branch, sha, waitMin, onVerdict }, io);
   if (joined === EXIT.timeout || (joined !== null && got.verdict && verdictMeets(got.verdict, tier)))
@@ -169,13 +170,16 @@ export async function joinOrRequest({ tier, branch, sha, waitMin }, io) {
     if (ended?.verdict && ended.run) {
       const verdict = readInfra(io, ended.verdict, ended.run.databaseId);
       const kind = kindOf(verdict);
-      if (kind !== "infra") return { code: exitFor(kind), verdict, run: ended.run };
+      if (kind !== "infra") return { code: exitFor(kind), verdict, run: ended.run, refused: null };
     }
   }
-  got = { verdict: null, run: null };
+  got = none;
+  const onRefused = (/** @type {Run} */ refused) => {
+    got = { ...none, refused };
+  };
   io.log(`no ${tier} verdict for ${sha.slice(0, 8)}: requesting one`);
   const left = Math.max(1, Math.ceil((deadline - io.now()) / 60_000));
-  const code = await requestRun({ tier, branch, sha, waitMin: left, onVerdict }, io);
+  const code = await requestRun({ tier, branch, sha, waitMin: left, onVerdict, onRefused }, io);
   return { code, ...got };
 }
 
@@ -223,6 +227,10 @@ export async function gate(
     verdict = v;
     run = r;
   };
+  /** @type {Run | null} */ let refused = null;
+  const onRefused = (/** @type {Run} */ r) => {
+    refused = r;
+  };
   /** @type {number | null} */ let code = null;
   // An infra verdict found here proved nothing: one rerun of its failed jobs in place of
   // refusing on it, or a fresh run when GitHub won't rerun it (RISA-4199).
@@ -230,13 +238,15 @@ export async function gate(
     for (const line of verdictLines(verdict)) io.log(line);
     const { tier: at } = verdict;
     verdict = null;
-    code = await rerunInfra({ run, tier: at, branch, waitMin, onVerdict }, io);
+    code = await rerunInfra({ run, tier: at, branch, waitMin, onVerdict, onRefused }, io);
     if (code === null) io.log("infra: the rerun could not be started");
   }
   if (!verdict) {
     if (code === null)
-      ({ code, verdict, run } = await joinOrRequest({ tier: need, branch, sha, waitMin }, io));
+      ({ code, verdict, run, refused } = await joinOrRequest({ tier: need, branch, sha, waitMin }, io));
     if (!verdict) {
+      // Read by the landing, for a recorded check that may stand in (landing/local-check.ts).
+      if (refused && out) writeFileSync(out, `refused=${refused.databaseId}\ncommit=${sha}\n`);
       io.log(`no verdict came back. Retry: ${toolCmd.prd} ci run ${need} --ref ${branch} --wait`);
       return code || EXIT.unknown;
     }

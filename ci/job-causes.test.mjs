@@ -1,7 +1,7 @@
 // Why a verdict's unnamed jobs failed, read from a fake gh (RISA-1624).
 import { describe, expect, it } from "vitest";
 
-import { hungInSetup, jobCauses, parseUnhandled, readInfra } from "./job-causes.mjs";
+import { hungInSetup, jobCauses, parseUnhandled, readInfra, refusedForBilling } from "./job-causes.mjs";
 
 const STAMP = "2026-11-22T10:04:31.1234567Z ";
 const PREFIX = `components (2)\tRun tests\t${STAMP}`;
@@ -92,6 +92,33 @@ describe("hungInSetup", () => {
     expect(at([inSetup, { ...inTests, databaseId: 52 }])).toBeNull();
     expect(at([passed])).toBeNull();
     expect(hungInSetup(ghWith(null).io, 9)).toBeNull();
+  });
+});
+
+describe("refusedForBilling (RISA-6077)", () => {
+  const job = { databaseId: 51, name: "unit (1)", conclusion: "failure", steps: [] };
+  const NOTE =
+    "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings";
+  const says = (/** @type {any[] | null} */ jobs, note = NOTE) => {
+    const { io } = ghWith(jobs);
+    const gh = io.gh;
+    io.gh = (/** @type {string[]} */ args) =>
+      args[0] === "api" ? { ok: true, out: JSON.stringify([{ message: note }]) } : gh(args);
+    return refusedForBilling(io, 9);
+  };
+
+  it("holds where GitHub started none of the jobs that didn't pass, and says why", () => {
+    expect(says([job, { ...job, databaseId: 52, name: "docs", conclusion: "skipped" }])).toBe(true);
+  });
+
+  it.each([
+    ["a job that ran a step", [job, { ...job, steps: [step("Run tests", "failure")] }], NOTE],
+    ["a job cancelled before it started", [{ ...job, conclusion: "cancelled" }], NOTE],
+    ["another reason", [job], "The job was not started because no runner matched its labels"],
+    ["a run with nothing failed", [{ ...job, conclusion: "success" }], NOTE],
+    ["jobs that can't be read", null, NOTE],
+  ])("never for %s", (_, jobs, note) => {
+    expect(says(jobs, note)).toBe(false);
   });
 });
 

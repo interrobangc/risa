@@ -89,6 +89,7 @@ A skeptic is always a run of its own, never an agent of yours:
 - `waveTier` caps a wave but the PRD's last (its highest), lifted to a working-tree importer's tier.
 - A changed browser check proposes the tier that runs it, past `waveTier`.
 - A lower tier than the proposal needs `--why "<reason>"`.
+- **GitHub starts no job, for billing** (the account's payments or spending limit; the refusal says so): tell the coordinator, and never `--force` past it. Where an order of the user's covers it (`risa fleet prefs`), a full check recorded on this machine stands in: `risa sync`, a full `risa check` of that commit (a builder's: `--by-user "<the order's words>"`), then the landing call again with `--local-check <p-id>`. GitHub is still asked first, and review, Codex, the brake and the queue are as ever. The first landing whose tests GitHub runs again asks for one CI run of the trunk: read it.
 
 ## Sync and show
 

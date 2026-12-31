@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { NO_BRAKE } from "./dev-brake.ts";
+import { localCheck, owedRun } from "./local-check.ts";
 import { gateRead, gateSays, landUnsynced, typecheckMerge } from "./tip-gate.ts";
 import { FRESH } from "./tip-judge.ts";
 import { commitSays, joinSays, placeSays } from "./tip-queue.ts";
@@ -30,6 +31,7 @@ describe("gateSays", () => {
   const says = (code, over, ask = {}, l = {}) =>
     gateSays(tip(l), gateRead(code, lines(over)), {
       ...{ tier: "unit", reruns: 0, syncs: 0, drifted: () => true, say: () => {}, warn: () => {} },
+      standIn: () => ({ word: "never asked" }),
       ...ask,
     });
 
@@ -60,8 +62,52 @@ describe("gateSays", () => {
   ])("refuses exit %i, %o with cause %s and exit %i", (code, over, cause, exit) => {
     expect(says(code, over, { syncs: 1 })).toMatchObject({ outcome: "refuse", cause, exit });
   });
+  it("a run GitHub refused is left to what stands in for it; any other never is (RISA-6077)", () => {
+    const out = { land: "", kind: "", refused: "12" };
+    expect(says(5, out, { standIn: (run) => ({ word: `in place of ${run}` }) })).toEqual({
+      outcome: "go",
+      values: { checkline: "in place of 12" },
+    });
+    expect(says(5, out, { standIn: () => ({ no: "no order" }) })).toMatchObject(refused("ci", "no order", 5));
+    expect(says(5, { land: "", kind: "" }).outcome).toBe("refuse");
+  });
   it("a gate that wrote nothing is no go", () => {
     expect(gateRead(0, "").land).toBe(false);
+  });
+});
+
+describe("a recorded check in the place of CI (RISA-6077)", () => {
+  const says = (over = {}, facts = {}) =>
+    localCheck(
+      { order: "p9", tip: "abcdef0123", tier: "unit", run: "12", base: "dev", risa: "risa", ...over },
+      { orderRefused: () => null, checked: () => true, holdsTrunk: () => true, ...facts },
+    );
+
+  it("stands in on the user's order, naming the order, the commit and the refused run", () => {
+    const { word } = says();
+    for (const said of ["p9", "abcdef0", "run 12", "unit"]) expect(word).toContain(said);
+  });
+  it.each([
+    ["no order named", { order: "" }, {}, "--local-check"],
+    ["an order that doesn't hold", {}, { orderRefused: () => "it was dropped" }, "it was dropped"],
+    ["a tip behind the trunk", {}, { holdsTrunk: () => false }, "lacks some of dev"],
+    ["no check recorded on it", {}, { checked: () => false }, "no full `risa check`"],
+  ])("never with %s", (_, over, facts, why) => {
+    expect(says(over, facts)).toEqual({ no: expect.stringContaining(why) });
+  });
+
+  const stood = (branch, tier, run) => ({ kind: "land-local", branch, tier, run });
+  const end = (branch, landed = true) => ({ kind: "land-end", branch, landed });
+  const log = [stood("prd/a", "unit", "12"), end("prd/a"), stood("prd/b", "full", "14"), end("prd/b")];
+
+  it("owes the trunk one run, at the highest tier stood in for, once GitHub ran a newer one", () => {
+    expect(owedRun(log, "15")).toEqual({ tier: "full", branches: ["prd/a", "prd/b"] });
+    expect(owedRun(log, "13")).toBeNull();
+    expect(owedRun([...log, { kind: "land-local-run" }], "15")).toBeNull();
+  });
+  it("owes none for a landing that didn't land on the check", () => {
+    expect(owedRun([stood("prd/a", "unit", "12"), end("prd/a", false), end("prd/a")], "15")).toBeNull();
+    expect(owedRun([], "15")).toBeNull();
   });
 });
 

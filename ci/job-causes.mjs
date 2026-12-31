@@ -128,11 +128,30 @@ const LOCAL_SETUP = /^Run \.\/(?:[\w.-]+\/)*[\w-]*setup[\w-]*$/i;
 
 const TIME_LIMIT = /exceeded the maximum execution time/i;
 
-/** Whether GitHub says it cut this job at its time limit, not a person or a newer run. */
-function hitTimeLimit(/** @type {Io} */ io, /** @type {GhJob} */ gh) {
-  if (gh.databaseId === undefined) return false;
+/** GitHub's own notes on a job (its annotations); "" when they can't be read. */
+function notesOn(/** @type {Io} */ io, /** @type {GhJob} */ gh) {
+  if (gh.databaseId === undefined) return "";
   const said = io.gh(["api", `repos/{owner}/{repo}/check-runs/${gh.databaseId}/annotations`]);
-  return said.ok && TIME_LIMIT.test(said.out);
+  return said.ok ? said.out : "";
+}
+
+/** Whether GitHub says it cut this job at its time limit, not a person or a newer run. */
+const hitTimeLimit = (/** @type {Io} */ io, /** @type {GhJob} */ gh) => TIME_LIMIT.test(notesOn(io, gh));
+
+const BILLING = /\bjob was not started because\b.*\b(?:payments?\b.*\bfailed|spending limit)\b/i;
+
+/**
+ * Whether GitHub started none of a finished run's jobs that didn't pass because the account can't pay for them
+ * (a private project's free minutes are used up; RISA-6077): each failed without a step, and GitHub's note on it
+ * says so. False when it can't say.
+ * @param {Io} io
+ * @param {number | string} runId
+ */
+export function refusedForBilling(io, runId) {
+  const down = jobsOfRun(io, runId).filter((j) => !PASSED.includes(j.conclusion ?? ""));
+  if (!down.length || !down.every((j) => failed(j) && !j.steps?.length && j.databaseId !== undefined))
+    return false;
+  return down.every((j) => BILLING.test(notesOn(io, j)));
 }
 
 /**

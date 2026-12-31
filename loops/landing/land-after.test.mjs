@@ -25,7 +25,7 @@ const PR = {
   quarantined: false,
 };
 /** landAfter's answer, and every act in order; ANSWERS are what the asked ones say. */
-const run = (landed, from = "mark", answers = {}, queued = false) => {
+const run = async (landed, from = "mark", answers = {}, queued = false) => {
   const did = [];
   const says = {
     quarantineQueues: false,
@@ -46,14 +46,14 @@ const run = (landed, from = "mark", answers = {}, queued = false) => {
         }),
     },
   );
-  return { result: landAfter({ ...PR, ...landed }, from, acts, queued), did };
+  return { result: await landAfter({ ...PR, ...landed }, from, acts, queued), did };
 };
-const END = ["topicDone", "install", "services", "dropJournal", "nextSteps"];
+const END = ["topicDone", "install", "landed", "owedRun", "services", "dropJournal", "nextSteps"];
 const exit = (code) => ({ outcome: "go", values: { exit_code: code } });
 
 describe("the steps past the merge", () => {
-  it("a PR's, each recorded just before it runs, then what follows them all", () => {
-    const { result, did } = run({});
+  it("a PR's, each recorded just before it runs, then what follows them all", async () => {
+    const { result, did } = await run({});
     expect(did).toEqual([
       ...["record mark", "mark", "record to-test", "report", "record notice", "notice", "note noticed"],
       ...["record dev-sync", "flakeRetry", "devSync", "dropQuarantine", "record flakes", "fileFlakes"],
@@ -62,16 +62,16 @@ describe("the steps past the merge", () => {
     expect(result).toEqual(exit("0"));
   });
 
-  it("a local one syncs nothing; a hotfix marks its items, a plan neither splits nor marks a topic", () => {
+  it("a local one syncs nothing; a hotfix marks its items, a plan neither splits nor marks a topic", async () => {
     expect(stepsAfter("local")).toEqual(["mark", "to-test", "notice", "flakes", "splits"]);
-    expect(run({ path: "local", kind: "hotfix" }).did).toContain("hotfixItems");
-    const plan = run({ path: "local", kind: "plan", code: false, flakes: false }).did;
+    expect((await run({ path: "local", kind: "hotfix" })).did).toContain("hotfixItems");
+    const plan = (await run({ path: "local", kind: "plan", code: false, flakes: false })).did;
     for (const act of ["devSync", "fileSplits", "topicDone", "hotfixItems", "notice", "fileFlakes"])
       expect(plan).not.toContain(act);
   });
 
-  it("steps with nothing to do, in a row, share the first one's record", () => {
-    const { did } = run({ path: "local", kind: "plan", code: false, flakes: false });
+  it("steps with nothing to do, in a row, share the first one's record", async () => {
+    const { did } = await run({ path: "local", kind: "plan", code: false, flakes: false });
     expect(did.filter((d) => /^(record|pass)/.test(d))).toEqual([
       ...["record mark", "record to-test", "pass notice", "pass flakes", "pass splits"],
     ]);
@@ -79,39 +79,44 @@ describe("the steps past the merge", () => {
 });
 
 describe("a resume", () => {
-  it.each(["mark", "to-test", "notice", "dev-sync", "flakes", "splits"])("enters at %s", (step) => {
-    const { did } = run({ resume: true }, step);
+  it.each(["mark", "to-test", "notice", "dev-sync", "flakes", "splits"])("enters at %s", async (step) => {
+    const { did } = await run({ resume: true }, step);
     expect(did[0]).toBe(`record ${step}`);
     expect(did.slice(-END.length)).toEqual(END);
   });
 
-  it("doesn't post, file or drop again what the journal says ran", () => {
-    const { did } = run({ resume: true, noticed: true, splitsFiled: true, quarantined: true });
+  it("doesn't post, file or drop again what the journal says ran", async () => {
+    const { did } = await run({ resume: true, noticed: true, splitsFiled: true, quarantined: true });
     for (const act of ["notice", "fileSplits", "dropQuarantine", "quarantineQueues"])
       expect(did).not.toContain(act);
     expect(did).toContain("say notice: its step ran before the cut-off");
     expect(did).toContain("say splits: its step ran before the cut-off");
   });
 
-  it("stops at dev-sync for the landing queue when the quarantine's commit is owed, and goes on from there", () => {
-    const first = run({ resume: true }, "dev-sync", { quarantineQueues: true });
+  it("stops at dev-sync for the landing queue when the quarantine's commit is owed, and goes on from there", async () => {
+    const first = await run({ resume: true }, "dev-sync", { quarantineQueues: true });
     expect(first.result).toEqual({ outcome: "go", values: { queue: "quarantine" } });
     expect(first.did).toEqual(["record dev-sync", "quarantineQueues"]);
-    const second = run({ resume: true, quarantined: true }, "dev-sync", { quarantineQueues: true }, true);
+    const second = await run(
+      { resume: true, quarantined: true },
+      "dev-sync",
+      { quarantineQueues: true },
+      true,
+    );
     expect(second.did).toContain("devSync");
     expect(second.result).toEqual(exit("0"));
   });
 
-  it("a step its path doesn't have is a refusal, nothing done", () => {
-    const { result, did } = run({ path: "local" }, "dev-sync");
+  it("a step its path doesn't have is a refusal, nothing done", async () => {
+    const { result, did } = await run({ path: "local" }, "dev-sync");
     expect(result).toMatchObject({ outcome: "refuse", cause: "resume", exit: 1 });
     expect(did).toEqual([]);
   });
 });
 
 describe("how it ends", () => {
-  it("a stopped dev-sync refuses with the way on, the flakes named, nothing after it run", () => {
-    const { result, did } = run({}, "mark", { devSync: false, flakeRetry: "risa ci file" });
+  it("a stopped dev-sync refuses with the way on, the flakes named, nothing after it run", async () => {
+    const { result, did } = await run({}, "mark", { devSync: false, flakeRetry: "risa ci file" });
     expect(result).toMatchObject({ outcome: "refuse", cause: "queue", exit: 1 });
     expect(result.why).toContain("PR #7 is merged on GitHub");
     expect(result.why).toContain("risa land --resume prd/garden");
@@ -119,11 +124,11 @@ describe("how it ends", () => {
     expect(did.at(-1)).toBe("devSync");
   });
 
-  it("5 with flakes unfiled, all else done; 3 with the journal's record left", () => {
-    const flakes = run({}, "mark", { fileFlakes: false });
+  it("5 with flakes unfiled, all else done; 3 with the journal's record left", async () => {
+    const flakes = await run({}, "mark", { fileFlakes: false });
     expect(flakes.result).toEqual(exit("5"));
     expect(flakes.did.slice(-END.length)).toEqual(END);
-    const left = run({}, "mark", { dropJournal: false, fileFlakes: false });
+    const left = await run({}, "mark", { dropJournal: false, fileFlakes: false });
     expect(left.result).toEqual(exit("3"));
     expect(left.did).not.toContain("nextSteps");
   });
