@@ -35,6 +35,8 @@ const INLINE = /^\s*(?:for \(.* of |(?=\[.*\]\.(?:forEach|map|flatMap)\())(?=.*\
 const WRAP = /^\s*(?:\/\*.*\*\/\s*)?[[({]+$/;
 /** A key that opens a list of its own. */
 const KEYED = /^\s*[\w$"'-]+: (?:\/\*.*\*\/ )?[[({]+$/;
+/** A row of a tagged template's table: its values, where its heading has names. */
+const TAGGED = /^\s*\$\{/;
 const MAX_ROW = 160;
 
 const indentOf = (text: string): number => text.length - text.trimStart().length;
@@ -187,8 +189,8 @@ function sideOf(lines: Line[]) {
     while (open.length && indentOf((lines[open.at(-1) as number] as Line).text) >= indentOf(line))
       closed = open.pop() as number;
     parents.push(open.at(-1) ?? -1);
-    // A line that closes one and goes on (`])("title", …`, `]) {`) is still that one's.
-    open.push(closed >= 0 && /^\s*[\])}]/.test(line) ? closed : i);
+    // A line that closes one and goes on (`])("title", …`, `]) {`, a template's `(…`) is still that one's.
+    open.push(closed >= 0 && /^\s*(?:[\])}]|`\()/.test(line) ? closed : i);
   });
   const above = (i: number): number[] => {
     const out: number[] = [];
@@ -338,13 +340,19 @@ function rowsOf(side: Side, sides: Side[]): Row[] {
     const inline = INLINE.exec(text);
     if (inline) return { fed: fedBy(side, i), rows: listIn(text.slice(inline[0].length)) };
     let opener = side.parents[i] ?? -1;
-    if (!isRow(text) || wraps(i)) return null;
+    const tagged = TAGGED.test(text);
+    if (!(tagged || isRow(text)) || wraps(i)) return null;
     // Only the diff's own few lines, and none encloses this one: it may be a row.
-    if (opener < 0) return indentOf(text) > 0 && /,$/.test(text) ? { fed: "maybe" } : null;
+    if (opener < 0) return indentOf(text) > 0 && (tagged ? /\}$/ : /,$/).test(text) ? { fed: "maybe" } : null;
     // A key's own list in a table of tables.
     if (KEYED.test(textAt(opener)) && /^\s*[[{]/.test(text)) opener = side.parents[opener] ?? -1;
     while (opener >= 0 && wraps(opener)) opener = side.parents[opener] ?? -1;
     const head = textAt(opener);
+    if (tagged) {
+      const call = side.cases.find((c) => c.at === opener) ?? side.callOn(opener, SUITE);
+      const table = call?.tables.some((t) => t.startsWith("`") && t.includes(text.trim()));
+      return table ? { fed: fedBy(side, opener), end: endOf(side, i) } : null;
+    }
     if (!/[[({=]$/.test(head)) return null;
     // Such a list's rows are told one by one, so its key is told alone.
     const end = KEYED.test(text) && /^\s*[[{]/.test(textAt(i + 1)) ? i : endOf(side, i);
