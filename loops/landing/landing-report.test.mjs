@@ -76,7 +76,7 @@ describe("the report", () => {
           findings: [at("src/c.ts:3", "P1 off by one", { thread: "T_1" })],
         }),
       ],
-      [at("src/b.ts:2", "a long name", { level: "follow-up", id: "s4.2" })],
+      [at("src/b.ts:2", "a long name", { level: "follow-up", id: "s4.2", review: { id: "s4" } })],
     );
     expect(text).toContain("src/a.ts:1");
     expect(text).toContain("line 0");

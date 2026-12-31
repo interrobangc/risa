@@ -1,6 +1,7 @@
 // What may be recorded of a reviewer's answer, and what a blockers record says next (record-answer.ts).
 import { beforeEach, expect, it, vi } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { readCodeAnswer } from "./code-review.ts";
 import { recordAnswer } from "./record-answer.ts";
 import { listRecords } from "./record-store.ts";
 import { ANSWER_REFUSED } from "./verdict-values.ts";
@@ -27,6 +28,7 @@ beforeEach(() => {
     repo: () => dir,
     listed: vi.fn(() => ({ shown: [], parts: false })),
     goals: vi.fn(() => []),
+    short: () => false,
   };
 });
 const record = (over = {}, more = {}) => recordAnswer({ ...GIVEN, ...over }, { ...facts, ...more });
@@ -39,6 +41,28 @@ it("records a code verdict with the findings and goals its whole answer has, of 
   expect(r.findings).toHaveLength(1);
   expect(r.goals).toEqual([{ n: 1, goal: "it glows", state: "met", evidence: "src/a.ts:1" }]);
   expect(lines).toEqual([]);
+});
+
+it.each([
+  ["none", "area: none\n", 2],
+  ["none, marked up", "**area:** none\n", 2],
+  ["one that keeps three", "area: deletes\n", 3],
+  ["two that do", "area: sign-in, saved data\n", 3],
+  ["none twice over, one of them not", `area: none\n${GO}area: privacy\n`, 3],
+  ["nothing", "", 3],
+])("keeps the rounds a short review leaves by its area line: %s (RISA-6229)", (_, line, rounds) => {
+  const answer = () => `${GO}${line}`;
+  expect(record({ answer }, { short: () => true }).record.rounds).toBe(rounds);
+  expect(record({ answer }).record).not.toHaveProperty("rounds");
+});
+
+it("a short review's area line that says more than an area takes no go through", () => {
+  const answer = () => `${GO}area: none, but this loses data\n`;
+  expect(() => record({ answer }, { short: () => true })).toThrow(/beside its form/);
+  expect(() => readCodeAnswer("go\narea: none\n")).toThrow(/no why/);
+  // Blockers hold any words: what doesn't read keeps three rounds.
+  const no = { verdict: "blockers", answer: () => `${NO}area: none, I think\n` };
+  expect(record(no, { short: () => true }).record.rounds).toBe(3);
 });
 
 it("says of a blockers record what each one needs: its slice and model, a rerun once; a plan in parts only where", () => {

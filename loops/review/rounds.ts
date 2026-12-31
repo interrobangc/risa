@@ -3,7 +3,8 @@
 // A code record is a fresh reviewer's verdict on a topic wave's merged tip (skeptic-placement):
 // `go`, `blockers` or the coordinator's `override`, bound to its 40-hex tip and its round
 // (codeRound: 2 for a tip descending from blockers recorded since the topic's last landing,
-// else 1: a tip past a go is a new wave's round 1, or 2 for a fix past it, RISA-3145). It is never
+// else 1: a tip past a go is a new wave's round 1, or 2 for a fix past it, RISA-3145), and, in a project of short
+// reviews, to the rounds it left the topic (`rounds`, RISA-6229). It is never
 // spent and has no age limit.
 import { toolCmd } from "../config/config.ts";
 import { isAncestor } from "../shared/is-main.mjs";
@@ -37,6 +38,28 @@ export const lastCodeReview = (
 ): SkepticRecord | null => codeRecordsSince(dir, topic).findLast((r) => isAncestor(repo, r.tip, tip)) ?? null;
 
 /**
+ * How often a short review (RISA-6229) has sent TIP's work back: the tips with blockers it descends from since the
+ * last go or override below it; 0 where one of those reviews left it three rounds (`rounds`, code-area.ts). Read
+ * from the records alone, so a config changed midway changes no round; git is asked of no more of them than it takes.
+ */
+function shortReads(dir: SkepticDir, topic: string, tip: string, repo: string): number {
+  const records = codeRecordsSince(dir, topic);
+  const back = new Set<string | null>();
+  if (!records.some((r) => r.rounds === 2)) return 0;
+  for (const r of records.toReversed()) {
+    if (!isAncestor(repo, r.tip, tip)) continue;
+    if (r.verdict !== "blockers") break;
+    if (r.rounds !== 2) return 0;
+    back.add(r.tip);
+  }
+  return back.size;
+}
+
+/** Whether TIP's review is a short one's second, which checks the named faults alone. */
+export const shortReview = (dir: SkepticDir, topic: string, tip: string, repo: string): boolean =>
+  shortReads(dir, topic, tip, repo) > 0;
+
+/**
  * The review TIP's diff starts past, for a plan in parts (landing-call-0): the newest go or
  * blockers since the topic's last landing on another tip it descends from, not yet on the trunk
  * (TRUNK, a ref in REPO), or null: the diff starts at the trunk. codeBriefBase reads a go alone.
@@ -63,7 +86,7 @@ const pastGo = (dir: SkepticDir, topic: string, tip: string, repo: string): bool
 
 /**
  * The round TIP's next code review runs, as land's refusal names it (RISA-2975): 4 (none:
- * NO_ROUND_4, the user's call) at or past round-3 blockers; once round 2 is spent (two
+ * NO_ROUND_4, the user's call) at or past round-3 blockers, or a short review's second; once round 2 is spent (two
  * round-2 blockers since the topic's last landing, codeBriefRefusal), 0 (none: FIX_FIRST)
  * at the newest round-2 blockers tip itself, where no fix is on top yet, and 3 on a tip
  * past it (RISA-3137); else codeRound.
@@ -105,7 +128,7 @@ export function codeBriefBase(
  * --round that isn't TIP's round, or null. Round 3 is a fix past round-2
  * blockers: TIP descends from a round-2 blockers tip since the topic's last landing, and
  * from no round-3 blockers tip. A tip at or past round-3 blockers is round 4 at any --round, the
- * user's call (RISA-2916).
+ * user's call (RISA-2916), and so is one at or past the second blockers of a short review (shortReview).
  */
 export function codeRoundRefusal(
   dir: SkepticDir,
@@ -120,6 +143,7 @@ export function codeRoundRefusal(
     (r) => r.verdict === "blockers" && isAncestor(repo, r.tip, tip),
   );
   if (blocked.some((r) => r.round === 3)) return roundError(4);
+  if (shortReads(dir, topic, tip, repo) > 1) return roundError(4);
   if (Number(round) === 3) {
     if (blocked.some((r) => r.round === 2 && r.tip !== tip)) return null;
     return new SkepticError(

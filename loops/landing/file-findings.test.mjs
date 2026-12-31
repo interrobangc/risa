@@ -3,7 +3,7 @@
 // where its own refusals matter.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { codeRecordsSince, markLanded, recordVerdict } from "../review/door.ts";
 import {
   BACKLOG,
@@ -17,6 +17,7 @@ import {
 } from "../../backlog/test-registry-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { fileFindings, openFindings } from "./file-findings.ts";
+import { reportText } from "./landing-report.ts";
 
 const finding = (level, where, what) => ({ level, where, what });
 const review = { id: "s7", verdict: "go", round: 1 };
@@ -91,6 +92,30 @@ describe("fileFindings", () => {
     expect(item.prd || "").toBe("");
     const text = cli(prd, "show", item.id);
     for (const word of ["prd/alpha", "s7", "src/a.ts:3"]) expect(text).toContain(word);
+  });
+
+  it("of a short review only the likely faults become items, the rest named as on the list (RISA-6229)", () => {
+    const run = vi.fn(() => ({ status: 0, stdout: "added B-9\n", stderr: "" }));
+    const short = { ...review, rounds: 2 };
+    const left = [
+      small(1, "likely: the total is off by one"),
+      small(2, "two saves in the same second"),
+      small(3, "likely: cut this case", "test-pruning"),
+    ].map((f) => ({ ...f, review: short }));
+    const lines = fileFindings(left, { branch: "hotfix/lamp", topic: null, run });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(lines[0]).toContain("added B-9");
+    for (const line of lines.slice(1)) expect(line).toContain("no item");
+    const text = reportText({
+      ...{ topic: "t", tip: "a".repeat(40), attempt: 1 },
+      checks: [],
+      times: [],
+      toFile: left,
+      dir: "/d",
+    });
+    const [items, listed] = text.split("no backlog item");
+    expect([items.includes("s7.1"), items.includes("s7.2")]).toEqual([true, false]);
+    expect([listed.includes("s7.2"), listed.includes("s7.3")]).toEqual([true, true]);
   });
 
   it("a look-alike is listed with what it looks like, and a failed one named, the others still filed", () => {

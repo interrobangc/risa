@@ -175,6 +175,8 @@ export function recordVerdict(
     slice?: string | null;
     trigger?: string | null;
     round?: number | null;
+    /** a code go's or blockers' in a project of short reviews (code-area.ts) */
+    rounds?: 2 | 3 | null;
     pass?: number | null;
     findings?: Finding[] | null;
     goals?: Goal[];
@@ -202,6 +204,7 @@ export function recordVerdict(
     slice = null,
     trigger = null,
     round = null,
+    rounds = null,
     findings = null,
     goals = [],
     slices = null,
@@ -278,6 +281,7 @@ export function recordVerdict(
     trigger,
     ...(kind === "plan" ? { pass } : {}),
     ...(kind === "code" ? { round } : {}),
+    ...(rounds != null ? { rounds } : {}),
     ...(findings != null ? { findings } : {}),
     ...(goals.length ? { goals } : {}),
     ...(wording != null ? { wording } : {}),
@@ -301,7 +305,7 @@ export function formatRecords(records: SkepticRecord[]): string {
             : r.kind === "hard"
               ? ` ${r.trigger}`
               : r.kind === "code"
-                ? `${r.round ? ` round ${r.round}` : ""} @${(r.tip as string).slice(0, 7)}${r.findings ? ` (${findingCounts(r.findings)})` : ""}`
+                ? `${r.round ? ` round ${r.round}${r.rounds ? ` of ${r.rounds}` : ""}` : ""} @${(r.tip as string).slice(0, 7)}${r.findings ? ` (${findingCounts(r.findings)})` : ""}`
                 : "";
       const chose = r.option ? ` "${r.option}"` : "";
       const by = r.model ? ` by ${r.model}` : "";

@@ -361,6 +361,10 @@ export const SHAPE: [string, string][] = [
   // with no sync and no second test run, whatever the trunk brought (RISA-5785; landing/tip-judge.ts
   // broughtSays). Off: it syncs and tests again over a file both changed or a risky one.
   ["landing.skipRetest", "flag?"],
+  // `true`: a code review sends work back only for a real fault, reads it twice at most, three times where it
+  // touches sign-in, saved data, privacy or a delete, and only its likely follow-ups become items (RISA-6229;
+  // review/code-area.ts, review/rounds.ts, landing/file-findings.ts).
+  ["landing.shortReviews", "flag?"],
   // Whether new topics and fix topics get a builder (RISA-4691): on unless set here or in the
   // machine config's `builder.default` (this one wins; commands/builder-default.ts).
   ["builder.default", "flag?"],

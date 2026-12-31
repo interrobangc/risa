@@ -104,13 +104,14 @@ when more than one).
 {{/fragment}}
 
 A plan pass 2: pass 1's redesign and the planner's answer (`earlier`). A code review's round 2
-or 3 (`code` on): the last round's blockers (`earlier`), that round's number `last_round`.
+or 3 (`code` on): the last round's blockers (`earlier`), that round's number `last_round`; `named-only`
+on for a short review's second round.
 
 {{fragment last-round}}
 ## The last round
 
 {{#code}}
-The round-{{last_round}} blockers. Raise only what the fix missed or broke, or a missed fault that would block even if rare:
+The round-{{last_round}} blockers. Raise only what the fix missed or broke{{^named-only}}, or a missed fault that would block even if rare{{/named-only}}:
 {{/code}}
 {{^code}}
 The first pass's redesign and how the planner answered it. Report only what the redesign missed or broke, no new small points:
@@ -122,7 +123,8 @@ The first pass's redesign and how the planner answered it. Report only what the 
 The answer's form; `answer` is the kind's verdicts, `every-fault` on for a plan pass. A code
 review's (`code` on) asks for its findings, one a line in the form `finding_line`, and names the
 record with its `tip` and `round`; `slice-named` on when the brief lists slices, each blocker
-naming one; `goals` on when it lists the card's goals, each answered in the form `goal_line`.
+naming one; `goals` on when it lists the card's goals, each answered in the form `goal_line`; `short` on
+where the project's reviews are short (`landing.shortReviews`), with one area line in the form `area_line`.
 
 {{fragment answer}}
 ## Your answer
@@ -141,7 +143,7 @@ Give yours in the form above, and check it against that before you send it. This
 {{/fragment}}
 
 {{fragment code-findings}}
-{{#goals}}Then one line per goal of the card, every one: `{{goal_line}}`. {{/goals}}Then one line per finding, every one you found: `{{finding_line}}`. The place is `:line` or range only (`file:3`, `file:3-7`), never a list or a column.{{#slice-named}} Every blocker names its slice (`slice <n>:` after its place, one of the slices above); `{{prd}} skeptic record` refuses a blocker with none.{{/slice-named}} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). You write no file: your whole answer is your final message (the verdict line, the why line{{#goals}}, every goal line{{/goals}} and every finding line, nothing around them: a go holding any other line is refused); the session saves that message to a file and records it with `{{prd}} skeptic record --kind code --tip {{tip}} --round {{round}} --findings <that file>`, every finding counted.
+{{#goals}}Then one line per goal of the card, every one: `{{goal_line}}`. {{/goals}}{{#short}}Then one line for what the diff changes, always: `{{area_line}}`, with nothing after it; more than one with commas between. {{/short}}Then one line per finding, every one you found: `{{finding_line}}`. The place is `:line` or range only (`file:3`, `file:3-7`), never a list or a column.{{#slice-named}} Every blocker names its slice (`slice <n>:` after its place, one of the slices above); `{{prd}} skeptic record` refuses a blocker with none.{{/slice-named}} The why line never opens with a level word, and every later line that opens with one is a finding line (prose about earlier rounds goes in the why). You write no file: your whole answer is your final message (the verdict line, the why line{{#goals}}, every goal line{{/goals}}{{#short}}, the area line{{/short}} and every finding line, nothing around them: a go holding any other line is refused); the session saves that message to a file and records it with `{{prd}} skeptic record --kind code --tip {{tip}} --round {{round}} --findings <that file>`, every finding counted.
 {{/fragment}}
 
 ## The jobs
@@ -206,14 +208,15 @@ Answer **decide <option>** (the option's exact text) when the evidence supports 
 
 A code review's job: `tip` and `round`; `from` (on, and its value) the tip of the last go, or,
 `from-blockers` on too, of the last review, which found blockers;
-`later-round` on for round 2 or 3; `parts` on for a plan in parts (here and in the card block,
+`later-round` on for round 2 or 3; `short` on where the project's reviews are short
+(`landing.shortReviews`, RISA-6229), `named-only` on for such a review's second round; `parts` on for a plan in parts (here and in the card block,
 the plan pass's job and its checklist); `hotfix` on for a hotfix, which has no plan (here and in the
 card block).
 
 {{fragment job-code}}
 You review {{#hotfix}}a hotfix's code, one contained fix{{/hotfix}}{{^hotfix}}{{#parts}}a builder topic's code, which one session built{{/parts}}{{^parts}}a topic wave's merged code{{/parts}}{{/hotfix}}: the diff from {{#from}}`{{from}}`, {{#from-blockers}}the tip of its last review, which found blockers (the code up to it was read then; a blocker left unfixed still blocks){{/from-blockers}}{{^from-blockers}}the tip of its last go (the code up to it already has its go){{/from-blockers}}{{/from}}{{^from}}the trunk{{/from}} to tip `{{tip}}`, round {{round}}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
 
-{{#later-round}}This is round {{round}}: read the last round below and the fix's diff, and raise nothing outside them but a missed fault that would block even if rare.{{/later-round}}{{^later-round}}This is round 1.{{/later-round}} Skip style, and code outside the diff unless the diff breaks it.
+{{#later-round}}This is round {{round}}: read the last round below and the fix's diff, and {{#named-only}}only check that each blocker named there is fixed. Block for nothing else, unless the fix itself caused it: any other fault you see is a follow-up.{{/named-only}}{{^named-only}}raise nothing outside them but a missed fault that would block even if rare.{{/named-only}}{{/later-round}}{{^later-round}}This is round 1.{{/later-round}} Skip style, and code outside the diff unless the diff breaks it.
 
 Look only for these (the closed list):
 
@@ -229,21 +232,38 @@ Look only for these (the closed list):
 
 Each finding takes one level:
 
+{{#short}}
+- **blocker:** `file:line` with how it happens, over the bar below.
+- **follow-up:** real, but under that bar or out of scope. It goes on the landing's list, so it says what to change.
+{{/short}}
+{{^short}}
 - **blocker:** `file:line` with a failing test or a concrete trace, and one of: breaks a card promise, wrong on a real-run path, data loss or corruption, breaks another project or an older pin, a false green, security, a new rule 2 or rule 7 breach, a blocker of item 8.
 - **follow-up:** real, but off today's real paths or out of scope. Each becomes a backlog item, so it says what to change.
+{{/short}}
 - **test-pruning:** a test to cut or shrink; never a blocker.
 
 **The bar for a blocker (it overrides every level given above, item 7's and item 8's too).** **List every fault you find, then give each its level.** Never leave out a fault because it doesn't block: list it as a follow-up.
 
+{{#short}}
+**A blocker** is only what breaks in normal use, loses or exposes data, or misses what the item or the card asked. Say how it happens, step by step, and what it harms. If you can't, or it needs rare timing, several rare events or a name nobody would use, it is a follow-up.
+
+**Always a follow-up:** a rare timing case, wording, a duplicate or late report, a missing log line, duplicated code, a commandment breach, a weak test, an unexplained edit, unless it hides a blocker.
+
+**The likely ones:** open a follow-up's text with `likely:` (`follow-up <file:line> likely: <what>`) only when people will probably meet the fault in normal use. Those alone become backlog items; the rest stay on the list.
+
+**The area line** says what the diff changes: `sign-in`, `saved data` (how data is stored, changed or moved), `privacy`, or `deletes` (code that deletes anything of a user's or a project's); else `none`. Go by what the code does, never by its words, and where you can't tell, name the area: such a change gets a third review round.
+{{/short}}
+{{^short}}
 **A blocker** does real harm: lost, cut-off or wrong data, a lost message, work stopped or done twice, a live session stopped, another machine's claim removed, a security hole, another project broken, or a promise of the card not met. Say how it happens and what it harms.
 
 **A rare fault** blocks only if it loses data or a message, stops a live session, removes another machine's claim, opens a security hole or can't be undone. Any other fault that needs several rare events, or a name nobody would use, is a follow-up.
 
 **Always a follow-up,** unless it hides a blocker: a duplicate or late report, a missing log line, duplicated code, a weak test, an unexplained edit.
+{{/short}}
 
 **What a standing order says doesn't matter** is never a blocker, whatever another line here says.
 
-**From round 2 on,** block only for an earlier blocker still not fixed, a new blocker the fix caused, or a missed fault that would block even if rare.
+**From round 2 on,** block only for an earlier blocker still not fixed{{#named-only}} or{{/named-only}}{{^named-only}},{{/named-only}} a new blocker the fix caused{{^named-only}}, or a missed fault that would block even if rare{{/named-only}}.
 
 Answer **go** with no blocker, **blockers** with one or more.
 

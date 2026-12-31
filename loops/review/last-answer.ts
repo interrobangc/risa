@@ -3,6 +3,7 @@
 // other. The last is its answer. Or it opens with words of its own (RISA-5520). What is cut off may
 // hold nothing the rest doesn't say: a refused answer costs a rerun, a false go lands a bug (RISA-5561).
 import { isGoalLine, unmetGoals } from "./card-goals.ts";
+import { isAreaLine } from "./code-area.ts";
 import { findingLine, parseFindings } from "./findings.ts";
 import { answerRefused } from "./verdict-values.ts";
 
@@ -24,6 +25,7 @@ const GO_WHY = /^(?!.*(?:`{3}|~{3}))(?!.*:[\s*_`]*$)(?!\d+[.)]\s)(?:\*\*|__|[`"'
 export const isWhy = (verdict: string, line: string): boolean =>
   (verdict === "go" ? GO_WHY : /[\p{L}\d]/u).test(line) &&
   !isGoalLine(line) &&
+  !isAreaLine(line) &&
   !parseFindings(`${verdict}\n\n${line}`).length;
 
 /** The findings of LINES, with a verdict on top or without. Throws on one that doesn't read. */
@@ -73,7 +75,7 @@ function unsaid(part: string[], kept: Said[]): string | undefined {
 }
 
 /**
- * Those of LINES, a go's, that aren't its form: a go, the one why under it, a finding or a goal line. It may
+ * Those of LINES, a go's, that aren't its form: a go, the one why under it, a finding, a goal or an area line. It may
  * take the go back in any words, so none is read past.
  */
 function besideForm(lines: string[]): string[] {
@@ -82,7 +84,7 @@ function besideForm(lines: string[]): string[] {
     if (!line.trim()) return false;
     const [isGo, why] = [verdictOf(line) === "go", whyNext && isWhy("go", line)];
     whyNext = isGo;
-    return !isGo && !why && !isGoalLine(line) && !parseFindings(`go\n\n${line}`).length;
+    return !isGo && !why && !isGoalLine(line) && !isAreaLine(line) && !parseFindings(`go\n\n${line}`).length;
   });
 }
 

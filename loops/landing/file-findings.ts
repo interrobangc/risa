@@ -1,6 +1,7 @@
 // The small findings a landing leaves unfixed (landing-call-1): the follow-ups and tests to prune
 // of its code reviews, which never block. `risa check-and-land` lists them in its report, each with
-// an id, and once landed files every one as a backlog item but those `--fixed` named.
+// an id, and once landed files every one as a backlog item but those `--fixed` named. Of a short review
+// (`landing.shortReviews`, RISA-6229) it files the likely faults alone: the rest stay on the report's list.
 //
 // They are read before `risa land`, which marks the topic landed, so that its records are no
 // longer this landing's; and filed after it, since an open item would keep the topic's row from
@@ -9,7 +10,14 @@ import type { Finding, SkepticRecord } from "../review/door.ts";
 import { isAncestor } from "../shared/is-main.mjs";
 
 /** An unfixed finding: its id, `<record>.<its number there>`, and the review it is of. */
-export type OpenFinding = Finding & { id: string; review: Pick<SkepticRecord, "id" | "verdict" | "round"> };
+export type OpenFinding = Finding & {
+  id: string;
+  review: Pick<SkepticRecord, "id" | "verdict" | "round" | "rounds">;
+};
+
+/** Whether F becomes a backlog item once landed: of a short review (its record's `rounds`), only a fault it calls likely. */
+export const becomesItem = (f: OpenFinding): boolean =>
+  f.review.rounds == null || (f.level === "follow-up" && /^\W*likely\b/i.test(f.what));
 
 /**
  * The open findings of RECORDS, the code reviews since the last landing, at TIP: those of the reviews
@@ -36,14 +44,15 @@ export function openFindings(
 export type RunBacklog = (args: string[]) => { status: number | null; stdout: string; stderr: string };
 
 /**
- * Files each of FINDINGS, of BRANCH's landing, through RUN: under TOPIC when given, else in the inbox.
- * A line for each: the item, or why there is none. One that fails stops no other.
+ * Files each of FINDINGS that becomes an item (becomesItem), of BRANCH's landing, through RUN: under TOPIC when given, else in the inbox.
+ * A line for each: the item, that it stays on the list, or why there is none. One that fails stops no other.
  */
 export function fileFindings(
   findings: OpenFinding[],
   { branch, topic, run }: { branch: string; topic: string | null; run: RunBacklog },
 ): string[] {
   return findings.map((f) => {
+    if (!becomesItem(f)) return `  - ${f.id} ${f.where}: on the list alone, no item: ${f.what}`;
     const { id, verdict, round } = f.review;
     const note = `A ${f.level} of code review ${id} (${verdict}${round ? `, round ${round}` : ""}) at ${f.where}, left unfixed when ${branch} landed.`;
     // A title opening with a dash would read as an option.
