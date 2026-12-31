@@ -110,7 +110,9 @@ describe("the load's ceiling", () => {
         setup: "set -u; check_gate_beat() { tick; }",
       },
     );
-    expect(r).toMatchObject({ waited: 15, err: "" });
+    expect(r.waited).toBe(15);
+    // A machine without that locale says so on stderr too.
+    expect(r.err).not.toContain("unbound");
   });
 
   it("holds that check for nothing under it, busy as the load is", () => {
