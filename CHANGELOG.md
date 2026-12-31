@@ -10,8 +10,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A session's Bash calls start sooner:** the context hook runs its guards itself, not each in a Node process of its own, over a second less a call on a busy machine (RISA-6103)
 - **A launch that came to nothing no longer holds other starts for ten minutes** where the dispatcher could tell so only a tick later (RISA-6145)
 - **`risa status` counts only the lanes somebody holds:** a worktree nobody is in, which takes no lane since v0.64.1, was still counted there. Each is now named on a line of its own, `parked: <topic>`, beside the `down:` lines of the topics at rest (RISA-5999, RISA-6163)
-- **The coordinator is told when nobody is at work and work is left:** after 30 minutes with every lane free, nothing that may start, and work in parked or held topics, it gets one message that names them, and no other until somebody was at work again. A project does nothing (RISA-5999)
-- **Three rare miscounts of a parked worktree are gone:** one whose topic runs on another machine no longer cancels that machine's lane; one whose session record can't be read counts as occupied; and a fixes topic's hand-over no longer closes it because of a parked fixes topic. A project does nothing (RISA-6160, RISA-6161, RISA-6162)
+- **The coordinator is told when nobody is at work and work is left:** after 30 minutes with every lane free, nothing that may start, and work in topics that are parked, on hold, landed with items waiting or closed, it gets one message that names them, and no other until somebody was at work again. A project does nothing (RISA-5999)
+- **Three rare miscounts of a parked worktree are gone:** one whose topic runs on another machine no longer cancels that machine's lane, and isn't reopened beside it; one whose session record can't be read counts as occupied; and a fixes topic's hand-over no longer closes it because of a parked fixes topic. A project does nothing (RISA-6160, RISA-6161, RISA-6162)
 
 ## v0.64.1
 

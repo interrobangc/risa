@@ -54,7 +54,10 @@ export function standingClose(
   const ours = { ...row, state: row.flags.includes("hold") ? "hold" : "planned" };
   const asks = (facts.asks ?? []).filter((a) => a.topic !== topic);
   const caps = facts.caps ?? {};
-  const parkedNow = [...lanesNow(facts).parked].filter((t) => t !== topic);
+  // Those the last tick found parked too: it knew the other machines' claims, which these facts don't, and one of
+  // those holds its lane.
+  const sure = (t: string) => !!facts.parkedLanes?.includes(t) && !facts.parkedUnsure?.includes(t);
+  const parkedNow = [...lanesNow(facts).parked].filter((t) => t !== topic && sure(t));
   // The landed guard's facts (rule 8; gather's landedTopics): a landed-but-planned row starts in
   // neither pick, as in the dispatcher's own (RISA-1003: left out, the topic closed and restarted).
   const landed = facts.landed ?? {};

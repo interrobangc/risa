@@ -171,6 +171,7 @@
     "recordInbox",
     "recordLimits",
     "recordLive",
+    "recordNames",
     "refreshAway",
     "releaseAsk",
     "releaseCommand",

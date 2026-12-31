@@ -120,6 +120,7 @@ export type PickAsk = {
  * parked: the standing topics that closed with nothing runnable (standingMemory);
  * parkedLanes: the topics parked at the last tick (pick-view.ts lanesNow, its `unsure` too), less one whose reopen
  *   was tried since: one that comes back waits its turn;
+ * parkedUnsure: those of parkedLanes that held a lane at that tick, as it couldn't tell or another machine ran them;
  * parkedNow: the topics parked now, from a caller that hands no sessions (close-rules.ts, RISA-6162);
  * selfEnds: each self-ended prd session's topic as it was at its end (selfEndMemory);
  * waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.ts);
@@ -177,6 +178,7 @@ export type PickFacts = {
   work?: { on: boolean; why: string };
   parked?: Record<string, StandingRun>;
   parkedLanes?: string[];
+  parkedUnsure?: string[];
   parkedNow?: string[];
   selfEnds?: Record<string, SelfEnd>;
   waveGo?: Record<string, WaveGo>;

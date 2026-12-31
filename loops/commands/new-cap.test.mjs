@@ -63,8 +63,14 @@ describe("a start at the cap", () => {
     const whole = readFileSync(file, "utf8");
     writeFileSync(file, "{ cut");
     expect(prds().count).toBe(1);
+    writeFileSync(file, "null");
+    expect(prds().count).toBe(1);
     writeFileSync(file, whole);
     expect(prds().count).toBe(0);
+    // With the dispatcher's state unreadable, every worktree counts.
+    writeFileSync(join(root, ".loops", ".dispatch.json"), "{ cut");
+    expect(prds().count).toBe(2);
+    writeFileSync(join(root, ".loops", ".dispatch.json"), state);
     const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
     writeRecord(sessions, "prd-orchard", { pid: process.pid, started });
     expect(prds().count).toBe(1);

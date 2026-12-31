@@ -506,9 +506,15 @@ describe("the tick's start account (startAccountStep)", () => {
 
   it("claims a parked topic's return on the account its lane moved to this tick, with that one's budget (RISA-6166)", () => {
     const w = world(TWO);
-    w.put(0, "prd-first", 99.5, "/acct/personal");
-    w.put(0, "prd-x", 10, "/acct/work");
-    w.lane("first", "personal");
+    const record = {
+      kind: "prd",
+      topic: "first",
+      managed: true,
+      bye: 1,
+      pid: 999_999,
+      started: iso(NOW - 60_000),
+    };
+    writeFileSync(join(w.p.sessions, "prd-first.json"), JSON.stringify({ ...record, account: "personal" }));
     // As the tick: what a start opens on is worked out before the pick, the lane moves after it, then the claim.
     const { backOn } = stepIn(w);
     expect(backOn("first")).toBe("personal");
@@ -518,8 +524,21 @@ describe("the tick's start account (startAccountStep)", () => {
       mode: { dryRun: false },
       g: { facts: { now: NOW }, state: {}, gate: { busy: false } },
     });
-    laneAccountsStep.step(facts, /** @type {any} */ ({ fleet: null, acct: { account: null } }), () => {});
-    const choice = { action: "reopen", topic: "first", session: "prd-first", returns: true, reasons: [] };
+    const logins = { loggedOut: new Set(["personal"]), of: () => ({ follows: true, record: true }) };
+    laneAccountsStep.step(
+      facts,
+      /** @type {any} */ ({ fleet: null, acct: { account: null, logins } }),
+      () => {},
+    );
+    // Parked at the last tick, and what parked it is over.
+    const choice = pick({
+      now: NOW,
+      rows: [{ topic: "first", state: "running", waiting: 1, open: 1 }],
+      worktrees: [{ name: "first", branch: "prd/first" }],
+      sessions: [{ name: "prd-first", live: false, managed: true }],
+      parkedLanes: ["first"],
+    });
+    expect(choice).toMatchObject({ action: "reopen", topic: "first", returns: true });
     /** @type {any[]} */
     const claimed = [];
     const fleet = {

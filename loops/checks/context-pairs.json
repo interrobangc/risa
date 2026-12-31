@@ -73,7 +73,7 @@
     "dispatch -> fleet": 18,
     "dispatch -> jobs": 4,
     "dispatch -> landing": 25,
-    "dispatch -> messaging": 12,
+    "dispatch -> messaging": 13,
     "dispatch -> planning": 10,
     "dispatch -> providers": 19,
     "dispatch -> queueing": 1,

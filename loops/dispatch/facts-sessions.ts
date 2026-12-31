@@ -1,6 +1,5 @@
 // The session records as the tick's facts have them (cut from facts.ts, RISA-5129): what each says of its
 // session's life, and what the pick is told of it.
-import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { onOwnAccount } from "../providers/door.ts";
 import type { PickSession } from "../scheduling/door.ts";
@@ -11,7 +10,7 @@ import {
   pendingPid,
   readRecords,
   recordChangedAt,
-  readRecordStrict,
+  recordNames,
   savedFacts,
   startingNames,
   startsAfresh,
@@ -70,36 +69,6 @@ function opensAfresh({ name, record, live, starting }: ReturnType<typeof records
   }
 }
 
-/**
- * The orchestrators' and planners' records in DIR that are there and can't be read, by name, KNOWN's left out: whether
- * their sessions run isn't known, and with no word of them each would read as a worktree with no session (RISA-6161).
- * The keep-alive looks for its own kinds' itself.
- */
-function unreadNames(dir: string, known: Set<string>): string[] {
-  let files: string[];
-  try {
-    files = readdirSync(dir);
-  } catch (e) {
-    // fallback: no sessions folder yet, no records
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`warning: facts: listing the session records failed: ${(e as Error).message}`);
-    return [];
-  }
-  return files
-    .filter((f) => /^(prd|plan)-.*\.json$/.test(f))
-    .map((f) => f.slice(0, -".json".length))
-    .filter((name) => {
-      if (known.has(name)) return false;
-      try {
-        // One written since RECORDS were read is a session all the same, and this tick can't say which.
-        return readRecordStrict(dir, name) !== null || recordChangedAt(dir, name) > 0;
-      } catch (e) {
-        // fallback: gone since the listing, no record; any other fault is one that can't be read
-        return (e as NodeJS.ErrnoException).code !== "ENOENT";
-      }
-    });
-}
-
 /** What the pick is told of RECORDS, of MAIN's repo, and of the sessions still starting. PSFAILED: `ps` couldn't be run. */
 export const sessionFacts = (
   dir: string,
@@ -109,7 +78,11 @@ export const sessionFacts = (
 ): PickSession[] => {
   const known = new Set(records.map((r) => r.name));
   const starting = startingNames(dir, known);
-  const unread = unreadNames(dir, new Set([...known, ...starting]));
+  // An orchestrator's or a planner's record that is there and wasn't read: whether its session runs isn't known, and
+  // with no word of it, it would read as a worktree with no session (RISA-6161). The keep-alive looks for its own.
+  const unread = recordNames(dir).filter(
+    (name) => /^(prd|plan)-/.test(name) && !known.has(name) && !starting.includes(name),
+  );
   return [
     ...records.map((r) => ({
       name: r.name,

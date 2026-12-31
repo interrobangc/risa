@@ -190,9 +190,11 @@ export function pickView(facts: PickFacts): PickView {
  * The running topics of FACTS by lane: HELD, those that hold one, and PARKED, those of a prd/ worktree that hold none,
  * their session gone and nothing about to bring one back. A parked one keeps its hot files and its claim: the worktree
  * still has the edits. UNSURE: those of HELD parked at the last tick, of which this one can't tell, and those parked
- * here that another machine runs.
+ * here that another machine runs. DRAINED: a usage limit or a login holds the starts or the plans.
  */
-export function lanesNow(facts: PickFacts): Record<"held" | "parked" | "unsure", Set<string>> {
-  const { lanes: held, parked, unsure } = pickView(facts);
-  return { held, parked, unsure };
+export function lanesNow(
+  facts: PickFacts,
+): Record<"held" | "parked" | "unsure", Set<string>> & { drained: boolean } {
+  const { lanes: held, parked, unsure, heldKind } = pickView(facts);
+  return { held, parked, unsure, drained: heldKind !== null };
 }

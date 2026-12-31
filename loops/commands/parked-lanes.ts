@@ -14,7 +14,7 @@ import {
   liveState,
   pendingPid,
   readRecord,
-  readRecordStrict,
+  recordNames,
   sessionsDirFor,
 } from "../sessions/door.ts";
 import type { IdleEnd } from "../sessions/door.ts";
@@ -29,20 +29,18 @@ const comingUp = (sessions: string, topic: string) =>
 function empty(sessions: string, topic: string): boolean {
   const name = `prd-${topic}`;
   if (pendingPid(sessions, name) !== null || comingUp(sessions, topic)) return false;
-  try {
-    const record = readRecordStrict(sessions, name);
-    return !record || !["live", "unknown"].includes(liveState(record).state);
-  } catch (e) {
-    console.error(
-      `parked lanes: ${name}'s record can't be read, so its lane counts: ${(e as Error).message}`,
-    );
-    return false;
-  }
+  const record = readRecord(sessions, name);
+  // One that is there and can't be read may be of a session at work (RISA-6161).
+  if (!record) return !recordNames(sessions).includes(name);
+  return !["live", "unknown"].includes(liveState(record).state);
 }
 
-/** Each such topic with a worktree in LOOPS, MAIN's, once, with its session's idle end if it has one. */
+/** Each such topic with a worktree in LOOPS, MAIN's, once, with its session's idle end if it has one; throws when the dispatcher's state can't be read. */
 function parkedSeats(main: string, loops: string, sessions: string): { topic: string; end?: IdleEnd }[] {
-  const state = readState(pathsOf(main).state);
+  // Read as empty, it would hide which of them hold a lane after all.
+  const state = readState(pathsOf(main).state, (e) => {
+    throw e;
+  });
   const { parkedLanes: parked = [], parkedUnsure: unsure = [], codexFailed = {} } = state;
   // One on its way back has its lane, a failed launch's too, though its record still says it ended idle.
   const tried = (topic: string) => Object.hasOwn(codexFailed, `prd-${topic}`) || comingUp(sessions, topic);
@@ -52,9 +50,15 @@ function parkedSeats(main: string, loops: string, sessions: string): { topic: st
   return [...idle, ...left.map((topic) => ({ topic }))].filter(({ topic }) => !unsure.includes(topic));
 }
 
-/** Those topics. SESSIONS: the records' folder. */
-export const parkedHere = (main: string, loops: string, sessions: string): string[] =>
-  parkedSeats(main, loops, sessions).map(({ topic }) => topic);
+/** Those topics, none when it can't be told, which is said: then every worktree counts. SESSIONS: the records' folder. */
+export function parkedHere(main: string, loops: string, sessions: string): string[] {
+  try {
+    return parkedSeats(main, loops, sessions).map(({ topic }) => topic);
+  } catch (e) {
+    console.error(`parked lanes: can't be read, so every worktree counts: ${(e as Error).message}`);
+    return [];
+  }
+}
 
 if (isMain(import.meta.url)) {
   const [main, loops] = process.argv.slice(2);

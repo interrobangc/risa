@@ -191,7 +191,12 @@ describe("a hand-over's verdict", () => {
         { name: "prd-fixes-a", live: false, managed: true, ...gone },
         ...["fixes-b", "fixes-c"].map((t) => ({ name: `prd-${t}`, live: true, managed: true })),
       ];
-      expect(standingClose({ ...facts(rows, all), sessions: sessions({ bye: 1 }) }, "fixes-c")).toBeNull();
+      const off = { ...facts(rows, all), sessions: sessions({ bye: 1 }), parkedLanes: ["fixes-a"] };
+      expect(standingClose(off, "fixes-c")).toBeNull();
+      // Another machine runs it, as the last tick's claims said: its lane counts.
+      expect(standingClose({ ...off, parkedUnsure: ["fixes-a"] }, "fixes-c")).toContain(
+        "fixes topics hold 2",
+      );
       expect(standingClose({ ...facts(rows, all), sessions: sessions({}) }, "fixes-c")).toContain(
         "fixes topics hold 2 of the 2",
       );

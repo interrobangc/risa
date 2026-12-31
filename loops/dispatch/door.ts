@@ -31,7 +31,8 @@ export {
 export { worktreesOf } from "./worktrees.ts";
 
 /** The dispatcher's state as it is in FILE (`pathsOf`'s `state`), {} when there is none. */
-export const readState = (file: string): DispatchState => readStateFile<DispatchState>(file);
+export const readState = (file: string, unread?: (e: Error) => void): DispatchState =>
+  readStateFile<DispatchState>(file, unread);
 
 const require = createRequire(import.meta.url);
 /** The function NAME of a module loaded by LOAD on the first call. */

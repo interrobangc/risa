@@ -97,8 +97,8 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     tellOnce: (key, text) => (noted("tellOnce", key, text), true),
     rotateInto: (r) => (noted("rotateInto", r), answers.rotate ?? null),
     nudge: (r) => noted("nudge", r),
-    mail(text, to) {
-      noted("mail", text, ...(to ? [to] : []));
+    mail(text, to, storeId) {
+      noted("mail", text, ...(to ? [to] : []), ...(storeId ? [{ storeId }] : []));
       if (answers.mail) throw new Error(answers.mail);
     },
     tell: (request, what) => (noted("tell", request.id, what), true),

@@ -66,7 +66,7 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
     return !!s?.rotating && (Number.isNaN(at) || now - at < ROTATING_GRACE_MS);
   };
   // The lanes at work beside a dead session's own: each other running topic whose orchestrator isn't known
-  // gone (a topic with no worktree here counts, as it does for a start), and each urgent hotfix. A dead
+  // gone (a topic with no worktree here, or that another machine runs, counts, as it does for a start), and each urgent hotfix. A dead
   // session's worktree is no lane at work, though a start still counts it; one whose lane is kept for it
   // (its wave the lander's or its closer due, stopped on a usage limit, being rotated) is.
   const urgentHotfixes = hotfixLanes(facts).length;
@@ -83,7 +83,8 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
       .map((o) => o.topic),
   );
   const atWorkBeside = (topic: string): number =>
-    [...running].filter((t) => t !== topic && !gone.has(t)).length + urgentHotfixes;
+    [...running].filter((t) => t !== topic && (!gone.has(t) || byTopic.get(t)?.elsewhere)).length +
+    urgentHotfixes;
   /**
    * What a topic ended idle, or parked at the last tick, waits for though it may come back, or null: it is a start,
    * never over the cap or the fixes' share, and the first in the queue: a lane that frees goes to it before any start
@@ -153,6 +154,9 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
     // done lander wave included (RISA-2571).
     else if (flags(row).includes("hold") && !s?.live)
       why = rests(`on hold; ${what} isn't live (not reopened)`);
+    // Its lane is the other machine's: a reopen here, which claims nothing, would be a second session on it (RISA-6160).
+    else if (row?.elsewhere && w.kind === "prd" && gone.has(w.topic))
+      why = rests(`${row.elsewhere} runs it: ${what} isn't reopened here`);
     // Signed off on purpose with `risa bye` (session.sh clears the mark on each start): no death (RISA-2902).
     else if (s?.bye && !s.live)
       why = staysDown(

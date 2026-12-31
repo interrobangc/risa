@@ -431,6 +431,23 @@ describe("lanes and parked worktrees", () => {
       }
     });
 
+    it("isn't reopened while another machine runs it, however its session ended, and counts for a crash beside it", () => {
+      const ours = facts({}, { garden: { elsewhere: "pantry" } });
+      expect(pick(ours).action).toBe("none");
+      expect(pick(ours).reasons.find((r) => r.topic === "garden")?.why).toContain("pantry runs it");
+      expect(lanesNow(ours).unsure).toEqual(new Set(["garden"]));
+      // Its lane is taken, so a crash beside it waits for one.
+      const f = facts({ bye: NOW }, { garden: { elsewhere: "pantry" } });
+      f.rows[1] = row("orchard");
+      f.worktrees.push({ name: "orchard", branch: "prd/orchard" });
+      f.sessions.push({ ...live("orchard"), live: false });
+      expect(pick({ ...f, caps: { ...f.caps, prds: 1 } }).action).toBe("none");
+      expect(pick({ ...f, caps: { ...f.caps, prds: 2 } })).toMatchObject({
+        action: "reopen",
+        topic: "orchard",
+      });
+    });
+
     it("counts while its session's record can't be read, and says so (RISA-6161)", () => {
       const f = facts({ managed: undefined, unknown: true, unread: true });
       expect(parked(f)).toBe(false);
