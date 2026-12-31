@@ -115,8 +115,8 @@ const TYPES = {
   text: { ok: oneLine, want: "one line of text" },
   command: { ok: oneLine, want: "a command (one line)" },
   plainCommand: {
-    ok: (v) =>
-      oneLine(v) && !/[;&|()<>{}$`\\#]/.test(String(v)) && /^(?:[^'"]|'[^']*'|"[^"]*")+$/.test(String(v)),
+    // What stands in quotes is a word's, but for what a double quote still lets the shell expand.
+    ok: (v) => oneLine(v) && /^(?:[^'";&|()<>{}$`\\#]|'[^']*'|"[^"$`\\]*")+$/.test(String(v)),
     want: "one plain command (no `&&`, `cd … ;`, pipe, redirection or variable: name such a line as a script)",
   },
   path: {

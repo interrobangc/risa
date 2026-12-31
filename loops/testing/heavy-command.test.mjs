@@ -320,7 +320,11 @@ describe("a script the project names heavy (RISA-6150)", () => {
   const named = {
     ...project,
     heavy: ["node try.mjs", phone, "pnpm try:lamp ios", "node load.mjs --cores 16"],
-    light: ["node try.mjs --list"],
+    light: [
+      "node try.mjs --list",
+      "node try.mjs --profile local",
+      "node try.mjs --device 'iPhone 16' --list",
+    ],
   };
   const weight = (/** @type {string} */ text) => checkWeight(["bash", "-c", text], named);
 
@@ -335,6 +339,8 @@ describe("a script the project names heavy (RISA-6150)", () => {
     "pnpm try:lamp ios>run.log 2>&1",
     'node load.mjs --cores "16">run.log',
     "node try.mjs --list && node try.mjs",
+    // Another argument than the light one's, though its text begins the same.
+    "node try.mjs --profile 'local simulator'",
   ])("is heavy: %s", (text) => {
     expect(weight(text)).toBe("heavy");
   });
@@ -348,6 +354,8 @@ describe("a script the project names heavy (RISA-6150)", () => {
 
   it("is not the light one beside it, whatever follows", () => {
     expect(weight("node try.mjs --list --json")).toBe("light");
+    expect(weight("node try.mjs --device 'iPhone 16' --list --json")).toBe("light");
+    expect(checkWeight(["node", "try.mjs", "--device", "iPhone 16", "--list"], named)).toBe("light");
   });
 });
 
