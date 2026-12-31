@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { answerAsk, createAsk, dismissAsk } from "../attention/door.ts";
-import { backlogMailbox, createMessage, markDone } from "../messaging/messages.ts";
+import { backlogMailbox, createMessage, markDone, newStoreId } from "../messaging/messages.ts";
 import { hubCall } from "../store/hub.ts";
 import { DIGEST_V } from "../fleet/fleet-digest.ts";
 import * as text from "../test-support/backlog-text.ts";
@@ -455,7 +455,8 @@ describe("backlog unblock, on real asks and messages", () => {
       ...{ id, from: { project: "fixture", machine: "mac-a", session: "backlog" }, to: "rc" },
       ...{ text: "when does the pager land?", sentAt: "2026-12-20T10:00:00.000Z" },
     });
-    const id = "mac-a-1798000000001-larder";
+    // As a send makes one, so that `waits=` takes what it prints.
+    const id = newStoreId("mac-a");
     hubCall("messages.sync", { entries: [entry(id)] }, { env });
     ok("set", "B-10", "prd=beta", `waits=${id}`);
     ok("unblock");

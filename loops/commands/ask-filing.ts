@@ -31,7 +31,7 @@ import {
 import type { Ask } from "../attention/door.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { notify, runBounded } from "../config/host.ts";
-import { fixRules, secondCard } from "../planning/door.ts";
+import { NO_CARD_WAIT, fixRules, secondCard } from "../planning/door.ts";
 import {
   awayNow,
   callerSession,
@@ -135,7 +135,7 @@ export async function fileAsk(
     if (opts.decided) fail("a card is the user's to answer: drop --decided");
     if (opts.defaults)
       fail(
-        `a card never defaults: drop --defaults. When the user said not to wait for their answer, flag its row (${toolCmd.backlog} prd set ${opts.topic} flags+=no-card-wait) and file it with --waits --no-wait: the plan goes on, and they can still answer`,
+        `a card never defaults: drop --defaults. When the user said not to wait for their answer, flag its row (${toolCmd.backlog} prd set ${opts.topic} flags+=${NO_CARD_WAIT}) and file it with --waits --no-wait: the plan goes on, and they can still answer`,
       );
     if (!opts.waits) fail("a card waits for the user: add --waits");
   }

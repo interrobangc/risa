@@ -141,7 +141,9 @@ function fromHub(unseen: string[], digests: Record<string, any>, statusesOf: Sta
  * fetched reads as none): one warning.
  */
 function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet, statusesOf: StatusesOf): States {
-  const others = waits.filter((w) => !askOrMessage(w) && !isSentId(w) && split(w)?.prefix !== prefixOf(prefix));
+  const others = waits.filter(
+    (w) => !askOrMessage(w) && !isSentId(w) && split(w)?.prefix !== prefixOf(prefix),
+  );
   if (!others.length) return { states: {}, warnings: [] };
   const none = (why: string): States => ({
     states: {},
