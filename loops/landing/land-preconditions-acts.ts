@@ -160,7 +160,7 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
     const shown = () => shellQuiet(where, 'cd "$main" && backlog_run prd show "$1" --json', topic);
     const { row, why } = l.kind === "prd" ? codeRow(topic, shown()) : { row: "" as const, why: "" };
     const kind = l.kind === "prd" ? "prd" : "hotfix";
-    const asked = o.pr ? codexFor(kind, row, config, loadMachineConfig()) : null;
+    const asked = o.pr ? codexFor(kind, row, config, loadMachineConfig(), topic) : null;
     return { row, row_why: why, codex_off: asked && !asked.on ? asked.why : "" };
   };
   const answer = firstPreconditions(l, {

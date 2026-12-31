@@ -2,7 +2,7 @@
 // the machine's, one flag per type, every type on by default. The project's flag wins over the
 // machine's, type by type, as `lander.model` wins over `sessions.landerModel`.
 //
-//   node codex-types.ts for hotfix|prd [<row>]
+//   node codex-types.ts for hotfix|prd [<row> [<topic>]]
 //                           one branch's PR: `on|off <the key>`, or `row` when the two types a prd/ branch
 //                           can be differ and its row (code-row.ts) isn't given; exit 2, one line on
 //                           stderr, on a config that doesn't load
@@ -13,6 +13,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadConfig, type CodexReviewType } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
+import { isFixTopic } from "../shared/fix-topic.ts";
 import type { Row } from "./pr-ready.ts";
 
 type Flags = Partial<Record<CodexReviewType, boolean>>;
@@ -34,7 +35,7 @@ type Config = Parameters<typeof codexAsked>[1];
 
 /**
  * Whether a branch's PR asks Codex: a hotfix's by `hotfix`, a prd/ branch's by `fixTopic` where its ROW is
- * standing (a builder's too), else by `topic`. A row that couldn't be read asks when either of the two
+ * standing (a builder's too) or its NAME is a fix topic's (RISA-6276), else by `topic`. A row that couldn't be read asks when either of the two
  * does. Null: the two differ, and there is no ROW to tell by.
  */
 export function codexFor(
@@ -42,9 +43,11 @@ export function codexFor(
   row: Row,
   config: Config,
   machine: Config,
+  name = "",
 ): { on: boolean; why: string } | null {
   const asked = (type: CodexReviewType) => codexAsked(type, config, machine);
   if (kind === "hotfix") return asked("hotfix");
+  if (isFixTopic(name)) return asked("fixTopic");
   const [topic, fixTopic] = [asked("topic"), asked("fixTopic")];
   if (topic.on === fixTopic.on) return topic;
   if (!row) return null;
@@ -65,9 +68,9 @@ if (isMain()) {
   try {
     const { config } = loadConfig();
     const machine = loadMachineConfig();
-    const [verb, kind, row = ""] = process.argv.slice(2);
-    if (verb !== "for") throw new Error("usage: codex-types.ts for hotfix|prd [<row>]");
-    const asked = codexFor(kind === "hotfix" ? "hotfix" : "prd", row as Row, config, machine);
+    const [verb, kind, row = "", topic = ""] = process.argv.slice(2);
+    if (verb !== "for") throw new Error("usage: codex-types.ts for hotfix|prd [<row> [<topic>]]");
+    const asked = codexFor(kind === "hotfix" ? "hotfix" : "prd", row as Row, config, machine, topic);
     console.log(asked ? `${asked.on ? "on" : "off"} ${asked.why}` : "row");
   } catch (e) {
     console.error(`codex-types: ${(e instanceof Error ? e.message : String(e)).replace(/\n/g, "; ")}`);

@@ -28,10 +28,10 @@ codex_asked() {
   local kind=prd
   [[ $branch != "$hotfix_prefix"* ]] || kind=hotfix
   if [[ -z $codex_said ]]; then
-    codex_said=$(node "$loops_lib_dir/landing/codex-types.ts" for "$kind" "$code_row") &&
+    codex_said=$(node "$loops_lib_dir/landing/codex-types.ts" for "$kind" "$code_row" "$topic") &&
       if [[ $codex_said == row ]]; then
         code_row_read
-        codex_said=$(node "$loops_lib_dir/landing/codex-types.ts" for "$kind" "$code_row")
+        codex_said=$(node "$loops_lib_dir/landing/codex-types.ts" for "$kind" "$code_row" "$topic")
       fi || "${codex_die:-die}" "which PR types ask Codex couldn't be read (landing/codex-types.ts)"
   fi
   codex_why=${codex_said#* }
