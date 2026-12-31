@@ -15,7 +15,7 @@ import {
 import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadConfig, sharedNames, storeNameOf } from "../config/config.ts";
+import { loadConfig, sharedNames } from "../config/config.ts";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -1269,6 +1269,13 @@ describe("past round-3 blockers (RISA-4727)", () => {
 describe("handing back", () => {
   it("--local-check goes to the tests' check and to land, its order asked as one that covers the project (RISA-6077)", async () => {
     on("land", `printf '%s|' "$@" > "$CASE/landed"`);
+    // A project whose store goes by another name: an order names it by that one.
+    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    env.RISA_CONFIG = join(at, "risa.json");
+    writeFileSync(
+      env.RISA_CONFIG,
+      JSON.stringify({ ...raw, inbox: { ...raw.inbox, repo: join(at, "inbox"), file: "harbor.md" } }),
+    );
     const ciFile = join(at, "told-local.mjs");
     writeFileSync(
       ciFile,
@@ -1282,7 +1289,7 @@ writeFileSync(args[args.indexOf("--answer") + 1], JSON.stringify({ result: "pass
     const orderRefused = (order, { standing }) => (asked.push([order, standing]), null);
     const r = await land(["--local-check", "p9"], { ciFile, orderRefused });
     expect(r.code, r.text).toBe(0);
-    expect(asked).toEqual([["p9", storeNameOf(loadConfig({ path: FIXTURE_CONFIG }).config)]]);
+    expect(asked).toEqual([["p9", "harbor"]]);
     expect(readFileSync(join(kase, "told-tests"), "utf8")).toContain(`--local-check|p9|--home|${wt}`);
     expect(readFileSync(join(kase, "landed"), "utf8")).toContain("--local-check|p9|");
 
