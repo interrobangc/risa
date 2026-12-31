@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.65.2
+
 ### Other changes
 
 - **A landed topic on hold is kept:** the dispatcher's finish, and `risa finish` by hand, removed its worktree, its stack and its test databases though its row was on hold. Now its sessions, worktree and stack stay until the hold is lifted, and its last landing leaves the hold on, not marking it done; `risa rm` still removes it on your word. A project that wants to keep a landed topic's stack sets its row on hold (RISA-6159)
