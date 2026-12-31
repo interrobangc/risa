@@ -133,7 +133,10 @@ export function hubStatuses(
 ): Map<number, { status: string; commit: string | null }> | null {
   if (!hub && !hubConfigured(env)) return null;
   const call = hub ?? callBy(hubEnv(env as NodeJS.ProcessEnv), hubCallNow);
-  const rows: { n: number; status: string; commit: string | null }[] | null = call("backlog.statuses", { project, ns });
+  const rows: { n: number; status: string; commit: string | null }[] | null = call("backlog.statuses", {
+    project,
+    ns,
+  });
   return rows && new Map(rows.map(({ n, status, commit }) => [n, { status, commit }]));
 }
 

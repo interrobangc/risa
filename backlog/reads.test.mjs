@@ -191,10 +191,7 @@ describe("readBacklog", () => {
     const all = readBacklog(config, main, { archived: true, env: there });
     const known = [...all.items(), ...all.archivedItems()].map(
       (i) =>
-        /** @type {const} */ ([
-          Number(i.id.split("-")[1]),
-          { status: i.status, commit: i.commit || null },
-        ]),
+        /** @type {const} */ ([Number(i.id.split("-")[1]), { status: i.status, commit: i.commit || null }]),
     );
     const statuses = hubStatuses("sample", [...known.map(([n]) => n), 999], { env: there });
     expect(statuses).toEqual(new Map(known));

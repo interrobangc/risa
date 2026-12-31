@@ -15,10 +15,9 @@ import {
   messagesById,
   sentState,
 } from "../attention/door.ts";
-import { listReleases, releaseCarrying } from "../landing/door.ts";
+import { type Release, listReleases, releaseCarrying } from "../landing/door.ts";
 import { backlogMailbox, listMessages, ownMailbox, sentStates } from "../messaging/door.ts";
 import type { Wait } from "../../backlog/door.ts";
-import type { Release } from "../landing/door.ts";
 
 /** The states by the item's own words for its wait, and what couldn't be read. */
 export interface States {
@@ -197,13 +196,17 @@ function onceReleased(
     for (const { w, n } of items) {
       const row = rows?.get(n);
       if (row?.status === "dropped") judged[w] = waitOnItem(row.status);
-      else if (row && !row.commit) judged[w] = { ...states[w], how: "was finished with no commit to release" };
+      else if (row && !row.commit)
+        judged[w] = { ...states[w], how: "was finished with no commit to release" };
       else if (row || states[w].seen !== "finished")
         judged[w] = { state: "open", seen: `${row?.status ?? states[w].seen}, in no release yet` };
       else unsure.push(w);
     }
     if (unsure.length)
-      without(unsure, `no release of ${project} carries it, and ${rows ? "its backlog has none of that number" : why}`);
+      without(
+        unsure,
+        `no release of ${project} carries it, and ${rows ? "its backlog has none of that number" : why}`,
+      );
   }
   return { states: judged, warnings };
 }
@@ -216,7 +219,11 @@ function onceReleased(
 function fromFleet(
   waits: string[],
   prefix: string,
-  { fleetOf, statusesOf, releasesOf }: { fleetOf: () => Fleet; statusesOf: StatusesOf; releasesOf: ReleasesOf },
+  {
+    fleetOf,
+    statusesOf,
+    releasesOf,
+  }: { fleetOf: () => Fleet; statusesOf: StatusesOf; releasesOf: ReleasesOf },
 ): States {
   const others = waits.filter(
     (w) => !askOrMessage(w) && !isSentId(w) && split(w)?.prefix !== prefixOf(prefix),
