@@ -78,14 +78,20 @@ it("a fetch that fails is told with its own reason", async () => {
   expect(said.join("\n")).toMatch(/can't be read \(.*refs\/heads\/prd\/t.*\)/);
 });
 
-it("a git that never answers is ended at the limit, what it started too, and can't have asked for a password (RISA-6220)", async () => {
+it("a git that never answers is ended at the limit, what it started too, and can't have asked for a password (RISA-6220, RISA-6227)", async () => {
+  // The operator's own ssh command would be kept as it is, whichever of git's three places holds it.
+  delete env.GIT_SSH_COMMAND;
+  delete env.GIT_SSH;
+  Object.assign(env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" });
   stub(
     "ls-remote",
-    `echo "prompt $GIT_TERMINAL_PROMPT" > '${at}/asked'; sleep 600 & echo $! > '${at}/kid'; wait`,
+    `printf '%s\\n' "prompt $GIT_TERMINAL_PROMPT" "ssh $GIT_SSH_COMMAND" > '${at}/asked'; sleep 600 & echo $! > '${at}/kid'; wait`,
   );
   expect(await look(scaledWait(500))).toBeNull();
   expect(said.join("\n")).toMatch(/can't be read \(no answer in [\d.]+ s\)/);
-  expect(readFileSync(join(at, "asked"), "utf8")).toBe("prompt 0\n");
+  const asked = readFileSync(join(at, "asked"), "utf8");
+  expect(asked).toContain("prompt 0\n");
+  expect(asked).toMatch(/^ssh .*BatchMode=yes.*ConnectTimeout=\d+/m);
   const kid = Number(readFileSync(join(at, "kid"), "utf8"));
   await vi.waitFor(() => expect(alive(kid)).toBe(false), { timeout: scaledWait(5000), interval: 20 });
 });

@@ -177,9 +177,12 @@ export function openPr(
   return failedOf(async () => {
     const at = Date.now();
     const open = lib('pr_for "$1"', a.branch);
-    const pushed = (
-      await remoteGit(a, "pr-copy", "ls-remote", "origin", `refs/heads/${a.branch}`)
-    ).out?.split(/\s/)[0];
+    const copy = await remoteGit(a, "pr-copy", "ls-remote", "origin", `refs/heads/${a.branch}`);
+    if (copy.out === null)
+      a.out(
+        `check-and-land: GitHub's copy of ${a.branch} can't be read (${copy.why}): so the tip is pushed again`,
+      );
+    const pushed = copy.out?.split(/\s/)[0];
     if (open.status !== 0 || !open.stdout.trim() || pushed !== a.tip) await step("pr", opening, { at });
     else timed("pr", at);
   });

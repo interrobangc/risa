@@ -266,7 +266,8 @@ where that session is live. A project whose claims aren't on the hub has no leas
 
 Each dispatcher pushes its lanes' `prd/` and `slice/` branches to origin within a tick of a commit or a
 merge, never forced, so a machine that is lost takes little work with it; a branch origin has moved past is
-reported once and left for you. Nothing resumes a lost machine's topic elsewhere by itself: its claim
+reported once and left for you. A topic whose row has the flag `hold-pushes` has none of its branches pushed,
+and while the rows can't be read (the hub down) no branch is. Nothing resumes a lost machine's topic elsewhere by itself: its claim
 stays until that machine returns. A worktree made for a branch that is on origin and not on the machine
 starts from origin's branch.
 

@@ -6,10 +6,13 @@
 // A branch with a landing's own beside it (`landing/<branch>`) is the landing's to push: the pull request is the
 // commit it was started on, not what the builder commits meanwhile. It goes as the landing ends, or, once the branch
 // holds what one added, at the next sync or landing (one that was killed left it).
+// A topic whose row has the flag `hold-pushes` has none of its branches pushed (RISA-6231): a push to a public
+// repository can't be taken back, so the rows are read again after the branches' tips, and unread nothing goes.
 // No slice merge or builder commit has a function to hook a push on (they are raw git in the role docs),
 // which is why this is a step. step-push.ts is the phone push's, not this.
 import { spawnSync } from "node:child_process";
 import { branchKinds, loadConfig } from "../config/config.ts";
+import { readBacklogOf } from "./facts.ts";
 import { landingRef, pushBranch, type Pushed } from "../landing/door.ts";
 import { readState, type DispatchState } from "./state.ts";
 import type { Say, Step } from "./step.ts";
@@ -44,6 +47,39 @@ export function branchRefs(main: string): Refs | null {
   return refs;
 }
 
+/** The row flag that keeps a topic's branches off origin until it is taken off. */
+const HOLD_PUSHES = "hold-pushes";
+
+type HoldRow = { topic: string; flags?: string[] };
+
+/**
+ * What to push of WORKTREES' branches (unpushed's), and what is held back, by the rows as gathered (ROWS) and, when
+ * anything is left to push, by ROWSNOW. A hold set since the tick began, before the first commit it covers, counts: REFS
+ * were read before ROWSNOW is. Rows that can't be read throw, and nothing is pushed.
+ */
+export function pushable(
+  worktreeBranches: string[],
+  refs: Refs,
+  prefixes: Prefixes,
+  rows: HoldRow[],
+  rowsNow: () => HoldRow[],
+): { push: string[]; held: string[] } {
+  const by = (read: HoldRow[]) => {
+    const holds = new Set(
+      read.filter((r) => r.flags?.includes(HOLD_PUSHES)).map((r) => `${prefixes.prd}${r.topic}`),
+    );
+    const of = (held: boolean) =>
+      unpushed(
+        worktreeBranches.filter((b) => holds.has(b) === held),
+        refs,
+        prefixes,
+      );
+    return { push: of(false), held: of(true) };
+  };
+  const first = by(rows);
+  return first.push.length ? by(rowsNow()) : first;
+}
+
 /**
  * The branches to push: each `prd/<topic>` branch a worktree here is on (WORKTREES' branches), and each local
  * `slice/<topic>/…` branch of those topics, whose local tip isn't origin's, but one a landing has. Pure.
@@ -62,7 +98,7 @@ export function unpushed(worktreeBranches: string[], refs: Refs, { prd, slice }:
  * Push each of BRANCHES (unpushed's) from MAIN. One origin refused as not a fast-forward is reported once
  * through DOOR and marked with its local tip in the state's `pushNotice`; while that tip stands it is neither
  * pushed nor reported again. A mark whose branch is pushed, level with origin or gone is dropped. Returns
- * the branches pushed.
+ * the branches pushed. A mark of a branch in HELD (its topic holds its pushes) stays as it is.
  */
 export function pushBranches(
   branches: string[],
@@ -71,6 +107,7 @@ export function pushBranches(
     machine,
     refs,
     prev,
+    held = [],
     now,
     push = (m, b, tip) => pushBranch(m, b, { tip }),
   }: {
@@ -78,6 +115,7 @@ export function pushBranches(
     machine: string;
     refs: Refs;
     prev: Notices;
+    held?: string[];
     now: number;
     push?: (main: string, branch: string, tip: string) => Pushed;
   },
@@ -86,6 +124,7 @@ export function pushBranches(
 ): string[] {
   const pushed: string[] = [];
   const next: Notices = {};
+  for (const b of held) if (prev[b]) next[b] = prev[b];
   for (const branch of branches) {
     const tip = refs.local.get(branch) ?? "";
     const note = prev[branch];
@@ -128,20 +167,32 @@ export function pushBranches(
 
 /**
  * The tick's step: taken when paused and whoever leads, never in a dry run. Nothing where the repository has
- * no `origin`. HUB: a test's.
+ * no `origin`, nor while the topics' rows can't be read (the hub down): whose pushes are held isn't known then,
+ * and a push can't be taken back. HUB: a test's.
  */
 export const branchPushStep: Step<{ hub: HubCall | null }, string[]> = {
   name: "branches",
   runs: (mode) => !mode.dryRun,
   fails: "said",
-  step({ p, g, env }, { hub }, say) {
+  step({ p, g, env, handed }, { hub }, say) {
     const refs = branchRefs(p.main);
     if (!refs) return [];
-    const branches = unpushed(
-      g.facts.worktrees.map((w) => w.branch),
-      refs,
-      branchKinds(loadConfig({ env }).config).prefixes,
-    );
+    let found: ReturnType<typeof pushable>;
+    try {
+      found = pushable(
+        g.facts.worktrees.map((w) => w.branch),
+        refs,
+        branchKinds(loadConfig({ env }).config).prefixes,
+        g.facts.rows,
+        () => readBacklogOf(p.main, { open: true, fetch: true, ...handed }).rows,
+      );
+    } catch (e) {
+      say(
+        `no branch pushed: couldn't tell which topics hold theirs (${wordsOf(e)}); the next tick tries again`,
+      );
+      return [];
+    }
+    const { push: branches, held } = found;
     const prev = readState(p.state).pushNotice ?? {};
     if (!branches.length && !Object.keys(prev).length) return [];
     return pushBranches(
@@ -151,6 +202,7 @@ export const branchPushStep: Step<{ hub: HubCall | null }, string[]> = {
         machine: g.facts.machine,
         refs,
         prev,
+        held,
         now: g.facts.now,
         push: (m, b, tip) => pushBranch(m, b, { env, tip }),
       },
