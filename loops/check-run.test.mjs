@@ -173,6 +173,22 @@ describe("check-run.sh failure fields", () => {
     });
   });
 
+  it("says the machine's browser timers are slow when a test timed out, before a slice check's digest (RISA-6296)", () => {
+    const at = join(repo, "node_modules/playwright");
+    mkdirSync(at, { recursive: true });
+    onTestFinished(() => rmSync(join(repo, "node_modules"), { recursive: true, force: true }));
+    const page = "{ evaluate: async () => ({ frames: 3894, timeouts: 3493 }) }";
+    writeFileSync(
+      join(at, "index.js"),
+      `exports.chromium = { launch: async () => ({ newPage: async () => (${page}), close: async () => {} }) };`,
+    );
+    const r = run("slice", "slow timers", `echo "Error: Test timed out in 15000ms."; exit 1`);
+    expect(r.status).toBe(1);
+    const said = r.stdout.trimEnd().split("\n");
+    expect(said).toEqual(lineWith("3894 ms", "3493 ms"));
+    expect(said.at(-1)).toContain(lastLog());
+  });
+
   it("still parses a line from before the fields", () => {
     const old = ["2026-11-21T12:00:00Z", "wt", "prd/x", "full", "why", "60", "1", "1", "1", "", "", "0"];
     const { runs, skipped } = parseLog(old.join("\t"));

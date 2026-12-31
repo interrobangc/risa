@@ -105,6 +105,9 @@
 # from its steps alone (RISA-2910). A full check, a failed or stopped one, or a
 # gate that can't read its data logs no verdict.
 #
+# A failed check whose tests timed out says when the machine's browser timers are slow
+# (checks/browser-timers.ts; RISA-6296).
+#
 # Every check that ended (not 124, which keeps its own as above), in any mode,
 # pass or fail, copies its whole output to the worktree's .loops/.check-last.log,
 # so the file is always the last run's; a pass then prints "Its whole output:
@@ -486,6 +489,10 @@ if [[ -z $breach ]]; then
   else
     echo "The full log couldn't be kept at $last_log." >&2
   fi
+fi
+# Tests timed out: whether this machine's browser timers are slow now (RISA-6296). Not in the check's seconds.
+if [[ -z $breach && -z $moved ]] && ((code)); then
+  node "$here/checks/browser-timers.ts" --out "$out" --top "$top" || true
 fi
 # A slice check that failed: the digest of its output.
 if [[ $mode == slice && -z $breach && -z $moved ]] && ((code != 0 && code != 124)); then
