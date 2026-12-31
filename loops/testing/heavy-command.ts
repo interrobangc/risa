@@ -336,6 +336,23 @@ const isLight = (words: string[], project: Project) =>
     }),
   );
 
+/**
+ * How many of a line's first commands, LINE's words, are one of the project's own light checks: an entry's commands
+ * each word for word, the last with whatever follows it (RISA-6192). A part of an entry is none of it: 0.
+ */
+const lightStart = (line: string[][], project: Project): number =>
+  Math.max(
+    0,
+    ...(project.light ?? []).map((typed) => {
+      const named = commandsOf(typed);
+      const last = named.length - 1;
+      const same = named.every(
+        (words, i) => beginWith(line[i] ?? [], words) && (i === last || line[i]!.length === words.length),
+      );
+      return same ? named.length : 0;
+    }),
+  );
+
 /** Whether a command's WORDS are one the project names heavy, whatever follows it. */
 const isNamedHeavy = (words: string[], project: Project) =>
   Boolean(project.heavy?.some((typed) => beginWith(words, commandsOf(typed)[0])));
@@ -400,11 +417,17 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
  */
 function weighed(text: string, ground: Ground, depth: number) {
   const dirs = [...ground.dirs];
-  return piecesOf(text).map((piece) => {
+  const pieces = piecesOf(text);
+  const light = lightStart(
+    pieces.map(({ words }) => words),
+    ground.project,
+  );
+  return pieces.map((piece, i) => {
     const { words } = piece;
     const here = { ...ground, dirs: [...dirs] };
     const [first, ...rest] = words.slice(words.findIndex((w) => !KEYWORD.test(w)));
-    if (first !== "cd") return { piece, here, weight: weightOf(words, here, depth) };
+    if (first !== "cd")
+      return { piece, here, weight: i < light ? ("light" as const) : weightOf(words, here, depth) };
     const to = rest.find((w) => w !== "--") ?? "~";
     for (const dir of dirs.map((at) => under(at, to))) if (!dirs.includes(dir)) dirs.push(dir);
     return { piece, here, weight: null };
@@ -417,7 +440,8 @@ function weigh(text: string, ground: Ground, depth: number): Weight {
   const names = (list: string[]) => list.some((w) => w.trim() === text.trim());
   if (names(light)) return "light";
   const found = weighed(text, ground, depth);
-  if (names(whole) && !(found.length === 1 && isLight(found[0]!.piece.words, ground.project))) return "heavy";
+  const line = found.map(({ piece }) => piece.words);
+  if (names(whole) && lightStart(line, ground.project) < line.length) return "heavy";
   return together(found.map(({ weight }) => weight));
 }
 
