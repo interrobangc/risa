@@ -509,6 +509,15 @@ describe("lanes and parked worktrees", () => {
       }
     });
 
+    it("that died too often is asked about at a full cap: a question takes no lane (RISA-6156)", () => {
+      const idleEnd = { at: "2027-01-15T02:00:00Z", items: [] };
+      const f = facts({ idleEnd }, { codexFailed: { "prd-garden": "no" }, reopens: { "prd-garden": 2 }, words: { garden: "come back" } }); // prettier-ignore
+      f.rows[1] = row("orchard");
+      f.worktrees.push({ name: "orchard", branch: "prd/orchard" });
+      f.sessions.push(live("orchard"));
+      expect(pick(f)).toMatchObject({ action: "ask", topic: "garden" });
+    });
+
     it("never goes over the fixes' share, nor beside a topic that runs alone", () => {
       expect(why(woke({ prds: 2, garden: FIX, orchard: FIX }))).toContain("fixes topics hold 1 of the 1");
       expect(why(woke({ prds: 2, orchard: { flags: ["alone"] } }))).toContain("orchard runs alone");

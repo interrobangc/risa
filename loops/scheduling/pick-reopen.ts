@@ -248,8 +248,9 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
       why = rests(`${what} died after ${MAX_REOPENS} reopens; waits on ask ${reopenAskOf(w.topic)?.id}`);
     else if (holds(w.topic, w.kind === "plan" ? "plan" : "prd", s))
       why = `${what} ${idle ? howEnded : "died"}; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", w.topic, s)}`;
-    else if (idle && waits()) why = `${howEnded}, and ${back}: ${waits()}`;
-    else if (waits()) why = `${what} isn't live and its lane was given up: ${waits()}`;
+    // The question takes no lane, so it waits for none (RISA-6156).
+    else if (idle && !over && waits()) why = `${howEnded}, and ${back}: ${waits()}`;
+    else if (!over && waits()) why = `${what} isn't live and its lane was given up: ${waits()}`;
     else if (gated.returns && entryOf(facts.refused, w.topic))
       why = `${what} died; ${entryOf(facts.refused, w.topic)}`;
     else if (over) {
