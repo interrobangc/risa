@@ -9,22 +9,31 @@
 //   merged into origin's trunk and drops it otherwise, and drops a landed claim once the lead's own row reads
 //   done.
 import { branchKinds } from "../config/config.ts";
-import { MAYBE_ELSEWHERE, worktreeKind } from "./caps.ts";
+import { MAYBE_ELSEWHERE } from "./caps.ts";
 import type { PickFacts } from "./pick-facts.ts";
+import { worktreeOf } from "./pick-holds.ts";
 import { claimName } from "./claim-rules.ts";
 import type { Claim, Claims } from "./claim-rules.ts";
 import type { StartHere } from "./start-here.ts";
 
 /**
- * ROWS with each topic of a worktree here that none of CLAIMS, this machine's own as last read, covers marked as run
- * elsewhere: a topic has one claim, so only that one says the lane is still this machine's (RISA-6160).
+ * ROWS with each topic of a worktree here that none of OURS, this machine's own claims as last read, covers marked as
+ * run elsewhere: a topic has one claim, so only that one says the lane is still this machine's (RISA-6160). One
+ * with no row is added: a backlog that couldn't be read either gives no rows at all.
  */
-const ownedOnly = (rows: PickFacts["rows"], worktrees: PickFacts["worktrees"], ours: Set<string>) => {
-  const here = new Set((worktrees ?? []).map((w) => worktreeKind(w.branch)?.topic));
-  const unsure = (r: PickFacts["rows"][number]) =>
-    here.has(r.topic) && !ours.has(r.topic) && r.state !== "done" && !r.elsewhere;
-  return rows.map((r) => (unsure(r) ? { ...r, elsewhere: MAYBE_ELSEWHERE } : r));
-};
+function ownedOnly(rows: PickFacts["rows"], worktrees: PickFacts["worktrees"], ours: Set<string>) {
+  const here = (worktrees ?? []).flatMap((w) => worktreeOf(w)?.topic ?? []);
+  const unsure = new Set(here.filter((topic) => !ours.has(topic)));
+  const marked = rows.map((r) =>
+    unsure.has(r.topic) && r.state !== "done" && !r.elsewhere ? { ...r, elsewhere: MAYBE_ELSEWHERE } : r,
+  );
+  const listed = new Set(rows.map((r) => r.topic));
+  const added = [...unsure].filter((topic) => !listed.has(topic));
+  return [
+    ...marked,
+    ...added.map((topic) => ({ topic, flags: [], state: "running", elsewhere: MAYBE_ELSEWHERE })),
+  ];
+}
 
 /**
  * FACTS with PROJECT's claims from other machines applied. Pure: FACTS is never changed,

@@ -263,6 +263,7 @@ describe("the tick's list", () => {
       /** @type {any} */ claimsRead,
       live = false,
       target = /** @type {any} */ ({ project: "bakery" }),
+      backlog = facts.rows,
     ) => {
       const results = {
         lead: { holds: null, me: "galley" },
@@ -270,7 +271,10 @@ describe("the tick's list", () => {
         claims: { claimsTarget: target, claimsRead },
       };
       const { rows } = /** @type {any} */ (
-        takes("resume", results, { given: { home: {}, fleet: { applyClaims } }, facts })
+        takes("resume", results, {
+          given: { home: {}, fleet: { applyClaims } },
+          facts: { ...facts, rows: backlog },
+        })
       );
       const one = (/** @type {string} */ topic) =>
         resumeDecision({
@@ -289,6 +293,8 @@ describe("the tick's list", () => {
     for (const live of [false, true]) {
       expect(resumes(read(down), live)).toEqual(["orchard"]);
       expect(resumes(null, live)).toEqual([]);
+      // The backlog unread too, which leaves no rows.
+      expect(resumes(read(down), live, undefined, [])).toEqual(["orchard"]);
     }
     // A project with no store has no other machine.
     expect(resumes(null, false, null)).toEqual(topics);
