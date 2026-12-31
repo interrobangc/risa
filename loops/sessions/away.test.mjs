@@ -15,6 +15,7 @@ import { removeTemp, runShort, tempDir, testTempDir } from "../test-support/test
 import {
   AWAY_COPY,
   awayNow,
+  bringsTheirWords,
   cardAnswer,
   denyDialog,
   dialogRefusal,
@@ -142,6 +143,18 @@ describe("who may do what", () => {
     expect(as(on(T0), taster)).toBe("refused");
     expect(as(named, null, "Don't build it")).toBe("user");
     expect(as(null, taster, "Steer: smaller")).toBe("user");
+  });
+
+  it("takes the user's words on a card from the main backlog session and a coordinator alone (RISA-6078)", () => {
+    const from = (/** @type {string} */ name, /** @type {string} */ kind, more = {}) =>
+      bringsTheirWords({ name, kind, ...more });
+    expect([from("backlog", "backlog"), from("coordinator", "coordinator")]).toEqual([true, true]);
+    expect([
+      from("backlog-extra", "backlog"),
+      from("lead-ovens", "backlog", { role: "lead" }),
+      from("plan-tarts", "plan"),
+      from("inbox-galley", "inbox"),
+    ]).toEqual([false, false, false, false]);
   });
 });
 

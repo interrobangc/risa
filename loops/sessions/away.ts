@@ -290,7 +290,15 @@ export type CardAnswer =
   { as: "user" } | { as: "accepted"; by: ProjectSession } | { as: "refused"; why: string };
 
 /**
- * Whose ANSWER to a card is, given by CALLER (null: no session) while AWAY. On, only the session named for it answers
+ * Whether SESSION brings the user's own words on a card while away mode is on (RISA-6078): the main backlog session or
+ * a coordinator, which they write to in a check-in. A lead never does.
+ */
+export const bringsTheirWords = (session: Talker): boolean =>
+  isMainBacklog(session) || session.kind === COORDINATOR_KIND;
+
+/**
+ * Whose ANSWER to a card is, given by CALLER (null: no session) while AWAY. THEIRS: it comes with the user's own
+ * words, from a session that brings them (bringsTheirWords), and is theirs whatever it says. Else, on, only the session named for it answers
  * one, and only to accept it: with one of BUILDS, the card's own build options. A steer or a stop is the user's.
  */
 export function cardAnswer({
@@ -298,13 +306,15 @@ export function cardAnswer({
   caller,
   answer,
   builds,
+  theirs = false,
 }: {
   away: AwayMode | null;
   caller: ProjectSession | null;
   answer: string;
   builds: readonly string[];
+  theirs?: boolean;
 }): CardAnswer {
-  if (!away?.on || !caller) return { as: "user" };
+  if (!away?.on || !caller || theirs) return { as: "user" };
   const { cards } = away;
   if (!cards)
     return { as: "refused", why: "away mode is on and cards wait for the user: leave it for their return" };

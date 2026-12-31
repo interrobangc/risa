@@ -159,6 +159,7 @@ export async function answer({ main, args: argv, env, hub }: Ctx & { hub?: Hub }
         // An older release's digest doesn't say.
         card: typeof ask.card === "boolean" ? ask.card : null,
         answer: resolveReply(ask.options, reply.trim()),
+        said: word !== null && "said" in word,
       });
     } catch (e) {
       if (e instanceof AwayRefusal) throw new FleetError(`not filed: ${e.message}`);

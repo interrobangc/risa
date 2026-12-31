@@ -11,7 +11,7 @@ import { groupAlive, killGroupNow } from "../shared/run-group.ts";
 import { type CheckAnswer, type CheckFinding, failed, notRun, passed, readAnswer } from "./check-answer.ts";
 import { type Attempt, lastWord, runHook, since } from "./check-groups.ts";
 import { openPr } from "./check-prepare.ts";
-import { fileLate, hasLate } from "./codex-late.ts";
+import { fileLate, findingsOf, hasLate } from "./codex-late.ts";
 import { codeGo } from "./land-skeptic.ts";
 import type { CheckRun } from "./landing-report.ts";
 import { LANDING_BRANCH } from "./landing-ref.ts";
@@ -39,12 +39,7 @@ function codexAnswer(code: number, json: string, log: string): CheckAnswer | Out
   } catch {
     return notRun("its verdict can't be read: see its log");
   }
-  const findings: CheckFinding[] = (verdict.findings ?? []).map((f: any) => ({
-    where: f.line ? `${f.path}:${f.line}` : String(f.path),
-    what: [f.priority, f.body].filter(Boolean).join(" "),
-    thread: f.threadId,
-    priority: f.priority ?? null,
-  }));
+  const findings = findingsOf(verdict);
   if (code === 0) return passed(verdict.state === "not-needed" ? said || "none needed" : "clean");
   if (code === 1) {
     const codexPasses = Number(verdict.passes) || 0;

@@ -54,6 +54,7 @@ import { codeRecordsSince, gitOut, skepticDir, trunkRef } from "../review/door.t
 import { configPath, loadConfig } from "../config/config.ts";
 import { builderTopic, rowFlags } from "../planning/door.ts";
 import "../config/config-or-exit.ts";
+import { URGENT_TOPIC } from "../scheduling/door.ts";
 import { callerSession } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { isLedgerId } from "../shared/ledger-id.ts";
@@ -61,7 +62,7 @@ import { type Attempt, Groups, tail } from "./check-groups.ts";
 import { prepare } from "./check-prepare.ts";
 import { LAND_ORDER, onOrder, orderRefusedIn } from "./on-order.ts";
 import { type Place, TIMED_OUT, TRUNK_CHECK, runChecks } from "./check-side.ts";
-import { lateLines, lateOf } from "./codex-late.ts";
+import { bugTopic, lateLines, lateOf } from "./codex-late.ts";
 import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
 import { JOB_BEGUN } from "../jobs/door.ts";
 import { journalOf } from "./journal-store.ts";
@@ -442,12 +443,21 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     const landsOn = orderWord(tip, { cwd: dir, env: a.env });
     const landings = () => landingsOf(readRunLog(runLog), branch);
     const earlier = landings();
-    const late = lateFiled(readRunLog(runLog), branch);
+    const logged = readRunLog(runLog);
+    const late = lateFiled(logged, branch);
     const code = await groups.run(d.risa, land, {
       cwd: dir,
       env: landsOn ? { ...a.landEnv, [LAND_ORDER]: o.order } : a.landEnv,
       land: true,
     });
+    // What `land` itself filed, after its own sync (codex-late-acts.ts): its landing's end hides them from a later read.
+    const since = readRunLog(runLog).slice(logged.length);
+    late.push(
+      ...lateFiled(
+        since.filter((e) => e.kind === "land-late"),
+        branch,
+      ),
+    );
     d.out(
       [
         ...goalLines(checks),
@@ -488,7 +498,9 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
           return true;
         }
       };
-      const under = !hotfix && (code === 0 || !stopped()) && d.rowOpen(topic, a.env) ? topic : null;
+      const own = !hotfix && (code === 0 || !stopped()) && d.rowOpen(topic, a.env) ? topic : null;
+      // What a review leaves is never urgent: filed there, each batch's findings opened the next (RISA-5863).
+      const under = own === URGENT_TOPIC ? ((await bugTopic({ backlog, say: d.out }))[1] ?? null) : own;
       const lines = fileFindings(toFile, { branch, topic: under, run: backlog });
       d.out(["The code reviews' small findings, as backlog items:", ...lines].join("\n"));
     }

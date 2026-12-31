@@ -363,6 +363,10 @@ describe("rule 2: dead sessions", () => {
     expect(idle).toMatchObject({ action: "start", topic: "b" });
     expect(whyOf(idle, "fx")).toContain("pnpm prd rm fx");
     expect(died([std({ waiting: 1 })]).action).toBe("reopen");
+    // One that ended itself is never said to have died (RISA-5658).
+    const itself = { live: false, selfEnded: "2026-01-01T00:00:00Z" };
+    const ended = go({ rows: [std()], worktrees: [prdWt("fx")], sessions: [session("prd-fx", itself)] });
+    expect(whyOf(ended, "fx")).toContain("ended itself with nothing waiting");
     // A fix topic's builder that died with its fixes marked done, not yet landed (RISA-4689).
     const builder = [std({ flags: ["standing", "builder"], open: 0 })];
     const gone = (extra = {}) =>

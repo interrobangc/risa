@@ -845,6 +845,8 @@ export const SCRIPT_PARTS: [script: string, parts: string[]][] = [
     [
       "code-gate",
       "code-row",
+      "codex-late",
+      "codex-late-acts",
       "codex-types",
       "dev-brake",
       "dev-brought",
