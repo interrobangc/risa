@@ -9,6 +9,8 @@
 //
 // RISA_LOAD_FILE stands in for the reading (tests; loops/shared/load.ts).
 import { availableParallelism } from "node:os";
+import { mainCheckout } from "../shared/checkout.ts";
+import { leaseRoot } from "../shared/lease-root.ts";
 import { positive, readLoad } from "../shared/load.ts";
 
 export type Gate = {
@@ -82,9 +84,16 @@ export function stateOf(g: Gate): string {
   return g.off ? "off" : g.load === null ? "unread" : g.busy ? "busy" : "ok";
 }
 
-/** G in one line for scripts (load-gate.sh's load_gate): "<busy|ok|off|unread> <load or -> <threshold> <cores> <ceiling>". */
-export const gateLine = (g: Gate): string =>
-  `${stateOf(g)} ${fmt(g.load)} ${fmt(g.threshold)} ${g.cores} ${fmt(g.ceiling)}`;
+/** The folder of the leases a script's command takes (shared/lease-root.ts): RISA_MAIN is the main checkout of its repo (lib.sh's find_repo). */
+const leasesOf = (env: Env): string =>
+  leaseRoot(env.RISA_MAIN || mainCheckout(process.cwd()) || process.cwd(), env);
+
+/**
+ * G in one line for scripts (load-gate.sh's load_gate): "<busy|ok|off|unread> <load or -> <threshold> <cores> <ceiling>
+ * <the leases' folder>", the folder last, as it may have spaces.
+ */
+export const gateLine = (g: Gate, env: Env = process.env): string =>
+  `${stateOf(g)} ${fmt(g.load)} ${fmt(g.threshold)} ${g.cores} ${fmt(g.ceiling)} ${leasesOf(env)}`;
 
 /** G in one line for people; WAITS: what waits while it is busy, and for how long, in the caller's words. */
 export function sayGate(g: Gate, waits = ""): string {
