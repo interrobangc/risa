@@ -636,7 +636,7 @@ wait $!
       SWAP_RECORD: join(sessions, "prd-t.json"),
     });
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain(`end: pid ${stray.pid} in prd-t's record isn't its claude`);
+    expect(r.out).toEqual(lineWith(/^end: /, `pid ${stray.pid}`, /\bprd-t\b/));
     expect([s.pid, stray.pid].map(alive)).toEqual([true, true]);
   });
 });

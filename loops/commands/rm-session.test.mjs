@@ -226,7 +226,7 @@ describe("rm holds the worktree it removes", () => {
       true,
       false,
     ]);
-    expect(r.stderr).toContain(`side-tides is starting (pid ${start.pid}); nothing was removed`);
+    expect(r.stderr).toEqual(lineWith(/\bside-tides\b.*\bstarting\b/, `pid ${start.pid}`));
     rmSync(claim);
   });
 

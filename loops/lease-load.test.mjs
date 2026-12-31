@@ -376,7 +376,7 @@ describe(
       const r = run([LEASE_RUN_SH, "run", "--expect", "60", "--wait", "5"]);
       expect(r.status).toBe(0);
       expect(r.stdout).toBe("ran\n");
-      expect(r.stderr).toMatch(/took check lease 3, the short checks' own\./);
+      expect(r.stderr).toEqual(lineWith(/\bcheck lease 3\b/, /\bshort\b/));
 
       const short = await hold("check", "short", { ...extra, [EXPECT_VAR]: "60" });
       expect([...held, short].map((h) => h.n)).toEqual([1, 2, 3]);

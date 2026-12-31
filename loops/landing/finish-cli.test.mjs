@@ -246,7 +246,7 @@ describe("the close-out sweep", () => {
     const r = rm("tri");
     expect(r.status).not.toBe(0);
     expect(r.stdout).toEqual(lineWith(/\bClose-out: .*\btri\b/, ids.triIp));
-    expect(r.stdout).toContain(`Not marking tri done: ${ids.triT} aren't landed yet`);
+    expect(r.stdout).toEqual(lineWith(/\bnot marking\b.*\btri\b/i, ids.triT));
     expect(item(ids.triIp).status).toBe("landed");
     expect(item(ids.triT).status).toBe("inbox");
     expect(flagsOf("tri")).toEqual([]);

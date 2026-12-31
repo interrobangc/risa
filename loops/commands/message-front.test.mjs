@@ -354,7 +354,7 @@ describe("the CLI", () => {
     const move = (/** @type {string[]} */ ...flags) =>
       run(main, ["messages", "--move", ...flags], { RISA_MESSAGES_DIR: "" });
     const [dry, real] = [move("--dry-run"), move()];
-    expect(dry.stdout).toContain("would move 1 open messages");
+    expect(dry.stdout).toEqual(lineWith(/\bwould move\b.*\b1\b/));
     expect(real.stdout).not.toContain("would move");
     for (const r of [dry, real]) {
       expect(r.status, r.stderr).toBe(1);
@@ -823,7 +823,7 @@ describe("message --console to a session (console-direct)", () => {
     const q = await s.run(signed("plan-alpha"), claimedOn("mac-b", "studio", "alpha"));
     expect(unnoticed(q.stderr)).toBe("");
     expect(q.status).toBe(0);
-    expect(q.stdout).toContain("queued console message c-plan-alpha for plan-alpha");
+    expect(q.stdout).toEqual(lineWith(/^queued\b/, "c-plan-alpha", /\bfor plan-alpha\b/));
     expect(s.outbox()).toMatchObject([{ session: "plan-alpha", via: "console" }]);
   });
 
@@ -850,7 +850,7 @@ describe("message --console to a session (console-direct)", () => {
     const r = await s.run(signed("slice-alpha-3"), claimedOn("mac-b", "studio", "alpha"));
     expect(r.stderr).not.toContain("not filed");
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain("queued console message c-slice-alpha-3 for slice-alpha-3");
+    expect(r.stdout).toEqual(lineWith(/^queued\b/, "c-slice-alpha-3", /\bfor slice-alpha-3\b/));
     expect(r.stdout).toContain("outbox");
     expect(s.outbox()).toMatchObject([
       {

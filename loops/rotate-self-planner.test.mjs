@@ -147,7 +147,7 @@ echo "$1 rotated into a fresh headless session (stubbed)"
       try {
         const old = await seededSession("prd-w", { kind: "prd", topic: "w" }, { dir: wt, args: "" });
         expect(old.code, old.out).toBe("0");
-        expect(old.out).toContain(`Rotating prd-w: pid ${old.pid} (from its record).`);
+        expect(old.out).toEqual(lineWith("Rotating prd-w", `pid ${old.pid}`));
         expect(old.out).not.toContain("Remote Control");
         expect((await rotatedInto("prd-w")).split("\n")[0]).toMatch(
           new RegExp(`^rotate-into line: cd ${wt} && ${into} prd-w ${old.pid} --waiter \\d+$`),

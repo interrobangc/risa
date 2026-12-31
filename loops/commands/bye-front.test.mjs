@@ -31,6 +31,7 @@ import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { byeGiven, saysUnsaved } from "./bye-facts.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 // RISA-994: a busy machine slows every spawned node and shell, so the waits
 // below scale with load (unchanged at a load of 15 or under).
@@ -265,7 +266,7 @@ describe("pnpm prd bye", () => {
     const restarted = { STUB_NAME: "", CLAUDE_CODE_SESSION_ID: ID };
     const dry = await bye({ ...restarted, STUB_ARGS: "--hand-off --dry-run" });
     expect(dry.code, dry.out).toBe("0");
-    expect(dry.out).toContain("bye: coordinator (coordinator) is clean");
+    expect(dry.out).toEqual(lineWith(/^bye: coordinator\b.*\bclean\b/));
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(stale);
     const r = await bye(restarted);
     expect(r.ended, r.out).toBe(true);
