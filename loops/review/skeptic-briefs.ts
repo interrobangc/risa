@@ -17,6 +17,7 @@ import {
 import type { RunningHot } from "../planning/door.ts";
 import { MAX_HINTS, brief, ordersText } from "./brief-words.ts";
 import type { OtherOrders } from "./brief-words.ts";
+import { AREA_LINE } from "./code-area.ts";
 import { GOAL_LINE, type Goal } from "./card-goals.ts";
 import { FINDING_LINE } from "./findings.ts";
 import { CODE_ROUNDS, DESIGN_RETIRED, FULL_SHA, SkepticError, roundError } from "./verdict-values.ts";
@@ -32,6 +33,10 @@ type Kind = "ask" | "land" | "plan" | "stall" | "hard" | "code";
 type CodeInput = {
   tip: string;
   round: 1 | 2 | 3;
+  /** the project's code reviews are short (`landing.shortReviews`): their bar for a blocker, and an area line */
+  short?: boolean;
+  /** a short review's second round: the named faults alone (shortReview) */
+  namedOnly?: boolean;
   diffStat: string;
   from?: string | null;
   fromBlockers?: boolean;
@@ -121,6 +126,8 @@ const JOB: Record<Kind, (r: Rules, input: { plan?: BriefInput["plan"]; code?: Co
         ...(code!.from ? ["from"] : []),
         ...(code!.fromBlockers ? ["from-blockers"] : []),
         ...(code!.round >= 2 ? ["later-round"] : []),
+        ...(code!.short ? ["short"] : []),
+        ...(code!.namedOnly ? ["named-only"] : []),
         ...(codeParts(plan?.text) ? ["parts"] : []),
         ...(code!.hotfix ? ["hotfix"] : []),
       ],
@@ -468,7 +475,7 @@ export function codeParts(
 }
 
 /**
- * A code review's brief parts (skeptic-placement): "intro", "job" (`kind` code, `round`), the "card", the card's "goals" (`goals`, `earlier`: how many),
+ * A code review's brief parts (skeptic-placement): "intro", "job" (`kind` code, `round`, `short`, `namedOnly`), the "card", the card's "goals" (`goals`, `earlier`: how many),
  * "code-checks" (codeSliceRules), "slices" (`slices`: the numbers inlined; `all`: why every slice is,
  * "unread" or "unnamed", else null; a plan in parts has "parts" in its place: `parts` inlined, `others`
  * named; a hotfix has neither), "diff", "what-to-ask", "orders" (as a plan's), "commandments", "evidence", "last-round", "answer",
@@ -564,6 +571,8 @@ function codeBriefParts({
       part: "job",
       kind: "code",
       round: code.round,
+      short: code.short === true,
+      namedOnly: code.namedOnly === true,
       text: `${brief("job", { job: JOB.code(rules, { plan, code }) })}\n`,
     },
     cardBlock(plan.topic, plan.prd, "code", parts !== null, code.items, code.hotfix, code.itemless),
@@ -593,7 +602,10 @@ function codeBriefParts({
       ? [
           {
             part: "last-round",
-            text: `\n${brief("last-round", { earlier: earlier.trim(), last_round: code.round - 1 }, ["code"])}\n`,
+            text: `\n${brief("last-round", { earlier: earlier.trim(), last_round: code.round - 1 }, [
+              "code",
+              ...(code.namedOnly ? ["named-only"] : []),
+            ])}\n`,
           },
         ]
       : []),
@@ -606,10 +618,16 @@ function codeBriefParts({
           answer: ANSWER.code,
           finding_line: FINDING_LINE,
           goal_line: GOAL_LINE,
+          area_line: AREA_LINE,
           tip: code.tip,
           round: code.round,
         },
-        ["code", ...(shown.length ? ["slice-named"] : []), ...(code.goals?.length ? ["goals"] : [])],
+        [
+          "code",
+          ...(shown.length ? ["slice-named"] : []),
+          ...(code.goals?.length ? ["goals"] : []),
+          ...(code.short ? ["short"] : []),
+        ],
       )}\n`,
     },
     ...(refused?.trim()

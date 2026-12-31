@@ -4,7 +4,13 @@ import { type AddedCase, addedCases } from "./added-cases.ts";
 import type { Goal } from "./card-goals.ts";
 import { fixDiff, trunkRef } from "./code-diff.ts";
 import type { SkepticDir } from "./record-store.ts";
-import { codeBriefBase, codeBriefRefusal, codeReviewedBelow, codeRoundRefusal } from "./rounds.ts";
+import {
+  codeBriefBase,
+  codeBriefRefusal,
+  codeReviewedBelow,
+  codeRoundRefusal,
+  shortReview,
+} from "./rounds.ts";
 import { SkepticError } from "./verdict-values.ts";
 
 /** The review a brief is of: TIP of TOPIC in REPO, whose trunk is the branch TRUNK, its records in RECORDS. */
@@ -29,6 +35,8 @@ export function codeBriefStart({ records, topic, tip, repo, trunk }: CodeTip): {
 export type CodePart = {
   tip: string;
   round: 1 | 2 | 3;
+  /** a short review's second round, which checks the named faults alone */
+  namedOnly: boolean;
   diffStat: string;
   from: string | null;
   fromBlockers: boolean;
@@ -73,6 +81,7 @@ export function codePart(of: CodeTip, round: string, whole: boolean): CodePart {
   return {
     tip,
     round: Number(round) as 1 | 2 | 3,
+    namedOnly: shortReview(records, topic, tip, repo),
     diffStat,
     from,
     fromBlockers: reviewed?.verdict === "blockers",

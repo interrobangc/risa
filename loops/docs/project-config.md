@@ -14,6 +14,8 @@
 
 **Risky rules:** a branch of only `"unsynced": "lint"` files lands unsynced after `commands.lint`. `landing.skipRetest` (`true`; once the pin reads it): a conflict-free merge that type-checks lands with no second test run.
 
+**Short code reviews:** `landing.shortReviews` (`true`; default off): a review sends work back only for a real fault, at most twice (three times where it touches sign-in, saved data, privacy or a delete), and only its likely follow-ups become items (`risa doc landing`, _Short reviews_). Set it once the pin reads it.
+
 **The lander:** a standing row's `lander` flag; machine `headless`: ignored. Once the pin reads them: `paths.judgment`, prefixes models must see; `lander.model`, its orchestrator (else machine `sessions.landerModel`, `opus`; a handed-back wave ends on Opus).
 
 **Codex reviews:** `codexReview.{topic,fixTopic,hotfix}` (`false`: off; default on; over the machine's same key): which PRs ask Codex and wait for it. Off: the code skeptic's go lands it. Set it once the pin reads it.

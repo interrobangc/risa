@@ -1,6 +1,7 @@
 // A reviewer's verdict recorded as it was given: whether it may be, its findings and goals read from the
 // whole answer, the record, and what a blockers record says next.
 import { parseGoals } from "./card-goals.ts";
+import { roundsOf } from "./code-area.ts";
 import { blockerLines, parseFindings } from "./findings.ts";
 import { lastAnswer } from "./last-answer.ts";
 import type { SkepticDir } from "./record-store.ts";
@@ -49,6 +50,8 @@ export type RecordFacts = {
   listed: (topic: string, tip: string) => ListedSlices;
   /** the goals that brief listed */
   goals: (topic: string, tip: string) => string[];
+  /** whether the project's code reviews are short (`landing.shortReviews`) */
+  short: () => boolean;
   /** what is known of this session */
   speaker: () => Speaker;
 };
@@ -81,7 +84,8 @@ export function recordAnswer(
       "a code go or blockers records the skeptic's whole answer: --findings <its file>; nothing recorded",
     );
   // Of an answer given twice, the last (RISA-4789).
-  const answer = read && lastAnswer(read());
+  const whole = read && read();
+  const answer = whole && lastAnswer(whole);
   const findings = answer === null ? null : parseFindings(answer);
   const { shown: listed, parts } =
     findings && topic && tip ? facts.listed(topic, tip) : { shown: [], parts: false };
@@ -101,6 +105,7 @@ export function recordAnswer(
     slice: given.slice,
     trigger: given.trigger,
     round: code && round != null ? Number(round) : null,
+    rounds: whole !== null && facts.short() ? roundsOf(whole) : null,
     pass: pass != null ? Number(pass) : null,
     findings,
     goals,

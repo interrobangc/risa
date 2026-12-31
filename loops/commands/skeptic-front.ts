@@ -117,6 +117,7 @@ import {
   prdOf,
   recordsDir,
   repoHere,
+  shortReviews,
   speaker,
   standingRefusal,
 } from "./review-facts.ts";
@@ -229,6 +230,7 @@ function record(argv: string[]) {
       repo: repoHere,
       listed: listedSlices,
       goals: goalsAt,
+      short: shortReviews,
       speaker,
     },
   );

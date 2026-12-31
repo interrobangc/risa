@@ -94,6 +94,8 @@ export type SkepticRecord = {
   trigger: string | null;
   pass?: number | null;
   round?: number | null;
+  /** The rounds this review left the topic, where the project's are short (code-area.ts); none: three. */
+  rounds?: 2 | 3;
   findings?: Finding[];
   /** A builder topic's review: the answer to each goal of its card; an older record has none. */
   goals?: Goal[];
@@ -121,12 +123,12 @@ export const roundError = (round: number | null | undefined): SkepticError =>
     ? new SkepticError(NO_ROUND_4, "round-4")
     : new SkepticError(ROUND_USAGE, "round");
 
-/** What comes before asking the user, past round-3 blockers (RISA-5627). */
+/** What comes before asking the user, past the last round's blockers (RISA-5627). */
 export const ORDER_FIRST =
   "where an order of the user's covers it, the coordinator and a Fable skeptic answer first, and a no goes back to the builder: the user is asked only where the builder still disagrees after a fix, or one of them can't answer (_Past the review rounds_ in the landing skill)";
 
-/** A fourth code review round is never run: the user decides (RISA-2916). */
-export const NO_ROUND_4 = `there is no round 4: a fix past round-3 blockers is the user's call. ${ORDER_FIRST.replace(/^w/, "W")}. Else ask the user: land it with --no-review on their word, or close the topic for a replan`;
+/** No round is run past the last, the third or a short review's second: the user decides (RISA-2916, RISA-6229). */
+export const NO_ROUND_4 = `no review round is left: a fix past the last round's blockers is the user's call. ${ORDER_FIRST.replace(/^w/, "W")}. Else ask the user: land it with --no-review on their word, or close the topic for a replan`;
 
 /** Round 2 is spent and the tip is its blockers' own: a fix comes before round 3 (RISA-3137). */
 export const FIX_FIRST =

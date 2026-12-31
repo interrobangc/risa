@@ -63,7 +63,7 @@ export type SideFacts = {
   records: string;
   /** the code review alone, ahead of a landing: nothing is pushed or asked of GitHub */
   reviewOnly: boolean;
-  /** the user's word passes a code review past round-3 blockers */
+  /** the user's word passes a code review past its last round's blockers */
   byUser: boolean;
   /** the goals of TOPIC's card a code review of TIP answers */
   goals(topic: string, tip: string, at: Place): string[];
@@ -159,7 +159,7 @@ export async function runChecks(
       ? passed(go.line, { ...(goals ? { goals } : {}), ...(round ? { round } : {}) })
       : onTheirWord
         ? passed(
-            "no review is left to run past round-3 blockers: on the word this call names (--by-user or --order)",
+            "no review is left to run past the last round's blockers: on the word this call names (--by-user or --order)",
           )
         : await child("code-review", f.reviewFile, [topic, "--dir", a.logs, "--refused", refusedFile()])(
             onStart,
