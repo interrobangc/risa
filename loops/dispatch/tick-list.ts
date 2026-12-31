@@ -51,6 +51,7 @@ import type { Next, summaryOf } from "./step-pick.ts";
 import { pinStep } from "./step-pin.ts";
 import type { PinMarks } from "./step-pin.ts";
 import { claimStartStep } from "./step-place.ts";
+import { sideDownStep } from "./step-side-down.ts";
 import type { PickWithout, Started } from "./step-place.ts";
 import { helpersStep, pushStep } from "./step-push.ts";
 import { reopenStep } from "./step-reopen.ts";
@@ -321,7 +322,11 @@ const PICK: Line<Taken, Results>[] = [
   {
     name: "lane accounts",
     step: laneAccountsStep,
-    takes: (t) => ({ fleet: t.given.fleet, acct: need(t, "limits").acct }),
+    takes(t) {
+      const read = claimsHere(t);
+      const claimed = read && { ...read, machine: need(t, "lead").me, read: readOf(t) };
+      return { fleet: t.given.fleet, acct: need(t, "limits").acct, claimed };
+    },
   },
   {
     // On every machine: the claim is the only lock. No store, or placement off: the start goes ahead unclaimed.
@@ -463,6 +468,7 @@ const BESIDE: Line<Taken, Results>[] = [
     step: deadLaneStep,
     takes: (t) => ({ reasons: need(t, "next").pickReasons, read: readOf(t), claimed: claimedNow(t) }),
   },
+  { name: "side sessions", step: sideDownStep, takes: nothing },
   // Told once, by the machine that leads.
   { name: "idle queue", step: idleQueueStep, takes: (t) => ({ read: readOf(t), choice: choiceOf(t) }) },
   { name: "land-idle", step: landIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },

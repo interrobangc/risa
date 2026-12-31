@@ -166,6 +166,10 @@
 // that may start, and work in parked or held topics, for IDLE_QUEUE_MIN (30) minutes: the coordinator's mailbox is
 // told once (a send that fails is made again), by the machine that leads, and again only after somebody was at work. State: `idleQueue`.
 //
+// A session outside a lane on a program that keeps none up itself (Codex: a hotfix, a researcher, a task, an extra
+// backlog session), seen up and then gone with no end (step-side-down.ts; RISA-6101): the coordinator's mailbox is told
+// once, with the line that goes on with it, on whichever machine it ran. Never reopened here. State: `sideUp`.
+//
 // A start held by a fault (start-held.ts, RISA-5484): a plan or a machine's record that can't be read, or a
 // claim that can't be made, for HELD_START_MIN (30) minutes is told once to the coordinator's
 // mailbox, with its cause. State: .dispatch.json `heldStarts`. So is a topic git gives no answer

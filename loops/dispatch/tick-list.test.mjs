@@ -35,6 +35,7 @@ const NOT_DRY = [
   ...["memory", "counts", "tidy clock", "machine move", "tag proposal", "branch push", "away mode"],
   // it tells other sessions of the change;
   "shared backlog",
+  "side sessions",
   // it would start the clock of a message to the coordinator;
   "idle queue",
   // each would settle, tidy or answer asks;
