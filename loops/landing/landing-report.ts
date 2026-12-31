@@ -35,7 +35,7 @@ export function goalLines(checks: Pick<CheckRun, "goals">[]): string[] {
 }
 
 /** A check's time in an attempt, as the run log's `land-check` event has it. */
-export type CheckTime = Pick<CheckRun, "check" | "result" | "round" | "start" | "seconds"> & {
+export type CheckTime = Pick<CheckRun, "check" | "result" | "unreviewed" | "round" | "start" | "seconds"> & {
   /** AHEAD: a code review run ahead of the landing's calls, which is none of them */
   attempt: number;
 };
@@ -50,6 +50,9 @@ const TEXT_LINES = 4;
 const TEXT_WIDTH = 600;
 
 const SAID = { passed: "passed", failed: "FAILED", "not-run": "DIDN'T RUN", out: "STILL OUT" } as const;
+
+/** How C ended, in a word: one that passed with nothing reviewed says that instead. */
+const said = (c: Pick<CheckRun, "result" | "unreviewed">): string => c.unreviewed ?? SAID[c.result];
 
 const cut = (text: string): string => {
   const lines = text.trim().split("\n");
@@ -112,7 +115,7 @@ export function timesLines(times: CheckTime[]): string[] {
   const attempts = [...new Set(times.map((t) => t.attempt))].toSorted((a, b) => a - b);
   return attempts.flatMap((n) => [
     n === AHEAD ? "- code reviews ahead of the landing's calls:" : `- attempt ${n}:`,
-    ...times.filter((t) => t.attempt === n).map((t) => `  - ${t.check}: ${SAID[t.result]}, ${timed(t)}`),
+    ...times.filter((t) => t.attempt === n).map((t) => `  - ${t.check}: ${said(t)}, ${timed(t)}`),
   ]);
 }
 
@@ -172,13 +175,14 @@ export function reportText({
   dir: string;
 }): string {
   const bad = checks.filter((c) => c.result !== "passed");
+  const unreviewed = checks.filter((c) => c.unreviewed).map((c) => `${c.check}: ${said(c)}`);
   const lines = [
     `${topic} at ${tip.slice(0, 7)}, ${attempt === AHEAD ? "the code review alone" : `attempt ${attempt}`}: ${
       bad.length
         ? `${bad.map((c) => `${c.check} ${SAID[c.result]}`).join("; ")}: nothing landed`
-        : "every check passed"
+        : `every check passed${unreviewed.length ? `, but ${unreviewed.join(", ")}` : ""}`
     }`,
-    ...checks.map((c) => `  ${c.check}: ${SAID[c.result]} (${timed(c)}): ${c.note}`),
+    ...checks.map((c) => `  ${c.check}: ${said(c)} (${timed(c)}): ${c.note}`),
   ];
   lines.push(...goalLines(checks));
   const merged = mergeFindings(checks);

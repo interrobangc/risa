@@ -19,9 +19,10 @@ type Env = Record<string, string | undefined>;
 
 /**
  * `fetch: false` reads the store clone's last fetched copy with no network; `env`
- * finds the store's clones (RISA_INBOX_STORE).
+ * finds the store's clones (RISA_INBOX_STORE); `current` throws a StoreError where the store can't be
+ * fetched, though it has a fetched copy.
  */
-export type ReadOpts = { fetch?: boolean; env?: Env };
+export type ReadOpts = { fetch?: boolean; env?: Env; current?: boolean };
 
 /**
  * The doc in the planning store's folder (`<folder>/preferences.md`), or null without
@@ -36,12 +37,16 @@ export function prefsPath(config: Config): string | null {
  * The store's copy of the doc, or null without `inbox.planning` or with none there.
  * Throws a StoreError when the store can't be fetched and has no fetched copy.
  */
-function storeText(config: Config, { env = process.env, fetch = true }: ReadOpts): string | null {
+function storeText(
+  config: Config,
+  { env = process.env, fetch = true, current = false }: ReadOpts,
+): string | null {
   const planning = planningStore(config);
   if (!planning) return null;
   return storeFor(planning.repo, { env }).read(prefsPath(config) as string, {
     fetch,
     strict: true,
+    current,
   });
 }
 

@@ -24,6 +24,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **No start takes a place on an account whose lanes the hub may count too few of,** also on a tick that couldn't read the claims, or where another project on the machine moved the lane (RISA-6261)
 - **The report of a finished topic isn't lost when it can't be filed:** it is kept in `.loops/.finish-unfiled/` and filed by a later tick. Its worktree is gone by then, and only the dispatcher's log had it (RISA-5675)
 - **`risa cost --lanes` no longer says "built nothing" of a topic that landed work:** what landed in the topic's name counts for it, wherever its items are filed since, by commit where it names none; and an item still open isn't listed as landed (RISA-5931)
+- **`risa check-and-land` no longer says "Codex: passed" when Codex reviewed nothing:** its lines, its summary and the landing report's times say `not asked` where the config or the change turned it off, and `no review` where it was asked and gave none. A project does nothing (RISA-6262)
+- **An item isn't let into a topic on hold on an older copy of your orders:** with a project's preferences not fetched, the move is refused and says so, as a new order may name the item. A review still gets the older copy's orders, named as such (RISA-5888)
+- **A queued backlog move into a topic on hold isn't refused for good by a command that can't read your orders,** such as CI's filing: it waits, with what was queued after it, for the next `risa backlog` (RISA-5891)
 
 ## v0.65.2
 

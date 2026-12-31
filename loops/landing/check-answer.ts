@@ -24,6 +24,8 @@ export type CheckFinding = {
  */
 export type CheckAnswer = {
   result: "passed" | "failed" | "not-run";
+  /** what the report says in place of "passed" for a check that let the landing go on and reviewed nothing */
+  unreviewed?: "not asked" | "no review";
   /** one line: what it passed on, or why it has no answer */
   note: string;
   /** what blocks */

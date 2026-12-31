@@ -128,10 +128,13 @@ export function heldOrderRefusal(run: BacklogRun, preamble: string, items: Item[
   return null;
 }
 
+/** heldOrderRefusal's answer where this command can never tell (OrderItems' `elsewhere`): no rule refused the item. */
+export class OrdersElsewhere extends fmt.BacklogError {}
+
 /** Throws heldOrderRefusal's answer. */
 export function refuseHeldOrder(run: BacklogRun, preamble: string, items: Item[]): void {
   const why = heldOrderRefusal(run, preamble, items);
-  if (why) throw new fmt.BacklogError(why);
+  if (why) throw new (ordersOf(run).elsewhere ? OrdersElsewhere : fmt.BacklogError)(why);
 }
 
 /**

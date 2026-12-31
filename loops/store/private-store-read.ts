@@ -564,10 +564,11 @@ export function cloneOf(
   };
 }
 
-/** A read's options: FETCH first (else the last fetched copy, no network); STRICT: a failed fetch with no copy, and a clone git can't read, throw; FETCHMS bounds the whole fetch, BY (epoch ms) each git command of the read, a local one too. */
+/** A read's options: FETCH first (else the last fetched copy, no network); STRICT: a failed fetch with no copy, and a clone git can't read, throw; CURRENT: a failed fetch throws, copy or none; FETCHMS bounds the whole fetch, BY (epoch ms) each git command of the read, a local one too. */
 export interface ReadOpts {
   fetch?: boolean;
   strict?: boolean;
+  current?: boolean;
   fetchMs?: number;
   by?: number;
 }
@@ -605,17 +606,17 @@ export function readsOf(clone: Clone) {
   };
   /**
    * Fetches when DOFETCH; with STRICT, a failed fetch with no fetched tip to fall back
-   * on throws (the store couldn't be read), where a plain read sees no file. A dispatcher's tick
+   * on throws (the store couldn't be read), where a plain read sees no file; with CURRENT, any failed one does. A dispatcher's tick
    * fetches once: a fetch that worked serves its later reads, a failed one is made again.
    */
-  const refresh = (doFetch: boolean, strict: boolean, withinMs?: number) => {
+  const refresh = (doFetch: boolean, strict: boolean, withinMs?: number, current = false) => {
     if (!doFetch) return;
     const fetched = fetchedNow();
     if (fetched.has(dir)) return;
     if (fetch({ withinMs })) fetched.add(dir);
-    else if (strict && !tip())
+    else if (current || (strict && !tip()))
       throw new StoreError(`couldn't read the store (${repo}): ${state.fetchError || "the fetch failed"}`, {
-        noCopy: true,
+        noCopy: !tip(),
       });
     // Not a remote out of reach, whose last copy is the best there is: it answered, and has no branch (RISA-6033).
     else if (state.undropped)
@@ -675,17 +676,21 @@ export function readsOf(clone: Clone) {
      * first, best effort (offline: the last fetched copy); `fetch: false` reads that
      * copy with no network. `strict` (the plan's home) throws a StoreError, naming the
      * repo and git's error, when the fetch fails and there is no fetched copy to read, or when
-     * git can't read the clone; a machine with no clone at all has no file, as ever.
+     * git can't read the clone; a machine with no clone at all has no file, as ever. `current` throws on any fetch
+     * that fails: for a caller that must not act on an older copy.
      * `fetchMs` bounds the fetch, retries and all: past it, it has failed. `by` ends every git command of the read
      * then, so that a caller with little time isn't held by a local one that hangs (RISA-5617).
      * FILE is a store file (risa.md, research/topic.md).
      */
-    read(file: string, { fetch: doFetch = true, strict = false, fetchMs, by }: ReadOpts = {}): string | null {
+    read(
+      file: string,
+      { fetch: doFetch = true, strict = false, current, fetchMs, by }: ReadOpts = {},
+    ): string | null {
       checkFile(file);
       state.by = by;
       try {
         if (!present(doFetch, strict)) return null;
-        refresh(doFetch, strict, fetchMs);
+        refresh(doFetch, strict, fetchMs, current);
         return show(tip(strict), file, strict);
       } finally {
         state.by = undefined;
