@@ -38,7 +38,14 @@ import { denyCall, denyDialog } from "./away.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
 import { hookDecision, inboxRotate, planCarryOnLine } from "./context-reminder.ts";
 import type { Reason } from "./context-reminder.ts";
-import { contextDirOf, limitsFor, limitsOfRecord, remindMsOf, sessionSize } from "./context-size.ts";
+import {
+  contextDirOf,
+  limitsFor,
+  limitsOfRecord,
+  remindMsOf,
+  sessionSize,
+  sizeOnly,
+} from "./context-size.ts";
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { say } from "./hook-say.ts";
 import { inboxEvent, recordInbox } from "./inbox-socket.ts";
@@ -290,8 +297,7 @@ function sizeReminder(
   // A side agent's job id: its session's name, side-<id>.
   const side =
     session.kind === "side" ? { id: topicOfName(name, "side") ?? name, failedLine: facts.failedLine } : null;
-  // Neither rotates at a size: the watch records theirs and says nothing of it (RISA-6061).
-  const recorded = session.kind === "hotfix" || session.kind === "recovery";
+  const recorded = sizeOnly(session);
   if (loop && (backlog || inbox || tender || coordinator || recorded)) return { message: null, reason: null };
   const planTopic = session.topic || topicOfName(name, "plan") || name;
   const plan =
