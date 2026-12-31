@@ -19,6 +19,7 @@ import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } fr
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
+import { wholeLines } from "./whole-lines.ts";
 
 /** Writes a `codex` shim into BIN that runs this fake with node; its path. */
 export function codexShim(bin: string): string {
@@ -33,11 +34,7 @@ export function codexShim(bin: string): string {
 
 /** The messages (and argv line) the fake recorded in FILE, oldest first. */
 export function fakeRecord(file: string): any[] {
-  if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((l: string) => JSON.parse(l));
+  return wholeLines(file).map((l) => JSON.parse(l));
 }
 
 /** Options codex takes only before its subcommand (`codex --help` lists them, `codex app-server --help` doesn't). */

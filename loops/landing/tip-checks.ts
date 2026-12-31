@@ -173,17 +173,22 @@ export type ToolingFacts = {
   warn(text: string): void;
 };
 
+/** Whether a branch's change, docs left out, is one the tooling tests run for; or what couldn't read its files. */
+function judgeTooling(f: Pick<ToolingFacts, "changed" | "tooling">): { tests: boolean } | { unread: string } {
+  const changed = f.changed();
+  if (!changed) return { unread: "git" };
+  const code = changed.filter((file) => !isDocsFile(file));
+  const tests = code.length > 0 && f.tooling(code);
+  return tests === null ? { unread: "check-plan.mjs" } : { tests };
+}
+
 export async function toolingGate(f: ToolingFacts): Promise<PhaseResult> {
   const at = short(f.tip);
   const unread = (what: string) => refuse(`${what} for its tooling tests: nothing landed`);
   if (!f.synced) {
-    const changed = f.changed();
-    if (!changed) return unread(`couldn't read ${f.branch}'s changed files`);
-    const code = changed.filter((file) => !isDocsFile(file));
-    if (!code.length) return { outcome: "go" };
-    const tooling = f.tooling(code);
-    if (tooling === null) return unread(`check-plan.mjs couldn't read ${f.branch}'s changed files`);
-    if (!tooling) return { outcome: "go" };
+    const judged = judgeTooling(f);
+    if ("unread" in judged) return unread(`${judged.unread} couldn't read ${f.branch}'s changed files`);
+    if (!judged.tests) return { outcome: "go" };
   }
   const command = f.command();
   if (command === null)
@@ -324,19 +329,35 @@ async function runTests(o: Options, command: string) {
   return { code, tail, seconds: Math.floor((Date.now() - started) / 1000) };
 }
 
+/** The files O's branch changed against the trunk; null when git can't say. */
+const changedBy = (o: Pick<Options, "main" | "base" | "ref">): string[] | null =>
+  gitIn(o.main)("diff", "--name-only", "--no-renames", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ??
+  null;
+
+/** Whether FILES, none of them docs, change PROJECT's tooling; null when the check plan can't tell, which is said. */
+function isTooling(o: Pick<Options, "main">, files: string[], project = loadConfig()): boolean | null {
+  try {
+    return Boolean(checkPlanFor(project, { repo: o.main }).planCheck(files, "quick").tooling);
+  } catch (e) {
+    warn(`check-plan: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+/**
+ * Whether the tooling gate runs its tests for O's branch: a sync at tier none has
+ * them to read its result (RISA-6255). What can't be read is no.
+ */
+export function testsTooling(o: Pick<Options, "main" | "base" | "ref">): boolean {
+  const judged = judgeTooling({ changed: () => changedBy(o), tooling: (files) => isTooling(o, files) });
+  return "tests" in judged && judged.tests;
+}
+
 export async function toolingChecks(o: Options): Promise<PhaseResult> {
   const project = loadConfig();
   const { config } = project;
   const git = gitIn(o.main);
   const ask = gitIn(o.main, "ignore");
-  const tooling = (files: string[]) => {
-    try {
-      return Boolean(checkPlanFor(project, { repo: o.main }).planCheck(files, "quick").tooling);
-    } catch (e) {
-      warn(`check-plan: ${(e as Error).message}`);
-      return null;
-    }
-  };
   const names = sharedNames(config);
   const inGitDir = (name: string) => () => {
     // The builder's: a landing's own worktree is new, and a record says itself which tip or tree it is of.
@@ -351,9 +372,8 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
     trunk: o.base,
     worktree: o.worktree,
     synced: o.synced,
-    changed: () =>
-      git("diff", "--name-only", "--no-renames", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ?? null,
-    tooling,
+    changed: () => changedBy(o),
+    tooling: (files) => isTooling(o, files, project),
     command: () => config.commands?.toolingTests ?? config.commands?.check ?? null,
     ready: readyAt(o),
     record: {

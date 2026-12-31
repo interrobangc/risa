@@ -43,6 +43,7 @@ echo "$(git rev-parse HEAD) $PWD" >> "$TOOLING_LOG"
 [[ ! -e "$RISA_LAND_QUEUE_FILE" ]] || cp "$RISA_LAND_QUEUE_FILE" "$TOOLING_QUEUE"
 echo "tooling suite: 1 test ran"
 [[ \${TOOLING_RC:-0} == 0 ]] || echo "tooling suite: fixture-tool.test.mjs failed"
+[[ -z \${TOOLING_ONCE:-} || -e "$TOOLING_LOG.once" ]] || { touch "$TOOLING_LOG.once"; bash -c "$TOOLING_ONCE" || exit 9; }
 [[ -z \${TOOLING_COMMIT:-} ]] || { echo moved >> loops/roles/words/throwaway.md; git commit -qam "moved under the tests"; }
 exit "\${TOOLING_RC:-0}"
 `;
@@ -152,6 +153,35 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     expect(entries()).toEqual([]);
     expect(runLog("land-tooling")).toMatchObject([{ branch: "prd/throwaway-x", tip: synced, exit: 0 }]);
     expect(out(r)).toEqual(lineWith("tooling tests", "synced tip"));
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+  });
+
+  // Caretook's pin of Risa: dev had changed the same files, elsewhere in them.
+  it("a tooling change that shares a file with the trunk is synced, not refused, and tested again when the trunk moves under its tests (RISA-6255)", () => {
+    const file = "loops/throwaway-tool.sh";
+    const tool = (first, last) => `# ${first}\n${"echo tool\n".repeat(9)}# ${last}\n`;
+    const dev = (text) => {
+      writeFileSync(join(repo, file), text);
+      git("add", "-A");
+      git("commit", "-qm", "dev moves");
+      git("push", "-q", "origin", "dev");
+    };
+    contextStub();
+    dev(tool("one", "one"));
+    prdBranch({ [file]: tool("branch", "one"), "docs/context-map.json": '{ "contexts": [] }\n' });
+    dev(tool("one", "two"));
+    const r = land({
+      TOOLING_ONCE: `cd '${repo}' && sed -i.bak 's/two/three/' ${file} && rm ${file}.bak && git commit -qam "dev moves again" && git push -q origin dev`,
+    });
+    expect(r.status, out(r)).toBe(0);
+    const [first, second] = ran().map((line) => line.split(" ")[0]);
+    expect(ran()).toHaveLength(2);
+    expect(git("show", `${first}:${file}`)).toBe(tool("branch", "two").trim());
+    expect(git("show", `${second}:${file}`)).toBe(tool("branch", "three").trim());
+    // The map's check too: the trunk may have changed it since the first.
+    expect(out(r)).toEqual(lineWith("check: context check", "passed", second.slice(0, 7)));
+    // What landed is what was tested last.
+    expect(originDev()).toBe(second);
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 

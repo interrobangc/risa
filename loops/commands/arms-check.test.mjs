@@ -98,6 +98,21 @@ const BUILDERS = registry("builder", true);
 const BUILDERS_NO_CI = registry("builder", false);
 const ORCHESTRATED = registry("—", true);
 
+/** The real look at GitHub's copy (landing/pushed-copy.ts), committed, and topic t pushed as THERE leaves it. */
+const pushed = (/** @type {(f: Project) => void} */ there) => (/** @type {Project} */ f) => {
+  copyReal(f.repo, "loops/landing/pushed-copy.ts");
+  there(f);
+};
+/** Topic t's copy on GitHub with a commit of its own, as an amend leaves the one pushed before it. */
+const amended = pushed((f) => {
+  git(f.other, "push", "-q", "origin", `HEAD:refs/heads/${PRD}t`);
+  writeFileSync(join(f.other, "there.txt"), "there\n");
+  git(f.other, "add", "-A");
+  git(f.other, "commit", "-qm", "feat: there alone");
+  git(f.other, "push", "-q", "origin", `HEAD:refs/heads/${PRD}t`);
+});
+const NO_PLAN = () => ({ STUB_PLAN: "fail" });
+
 /** @type {CheckCase[]} */
 const CHECK = [
   {
@@ -255,6 +270,36 @@ const CHECK = [
     at: "wt",
     base: BUILDERS,
     setup: (f) => git(f.wt, "checkout", "-q", "-b", `${SAMPLE.branches.prefixes.hotfix}h`),
+    after: inWt,
+  },
+  {
+    name: "full, GitHub's copy holding a commit this one lacks (RISA-6273)",
+    want: { code: 1, record: null },
+    args: ["check"],
+    at: "wt",
+    origin: true,
+    setup: amended,
+    after: inWt,
+  },
+  // Let through, these end at a plan that fails: refused, no plan is asked.
+  {
+    name: "quick, GitHub's copy holding a commit this one lacks",
+    want: { code: 1, ran: { ...quick, planOnly: true }, record: null },
+    args: ["check", "--quick", "a why"],
+    at: "wt",
+    origin: true,
+    env: NO_PLAN,
+    setup: amended,
+    after: inWt,
+  },
+  {
+    name: "full, GitHub's copy out of reach",
+    want: { code: 1, ran: { ...full, planOnly: true }, record: null },
+    args: ["check"],
+    at: "wt",
+    origin: true,
+    env: NO_PLAN,
+    setup: pushed((f) => git(f.repo, "remote", "set-url", "origin", join(f.root, "gone.git"))),
     after: inWt,
   },
   {
