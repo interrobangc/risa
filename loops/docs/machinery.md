@@ -47,5 +47,5 @@ Scripts: `loops/sessions/` (`bin`: `loops/`), `loops/commands/`; another release
 - **`{{prd}} tidy`** `--yes` drops idle clean releases bar newest 8, landed bare `slice/`s, 7-day `.loops/` files; archives done rows; unread kept
 - `commands/rm.sh <name>`: worktree, stack, DB, slot, merged branch; dirty `--force`.
 - **Cross-repo**: worktrees `<home>-<topic>[-<n>]`; slices note home backlog; `rm` ends both.
-- **`{{prd}} preview`**: `loops/preview/`, links for 14 days from `com.risa.preview` (Tailscale address, port 8790).
+- **`{{prd}} preview`**: `loops/preview/`, links for 14 days from `com.risa.preview` (Tailscale address, port 8790; https by its own serve line, 8791 up).
 - **`RISA_TEST_PG_URL`**: hub races on real Postgres (`risa test-db`).

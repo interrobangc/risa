@@ -15,11 +15,11 @@ The user looks on their phone, where a file path opens nothing. Give them a link
 
 **The store is temporary:** a preview is deleted 14 days after it was made. Keep the original where it lasts (the repo, the inbox store's research). When the user comes back to it later, make the preview again and send the new link.
 
-**A link opens** only while the machine that made it is awake and the user's phone is on Tailscale. It is plain http, so a mock's camera or clipboard won't work.
+**A link opens** only while the machine that made it is awake and the user's phone is on Tailscale. It goes by the machine's Tailscale HTTPS name. Where the command says it goes by the address over plain http, it opens all the same, but a mock's camera or clipboard won't work.
 
 **Never:**
 
-- start a web server for this, or change Tailscale's settings. When the command fails it says why, so follow that, or tell the user what it says.
+- start a web server for this, or change Tailscale's settings: the preview server sets its one line itself. When the command fails it says why, so follow that, or tell the user what it says.
 - put a secret or a real person's data in a preview: whoever has the link on the user's tailnet can open it.
 
 **A running app** is not a preview: `risa doc services`.

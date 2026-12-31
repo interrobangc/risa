@@ -71,7 +71,7 @@ A pid lock, this release's version, a project's pin as text and the line that re
 
 - `homes.json` (written for releases before the lead only: kept in step after a take, removed once every name in it has a lease; nothing here reads it as the truth), `<project>.status.json` (`v` 1), `<machine>.machine.json` (`v` 1), `charter.md`. The machine record only gains keys: an account's `last` also says when its limit was met and when a figure of it last changed here (`limitedAt`, `changedAt`, RISA-5158; usage's own times, no clock of fleet's), and a release before them says neither.
 - `~/.risa/state-tender.lock`, `.log` and `.wake`; `releases/v<version>`; the autostart unit and plist, and the two older forms still read.
-- The courier's unit file and its label, and the mark that keeps it off. The preview server's too: the label `com.risa.preview`, `RISA_PREVIEW_RELEASE` in the unit, and `preview.off`, `preview-unit.lock` and `preview.log` in `~/.risa`.
+- The courier's unit file and its label, and the mark that keeps it off. The preview server's too: the label `com.risa.preview`, `RISA_PREVIEW_RELEASE` in the unit, and `preview.off`, `preview-unit.lock`, `preview.log` and `preview.https` (the port of its Tailscale serve line, by which `off` knows the line is Risa's) in `~/.risa`.
 - The hub's records (kinds `digest` and `machine`), `machine_facts` (`FACTS_SCHEMA` 4), the operations `facts.publish` and `facts.list`, the `leads` table (one row a project and one named `inbox`: `machine`, `since`, `renewed_at`) with `leads.edit` and `leads.list`, and the `fleet_read` views, which risa-console reads.
 - `risa lead`, `machine`, `install`, `upgrade`, `pin`, `workspace`, `autostart` and `db state`.
 

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { previewServer } from "../preview/server.ts";
 import { PREVIEW_DAYS } from "../preview/store.ts";
 import { stub } from "../test-support/autostart-fixture.ts";
+import { servedAt, tailscaleStub } from "../test-support/tailscale-stub.ts";
 import { inProcess } from "../test-support/in-process.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -94,6 +95,44 @@ it("fails with the reason and saves nothing: turned off, no Tailscale, not conne
     expect(r.stderr).toContain(why);
     expect(stored()).toEqual([]);
   }
+});
+
+it("a link goes by the https name where the server answers there, else by the address, saying why", async () => {
+  const first = async (/** @type {any} */ over) => {
+    const [link = "", ...rest] = (await run(["mock"], over)).stdout.split("\n");
+    return { link, rest: rest.join("\n") };
+  };
+  const named = `http://localhost:${port}`;
+  const over = await first({ https: async () => ({ base: named }) });
+  expect(over.link.startsWith(`${named}/`)).toBe(true);
+  expect(over.rest).not.toContain("plain http");
+  for (const [https, why] of [
+    [async () => ({ base: "http://127.0.0.1:1" }), "doesn't answer"],
+    [async () => ({ why: "the oven is cold" }), "the oven is cold"],
+    [() => Promise.reject(new Error("EACCES")), "EACCES"],
+    [undefined, "isn't set"],
+  ]) {
+    const { link, rest } = await first({ https });
+    expect((await fetch(link)).status).toBe(200);
+    expect(rest).toContain(why);
+  }
+});
+
+it("off removes its own serve line, and says how to by hand when it can't", async () => {
+  const theirs = servedAt(443, "http://127.0.0.1:8787");
+  const own = servedAt(8791, `http://127.0.0.1:${port}`);
+  const serve = { TCP: { ...theirs.TCP, ...own.TCP }, Web: { ...theirs.Web, ...own.Web } };
+  const tailscale = tailscaleStub(join(root, "bin"), { serve, refuses: "not now" });
+  await run(["on"]);
+  writeFileSync(join(root, ".risa/preview.https"), "8791\n");
+  const refused = await run(["off"]);
+  expect([refused.status, refused.stderr]).toEqual([
+    1,
+    expect.stringContaining("--https=8791 --set-path=/ off"),
+  ]);
+  tailscale.set({ refuses: "" });
+  expect((await run(["off"])).status).toBe(0);
+  expect(tailscale.read().serve).toEqual(theirs);
 });
 
 it("status exits 1 when the server should answer and doesn't, and 0 when it answers or is off", async () => {

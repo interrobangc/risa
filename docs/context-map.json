@@ -111,7 +111,7 @@
     },
     {
       "name": "preview",
-      "purpose": "Pictures and mocks shown to the user by a link: the temporary store on this machine and the read-only server on its Tailscale address.",
+      "purpose": "Pictures and mocks shown to the user by a link: the temporary store on this machine and the read-only server on its Tailscale address and HTTPS name.",
       "modules": []
     },
     {

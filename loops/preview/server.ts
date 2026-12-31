@@ -1,5 +1,6 @@
-// The preview server (preview-server, RISA-6280): read only, on this machine's Tailscale address and no other, so that
-// only the user's own devices reach it. It shows one preview by its link and never lists them.
+// The preview server (preview-server, RISA-6280): read only, on this machine's Tailscale address, so that only the
+// user's own devices reach it, and on the loopback address, where its https line on the tailnet leads (https.ts). It
+// shows one preview by its link and never lists them.
 //
 //   /-/health          `risa-preview <release>`: how the command knows that it is this server
 //   /<id>/<path>       a file of a preview; a folder's index.html, else a page made of what is in it
@@ -10,6 +11,7 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tailnetAddress } from "../config/tailnet.ts";
 import { releaseOf } from "../shared/this-release.ts";
+import { type Https, ensureHttps } from "./https.ts";
 import { PREVIEW_DAYS, isPreviewId, previewFile } from "./store.ts";
 
 /** What is used here of Node's own http types, which this repo has none of. */
@@ -40,6 +42,11 @@ const NAME = "risa-preview";
 const RETRY_MS = 30_000;
 const CHECK_MS = 60_000;
 const ANSWER_MS = 2_000;
+/** How long until it makes sure of the https line again: refused, or removed since. */
+const HTTPS_CHECK_MS = 3_600_000;
+/** How long the first answer over https may take: Tailscale fetches the name's certificate then. */
+const FIRST_MS = 60_000;
+const LOOPBACK = "127.0.0.1";
 
 const TYPES: Record<string, string> = {
   html: "text/html; charset=utf-8",
@@ -74,9 +81,12 @@ function typeOf(name: string): string {
 const part = (s: string) =>
   encodeURIComponent(s).replace(/[()'*!]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
-/** The link to PATH (nothing: the whole) of the preview ID. Pure. */
-export const previewLink = (address: string, id: string, path: string, port = PREVIEW_PORT) =>
-  `http://${address}:${port}/${id}/${path.split("/").map(part).join("/")}`;
+/** Where the server is over plain http. Pure. */
+export const plainBase = (address: string, port = PREVIEW_PORT) => `http://${address}:${port}`;
+
+/** The link to PATH (nothing: the whole) of the preview ID, on the server at BASE. Pure. */
+export const previewLink = (base: string, id: string, path: string) =>
+  `${base}/${id}/${path.split("/").map(part).join("/")}`;
 
 const html = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -215,10 +225,14 @@ export function previewServer({
   });
 }
 
-/** Whether this server answers at ADDRESS. */
-export async function answers(address: string, port = PREVIEW_PORT): Promise<boolean> {
+/** Whether this server answers at BASE. */
+export async function answers(
+  base: string,
+  { timeoutMs = ANSWER_MS, signal }: { timeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<boolean> {
   try {
-    const r = await fetch(`http://${address}:${port}${HEALTH}`, { signal: AbortSignal.timeout(ANSWER_MS) });
+    const limit = AbortSignal.timeout(timeoutMs);
+    const r = await fetch(`${base}${HEALTH}`, { signal: signal ? AbortSignal.any([signal, limit]) : limit });
     return r.ok && (await r.text()).startsWith(`${NAME} `);
   } catch {
     // fallback: nothing listens there, or it doesn't speak HTTP
@@ -243,7 +257,9 @@ const close = (server: Server) =>
 
 /**
  * Serves on this machine's Tailscale address until SIGNAL: waits while there is none or the port is taken, and moves
- * when it changes. ADDRESS: how the address is read. Logs what changed, never a request.
+ * when it changes. On the loopback address too, for the https line, which it makes sure of as it starts or moves and
+ * each hour: with none, the plain links still open. ADDRESS: how the address is
+ * read; HTTPS: what makes sure of the line, null for none. Logs what changed, never a request.
  */
 export async function runPreviewServer({
   env = process.env,
@@ -254,6 +270,7 @@ export async function runPreviewServer({
   port = PREVIEW_PORT,
   retryMs = RETRY_MS,
   checkMs = CHECK_MS,
+  https = (local, at, stop) => ensureHttps(local, at, env, stop),
 }: Given & {
   signal: AbortSignal;
   log: (line: string) => void;
@@ -261,11 +278,38 @@ export async function runPreviewServer({
   port?: number;
   retryMs?: number;
   checkMs?: number;
+  https?: ((local: number, address: string, signal: AbortSignal) => Promise<Https>) | null;
 }): Promise<void> {
   let up = null as { server: Server; address: string } | null;
+  let local = null as Server | null;
+  /** When the https line is next made sure of. */
+  let httpsAt = 0;
   let last = "";
+  let lastHttps = "";
   const tell = (line: string) => {
     if (line !== last) log((last = line));
+  };
+  const tellHttps = (line: string) => {
+    if (line !== lastHttps) log((lastHttps = line));
+  };
+  /** The loopback server up, and the https line set to it. */
+  const overHttps = async (at: string, ensure: NonNullable<typeof https>) => {
+    httpsAt = Date.now() + HTTPS_CHECK_MS;
+    try {
+      if (!local) {
+        const server = previewServer({ env, release, log });
+        await listen(server, port, LOOPBACK);
+        local = server;
+      }
+      const found = await ensure(local.address().port, at, signal);
+      if (signal.aborted) return;
+      if ("why" in found) return tellHttps(`links go by the address, not https: ${found.why}`);
+      const ready = await answers(found.base, { timeoutMs: FIRST_MS, signal });
+      if (!signal.aborted)
+        tellHttps(`${ready ? "serving on" : "set, but doesn't answer yet:"} ${found.base}`);
+    } catch (e) {
+      tellHttps(`links go by the address, not https: ${e instanceof Error ? e.message : e}`);
+    }
   };
   while (!signal.aborted) {
     const now = await address();
@@ -277,12 +321,15 @@ export async function runPreviewServer({
       try {
         await listen(server, port, now);
         up = { server, address: now };
+        httpsAt = 0;
         tell(`serving on http://${now}:${server.address().port}`);
       } catch (e) {
         tell(`can't listen on ${now}:${port}, trying again: ${e instanceof Error ? e.message : e}`);
       }
     } else if (!now && !up) tell("no Tailscale address on this machine yet, waiting for one");
+    if (up && https && Date.now() >= httpsAt) await overHttps(up.address, https);
     await sleep(up ? checkMs : retryMs, undefined, { signal }).catch(() => {});
   }
   if (up) await close(up.server);
+  if (local) await close(local);
 }
