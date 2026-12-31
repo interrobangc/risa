@@ -1,6 +1,11 @@
 // Which commands wait their turn for a check lease when a job starts them (RISA-5772).
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { checkWeight, commandsOf, heavyRefusal } from "./heavy-command.ts";
+import { shellRefusal } from "./heavy-project.ts";
 
 const SCRIPTS = /** @type {Record<string, string>} */ ({
   lint: 'pnpm typegen && NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=8192" eslint .',
@@ -296,6 +301,73 @@ describe("a session's shell (RISA-6020)", () => {
 
 it("a job starts the project's own light check at once (RISA-6020)", () => {
   expect(checkWeight(["pnpm", "format:check"], { ...project, light: ["pnpm format:check"] })).toBe("light");
+});
+
+it("holds a script the project names heavy to the queue, whatever follows it, and no other (RISA-6150)", () => {
+  const named = { ...project, heavy: ["pnpm try:lamp"], light: ["pnpm try:lamp --list"] };
+  const refused = (/** @type {string} */ text) => heavyRefusal(text, named, "risa");
+  expect(checkWeight(["pnpm", "try:lamp", "--phone"], named)).toBe("heavy");
+  expect(refused("cd apps && pnpm try:lamp --phone")).toContain(
+    "\n  risa job start -- bash -c 'cd apps && pnpm try:lamp --phone'\n",
+  );
+  for (const text of ["pnpm try:lamp-shade", "pnpm try:lamp --list", "echo pnpm try:lamp"])
+    expect(refused(text), text).toBe("");
+  expect(heavyRefusal("pnpm try:lamp", project, "risa")).toBe("");
+});
+
+describe("a script the project names heavy (RISA-6150)", () => {
+  const phone = "node scripts/try.mjs --device 'iPhone 16'";
+  const named = {
+    ...project,
+    heavy: ["node try.mjs", phone, "pnpm try:lamp ios", "node load.mjs --cores 16"],
+    light: [
+      "node try.mjs --list",
+      "node try.mjs --profile local",
+      "node try.mjs --device 'iPhone 16' --list",
+    ],
+  };
+  const weight = (/** @type {string} */ text) => checkWeight(["bash", "-c", text], named);
+
+  it.each([
+    "node try.mjs",
+    "cd apps && node try.mjs --slow | tail -3",
+    'node try.mjs --device "$(cat device.txt)"',
+    "CI=1 timeout 60 node try.mjs",
+    "if cd apps; then node try.mjs; fi",
+    'out="$(node try.mjs)"',
+    'node scripts/try.mjs --device "iPhone 16" --slow',
+    "pnpm try:lamp ios>run.log 2>&1",
+    'node load.mjs --cores "16">run.log',
+    "node try.mjs --list && node try.mjs",
+    // Another argument than the light one's, though its text begins the same.
+    "node try.mjs --profile 'local simulator'",
+  ])("is heavy: %s", (text) => {
+    expect(weight(text)).toBe("heavy");
+  });
+
+  it.each(["node try.mjs.bak", "node scripts/try.mjs", "pnpm try:lamp 'ios>16'", "echo node try.mjs"])(
+    "is not %s",
+    (text) => {
+      expect(weight(text)).toBeNull();
+    },
+  );
+
+  it("is not the light one beside it, whatever follows", () => {
+    expect(weight("node try.mjs --list --json")).toBe("light");
+    expect(weight("node try.mjs --device 'iPhone 16' --list --json")).toBe("light");
+    expect(checkWeight(["node", "try.mjs", "--device", "iPhone 16", "--list"], named)).toBe("light");
+  });
+});
+
+it("reads both lists from the project's own config (RISA-6150)", () => {
+  const repo = testTempDir("heavy-config-");
+  const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  const commands = { ...sample.commands, heavy: ["pnpm try:lamp"], light: ["pnpm try:lamp --list"] };
+  const config = join(repo, "risa.json");
+  writeFileSync(config, JSON.stringify({ ...sample, commands }));
+  const refused = (/** @type {string} */ text) => shellRefusal(text, repo, { RISA_CONFIG: config }, "test");
+  expect(refused("pnpm try:lamp")).toContain("job start -- pnpm try:lamp");
+  expect(refused("pnpm try:lamp --list")).toBe("");
 });
 
 it("lets a project's whole check be named light (RISA-6020)", () => {

@@ -37,7 +37,7 @@ export function projectAt(env: Env, cwd: string, who: string): Project {
     const c = loadConfig({ path, env }).config.commands ?? {};
     const whole = [c.check, c.quickCheck, c.staticCheck, c.projectTests, c.typecheck, c.lint, c.toolingTests];
     return {
-      ...{ scriptOf, isFile, light: c.light ?? [] },
+      ...{ scriptOf, isFile, light: c.light ?? [], heavy: c.heavy ?? [] },
       whole: whole.filter((w): w is string => typeof w === "string"),
     };
   } catch (e) {

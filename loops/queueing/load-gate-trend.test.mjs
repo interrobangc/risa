@@ -20,7 +20,7 @@ afterAll(() => removeTemp(CACHE));
  * Run load_gate_wait with the 5-minute load NEXT(i) on poll i (1-minute: ONE(i); null: none);
  * from poll UNREAD on (when given), the file holds no load. ENV adds to the wait's env.
  * With START, check_gate runs instead, a check of LANE whose gate read START as it
- * started (check-run.sh's RISA_CHECK_GATE_START), its state in STATE. SETUP runs in the
+ * started (check-run.sh's RISA_CHECK_GATE_START; the leases' folder is added), its state in STATE. SETUP runs in the
  * shell once they are sourced.
  */
 function wait(next, one, { unread, env: more = {}, start, lane = "light", setup = "" } = {}) {
@@ -28,10 +28,15 @@ function wait(next, one, { unread, env: more = {}, start, lane = "light", setup 
   const file = join(dir, "load");
   const state = join(dir, "state");
   mkdirSync(state);
+  const leases = more.RISA_LEASE_ROOT ?? join(dir, "leases");
   const gate =
     start === undefined
       ? {}
-      : { RISA_CHECK_GATE: lane, RISA_CHECK_GATE_START: start, RISA_CHECK_STATE: state };
+      : {
+          RISA_CHECK_GATE: lane,
+          RISA_CHECK_GATE_START: start && `${start} ${leases}`,
+          RISA_CHECK_STATE: state,
+        };
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_")));
   const loads = one ? `$(( ${one("$i")} )) $(( ${next("$i")} )) 1` : `$(( ${next("$i")} ))`;
   const script = `
@@ -56,7 +61,7 @@ function wait(next, one, { unread, env: more = {}, start, lane = "light", setup 
       TMPDIR: CACHE,
       RISA_LOAD_FILE: file,
       RISA_LOAD_BUSY: "30",
-      RISA_LEASE_ROOT: join(dir, "leases"),
+      RISA_LEASE_ROOT: leases,
       ...gate,
       ...more,
     },

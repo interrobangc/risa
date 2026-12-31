@@ -4,6 +4,7 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { machineLeases } from "../shared/lease-root.ts";
 import { loadGate, readLoadGate, sayGate, stateOf } from "./load-gate.ts";
 
 describe("loadGate", () => {
@@ -113,6 +114,8 @@ describe("readLoadGate and the words", () => {
       RISA_LOAD_FILE: join(dir, "load"),
       RISA_LOAD_BUSY: "4",
       RISA_LOAD_GATE: "",
+      RISA_LEASE_ROOT: "",
+      RISA_MACHINE_CONFIG: join(dir, "my risa", "machine.json"),
     };
     const r = runGroup(process.execPath, [join(import.meta.dirname, "load-reading.ts")], {
       env,
@@ -120,6 +123,8 @@ describe("readLoadGate and the words", () => {
     });
     const [, , , cores, ceiling] = r.stdout.trim().split(" ").map(Number);
     expect(ceiling).toBe(6 * cores);
-    expect(r.stdout, r.stderr).toMatch(/^busy 9 4 (\d+) \d+\n$/);
+    expect(r.stdout, r.stderr).toMatch(/^busy 9 4 (\d+) \d+ /);
+    // Where its command's leases are: the turns over the ceiling are kept there (RISA-6167).
+    expect(r.stdout.trim().split(" ").slice(5).join(" ")).toBe(machineLeases(env));
   });
 });

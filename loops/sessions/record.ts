@@ -19,8 +19,11 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ModelBy } from "../roles/door.ts";
+import { keptFolder, stampOf } from "../shared/kept-files.ts";
+import type { KeptFolder } from "../shared/kept-files.ts";
 import { processOf } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
+import { inRound, tickSpan } from "../shared/tick-memo.ts";
 import { PAST_STALE_MS, underLock } from "../shared/update-record.ts";
 
 export type SessionRecord = {
@@ -202,19 +205,21 @@ export const passOf = new WeakMap<object, number>();
 /**
  * Every record in DIR, or NAMES' alone: one pass, whose records share one read of their program's service.
  * STRICT: one that can't be read or parsed throws (readRecordStrict); else it is told and left out.
+ * KEPT: the caller's own reader, which opens a file again only once it changed (its records are frozen).
  */
 export function readRecords(
   dir: string,
   names?: string[],
-  { strict = false }: { strict?: boolean } = {},
+  { strict = false, kept }: { strict?: boolean; kept?: KeptFolder<SessionRecord> } = {},
 ): { name: string; record: SessionRecord }[] {
   if (!isThere(dir)) return [];
   // In their files' order, as ever: `prd-oven-2.json` comes before `prd-oven.json`.
-  const files = (names ?? recordNames(dir)).map((n) => `${n}.json`);
-  const found = files.toSorted().flatMap((f) => {
-    const name = f.slice(0, -5);
-    const record = strict ? readRecordStrict(dir, name) : readRecord(dir, name);
-    return record === null ? [] : [{ name, record }];
+  const sorted = (names ?? recordNames(dir)).map((n) => `${n}.json`).toSorted();
+  const read = (f: string) => (strict ? readRecordStrict : readRecord)(dir, f.slice(0, -5));
+  const records = kept ? kept(dir, sorted, read) : sorted.map(read);
+  const found = sorted.flatMap((f, i) => {
+    const record = records[i];
+    return record === null ? [] : [{ name: f.slice(0, -5), record }];
   });
   const at = Date.now();
   for (const { record } of found) if (record && typeof record === "object") passOf.set(record, at);
@@ -226,18 +231,6 @@ export function readRecords(
  * Never a `.json` name: readRecords, an older release's too, takes each of those for a session's and throws on this one.
  */
 const ENDED_INDEX = ".ended-index";
-
-/**
- * How old a write must be before its stamp is kept: one within the same tick of the disk's clock could leave
- * the same stamp, so a record just written is read until no later write can share its time.
- */
-const SETTLED_MS = 5_000;
-
-/** What changes with every write of a record, whichever release writes it, and whether the last is settled. */
-const stampOf = (f: string): { stamp: string; settled: boolean } => {
-  const { ino, mtimeMs, size } = statSync(f);
-  return { stamp: `${ino}:${mtimeMs}:${size}`, settled: Date.now() - mtimeMs > SETTLED_MS };
-};
 
 const isGone = (e: unknown) => (e as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 
@@ -264,9 +257,30 @@ function readEndedIndex(dir: string): Record<string, string> {
  * record it ever had, and a listing of who runs spent most of its time on them (RISA-5323). Each file is
  * stamped before it is read, so one written meanwhile is read again next time. For a listing alone: what
  * starts, ends, removes or tidies a session reads its record itself (record.test.mjs holds the readers).
- * KEEP false writes no index: for a reader that may change nothing.
+ * KEEP false writes no index: for a reader that may change nothing. In a round of the state tender a folder is
+ * read once, as each project's rows ask for every project's, and an un-ended record's file is opened again in a later
+ * one only once it changed (RISA-6106).
  */
-export function readUnended(dir: string, { keep = true } = {}): { name: string; record: SessionRecord }[] {
+export function readUnended(dir: string, { keep = true } = {}): Unended {
+  if (!inRound()) return unendedIn(dir, keep);
+  const round = tickSpan();
+  if (roundsReads.round !== round) roundsReads = { round, folders: new Map() };
+  const found = roundsReads.folders.get(dir) ?? unendedIn(dir, keep);
+  roundsReads.folders.set(dir, found);
+  return [...found];
+}
+
+type Unended = { name: string; record: SessionRecord }[];
+/** The open round's reads, by folder; one that throws isn't kept. */
+let roundsReads: { round: object | null; folders: Map<string, Unended> } = {
+  round: null,
+  folders: new Map(),
+};
+
+/** The un-ended records of the rounds so far. Apart from a reader of every record: a look forgets the files it doesn't name. */
+const roundFiles = keptFolder<SessionRecord>();
+
+function unendedIn(dir: string, keep: boolean): Unended {
   if (!isThere(dir)) return [];
   const before = readEndedIndex(dir);
   const ended: Record<string, string> = {};
@@ -290,15 +304,17 @@ export function readUnended(dir: string, { keep = true } = {}): { name: string; 
       if (seen?.settled) stamps.set(name, seen.stamp);
     }
   }
-  const found = readRecords(dir, open).filter(({ name, record }) => {
-    if (!record.ended) return true;
-    const stamp = stamps.get(name);
-    if (stamp) {
-      ended[name] = stamp;
-      news = true;
-    }
-    return false;
-  });
+  const found = readRecords(dir, open, { kept: inRound() ? roundFiles : undefined }).filter(
+    ({ name, record }) => {
+      if (!record.ended) return true;
+      const stamp = stamps.get(name);
+      if (stamp) {
+        ended[name] = stamp;
+        news = true;
+      }
+      return false;
+    },
+  );
   if (keep && news && !liveDirRefusal(dir)) keepEndedIndex(dir, ended);
   return found;
 }

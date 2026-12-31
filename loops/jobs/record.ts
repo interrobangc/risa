@@ -29,6 +29,7 @@ import { constants } from "node:os";
 import { join, resolve } from "node:path";
 import { settingOf } from "../config/setting.ts";
 import { mainCheckout } from "../shared/checkout.ts";
+import type { KeptFolder } from "../shared/kept-files.ts";
 import { processLive } from "../shared/live.ts";
 import { loadScale, readLoad } from "../shared/load.ts";
 
@@ -381,20 +382,26 @@ export const begunPath = (dir: string, id: string) => join(jobFolder(dir, id), "
  */
 export type JobRecord = OwnRecord & { commandExit?: number };
 
-/** A record, or null when it is missing or unreadable (UNREAD hears why it couldn't be read). */
-export function readRecord(
-  dir: string,
-  id: string,
-  unread: (why: unknown) => void = () => {},
-): JobRecord | null {
-  let record: JobRecord | null;
+/** Record ID as its file has it, or null when it is missing or unreadable (UNREAD hears why it couldn't be read). */
+function fileRecord(dir: string, id: string, unread: (why: unknown) => void): JobRecord | null {
   try {
-    record = JSON.parse(readFileSync(recordPath(dir, id), "utf8"));
+    return JSON.parse(readFileSync(recordPath(dir, id), "utf8"));
   } catch (e) {
     // fallback: no record, as the caller is told
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") unread(e);
     return null;
   }
+}
+
+/** A record, or null when it is missing or unreadable (UNREAD hears why it couldn't be read). */
+export const readRecord = (
+  dir: string,
+  id: string,
+  unread: (why: unknown) => void = () => {},
+): JobRecord | null => withExit(dir, id, fileRecord(dir, id, unread));
+
+/** RECORD, job ID's, with the exit its command wrote when it reads live: read each time, whoever keeps the record. */
+function withExit(dir: string, id: string, record: JobRecord | null): JobRecord | null {
   if (!record || !LIVE_STATES.includes(record.state) || record.lostAt) return record;
   try {
     const exit = Number.parseInt(readFileSync(exitPath(dir, id), "utf8"), 10);
@@ -428,15 +435,22 @@ export const noFolder = (path: string): boolean => !statSync(path, { throwIfNoEn
 
 /**
  * Every record in the folder, oldest first: a file whose `id` isn't its name (a caller's own) is none. UNREAD hears
- * the id of each file that is there and gives no record.
+ * the id of each file that is there and gives no record. KEPT: the caller's own reader, which opens a file again only
+ * once it changed (its records are frozen).
  */
-export function readRecords(dir: string, unread: (id: string) => void = () => {}): JobRecord[] {
+export function readRecords(
+  dir: string,
+  unread: (id: string) => void = () => {},
+  kept?: KeptFolder<JobRecord>,
+): JobRecord[] {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f: string) => f.endsWith(".json") && !f.startsWith("."))
-    .flatMap((f: string) => {
+  const files = readdirSync(dir).filter((f: string) => f.endsWith(".json") && !f.startsWith("."));
+  const read = (f: string) => fileRecord(dir, f.slice(0, -5), () => {});
+  const records = kept ? kept(dir, files, read) : files.map(read);
+  return files
+    .flatMap((f: string, i: number) => {
       const id = f.slice(0, -5);
-      const record = readRecord(dir, id);
+      const record = withExit(dir, id, records[i]);
       if (!record && existsSync(recordPath(dir, id))) unread(id);
       return record?.id === id ? [record] : [];
     })
