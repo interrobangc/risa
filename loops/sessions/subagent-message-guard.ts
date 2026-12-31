@@ -3,13 +3,9 @@
 // as the orchestrator and the reply lands in the orchestrator's own mailbox. Refused: the
 // tool's command word (any path ending in it) followed by `message`, a send or a `--reply`;
 // a read (`--sent`, `--thread`, `--help`) and `messages` pass. Heredoc bodies and quoted
-// text are data (kill-guard.ts's parser). The context hook (context-hook.ts) runs it
-// as its own process on a PreToolUse Bash call that carries `agent_id`, after the kill guard.
-//
-//   node subagent-message-guard.ts [<tool>]   the refusal for the command on stdin, or nothing
+// text are data (kill-guard.ts's parser). The context hook
+// (context-hook.ts) asks it on a PreToolUse Bash call that carries `agent_id`, after the others and denies what it refuses.
 
-import { readFileSync } from "node:fs";
-import { isMain } from "../shared/is-main.mjs";
 import { base, commandWords, parse, shellText } from "./kill-guard.ts";
 
 /** The flags that make `message` a read, unless `--reply` comes too. */
@@ -48,8 +44,4 @@ export function messageRefusal(command: string, tool = "risa"): string {
   const named = words.length ? [base(words[0]), ...words.slice(1)] : ["risa"];
   if (!refused(command, [["risa"], named], 0)) return "";
   return `a subagent's \`${named.join(" ")} message\` goes out as its orchestrator, and its reply lands in the orchestrator's own mailbox, never yours: end your turn with a short message opening \`Question:\` and the orchestrator answers in your session`;
-}
-
-if (isMain(import.meta.url)) {
-  process.stdout.write(messageRefusal(readFileSync(0, "utf8"), process.argv[2] || "risa"));
 }

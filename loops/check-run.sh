@@ -12,9 +12,9 @@
 # state's `load-wait` (the seconds waited) count as output, never against the
 # budget or the silence limit, nor in the seconds logged; the log records them as
 # the load waited, and a line after the command says so. A check whose lease take
-# queued (RISA_LEASE_QUEUED=1, lease.sh run) gets no lane: it took a slot another
-# check freed, adding no load, and a gate waited inside the lease holds the slot
-# idle (RISA-2611). A check whose gate reads under the limit as it starts doesn't
+# queued (RISA_LEASE_QUEUED=1, lease.sh run) waits only over the load's ceiling (lane
+# ceiling; RISA-6117): it took a slot another check freed, adding no load, and a gate
+# waited inside the lease holds the slot idle (RISA-2611). A check whose gate reads under the limit as it starts doesn't
 # wait at all (RISA_CHECK_GATE_START, check_gate; RISA-2714).
 #
 # The budget and the silence limit (check-budget.ts): the budget from the
@@ -207,7 +207,8 @@ worked() {
 # The gate itself waits in COMMAND, after its static step (RISA-3445; check_gate).
 unset RISA_CHECK_GATE RISA_CHECK_GATE_LIST
 if [[ ${RISA_LEASE_QUEUED:-} == 1 ]]; then
-  echo "The check queued for its lease and took a slot another check freed: no load gate wait (RISA-2611)."
+  echo "The check queued for its lease and took a slot another check freed: no load gate wait under the load's ceiling (RISA-2611)."
+  export RISA_CHECK_GATE=ceiling
 elif [[ $mode == full ]]; then export RISA_CHECK_GATE=full; else export RISA_CHECK_GATE=light; fi
 if [[ -n ${RISA_CHECK_GATE:-} && -n ${RISA_CHECK_FILES_LIST:-} && -f $RISA_CHECK_FILES_LIST ]]; then
   export RISA_CHECK_GATE_LIST=$RISA_CHECK_FILES_LIST

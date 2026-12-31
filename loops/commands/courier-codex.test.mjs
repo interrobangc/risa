@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { png } from "../messaging/console-fixture.ts";
 import { takeMark } from "../messaging/door.ts";
 import { closeRun } from "../sessions/chat-close.ts";
 import { noteStop } from "../sessions/chat-logs.ts";
@@ -107,6 +108,18 @@ describe("a phone message to a Codex session", CASE, () => {
       expect([(await stateOf(id)).unansweredAt, s.file()?.left]).toEqual([null, []]);
     },
   );
+
+  it("with a picture names a file that holds it", async () => {
+    const m = await machine();
+    const s = codex(m, true);
+    await s.idle();
+    await m.start();
+    const id = await m.sendPictures([png("a loaf")], { text: "is it burnt?", to: NAME });
+    await soon(async () => (await stateOf(id)).seenAt).toBeTruthy();
+    const given = s.texts("turn/start").find((/** @type {string} */ t) => t.includes("is it burnt?"));
+    const [path] = /\/\S+\.png/.exec(given) ?? [];
+    expect(readFileSync(String(path))).toEqual(png("a loaf"));
+  });
 
   it("while it is being replaced holds its end, and the next one is its successor's", async () => {
     const m = await machine();

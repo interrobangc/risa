@@ -1,8 +1,16 @@
 // Phone chat's messages for the tests: a signed envelope from a fictional phone, and a project switched on.
 import type { Db } from "../store/hub-db.ts";
-import { COURIER_PATH, ENVELOPE_VERSION, consoleSigV2 } from "./console-envelope.ts";
+import {
+  COURIER_PATH,
+  ENVELOPE_VERSION,
+  PICTURES_VERSION,
+  consoleSigV2,
+  consoleSigV3,
+} from "./console-envelope.ts";
 import type { ConsoleEnvelope } from "./console-envelope.ts";
 import { consoleOps } from "./hub-console.ts";
+import { hashOf } from "./hub-pictures.ts";
+import type { Bytes, PictureType } from "./hub-pictures.ts";
 import type { AppendAsk, RunTurnEntry } from "./hub-run-turns.ts";
 
 /** The fictional console key, and its text as `console.key` holds it. */
@@ -22,7 +30,24 @@ export function envelope(over: Partial<Omit<ConsoleEnvelope, "sig">> = {}): Cons
     sentAt: new Date().toISOString(),
     ...over,
   };
-  return { ...e, sig: consoleSigV2(KEY, e) };
+  return { ...e, sig: (e.version === PICTURES_VERSION ? consoleSigV3 : consoleSigV2)(KEY, e) };
+}
+
+/** A PNG's first bytes and TEXT, SIZE bytes in all where given: enough of one for the hub. */
+export function png(text = "a loaf", size?: number): Bytes {
+  const start = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.from(text)]);
+  return size === undefined ? start : Buffer.concat([start, Buffer.alloc(size - start.length)]);
+}
+
+/** A message with FILES as its pictures, all of TYPE: its envelope, signed as OVER has it, and their base64. */
+export function pictured(
+  files: Bytes[],
+  over: Partial<Omit<ConsoleEnvelope, "sig">> = {},
+  type: PictureType = "image/png",
+) {
+  const pictures = files.map((f) => ({ type, sha256: hashOf(f) }));
+  const data = files.map((f) => f.toString("base64"));
+  return { e: envelope({ version: PICTURES_VERSION, pictures, ...over }), data };
 }
 
 /**

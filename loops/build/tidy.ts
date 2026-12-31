@@ -48,6 +48,10 @@
 //           folder or command line), not among the newest RELEASE_KEEP by version, and
 //           clean; a worktree goes with `git worktree remove --force` in its owning
 //           clone, a clone's folder is deleted. With the keep set unknown, none goes.
+//         - the pictures of phone chat's messages: a message's folder in ~/.risa/pictures 7
+//           days after its last write, a half-written file there after an hour (messaging's
+//           stalePictures, judged again as they go), and those on the hub with no waiting
+//           message (console.sweep); never one that still waits;
 //         - a local slice/ branch with no worktree whose tip is in the trunk
 //           (`git branch -d` in the main checkout; a refusal keeps it, as an ask).
 //         - PRD registry rows flagged done whose topic has no prd/ worktree, one
@@ -75,7 +79,8 @@
 //         plan checkout whose plans aren't saved (or can't be read), a ticket
 //         just taken, finished items or a done registry row of a topic with a
 //         prd/ worktree (or with the worktrees unreadable), a release
-//         in use or unclean, every release while the keep set is unknown.
+//         in use or unclean, every release while the keep set is unknown, pictures
+//         that couldn't be read (the hub down).
 //
 // Never, whatever the facts: a dirty worktree, any build or Vite cache (unlike
 // `reclaim --yes`), the main checkout, an unmerged branch, a session itself.
@@ -107,6 +112,7 @@ const SUBJECTS: ((facts: TidyFacts) => Lists)[] = [
   work.sessionFolders,
   rows.sentAsks,
   machine.releases,
+  machine.pictures,
 ];
 
 export function tidy(facts: TidyFacts): Lists {
