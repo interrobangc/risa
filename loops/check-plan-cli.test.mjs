@@ -281,8 +281,10 @@ describe("check-plan.mjs CLI, on the sample project", () => {
     const { tiers } = JSON.parse(
       readFileSync(new URL("sample-project/tools/tiers.json", import.meta.url), "utf8"),
     );
-    expect(tiers).toContain("test");
-    expect(r.stderr).toEqual(lineWith(/\bfull\b/, ...tiers.map((t) => new RegExp(`\\b${t}\\b`))));
+    expect(tiers).not.toEqual([]);
+    // Every tier a landing can declare: `none`, then the project's own.
+    for (const tier of ["none", ...tiers])
+      expect(r.stderr, tier).toEqual(lineWith(/\bfull\b/, new RegExp(`\\b${tier}\\b`)));
   });
 
   it("--propose with a base git can't resolve exits 1", () => {
