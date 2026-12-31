@@ -4,7 +4,6 @@
 // nothing, a type check, a build, and the project's own whole checks. Only the command's words are
 // read, with the scripts of the package it runs in: what a script file of its own starts isn't known.
 // A session's own shell is held to the same (RISA-6020): heavyRefusal, for the hook on its calls.
-import { isDeepStrictEqual } from "node:util";
 import { shellWord } from "../shared/rerun-words.ts";
 import { closeParen, closeTick, heredocEnd, heredocWord } from "../shared/shell-text.ts";
 
@@ -18,7 +17,7 @@ export type Project = {
   whole: string[];
   /** The project's own light checks, as typed (its config's `commands.light`): never heavy, whatever follows them. */
   light?: string[];
-  /** The project's own heavy commands whose words don't tell, as typed (its config's `commands.heavy`): heavy, whatever follows them, but for a light one. */
+  /** The project's own heavy commands whose words don't tell (its config's `commands.heavy`), each one plain command: heavy, whatever follows it, but for a light one. */
   heavy?: string[];
   /** Whether a run on what a variable or a substitution names passes for light: what it names can't be read here. */
   lenient?: boolean;
@@ -78,12 +77,7 @@ const KEYWORD = /^(?:if|then|else|elif|while|until|do|!)$/;
 const OWN_TURN = /^(?:check|check-and-land|land|browser|lease)$/;
 
 /** A simple command: its words, their quotes gone, and where each stands in the text (its start and its end). */
-type Piece = {
-  words: string[];
-  spans: [number, number][];
-  /** The same for the commands typed beside each other: a substitution's have one of their own. */
-  level: object;
-};
+type Piece = { words: string[]; spans: [number, number][] };
 
 /**
  * TEXT's simple commands, in order; an operator of the shell ends one. A comment and a heredoc's body are no
@@ -91,8 +85,7 @@ type Piece = {
  * word's part, as typed. BASE is where TEXT starts in the whole.
  */
 function piecesOf(text: string, base = 0): Piece[] {
-  const level = {};
-  const out: Piece[] = [{ words: [], spans: [], level }];
+  const out: Piece[] = [{ words: [], spans: [] }];
   let word: string | null = null;
   let from = 0;
   let docs: { delim: string; dash: boolean }[] = [];
@@ -108,7 +101,7 @@ function piecesOf(text: string, base = 0): Piece[] {
     word = null;
   };
   const cut = () => {
-    if (out.at(-1)!.words.length) out.push({ words: [], spans: [], level });
+    if (out.at(-1)!.words.length) out.push({ words: [], spans: [] });
   };
   /** The end of the substitution at I, its commands taken; null where none starts. */
   const substitution = (i: number, quoted: boolean): number | null => {
@@ -171,7 +164,7 @@ function piecesOf(text: string, base = 0): Piece[] {
     } else if (/\s/.test(c)) end(i);
     else {
       // A redirection typed onto a word is one of its own (`lamp>out.txt`), but for its number (`2>&1`).
-      if (/[<>]/.test(c) && word !== null && !/^\d*(?:$|[<>])/.test(word)) end(i);
+      if (/[<>]/.test(c) && word !== null && !/^\d*(?:$|[<>])/.test(text.slice(from, i))) end(i);
       add(c, i);
     }
   }
@@ -330,38 +323,21 @@ function xcrunRuns(args: string[]): string[] | null {
   return i < args.length ? args.slice(i) : null;
 }
 
-/** Whether a command's WORDS are one of LIST, the project's own light checks or its heavy ones as typed, whatever follows it. */
-const isOneOf = (words: string[], list: string[] = []) =>
-  list.some((typed) => {
-    const [named, more] = commandsOf(typed);
-    return named && !more && named.every((w, i) => words[i] === w);
-  });
+/** Whether the command TEXT is one of the project's own light checks, whatever follows it. */
+const isLight = (text: string, project: Project) =>
+  Boolean(project.light?.some((w) => `${text} `.startsWith(`${w.trim()} `)));
 
-/**
- * Of LIST's entries that are several commands, those whose others stand right before the command at I of PIECES, typed
- * beside it: the last command of each, as an entry of its own there, and how many come before it.
- */
-const endingAt = (pieces: Piece[], i: number, list: string[] = []) => {
-  const beside = pieces.slice(0, i).filter(({ level }) => level === pieces[i]!.level);
-  return list.flatMap((typed) => {
-    const before = commandsOf(typed);
-    const last = before.pop();
-    if (!last || !before.length || before.length > beside.length) return [];
-    const typedBefore = beside.slice(-before.length);
-    return before.every((named, n) => isDeepStrictEqual(pastKeywords(typedBefore[n]!.words), named))
-      ? [{ last: last.map(shellWord).join(" "), pieces: typedBefore }]
-      : [];
-  });
-};
-const pastKeywords = (words: string[]) => words.slice(words.findIndex((w) => !KEYWORD.test(w)));
+/** Whether a command's WORDS begin with those of one the project names heavy, however either is quoted. */
+const isNamedHeavy = (words: string[], project: Project) =>
+  Boolean(project.heavy?.some((typed) => commandsOf(typed)[0]?.every((w, i) => words[i] === w)));
 
 /** The weight of one command's WORDS on GROUND. */
 function weightOf(words: string[], ground: Ground, depth: number): Weight {
   if (depth > DEEPEST) return null;
   const { project } = ground;
   const text = words.join(" ");
-  if (isOneOf(words, project.light)) return "light";
-  if (isOneOf(words, project.heavy)) return "heavy";
+  if (isLight(text, project)) return "light";
+  if (isNamedHeavy(words, project)) return "heavy";
   if (project.whole.some((w) => w.trim() === text)) return "heavy";
   const [first = "", ...args] = words;
   const again = (rest: string[]) => weightOf(rest, ground, depth + 1);
@@ -413,37 +389,17 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
  * Each of the commands in TEXT with its weight and the ground it was read on. A `cd` before a command may hold for
  * it or not (a subshell's ends with it), so each is read from every folder one may have left it in.
  */
-function weighed(
-  text: string,
-  ground: Ground,
-  depth: number,
-): { piece: Piece; here: Ground; weight: Weight }[] {
+function weighed(text: string, ground: Ground, depth: number) {
   const dirs = [...ground.dirs];
-  const { project } = ground;
-  const pieces = piecesOf(text);
-  const found = pieces.map((piece, i) => {
+  return piecesOf(text).map((piece) => {
     const { words } = piece;
-    const [light, heavy] = [project.light, project.heavy].map((list) => endingAt(pieces, i, list));
-    const named = {
-      light: [...(project.light ?? []), ...light!.map(({ last }) => last)],
-      heavy: [...(project.heavy ?? []), ...heavy!.map(({ last }) => last)],
-    };
     const here = { ...ground, dirs: [...dirs] };
-    const weight = weightOf(words, { ...here, project: { ...project, ...named } }, depth);
-    const [first, ...rest] = pastKeywords(words);
-    if (first === "cd") {
-      const to = rest.find((w) => w !== "--") ?? "~";
-      for (const dir of dirs.map((at) => under(at, to))) if (!dirs.includes(dir)) dirs.push(dir);
-    }
-    // A light entry's other commands are light with its last.
-    return { piece, here, weight, light: weight === "light" ? light!.flatMap((l) => l.pieces) : [] };
+    const [first, ...rest] = words.slice(words.findIndex((w) => !KEYWORD.test(w)));
+    if (first !== "cd") return { piece, here, weight: weightOf(words, here, depth) };
+    const to = rest.find((w) => w !== "--") ?? "~";
+    for (const dir of dirs.map((at) => under(at, to))) if (!dirs.includes(dir)) dirs.push(dir);
+    return { piece, here, weight: null };
   });
-  const light = new Set(found.flatMap((f) => f.light));
-  return found.map(({ piece, here, weight }) => ({
-    piece,
-    here,
-    weight: light.has(piece) ? "light" : weight,
-  }));
 }
 
 /** The weight of the commands in TEXT. The project's own light checks come before its whole ones, as in weightOf. */
@@ -452,7 +408,7 @@ function weigh(text: string, ground: Ground, depth: number): Weight {
   const names = (list: string[]) => list.some((w) => w.trim() === text.trim());
   if (names(light)) return "light";
   const found = weighed(text, ground, depth);
-  if (names(whole) && !(found.length === 1 && isOneOf(found[0]!.piece.words, light))) return "heavy";
+  if (names(whole) && !(found.length === 1 && isLight(text.trim(), ground.project))) return "heavy";
   return together(found.map(({ weight }) => weight));
 }
 

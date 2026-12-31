@@ -114,6 +114,11 @@ const TYPES = {
   },
   text: { ok: oneLine, want: "one line of text" },
   command: { ok: oneLine, want: "a command (one line)" },
+  plainCommand: {
+    ok: (v) =>
+      oneLine(v) && !/[;&|()<>{}$`\\#]/.test(String(v)) && /^(?:[^'"]|'[^']*'|"[^"]*")+$/.test(String(v)),
+    want: "one plain command (no `&&`, `cd … ;`, pipe, redirection or variable: name such a line as a script)",
+  },
   path: {
     ok: (v) =>
       typeof v === "string" &&
@@ -263,8 +268,8 @@ export const SHAPE: [string, string][] = [
   // check queue, in a job or a session's shell (testing/heavy-command.ts).
   ["commands.light", "command[]?"],
   // The project's own commands that are heavy though their words don't tell (a script that boots a simulator),
-  // each as typed: with anything after it, one waits for the check queue as a build does.
-  ["commands.heavy", "command[]?"],
+  // each one plain command: with anything after it, it waits for the check queue as a build does.
+  ["commands.heavy", "plainCommand[]?"],
   ["commands.log", "command?"],
   ["commands.docBudget", "command?"],
   // Formats the files named after it in place; the slice prompt has a slice run it on its

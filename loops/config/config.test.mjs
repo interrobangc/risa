@@ -284,7 +284,7 @@ describe("the loader", () => {
     expect(new Set(keys).size).toBe(keys.length);
     for (const [key, type] of SHAPE)
       expect(type, key).toMatch(
-        /^(slug|text|command|path|branch|prefix|heading|item|idPrefix|flag|check|count|minutes|version)(\[\])?\??$/,
+        /^(slug|text|command|plainCommand|path|branch|prefix|heading|item|idPrefix|flag|check|count|minutes|version)(\[\])?\??$/,
       );
   });
 
@@ -380,6 +380,13 @@ describe("the loader", () => {
     ["commands.check", (c) => delete c.commands.check, "commands.check: missing"],
     ["commands.install", (c) => (c.commands.install = ["pnpm"]), "commands.install: must be a command"],
     ["commands.quickCheck", (c) => (c.commands.quickCheck = " x "), "commands.quickCheck: must be a command"],
+    ...["cd apps && node try.mjs", "node try.mjs > out.txt", "node try.mjs $DEVICE", "node 'try.mjs"].map(
+      (/** @type {string} */ line) => [
+        `commands.heavy (${line})`,
+        (/** @type {any} */ c) => (c.commands.heavy = ["node try.mjs --device 'iPhone 16'", line]),
+        "commands.heavy.1: must be one plain command",
+      ],
+    ),
     [
       "testProjects.tooling",
       (c) => (c.testProjects = { tooling: "a" }),

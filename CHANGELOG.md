@@ -6,7 +6,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **A project can name its own heavy scripts:** `commands.heavy` in its config, a list like `commands.light`, for a script whose name doesn't tell that it is heavy (one that boots a simulator). Such a command, whatever follows it, waits for a check lease in a job and is refused straight in a session's shell, with the line that queues it. A project with such scripts names them once its pin reads the key; any other does nothing (RISA-6150)
+- **A project can name its own heavy scripts:** `commands.heavy` in its config, a list like `commands.light`, for a script whose name doesn't tell that it is heavy (one that boots a simulator). Each is one plain command; a longer line goes in a script of its own first. Such a command, whatever follows it, waits for a check lease in a job and is refused straight in a session's shell, with the line that queues it. A project with such scripts names them once its pin reads the key; any other does nothing (RISA-6150)
 
 ### Other changes
 

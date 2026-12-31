@@ -315,50 +315,39 @@ it("holds a script the project names heavy to the queue, whatever follows it, an
   expect(heavyRefusal("pnpm try:lamp", project, "risa")).toBe("");
 });
 
-describe("a named command (RISA-6150)", () => {
+describe("a script the project names heavy (RISA-6150)", () => {
   const phone = "node scripts/try.mjs --device 'iPhone 16'";
   const named = {
     ...project,
-    heavy: ["cd apps && node try.mjs", phone, "pnpm try:lamp ios", "cd api && node all.mjs && cd .."],
-    light: ["cd apps && node try.mjs --list", "pnpm lint && node tidy.mjs"],
+    heavy: ["node try.mjs", phone, "pnpm try:lamp ios", "node load.mjs --cores 16"],
+    light: ["node try.mjs --list"],
   };
   const weight = (/** @type {string} */ text) => checkWeight(["bash", "-c", text], named);
 
   it.each([
-    "cd apps && node try.mjs",
-    "echo go; cd apps\nnode try.mjs --slow | tail -3",
-    'cd apps && node try.mjs --device "$(cat device.txt)"',
-    "cd apps && CI=1 timeout 60 node try.mjs",
+    "node try.mjs",
+    "cd apps && node try.mjs --slow | tail -3",
+    'node try.mjs --device "$(cat device.txt)"',
+    "CI=1 timeout 60 node try.mjs",
     "if cd apps; then node try.mjs; fi",
-    'out="$(cd apps && node try.mjs)"',
-    "cd api && node all.mjs && cd ..",
-    phone,
+    'out="$(node try.mjs)"',
     'node scripts/try.mjs --device "iPhone 16" --slow',
     "pnpm try:lamp ios>run.log 2>&1",
-    // A light one beside it takes nothing from it.
-    "cd apps && node try.mjs --list && node try.mjs; cd apps && node try.mjs",
+    'node load.mjs --cores "16">run.log',
+    "node try.mjs --list && node try.mjs",
   ])("is heavy: %s", (text) => {
     expect(weight(text)).toBe("heavy");
   });
 
-  it.each([
-    "cd apps && node try.mjs --list",
-    "cd apps && node try.mjs --list --json",
-    "pnpm lint && node tidy.mjs --all",
-  ])("is light: %s", (text) => {
-    expect(weight(text)).toBe("light");
-  });
+  it.each(["node try.mjs.bak", "node scripts/try.mjs", "pnpm try:lamp 'ios>16'", "echo node try.mjs"])(
+    "is not %s",
+    (text) => {
+      expect(weight(text)).toBeNull();
+    },
+  );
 
-  it.each([
-    "node try.mjs",
-    "cd apps/web && node try.mjs",
-    'cd apps && echo "$(node try.mjs)"',
-    "cd apps && node try.mjs.bak",
-    "pnpm try:lamp 'ios>16'",
-    "cd apps",
-    "cd api && node all.mjs",
-  ])("is neither: %s", (text) => {
-    expect(weight(text)).toBeNull();
+  it("is not the light one beside it, whatever follows", () => {
+    expect(weight("node try.mjs --list --json")).toBe("light");
   });
 });
 
