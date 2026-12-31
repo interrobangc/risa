@@ -23,6 +23,7 @@ import { collectReleases } from "./tidy-sources-machine.ts";
 import { processOf } from "../shared/processes.ts";
 import { jobLabel, plist } from "../fleet/autostart.ts";
 import { COURIER_LABEL, render as courierPlist } from "../fleet/courier-unit.ts";
+import { PREVIEW_LABEL, render as previewPlist } from "../fleet/preview-unit.ts";
 import { execWord } from "../fleet/unit-words.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { IDLE_LSOF } from "../test-support/idle-lsof.ts";
@@ -259,10 +260,13 @@ describe("tidy-cli.ts and old releases", () => {
     for (const n of [1, 2]) expect(kept).toMatch(new RegExp(`^v0\\.${n}\\.0: in use: `, "m"));
   });
 
-  it("keeps the release the machine's courier runs (RISA-5548)", () => {
+  it.each([
+    ["courier", COURIER_LABEL, courierPlist],
+    ["preview server", PREVIEW_LABEL, previewPlist],
+  ])("keeps the release the machine's %s runs (RISA-5548, RISA-6280)", (_, label, plistOf) => {
     const unit = { home: root, path: "/usr/bin", release: "0.2.0", tool: join(releases, v(2), "loops") };
-    const file = join(root, "agents", `${COURIER_LABEL}.plist`);
-    writeFileSync(file, courierPlist("launchd", unit));
+    const file = join(root, "agents", `${label}.plist`);
+    writeFileSync(file, plistOf("launchd", unit));
     const { unknown, safe } = judged();
     rmSync(file);
     expect([unknown, targets(safe)]).toEqual([undefined, [v(1)]]);

@@ -11,6 +11,7 @@ import { DEAD_PID, MIN, NOW, iso } from "./watchdog-fixture.ts";
 import { lastResume } from "./resume-line.ts";
 import { heldHub } from "../store/hub-worker.ts";
 import { freshHub } from "../test-support/test-hub.ts";
+import { NO_TAILSCALE } from "../test-support/test-env.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { readDispatchLock } from "./marks.ts";
@@ -63,6 +64,7 @@ describe("pnpm prd watchdog (stub recover)", () => {
       RISA_LEASE_ROOT: join(loops, ".lease"),
       RISA_LANDING_DIR: join(loops, ".landing"),
       RISA_HUB_URL: "", // no hub: the outage check never reads or writes this machine's ~/.risa
+      RISA_TAILSCALE: NO_TAILSCALE, // no tailscale: never a preview unit on this machine's own launchd
       RISA_MACHINE_CONFIG: "", // no machine config: never this machine's fleet (RISA-4206)
       // A run is a Node start that strips the types of its whole import graph: once for the file, or for CI's whole run.
       NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE || join(root, "compile-cache"),
@@ -118,6 +120,38 @@ describe("pnpm prd watchdog (stub recover)", () => {
     expect(existsSync(up)).toBe(false);
     expect(run([], here).stdout).toMatch(/courier started/);
     expect(run([], here).stdout).not.toContain("courier");
+  });
+
+  it("keeps the machine's preview server, whose failure is one line and changes nothing else", () => {
+    const up = join(root, "preview-up");
+    const stub = (/** @type {string} */ name, /** @type {string} */ body) => {
+      const file = join(root, "preview-bin", name);
+      mkdirSync(join(root, "preview-bin"), { recursive: true });
+      writeFileSync(file, `#!/bin/sh\n${body}\n`);
+      chmodSync(file, 0o755);
+      return file;
+    };
+    writeFileSync(join(root, "preview-machine.json"), JSON.stringify({ repos: [{ path: main }] }));
+    const here = {
+      HOME: join(root, "preview-home"),
+      RISA_MACHINE_CONFIG: join(root, "preview-machine.json"),
+      RISA_STATE_TENDER: "off",
+      RISA_HOST_AUTOSTART: "launchd",
+      RISA_LAUNCH_AGENTS_DIR: join(root, "preview-agents"),
+      RISA_SERVICES_DIR: join(root, "services"),
+      RISA_LAUNCHCTL: stub("launchctl", "exit 1"),
+      RISA_NODE_BIN: stub("node", "echo v24.9.0"),
+      RISA_TAILSCALE: stub("tailscale", "exit 1"),
+    };
+    const failed = run([], here);
+    expect(failed.stdout.match(/preview server .*/g)).toEqual([expect.stringContaining("failed")]);
+    expect(failed.status).toBe(0);
+    expect(state().since).toBe(NOW);
+    stub("launchctl", `case $1 in bootstrap) touch "${up}";; print) [ -f "${up}" ];; esac`);
+    expect(run(["--dry-run"], here).stdout).not.toContain("preview");
+    expect(existsSync(up)).toBe(false);
+    expect(run([], here).stdout).toContain("preview server started");
+    expect(run([], here).stdout).not.toContain("preview");
   });
 
   it("a stale dispatcher lock runs recover --unattended; failures report once and back off", () => {
