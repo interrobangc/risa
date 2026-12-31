@@ -32,8 +32,8 @@ export function sideDownText({ name, record }: Seen, sessionSh: string): string 
   const flags = `${record.managed ? " --managed" : ""}${record.auto ? " --auto" : ""}`;
   const at = record.dir ? ` from its folder ${record.dir}` : " from its folder";
   return [
-    `${name}, a ${label} session in no lane, is down: its process (pid ${record.pid}, up since ${record.started}) went without an end, and nothing brings it back.`,
-    `Its conversation is kept. To go on with it, run${at}: \`${sh(sessionSh)} ${name} --headless --cli ${id}${flags} --resume -- "<what it does next>"\`. Not needed any more: do nothing, this is told once.`,
+    `${name}, a ${label} session in no lane, went down: its process (pid ${record.pid}, up since ${record.started}) was gone without an end, and nothing brings it back.`,
+    `Its conversation is kept. If it is still down and you want it on, run${at}: \`${sh(sessionSh)} ${name} --headless --cli ${id}${flags} --resume -- "<what it does next>"\`. Not needed any more: do nothing, this is told once.`,
   ].join("\n");
 }
 
