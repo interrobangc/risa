@@ -32,7 +32,9 @@
 # standing (fixes) topic with nothing runnable waiting (commands/close-verdict.ts
 # closes: the dispatcher's pick, as if the topic were closed) is
 # closed instead: its commands/rm.sh, then its session ends, one line saying
-# why; the dispatcher starts it again once it has work (RISA-952).
+# why; the dispatcher starts it again once it has work (RISA-952). A fixes-* topic whose row isn't
+# standing closes too, once it landed whole with no item waiting or claimed; else a line says why it
+# rotates (RISA-6277).
 #
 # The replan close (RISA-998), after the same landing test and before the
 # standing close: a row flagged replan (commands/close-verdict.ts replan-close: not done or
@@ -563,12 +565,12 @@ fi
 # trunk. commands/close-verdict.ts closes reads that, the registry and the dispatcher's facts, and says:
 # 4, a replan close now (RISA-998: only on the trunk, and only for a branch that merges cleanly, so
 # rm --replan lands its Markdown tail and the branch it deletes is merged); a replan that waits says why,
-# then the standing verdict: 0 closes, 1 rotates, anything else couldn't be told.
+# then the standing verdict (or a numbered fix topic's): 0 closes, 1 rotates, anything else couldn't be told.
 if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
-  rc=0 waits="" why=""
+  rc=0 waits="" why="" next="the dispatcher starts it again when it has work"
   closes=$(node "$bin/commands/close-verdict.ts" closes "$topic" "$main" "$trunk" "$prd_prefix$topic") || rc=$?
   while IFS=$'\t' read -r k v; do
-    case $k in waits) waits=$v ;; why) why=$v ;; esac
+    case $k in waits) waits=$v ;; why) why=$v ;; next) next=$v ;; esac
   done <<<"$closes"
   [[ -z $waits ]] || echo "The replan of $topic waits: $waits. Rotating as usual."
   if ((rc == 4)); then
@@ -591,7 +593,7 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
   fi
   case $rc in
     0)
-      echo "Closing $name instead of rotating: $why (the dispatcher starts it again when it has work)."
+      echo "Closing $name instead of rotating: $why ($next)."
       hold_ending
       (cd "$main" && "$bin/commands/rm.sh" "$topic" --held-by=$$) || refuse "rotate: closing $topic failed (above); $name was left running"
       model_unused
@@ -601,7 +603,7 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
       end_session "$pid" "$name" "$ending"
       exit 0
       ;;
-    1) ;;
+    1) [[ -z $why ]] || echo "$topic isn't closed: $why." ;;
     *) echo "rotate: couldn't tell whether $topic has anything runnable ($why): rotating as usual" >&2 ;;
   esac
 fi
