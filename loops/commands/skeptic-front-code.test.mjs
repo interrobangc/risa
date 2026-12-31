@@ -234,13 +234,30 @@ describe("rounds and the brief, in a repo", async () => {
       return JSON.parse(out).find((p) => p.part === name);
     };
     expect(await part(run, "job", wave1, "1")).toMatchObject({ short: false, namedOnly: false });
-    expect(await part(short, "job", wave1, "1")).toMatchObject({ short: true, namedOnly: false });
+    expect(await part(short, "job", wave1, "1")).toMatchObject({
+      short: true,
+      namedOnly: false,
+      keepsBar: false,
+    });
     const answer = evidence("blockers\nwhy\narea: none\nblocker loops/x.mjs:1 slice 1: ONE\n");
     expect((await record(wave1, 1, "blockers", answer, short)).err).toBe("");
     expect(listRecords(dir)[0].rounds).toBe(2);
-    expect(await part(short, "job", fix, "2")).toMatchObject({ short: true, namedOnly: true });
+    expect(await part(short, "job", fix, "2")).toMatchObject({
+      short: true,
+      namedOnly: true,
+      keepsBar: false,
+    });
     expect((await record(fix, 2, "blockers", answer, short)).code).toBe(0);
     expect(codeNextRound(dir, "t", wave2, repo)).toBe(4);
+    // One that named an area keeps its three rounds, and its later ones the full bar (RISA-6234).
+    dir = mkdtempSync(join(root, "kept-"));
+    const kept = evidence("blockers\nwhy\narea: deletes\nblocker loops/x.mjs:1 slice 1: ONE\n");
+    expect((await record(wave1, 1, "blockers", kept, short)).err).toBe("");
+    expect(await part(short, "job", fix, "2")).toMatchObject({
+      short: true,
+      namedOnly: false,
+      keepsBar: true,
+    });
   });
 
   it("record --findings keeps every finding line; a code go without it records nothing (RISA-2748)", async () => {
