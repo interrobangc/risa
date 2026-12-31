@@ -648,8 +648,18 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
     writeFileSync(join(kase, "calls"), "");
     answers("tests", { hang: true });
     commit(wt, "src/five.txt", "five\n");
-    lands("src/two.txt", "another two\n");
-    r = await land([], watched);
+    // Once the tests run: a conflict before that would keep them from starting.
+    let clashed = false;
+    const timer = setInterval(() => {
+      if (clashed || !existsSync(join(kase, "kid"))) return;
+      clashed = true;
+      lands("src/two.txt", "another two\n");
+    }, 20);
+    try {
+      r = await land([], watched);
+    } finally {
+      clearInterval(timer);
+    }
     expect(r.code, r.text).toBe(1);
     expect(r.text).toMatch(/dev moved to [0-9a-f]{9} while the checks ran.*a conflict in src\/two\.txt/);
     expect(r.text).toContain("risa sync --force");
@@ -992,7 +1002,8 @@ describe("run again", () => {
     // In the report, and again after the landing.
     expect(r.text.split("src/two.txt:1 says so")).toHaveLength(3);
     expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("review start");
-    expect(calls()).not.toContain("pr");
+    // The refused call never came to it.
+    expect(calls().filter((c) => c === "pr")).toHaveLength(1);
     expect(calls()).toContain("land");
   });
 
