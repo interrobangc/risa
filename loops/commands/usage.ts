@@ -647,7 +647,7 @@ export function usage(n: Names): string {
 
   Land
     land <topic> [-m subject] [--tier <t> [--why "<reason>"]] [--fixes ${n.idPrefix}n,…] [--no-review] [--local]
-                              [--force] [--skeptic <id>… | --by-user]
+                              [--force] [--skeptic <id>… | --by-user | --order <p-id>] [--local-check <p-id>]
                               merge ${n.prdPrefix}<topic> into dev (only when the dev keeper says so) through its
                               PR: merged on GitHub once its head is the local tip and Codex's verdict is
                               clean and the CI gate passes, then dev-sync (--tier: the tier to wait for, by
@@ -656,6 +656,8 @@ export function usage(n: Names): string {
                               need a land skeptic's go for this tip or --by-user; Codex out of credits,
                               --no-review needs no land skeptic and no --by-user, only the code skeptic's go
                               for the tip (prompt skeptic code, skeptic run, then skeptic record --kind code);
+                              --order: past the last round's blockers, on a standing order, as check-and-land's
+                              below; --local-check: as check-and-land's, below, GitHub refusing the jobs for billing;
                               --local: a local merge, the fallback, on their word)
     land ${n.hotfixPrefix}<name> --pr|--local [-m subject]   a hotfix: the user chooses only for one they started
                               (ask "PR or local?"); any other's session chooses itself

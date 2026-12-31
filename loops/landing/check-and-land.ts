@@ -186,6 +186,12 @@ function gitIn(dir: string, args: string[]): string {
   return text.trim();
 }
 
+/** The orders a landing by hand takes too, named for TOPIC's own commands (RISA-6040); "" with none on the call. */
+function stepsWith({ order, localCheck }: Options, risa: string, topic: string): string {
+  const flags = [order && ` --order ${order}`, localCheck && ` --local-check ${localCheck}`].join("");
+  return flags && `: \`${risa} pr ${topic}\`, then \`${risa} land ${topic}${flags} -m "<subject>"\``;
+}
+
 /** The command: its exit code. Throws Refused before any work. */
 async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   const { config } = loadConfig({ path: configPath(d.env, d.dir) });
@@ -196,7 +202,9 @@ async function attempt(o: Options, d: Deps, groups: Groups): Promise<number> {
   if (d.dir !== join(d.main, ".loops", topic) || git("branch", "--show-current") !== branch)
     throw new Refused(`run check-and-land ${name} in its own worktree, ${join(d.main, ".loops", topic)}`);
   if (!hotfix && !d.isBuilder(topic))
-    throw new Refused(`${topic} isn't a builder's topic: land it by the landing skill's steps`);
+    throw new Refused(
+      `${topic} isn't a builder's topic: land it by the landing skill's steps${stepsWith(o, config.tool.prd, topic)}`,
+    );
   const target = { config, branch, topic, name, hotfix };
   let hold: Hold;
   try {

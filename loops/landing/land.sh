@@ -2,8 +2,8 @@
 # Land a PRD, hotfix or planning branch in dev. Run it only on the dev keeper's
 # say-so for that landing.
 #
-#   land.sh <topic> [-m "feat(<topic>): what it adds (B-1, B-2)"] [--tier <t> [--why "<reason>"]] [--fixes B-n,…] [--force] [--no-review] [--skeptic <id>… | --by-user] [--local] [--hot --by-user|--by-coordinator]
-#   land.sh hotfix/<name> --pr|--local [-m "fix(<area>): …"] [--tier <t> [--why "<reason>"]] [--fixes B-n,…] [--force] [--no-review] [--skeptic <id>… | --by-user] [--hot --by-user|--by-coordinator]
+#   land.sh <topic> [-m "feat(<topic>): what it adds (B-1, B-2)"] [--tier <t> [--why "<reason>"]] [--fixes B-n,…] [--force] [--no-review] [--skeptic <id>… | --by-user | --order <p-id>] [--local-check <p-id>] [--local] [--hot --by-user|--by-coordinator]
+#   land.sh hotfix/<name> --pr|--local [-m "fix(<area>): …"] [--tier <t> [--why "<reason>"]] [--fixes B-n,…] [--force] [--no-review] [--skeptic <id>… | --by-user | --order <p-id>] [--local-check <p-id>] [--hot --by-user|--by-coordinator]
 #   land.sh plan/<topic> [-m "docs(<topic>): …"] [--hot --by-user|--by-coordinator]
 #   land.sh --resume <branch>   finish or undo a landing cut off midway (below)
 #   land.sh --queue             the project's landing queue (below), then exit
@@ -32,7 +32,7 @@ source "$(dirname "$0")/run-phase.sh"
 use_node || true
 
 what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
-local_check="" tierline="" gate_base="" gate_run="" gate_flakes="" to_test_file="" to_test_stem=""
+local_check="" order="" tierline="" gate_base="" gate_run="" gate_flakes="" to_test_file="" to_test_stem=""
 unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped="" code_row="" code_row_why="" codex_why=""
 tip_state="" land_syncs=0 synced_report="" gate_reruns=0 rerun_report="" changed="" changed_refs="" land_here=$(cd "$(dirname "$0")" && pwd)
 skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" head_pushed="" closing="" codex_off="" pr_seen="" pr_head="" pr_tip="" stand_in="" number="" url="" code_gate_read=""
@@ -95,6 +95,10 @@ while (($#)); do
       # --skeptic s1 s2: every following verdict id is one more (RISA-2562).
       while [[ ${1:-} =~ ^s[0-9]+$ ]]; do skeptics+=" $1"; shift; done ;;
     --by-user) byuser=1; shift ;;
+    --order)
+      order=${2:-}
+      [[ $order =~ ^p[0-9]+$ ]] || die "--order takes the user's order: --order p1 (landing/on-order.ts)"
+      shift 2 ;;
     --local-check)
       local_check=${2:-}
       [[ $local_check =~ ^p[0-9]+$ ]] || die "--local-check takes the user's order: --local-check p1 (landing/local-check.ts)"
@@ -114,15 +118,22 @@ if [[ -n $queue_list ]]; then
   exit "$queue_rc"
 fi
 [[ -n $what ]] || die "which PRD? (${prd_cmd} land <topic>)"
-[[ -z $resume || -z $msg$force$path$noreview$tier$why$fixes$skeptics$byuser$hot$bycoord$local_check ]] ||
+[[ -z $resume || -z $msg$force$path$noreview$tier$why$fixes$skeptics$byuser$hot$bycoord$local_check$order ]] ||
   die "--resume takes only the branch: the journal holds the rest"
 case $what in
   "$prd_prefix"* | "$plan_prefix"* | "$hotfix_prefix"*) branch=$what ;;
   *) branch=$prd_prefix$what ;;
 esac
 topic=${branch#*/}
+# --order: past the last review round, on an order of the user's in place of their word (landing/on-order.ts).
+if [[ -n $order ]]; then
+  [[ -z $byuser$skeptics$force$hot ]] ||
+    die "--order stands for the code review alone: not with --by-user, --skeptic, --force or --hot"
+  byuser=1
+  export RISA_LAND_ORDER=$order
+fi
 # --by-user alone passes a topic wave's code review (code_gate), and a hotfix's on an order of the user's
-# (landing/on-order.ts LAND_ORDER, which check-and-land alone sets).
+# (landing/on-order.ts LAND_ORDER, set by check-and-land or by --order).
 [[ -z $byuser || -n $force$noreview$hot || $branch == "$prd_prefix"* || (-n ${RISA_LAND_ORDER:-} && $branch == "$hotfix_prefix"*) ]] ||
   die "--skeptic and --by-user go with --force or --no-review, and --by-user with --hot too"
 # home: the branch's worktree, by whose name the records know it. dir and ref: where the landing works and what
@@ -148,6 +159,7 @@ case $branch in
     fi
     ;;
 esac
+[[ -z $order || $path == pr ]] || die "--order is for the PR path only"
 [[ -z $noreview || $path == pr ]] || die "--no-review is for the PR path only"
 [[ -z $tier$why$fixes || -z $force ]] || die "--force skips the gate: drop --tier, --why and --fixes"
 [[ -z $local_check || (-z $force && $branch != "$plan_prefix"*) ]] ||
