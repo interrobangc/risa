@@ -160,6 +160,7 @@ const inboxTargetsModule = (): typeof import("./inbox-targets.ts") => require(".
 export const inboxTargets = onCall(inboxTargetsModule, "inboxTargets");
 
 const launchFactsModule = (): typeof import("./launch-facts.ts") => require("./launch-facts.ts");
+export const contextLink = onCall(launchFactsModule, "contextLink");
 export const projectRoles = onCall(launchFactsModule, "projectRoles");
 
 const launchFindModule = (): typeof import("./launch-find.ts") => require("./launch-find.ts");

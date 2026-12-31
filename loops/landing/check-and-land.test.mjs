@@ -362,6 +362,28 @@ describe("the checks", () => {
     expect(r.text).toContain("GitHub said no");
   });
 
+  it("a `risa pr` that hangs is ended at the time limit, named as still out, with no test asked for (RISA-6214)", async () => {
+    on("pr", `echo $$ > "$CASE/kid"; exec sleep 600`);
+    const r = await land(["--wait", String(scaledWait(2500) / 60_000)]);
+    expect([r.code, calls().includes("tests"), calls().includes("land")], r.text).toEqual([75, false, false]);
+    expect(r.text).toContain("pr STILL OUT");
+    expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
+  });
+
+  it("the tests' own copy that can't be made is their answer, and the other checks finish (RISA-6213)", async () => {
+    hooks({ landCheck: `touch "$CASE/hooked"` });
+    on("pr", `mkdir -p "${tree()}~review/left"; touch "$CASE/pr-open"`);
+    const r = await land();
+    expect([r.code, existsSync(join(kase, "hooked")), calls().includes("land")], r.text).toEqual([
+      1,
+      true,
+      false,
+    ]);
+    expect(r.text).toMatch(/GitHub tests.*copy of \w+ couldn't be made/);
+    expect(calls()).toContain("review");
+    gone();
+  });
+
   it("what a reviewer left in the worktree is no part of what is pushed", async () => {
     const reviewFile = join(at, "leaves.mjs");
     writeFileSync(

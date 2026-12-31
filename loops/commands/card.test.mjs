@@ -3,7 +3,7 @@
 // run as a child process from a temp worktree, finding the asks folder by RISA_ASKS_DIR or
 // the main checkout's.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -448,11 +448,27 @@ describe("risa card --ask <project>/<id> (RISA-6232)", () => {
     expect(hub.ask("pond", id)).toEqual(theirs);
   });
 
-  it("gives the answer to a copy whose filing was cut off before it", () => {
+  it("is filed answered in its one write, never waiting for the user, so a run cut off after it finishes on the next (RISA-6245, RISA-6246, RISA-6247)", () => {
     const id = hub.file("pond", answered);
-    card("demo", { once: `card demo pond/${id}` });
+    // Cut off right after the filing: the PRD can't be written.
+    chmodSync(prdFile(), 0o444);
+    expect(attach(id).code).not.toBe(0);
+    const [filed] = asks();
+    expect(filed).toMatchObject({ answer: YES, answeredAt: answered.answeredAt, copyOf: `pond/${id}` });
+    expect(filed.needsUser).toBeUndefined();
+    chmodSync(prdFile(), 0o644);
+    expect(attach(id)).toMatchObject({ code: 0, err: "" });
+    expect(asks()).toEqual([filed]);
+  });
+
+  it("is the topic's card past one asked here after it, and steered before it was answered (RISA-6248)", () => {
+    const at = (/** @type {number} */ min) => new Date(T0 + min * MIN).toISOString();
+    const id = hub.file("pond", { ...answered, askedAt: at(0), answeredAt: at(3) });
+    const local = card("demo", {}, T0 + MIN);
+    answerAsk(dir, local.id, "Steer: smaller", { now: T0 + 2 * MIN });
     expect(attach(id).code).toBe(0);
-    expect(asks()).toMatchObject([{ answer: YES, copyOf: `pond/${id}` }]);
+    expect(findCard(askPort(dir), "demo")).toMatchObject({ copyOf: `pond/${id}` });
+    expect(run(["demo", "--go", YES]).code).toBe(0);
   });
 
   it("keeps who accepted it, and what the user said", () => {

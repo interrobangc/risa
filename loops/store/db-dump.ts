@@ -375,7 +375,7 @@ export function reportMain({
   for (const r of repos) {
     try {
       const path = configFor({ top: r.path, main: r.path });
-      if (loadConfig({ path, env }).config.tool?.self === true) return r.path;
+      if (loadConfig({ path, env, peer: true }).config.tool?.self === true) return r.path;
     } catch (e) {
       console.error(`db-dump: loading the config of ${r.path} failed: ${(e as Error).message}`);
       // A repo whose config doesn't load isn't Risa's own.

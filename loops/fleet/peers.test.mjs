@@ -158,6 +158,16 @@ describe("peersOf", () => {
     expect(warnings[0]).toMatch(new RegExp(`^peers: ${broken} left out: its project config doesn't load`));
   });
 
+  it("keeps a repo whose config has a key only a newer release knows; a known key's wrong value still leaves it out (RISA-6254)", () => {
+    const newer = { ...sample, name: "newer-app", glow: { level: 2 } };
+    newer.tool = { ...sample.tool, shimmer: true };
+    const path = repo("newer", "", JSON.stringify(newer));
+    const wrong = repo("wrong", "", JSON.stringify({ ...newer, name: 7 }));
+    const { peers: got, warnings } = peers(machine("newer.json", [main, path, wrong]));
+    expect(got).toEqual([local("newer-app", path)]);
+    expect(warnings).toEqual([expect.stringMatching(/left out: .*name: must be/)]);
+  });
+
   it("has none, with a warning, when the machine config won't load", () => {
     const path = join(root, "bad-machine.json");
     writeFileSync(path, JSON.stringify({ repos: "no" }));

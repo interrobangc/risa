@@ -101,6 +101,9 @@ export function tookLine(check: string, seconds: number, waited = 0): string | n
   return `check-and-land: ${check}: took ${seconds} s${queued}`;
 }
 
+/** A step's answer; `out` is one ended before it gave its own. */
+type StepAnswer = Omit<CheckRun, "check" | "start" | "seconds">;
+
 /** What attempt A's steps are made of. */
 function stepsOf(a: Attempt) {
   /** landing-lib.sh's SCRIPT, lib.sh's with it, with ARGS: its status and its stdout. */
@@ -112,9 +115,16 @@ function stepsOf(a: Attempt) {
       maxBuffer: 64 * 1024 * 1024,
     });
   /** CMD as a step: its log NAME, its last lines the finding when it fails. */
-  const command = async (name: string, cmd: string, args: string[], env = a.env, alone = false) => {
+  const command = async (
+    name: string,
+    cmd: string,
+    args: string[],
+    env = a.env,
+    alone = false,
+    onStart?: (pid: number) => void,
+  ) => {
     const log = a.file(`${name}.log`);
-    const code = await a.groups.run(cmd, args, { cwd: a.dir, env, log, alone });
+    const code = await a.groups.run(cmd, args, { cwd: a.dir, env, log, alone, onStart });
     if (code === 0) return null;
     return failed(`exit ${code}: the end of ${log}\n${tail(log)}`);
   };
@@ -126,7 +136,7 @@ function stepsOf(a: Attempt) {
   /** A step: RUN gives null when it passed, else what it failed on. Thrown (Returned) on a failure. */
   const step = async (
     check: string,
-    run: () => Promise<CheckAnswer | null> | CheckAnswer | null,
+    run: () => Promise<StepAnswer | null> | StepAnswer | null,
     { at = Date.now(), waited = (): number => 0 } = {},
   ) => {
     a.out(`check-and-land: ${check}`);
@@ -148,9 +158,22 @@ async function failedOf(steps: () => Promise<void>): Promise<CheckRun | null> {
   }
 }
 
-/** The PR of attempt A at its tip, pushed, and Codex asked; nothing where the open PR already holds the tip. Null, or how it failed. */
-export function openPr(a: Attempt): Promise<CheckRun | null> {
+/**
+ * The PR of attempt A at its tip, pushed, and Codex asked; nothing where the open PR already holds the tip. Null, or how it failed.
+ * ONSTART gets the group of its command, which the caller ends with the other checks; OVER says why they were ended, "" while they weren't.
+ */
+export function openPr(
+  a: Attempt,
+  { onStart, over }: { onStart: (pid: number) => void; over: () => string },
+): Promise<CheckRun | null> {
   const { lib, command, timed, step } = stepsOf(a);
+  const opening = async (): Promise<StepAnswer | null> => {
+    const ended = () => ({ result: "out" as const, note: over(), findings: [], others: [] });
+    if (over()) return ended();
+    const args = ["--no-pin", "pr", a.name, "-m", a.subject];
+    const answer = await command("pr", a.risa, args, a.landEnv, false, onStart);
+    return answer && over() ? ended() : answer;
+  };
   return failedOf(async () => {
     const at = Date.now();
     const open = lib('pr_for "$1"', a.branch);
@@ -160,10 +183,7 @@ export function openPr(a: Attempt): Promise<CheckRun | null> {
         `check-and-land: GitHub's copy of ${a.branch} can't be read (${copy.why}): so the tip is pushed again`,
       );
     const pushed = copy.out?.split(/\s/)[0];
-    if (open.status !== 0 || !open.stdout.trim() || pushed !== a.tip)
-      await step("pr", () => command("pr", a.risa, ["--no-pin", "pr", a.name, "-m", a.subject], a.landEnv), {
-        at,
-      });
+    if (open.status !== 0 || !open.stdout.trim() || pushed !== a.tip) await step("pr", opening, { at });
     else timed("pr", at);
   });
 }

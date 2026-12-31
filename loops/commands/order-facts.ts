@@ -32,7 +32,7 @@ function projects(env: Env): Project[] {
     try {
       const path = configIn(main);
       if (!path) return { name, main, why: `no project config in ${main}` };
-      const { config } = loadConfig({ path, env });
+      const { config } = loadConfig({ path, env, peer: true });
       return { name: config.name, main, config };
     } catch (e) {
       return { name, main, why: messageOf(e) };

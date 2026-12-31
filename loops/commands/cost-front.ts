@@ -198,7 +198,7 @@ export function checkoutOf(project: string, env: NodeJS.ProcessEnv = process.env
   for (const r of machine?.repos ?? []) {
     try {
       const path = configIn(r.path);
-      if (path && loadConfig({ path, env }).config.name === project) return r.path;
+      if (path && loadConfig({ path, env, peer: true }).config.name === project) return r.path;
     } catch {
       // fallback: a repo whose config won't load is not this one
     }

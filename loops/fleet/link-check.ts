@@ -246,7 +246,7 @@ export function pinnedBelow(version: string, repos: string[], env: Env = process
     try {
       const path = configIn(repo);
       if (!path) continue;
-      const { config } = loadConfig({ path, env });
+      const { config } = loadConfig({ path, env, peer: true });
       const pin = config.risaVersion;
       if (pin && versionParts(pin) && compareVersions(pin, version) < 0)
         below.push(`${config.name} (v${bare(pin)})`);

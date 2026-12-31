@@ -25,7 +25,7 @@ export function projectsHere({
 }): Project[] {
   return (loadMachineConfig({ env })?.repos ?? []).flatMap(({ path }) => {
     try {
-      const { config } = loadConfig({ path: configIn(path) ?? join(path, CONFIG_NAME), env });
+      const { config } = loadConfig({ path: configIn(path) ?? join(path, CONFIG_NAME), env, peer: true });
       return [{ project: storeNameOf(config), folder: sessionsDirOf(path), main: path }];
     } catch (e) {
       log(`${path} is left out: its config doesn't load: ${e instanceof Error ? e.message : e}`);

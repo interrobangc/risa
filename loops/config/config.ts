@@ -475,6 +475,19 @@ function redirectLoops(found: [string, unknown][]): string[] {
   return problems;
 }
 
+/** RAW without the keys no shape names, nor a group left with none: another project's config as this release knows it. */
+function knownKeys(raw: Record<string, unknown>, prefix = ""): Record<string, unknown> {
+  const kept = Object.entries(raw).flatMap(([k, v]): [string, unknown][] => {
+    const key = prefix ? `${prefix}.${k}` : k;
+    if (shapeOf(key)) return [[k, v]];
+    if (!isGroup(key)) return [];
+    if (!isObject(v)) return [[k, v]];
+    const group = knownKeys(v, key);
+    return Object.keys(group).length ? [[k, group]] : [];
+  });
+  return Object.fromEntries(kept);
+}
+
 /** The problems with a parsed config (RAW: what JSON.parse gave), one line per field; none when it is valid. */
 export function configProblems(raw: unknown): string[] {
   if (!isObject(raw)) return ["the file must hold one JSON object"];
@@ -697,6 +710,11 @@ function refuseTestEscape(toolRoot: string): void {
 interface LoadOptions {
   path?: string;
   env?: Env;
+  /**
+   * PATH may be another project's config, only read here: a key this release doesn't know is then passed over, as
+   * that project may run a newer one (RISA-6254). In the command's own project's it stays refused.
+   */
+  peer?: boolean;
 }
 
 /** A loaded config. */
@@ -709,7 +727,7 @@ interface LoadedConfig {
 }
 
 /** The config, checked. Throws a ConfigError naming every missing or wrong field. */
-export function loadConfig({ path, env = process.env }: LoadOptions = {}): LoadedConfig {
+export function loadConfig({ path, env = process.env, peer = false }: LoadOptions = {}): LoadedConfig {
   const file = path ?? configPath(env);
   let text: string;
   try {
@@ -728,7 +746,11 @@ export function loadConfig({ path, env = process.env }: LoadOptions = {}): Loade
   } catch (e) {
     throw new ConfigError([`${file}: not JSON (${e instanceof Error ? e.message : e})`]);
   }
-  const problems = configProblems(raw);
+  let problems = configProblems(raw);
+  if (problems.length && peer && isObject(raw) && !isOwnConfig(file, env)) {
+    raw = knownKeys(raw);
+    problems = configProblems(raw);
+  }
   if (problems.length) throw new ConfigError(problems.map((p) => `${file}: ${p}`));
   const root = rootOf(file);
   const config = withTrunkInbox(

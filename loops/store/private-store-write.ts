@@ -407,7 +407,7 @@ export function storeProjects({ env = process.env }: { env?: Env } = {}): StoreP
     try {
       configPath = configIn(r.path);
       if (!configPath) continue;
-      config = loadConfig({ path: configPath, env }).config;
+      config = loadConfig({ path: configPath, env, peer: true }).config;
     } catch {
       continue;
     }

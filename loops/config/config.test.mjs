@@ -182,6 +182,30 @@ describe("the loader", () => {
     expect(broken.stderr).not.toContain("paths.promptGolden is ignored");
   });
 
+  it("reads another project's config past the keys this release doesn't know, and refuses the command's own (RISA-6254)", () => {
+    const fleet = join(tmp, "fleet-6254");
+    const file = (/** @type {string} */ name, /** @type {(c: any) => void} */ change) => {
+      const path = join(fleet, name, CONFIG_NAME);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, JSON.stringify(changed(change)));
+      return path;
+    };
+    const own = file("sample-app", () => {});
+    // One more key in a group, a group of nothing else, and one whose only key is new: `inbox` alone needs its repo.
+    const newer = file("sample-peer", (c) => {
+      c.paths.lamp = "a";
+      c.extras = { a: 1 };
+      c.inbox = { shade: "b" };
+    });
+    const wrong = file("sample-wrong", (c) => ((c.extras = 1), (c.branches.trunk = 7)));
+    const load = (/** @type {string} */ path, config = own) =>
+      loadConfig({ path, peer: true, env: { RISA_CONFIG: config } }).config;
+    expect(load(newer)).toEqual(load(own));
+    expect(() => load(newer, newer)).toThrow(/extras: unknown key/);
+    expect(() => loadConfig({ path: newer, env: { RISA_CONFIG: own } })).toThrow(/extras: unknown key/);
+    expect(() => load(wrong)).toThrow(/branches\.trunk: must be/);
+  });
+
   it("keeps the file where RISA_CONFIG says, else at the root of this checkout", () => {
     expect(withoutGuard(() => configPath({}))).toBe(join(ROOT, CONFIG_NAME));
     expect(configPath({ RISA_CONFIG: "/x/sample.json" })).toBe("/x/sample.json");
