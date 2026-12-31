@@ -29,6 +29,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **An item isn't let into a topic on hold on an older copy of your orders:** with a project's preferences not fetched, the move is refused and says so, as a new order may name the item. A review still gets the older copy's orders, named as such (RISA-5888)
 - **A queued backlog move into a topic on hold isn't refused for good by a command that can't read your orders,** such as CI's filing: it waits, with what was queued after it, for the next `risa backlog` (RISA-5891)
 - **A long dispatcher tick asks again whether it still leads:** one that stood still for over ten minutes could open a standing session, or serve a request, beside the machine that had taken the lead meanwhile. A project does nothing (RISA-5482)
+- **A review model that keeps failing is told to you:** a refused model, a 403 or a 5xx fails every check that wants the model, and only each run's own error said so. The third failure in a row files one report and tells the coordinator, once until that model answers. A project does nothing (RISA-5459)
 
 ## v0.65.2
 

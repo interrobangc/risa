@@ -10,12 +10,25 @@
 // once a day in each project, a second outage that day untold; and one whose first project's checkout has gone from
 // the machine is told in the project that finds it, again if the first had filed it. One not marked as told within
 // the days a done message is kept goes to the user alone, as nothing says any more whether the coordinator had it.
+//
+// A run that fails for a reason no adapter knows (a refused model, a 403, a 5xx) is passed over for no other program,
+// so every check that wants its model fails. The third in a row with no answer between is told of the same way, once
+// until that model answers (providers' noteFailure, RISA-5459); one that can't be counted is told of nowhere, said on stderr.
 import { existsSync } from "node:fs";
 import { asksDirOf } from "../attention/door.ts";
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { DONE_KEEP_MS, MAX_TEXT, deliverLocal, ownMailbox } from "../messaging/door.ts";
-import { clearOutage, noteOutage, outageKey, outageTold } from "../providers/door.ts";
+import {
+  adapterFor,
+  clearFailures,
+  clearOutage,
+  failureTold,
+  noteFailure,
+  noteOutage,
+  outageKey,
+  outageTold,
+} from "../providers/door.ts";
 import { headOf, isMain } from "../shared/is-main.mjs";
 import { projectEnv, reportOnce, runCommand } from "./report-once.ts";
 import type { Told } from "./report-once.ts";
@@ -59,6 +72,9 @@ function toldIn(by: string | undefined, main: string, env: NodeJS.ProcessEnv): O
   return { main: by, env: projectEnv(by, env) };
 }
 
+/** The most characters of a failed run's own last line a report has. */
+const SAID_MAX = 300;
+
 /** What the runs in MAIN's project tell, under ENV. */
 export const outageTeller = (main: string, env: NodeJS.ProcessEnv) => ({
   async onOutage(program: string, why: string, model: string, stop: AbortSignal) {
@@ -85,11 +101,33 @@ export const outageTeller = (main: string, env: NodeJS.ProcessEnv) => ({
       console.error(`skeptic: ${step} failed (${wordsOf(e)}): a run some minutes from now tries again`);
     }
   },
-  onAnswer(program: string) {
+  async onFailure(program: string, model: string, why: string, stop: AbortSignal) {
+    let step = "counting a failed run";
+    try {
+      const news = noteFailure(env, program, model, why);
+      if (!news) return;
+      const { since, times } = news;
+      const said = why.length > SAID_MAX ? `${headOf(why, SAID_MAX)}…` : why;
+      const { label } = adapterFor(program);
+      const text = `The last ${times} checks run on ${model} (${label}) on ${machineName()} failed, for a reason Risa doesn't know as an outage: "${said}". Checks that want this model (plans, questions, stalls, landings, code reviews) go on failing, as no other model runs in its place. To go on, run one again with --model <another model>, or name another reviewer under agents in the machine config. This is told once, until ${model} answers again.`;
+      const key = `failing ${machineName()} ${outageKey(env, program)} ${model} ${since}`;
+      const told = { ...toldIn(undefined, main, env), stop };
+      step = "telling the user of a model that keeps failing";
+      await reportOnce(told, { topic: TOPIC, text, key });
+      step = "the user is told, but the coordinator's message";
+      await runCommand(SELF, [told.main, text, key, since], told);
+      step = "both are told, but noting that";
+      failureTold(env, program, model, since);
+    } catch (e) {
+      console.error(`skeptic: ${step} failed (${wordsOf(e)}): the next failed run tries again`);
+    }
+  },
+  onAnswer(program: string, model: string) {
     try {
       clearOutage(env, program);
+      clearFailures(env, program, model);
     } catch (e) {
-      console.error(`skeptic: the note of an outage that is over is still there: ${wordsOf(e)}`);
+      console.error(`skeptic: the note of an outage or failures that are over is still there: ${wordsOf(e)}`);
     }
   },
 });

@@ -3,7 +3,15 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
-import { clearOutage, noteOutage, outageTold } from "./outages.ts";
+import {
+  FAILS_TOLD,
+  clearFailures,
+  clearOutage,
+  failureTold,
+  noteFailure,
+  noteOutage,
+  outageTold,
+} from "./outages.ts";
 
 /** What another run does just before the next locked change here: after what was read without the lock. */
 const between = vi.hoisted(() => ({ run: /** @type {(() => void) | null} */ (null) }));
@@ -113,5 +121,30 @@ describe("the note of an outage", () => {
     chmodSync(notes, 0o500);
     onTestFinished(() => chmodSync(notes, 0o700));
     expect(() => noteOutage(env, "codex", "Codex is logged out", { now: T })).toThrow(/EACCES/);
+  });
+});
+
+describe("a model whose runs fail for a reason nobody knows (RISA-5459)", () => {
+  const fail = (/** @type {number} */ at, model = "gpt-tide") =>
+    noteFailure(env, "codex", model, "status 403", at);
+
+  it("is news from the third failure in a row, under the first one's time, until somebody was told", () => {
+    const since = new Date(T).toISOString();
+    for (let i = 0; i < FAILS_TOLD - 1; i++) expect(fail(T + i)).toBeNull();
+    // Another model's failures are its own count.
+    expect(fail(T + 3, "gpt-ebb")).toBeNull();
+    expect(fail(T + 5)).toEqual({ since, times: FAILS_TOLD });
+    // Its teller died: the next failure is news under the same start.
+    expect(fail(T + 6)).toEqual({ since, times: FAILS_TOLD + 1 });
+    failureTold(env, "codex", "gpt-tide", since);
+    expect(fail(T + 7)).toBeNull();
+  });
+
+  it("is counted anew once that model answered, another's answer leaving it", () => {
+    for (let i = 0; i < FAILS_TOLD - 1; i++) fail(T + i);
+    clearFailures(env, "codex", "gpt-ebb");
+    expect(fail(T + 5)).not.toBeNull();
+    clearFailures(env, "codex", "gpt-tide");
+    expect(fail(T + 6)).toBeNull();
   });
 });
