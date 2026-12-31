@@ -13,6 +13,7 @@
 //
 // gh's JSON (`gh pr view`/`gh pr list --json number,mergedAt,comments,reviews`) is parsed
 // into lines by timingLines, a pure function; a gh failure exits 1.
+import { loadConfig } from "../config/config.ts";
 import { gh } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import {
@@ -79,7 +80,8 @@ const count = (flag: string, v: string | undefined) => {
 export function coderabbit(argv: string[], run = gh): string[] {
   const [verb, ...rest] = argv;
   if (verb === "--help" || verb === "-h") return [USAGE, FINDINGS_USAGE, STATS_USAGE];
-  if (verb === "findings") return findingsCommand(rest, { run });
+  if (verb === "findings")
+    return findingsCommand(rest, { run, topic: loadConfig().config.codeRabbit?.topic });
   if (verb === "stats") return statsCommand(rest, { run });
   if (verb !== "timing") throw new TimingExit(USAGE);
   let pr: string | undefined;

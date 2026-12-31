@@ -2,10 +2,9 @@
 import { expect, it } from "vitest";
 import { isReleaseVersion, newestOf } from "./versions.ts";
 
-const rel = (/** @type {string} */ project, /** @type {string} */ version, safe = false) => ({
+const rel = (/** @type {string} */ project, /** @type {string} */ version) => ({
   project,
   version,
-  safe,
 });
 
 it("isReleaseVersion takes 1.2.3 with a pre-release or build part, and nothing looser", () => {
@@ -18,10 +17,4 @@ it("newestOf orders 0.10.0 above 0.9.1, per project, and is null with none", () 
   expect(newestOf("bakery", releases)?.version).toBe("0.10.0");
   expect(newestOf("pantry", releases)?.version).toBe("1.0.0");
   expect(newestOf("cellar", releases)).toBeNull();
-});
-
-it("newestOf skips a newer release its test doesn't pass", () => {
-  const releases = [rel("bakery", "0.2.0", true), rel("bakery", "0.3.0"), rel("bakery", "0.1.0", true)];
-  expect(newestOf("bakery", releases, (r) => r.safe)?.version).toBe("0.2.0");
-  expect(newestOf("bakery", [rel("bakery", "0.3.0")], (r) => r.safe)).toBeNull();
 });

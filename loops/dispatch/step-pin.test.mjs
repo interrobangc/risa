@@ -1,29 +1,19 @@
-// The pin bump's gates and act (step-pin.ts) on a fake door: no folder, no process, no hub. Whole ticks of
-// it are fleet/pin-bump.test.mjs's.
+// The word of a new release (step-pin.ts) on a fake door: no folder, no process, no hub. Whole ticks of it are
+// fleet/pin-bump.test.mjs's.
 import { describe, expect, it } from "vitest";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { openPinBump, pinHeldWhy, pinStep } from "./step-pin.ts";
+import { pinStep, tellRelease } from "./step-pin.ts";
 
-const free = /** @type {any} */ ({ paused: false, work: { on: true }, drain: null, busy: false });
-const bump = { version: "0.2.0", pin: "0.1.0", told: ["pin:pin-v0-2-0"], now: 0 };
-
-/** @param {{ answers?: Parameters<typeof fakeDoor>[0], mark?: () => void }} [how] */
-const open = ({ answers = {}, mark = () => {} } = {}) => {
-  const fake = fakeDoor(answers, { coordinatorTold: { "pin:pin-v0-2-0": 1, "dead:a": 2 } });
+const out = { project: "bakery", version: "0.2.0", text: "out" };
+const tell = (/** @type {any} */ answers = {}, mark = () => {}) => {
+  const fake = fakeDoor(answers);
   /** @type {string[]} */ const lines = [];
-  const opened = openPinBump(bump, fake.door, mark, (l) => lines.push(l));
-  return { opened, lines, calls: fake.calls, told: Object.keys(fake.state.coordinatorTold ?? {}) };
+  const sent = tellRelease(out, fake.door, mark, (l) => lines.push(l));
+  return { sent, lines, calls: fake.calls };
 };
 
-describe("the pin bump", () => {
-  it("is held by the pause, the usage and the load", () => {
-    expect(pinHeldWhy(free)).toBeNull();
-    expect(pinHeldWhy({ ...free, paused: true })).toContain("paused");
-    expect(pinHeldWhy({ ...free, busy: true })).toContain("busy");
-    expect(pinHeldWhy({ ...free, drain: { state: "drain", why: "90%" } })).toContain("90%");
-  });
-
-  it("is the lead's alone: one bump a project, never in a dry run or with the hub down", () => {
+describe("the word of a new release", () => {
+  it("is the lead's alone: one word a project, never in a dry run or with the hub down", () => {
     const mode = {
       dryRun: false,
       paused: false,
@@ -35,28 +25,34 @@ describe("the pin bump", () => {
     expect(pinStep.runs(mode)).toBe(true);
     for (const not of [{ notLead: "galileo leads bakery" }, { dryRun: true }, { hubDown: true }])
       expect(pinStep.runs({ ...mode, ...not })).toBe(false);
-    // Work off alone doesn't stop the step: with a lease in use it reads as not the lead (step-lead.ts).
-    expect(pinStep.runs({ ...mode, workOff: "work is off here" })).toBe(true);
   });
 
-  it("opens its hotfix, forgets what it told of a failed one, then marks the version", () => {
+  it("goes to the coordinator, then marks the version; the same words have one id, others another", () => {
     let marked = 0;
-    const { opened, calls, told } = open({ mark: () => void marked++ });
-    expect([opened, marked, told]).toEqual([true, 1, ["dead:a"]]);
-    expect(calls).toEqual([["hotfix", "pin-v0-2-0", "coordinator"]]);
+    const { sent, calls } = tell({}, () => void marked++);
+    expect([sent, marked]).toEqual([true, 1]);
+    const id = expect.stringMatching(/^new-release-bakery-0\.2\.0-[0-9a-f]{12}$/);
+    expect(calls).toEqual([["mail", "out", { storeId: id, anyMachine: true }]]);
+    expect(tell().calls).toEqual(calls);
+    const other = fakeDoor();
+    tellRelease(
+      { ...out, text: "out, with more" },
+      other.door,
+      () => {},
+      () => {},
+    );
+    expect(other.calls[0][2]).not.toEqual(calls[0][2]);
   });
 
-  it("marks nothing when the hotfix didn't open, and says so when the mark wasn't written", () => {
+  it("marks nothing when it didn't go, and says when the mark wasn't written", () => {
     let marked = 0;
-    const not = open({ answers: { noHotfix: true }, mark: () => void marked++ });
-    expect([not.opened, marked, not.told]).toEqual([false, 0, ["pin:pin-v0-2-0", "dead:a"]]);
-    const unmarked = open({
-      mark() {
-        throw new Error("the hub is down");
-      },
+    const not = tell({ mail: "no mailbox" }, () => void marked++);
+    expect([not.sent, marked, not.lines.join()]).toEqual([false, 0, expect.stringContaining("no mailbox")]);
+    const unmarked = tell({}, () => {
+      throw new Error("the hub is down");
     });
-    expect([unmarked.opened, unmarked.lines.join()]).toEqual([
-      true,
+    expect([unmarked.sent, unmarked.lines.join()]).toEqual([
+      false,
       expect.stringContaining("the hub is down"),
     ]);
   });

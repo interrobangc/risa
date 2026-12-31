@@ -212,7 +212,7 @@ const SUBAGENT = () =>
 
 /** The same by day, where the user may be reading along. */
 const IN_TEXT = () =>
-  `Ask in plain text instead, at the end of your reply, and with no answer in 30 seconds file it (the skill risa:asking, \`${toolCmd.prd} ask\`).`;
+  `Ask in plain text instead, at the end of your reply, and with no answer in 30 seconds, or 10 minutes while the user talks with you, file it (the skill risa:asking, \`${toolCmd.prd} ask\`).`;
 
 /** What SESSION does when the user has written to it: they are back. */
 function whenBack(session: Talker | null): string {

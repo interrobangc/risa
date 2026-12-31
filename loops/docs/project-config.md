@@ -4,7 +4,7 @@
 
 **Slice check:** `staticCheck` (or `typecheck`), then `affectedTests` on the diff and `Check:` (unset: `testFile`); over 40 (`RISA_AFFECTED_CAP`) or what fits the hard limit and time-gate cutoff at the load (by `ci/test-times.json`), importers, then nearest, the rest to CI; 12 a file (`RISA_IMPORTER_BOUND`), its own and the cheapest; prd `--quick`: since last merge.
 
-**Pin:** from a release, `risaVersion` runs `~/.risa/releases/v<pin>` or refuses, naming `risa install <pin>` (`ask`, `asks` run). Each newer hub release: the dispatcher opens the hotfix `pin-v<x>-<y>-<z>` at the newest safe one.
+**Pin:** from a release, `risaVersion` runs `~/.risa/releases/v<pin>` or refuses, naming `risa install <pin>` (`ask`, `asks` run). The dispatcher tells the coordinator once of each newer release; it upgrades when safe (`risa upgrade <v>`), and nothing upgrades by itself.
 
 **Install steps:** `hooks.install`, in the main checkout, ends each `risa install` without `--no-link` (`RISA_*`/`CLAUDE*` unset; a failure only warns; idempotent). `hooks.postUpgrade`: the upgrade command runs it in its worktree; nonzero stops before the commit. `pin.package`: the dependency whose `github:` spec the pin command moves. Set each only once every machine project's pin reads it.
 
@@ -19,6 +19,8 @@
 **The lander:** a standing row's `lander` flag; machine `headless`: ignored. Once the pin reads them: `paths.judgment`, prefixes models must see; `lander.model`, its orchestrator (else machine `sessions.landerModel`, `opus`; a handed-back wave ends on Opus).
 
 **Codex reviews:** `codexReview.{topic,fixTopic,hotfix}` (`false`: off; default on; over the machine's same key): which PRs ask Codex and wait for it. Off: the code skeptic's go lands it. Set it once the pin reads it.
+
+**CodeRabbit's findings:** `codeRabbit.topic` (default: unset): each landing through a PR files the new inline comments on the last 5 merged PRs as bugs in that topic, and waits for nothing. Unset: no landing asks. Set it once the pin reads it.
 
 **Jobs' settings** (`loops/jobs/settings.json`): `jobs.killGraceSeconds` (10), from a stop's TERM to its KILL; `jobs.startGraceSeconds` (20), for a job's runner to start; `jobs.keepDays.{done,failed,stopped,lost}` (1, 3, 3, 3), the days an ended job is kept; `jobs.serviceRestart.{starts,windowMinutes,firstWaitSeconds,maxWaitSeconds}` (5, 5, 30, 600): so many starts of a service in so many minutes wait first, doubling to the most. A machine may set them too, only once every release it runs reads them; the project's wins.
 

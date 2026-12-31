@@ -173,9 +173,7 @@ export function usage(n: Names): string {
                               from a phase; --dry-run runs only the checks; --at sets RISA_SHIP_AT for every hook
                               (else check's tip= sets it for the later ones); one report when it ends. Only on your word;
                               --by coordinator --for <id> ships an urgent fix's next patch alone (ship-starter.ts)
-    release safe <version> [--project P] [--by WHO]   mark a shipped release safe on the hub (project risa,
-                              by backlog by default): only a safe release is a project's pin-bump target
-    release list [--project P]   each shipped release: its ship time and safe (when, by whom) or not safe
+    release list [--project P]   each shipped release (of risa by default) and its ship time, oldest first
     pin <version>             in a project: risaVersion to <version>, and, where pin.package names a dependency,
                               its github: spec to the tag's commit, then pnpm install; a lockfile changed beyond
                               that package's own entries refuses and puts the three files back (exit 2)
@@ -698,7 +696,8 @@ export function usage(n: Names): string {
     coderabbit timing [--pr <n>] [--last <n>]   per PR (or the last n merged, 10 by default): merged at,
                               CodeRabbit's last review or comment (none), before or after the merge, minutes
     coderabbit findings [--pr <n>] [--last <n>] [--file]   CodeRabbit's inline comments on merged PRs (the last
-                              5 by default) not yet filed; --file files each as a fixes-bug-later bug
+                              5 by default) not yet filed; --file files each as a bug in the config's
+                              codeRabbit.topic (fixes-bug-later without it)
     coderabbit stats [--since <date>]   since the date (14 days ago): PRs merged, with a CodeRabbit review,
                               findings filed, fixed and dismissed
     review <topic|branch> [--json] [--wait [min]] [--again] [--reply <threadId> <text>] [--resolve <threadId>]
@@ -824,7 +823,7 @@ export function summaries(n: Names): Record<string, string> {
     message: "send a line to another project's backlog session; read and mark this one's",
     fleet: "every project's state, readiness, machines, claims and queue",
     db: "the fleet hub's database: migrate, status, state, setup, dumps, roles",
-    release: "mark a shipped release safe on the hub; list them",
+    release: "list the shipped releases",
     pin: "move risaVersion (and pin.package's commit) to a release; pnpm install",
     upgrade: "install a release, pin it, check, land the pin and tell the peers",
     help: `this list; every command has --help (${n.prd} <command> --help)`,

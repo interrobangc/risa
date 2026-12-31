@@ -94,7 +94,7 @@ const BUILDERS = [
   "promptLines",
   "wakePrompt",
   "reviewPrompt",
-  "pinBumpBrief",
+  "releaseWord",
   "headlessPrompt",
   "carryOnPrompt",
   "agentPrompt",

@@ -74,6 +74,9 @@ describe("coderabbit findings", () => {
     expect(add[add.indexOf("--prd") + 1]).toBe("fixes-bug-later");
     expect(add[add.indexOf("--status") + 1]).toBe("triaged");
     expect(add[add.indexOf("--note") + 1]).toContain("coderabbit-comment:9003");
+    // In the topic the project's config names (RISA-4756).
+    findingsCommand(["--pr", "41", "--file"], { run, backlog, topic: "sample-findings" });
+    expect(added.at(-1)).toContain("sample-findings");
   });
 
   it("counts filed, fixed and dismissed findings of PRs merged in the window", () => {

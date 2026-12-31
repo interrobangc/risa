@@ -252,7 +252,7 @@ They live in `loops/docs/`; a project extends one with its config's
 No machine is a project's home. With the claims on the hub, each project has one **lead**: the machine
 holding its lease on the hub, renewed on every dispatcher tick and free for another machine to take ten
 minutes after its holder stops (`risa lead` lists them; `risa lead take [<project>|inbox]` moves one here).
-The lead does what happens once per project (the release cycle, pin bumps, tag proposals, the digest, old
+The lead does what happens once per project (the release cycle, the word of a new Risa release, tag proposals, the digest, old
 mail) and keeps the backlog, coordinator and tender sessions; the `inbox` lease does the same for the inbox
 session. A machine with a project's work switched off never leads it.
 

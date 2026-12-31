@@ -9,7 +9,7 @@ import { readState, updateState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 
 /** Sends TEXT to this project's own mailbox, the one the coordinator reads, or to its session TO; STOREID, its own id where it may be sent again. */
-export type Tell = (text: string, to?: string, storeId?: string) => void;
+export type Tell = (text: string, to?: string, storeId?: string, anyMachine?: boolean) => void;
 
 /**
  * A SEND by the dispatcher under P.main's config: MESSAGE's project, words and address, and its own id where it
@@ -40,15 +40,20 @@ export function mailboxTell(
   send: Handed["send"],
 ): Tell {
   const out = dispatcherSend(p, env, send);
-  return (text, to, storeId) => out({ text, ...(to ? { to } : {}), ...(storeId ? { storeId } : {}) });
+  return (text, to, storeId, anyMachine) =>
+    out({
+      text,
+      ...(to ? { to } : {}),
+      ...(storeId ? { storeId } : {}),
+      ...(anyMachine ? { anyMachine } : {}),
+    });
 }
 
 /**
  * Tells the coordinator's mailbox TEXT once per KEY (RISA-2257): a start it ordered that parked or
- * failed, or the dispatcher's own hotfix that didn't open. The key goes in the dispatcher's
+ * failed, say. The key goes in the dispatcher's
  * state (coordinatorTold) before the send, so a repeat tick sends none, a failed send included
- * (its line says so); scheduling/pick-words.ts coordinatorTells drops it once its cause passed (a
- * `pin:` key, step-pin.ts).
+ * (its line says so); scheduling/pick-words.ts coordinatorTells drops it once its cause passed.
  * Returns whether it sent.
  */
 export function tellOnce(

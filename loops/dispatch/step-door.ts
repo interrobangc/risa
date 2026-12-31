@@ -53,7 +53,6 @@ import { endSuperseded, noPushWhy, pushLineOf } from "./facts.ts";
 import { applyFinish } from "./finish-act.ts";
 import type { FinishDecision } from "./finish.ts";
 import { endSession } from "./end-session.ts";
-import { openHotfix } from "./open-hotfix.ts";
 import { resultOf, run } from "./run.ts";
 import { updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
@@ -153,12 +152,10 @@ export interface StepDoor extends LeadDoor {
   openKept(kind: string): Outcome;
   /** Ends a landed topic's sessions and removes its worktree, or files why not. TIP: its branch's. */
   finish(d: FinishDecision, name: string, tip?: string | null): ReturnType<typeof applyFinish>;
-  /** Opens a hotfix of the dispatcher's own; whether it opened. A failed one is told to the coordinator once. */
-  hotfix(h: Parameters<typeof openHotfix>[1], now: number, say: Say): boolean;
   /** Tells the coordinator's mailbox TEXT once per KEY. */
   tellOnce(key: string, text: string, now: number, say: Say): boolean;
-  /** Tells the coordinator's mailbox TEXT, or that of session TO; throws when it can't. STOREID: its own id, where it may be sent again. */
-  mail(text: string, to?: string, storeId?: string): void;
+  /** Tells the coordinator's mailbox TEXT, or that of session TO; throws when it can't. STOREID: its own id, where it may be sent again (ANYMACHINE: by another machine's lead too). */
+  mail(text: string, to?: string, storeId?: string, anyMachine?: boolean): void;
   /** Tells the asker of REQUEST what came of it; returns whether it sent. */
   tell(request: Request, what: Parameters<typeof tellAsker>[2], say: Say): boolean;
   /** Puts TEXT on the notice board; throws when it can't. */
@@ -498,9 +495,8 @@ export function stepDoor(facts: DoorFacts): StepDoor {
     ...sessionDoor(facts),
     ...requestDoor(facts),
     ...leadDoor(env, p),
-    hotfix: (h, now, say) => openHotfix(p, h, { bin: launchBin({ main: p.main, env }), tell, out: say, now }),
     tellOnce: (key, text, now, say) => tellOnce(p, key, text, { tell, out: say, now }),
-    mail: (text, to, storeId) => tell(text, to, storeId),
+    mail: (text, to, storeId, anyMachine) => tell(text, to, storeId, anyMachine),
     tell: (request, what, say) => tellAsker(p, request, what, { tell, out: say }),
     notice: (text, now) =>
       void createNotice(p.notices, { text, session: DISPATCH_SESSION, minutes: 360, now }),

@@ -55,7 +55,6 @@ beforeAll(() => {
       .map((f) => `loops/commands/${f}.ts`)
       .concat([
         "loops/dispatch.mjs",
-        "loops/dispatch/open-hotfix.ts",
         "loops/commands/message-send.ts",
         "loops/commands/session-front.ts",
         "loops/sessions/sessions.ts",
@@ -288,19 +287,6 @@ describe("with a coordinator live", () => {
     record("backlog", "backlog");
     expect(hotfix(["--interactive", "Keep the last row"], as("backlog")).status).toBe(0);
     expect(existsSync(join(loops, "hotfix-x"))).toBe(true);
-    expect(sent()).toEqual([]);
-  });
-
-  it("the dispatcher's own hotfix opens, whoever's name it inherited", () => {
-    record("backlog", "backlog");
-    const open = `
-      import { openHotfix } from ${JSON.stringify(join(main, "loops/dispatch/open-hotfix.ts"))};
-      const hotfix = { name: "x", by: "coordinator", what: "a pin bump", key: "k", brief: "Keep the last row" };
-      const opts = { bin: ${JSON.stringify(join(main, "loops"))}, tell: () => {}, out: console.log, now: Date.now() };
-      process.exitCode = openHotfix({ main: ${JSON.stringify(main)} }, hotfix, opts) ? 0 : 1;`;
-    const r = run(["--input-type=module", "-e", open], as("backlog"));
-    expect(r.status, r.out).toBe(0);
-    expect(logged("started")).toContain("hotfix-x");
     expect(sent()).toEqual([]);
   });
 

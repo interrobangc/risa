@@ -190,7 +190,8 @@ describe("readBacklog", () => {
     // Another project's reader, by its name alone (RISA-5754): the archived ones too.
     const all = readBacklog(config, main, { archived: true, env: there });
     const known = [...all.items(), ...all.archivedItems()].map(
-      (i) => /** @type {[number, string]} */ ([Number(i.id.split("-")[1]), i.status]),
+      (i) =>
+        /** @type {const} */ ([Number(i.id.split("-")[1]), { status: i.status, commit: i.commit || null }]),
     );
     const statuses = hubStatuses("sample", [...known.map(([n]) => n), 999], { env: there });
     expect(statuses).toEqual(new Map(known));

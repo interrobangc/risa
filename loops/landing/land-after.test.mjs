@@ -48,7 +48,16 @@ const run = async (landed, from = "mark", answers = {}, queued = false) => {
   );
   return { result: await landAfter({ ...PR, ...landed }, from, acts, queued), did };
 };
-const END = ["topicDone", "install", "landed", "owedRun", "services", "dropJournal", "nextSteps"];
+const END = [
+  "topicDone",
+  "install",
+  "landed",
+  "owedRun",
+  "services",
+  "dropJournal",
+  "codeRabbit",
+  "nextSteps",
+];
 const exit = (code) => ({ outcome: "go", values: { exit_code: code } });
 
 describe("the steps past the merge", () => {
@@ -66,7 +75,15 @@ describe("the steps past the merge", () => {
     expect(stepsAfter("local")).toEqual(["mark", "to-test", "notice", "flakes", "splits"]);
     expect((await run({ path: "local", kind: "hotfix" })).did).toContain("hotfixItems");
     const plan = (await run({ path: "local", kind: "plan", code: false, flakes: false })).did;
-    for (const act of ["devSync", "fileSplits", "topicDone", "hotfixItems", "notice", "fileFlakes"])
+    for (const act of [
+      "devSync",
+      "fileSplits",
+      "topicDone",
+      "hotfixItems",
+      "notice",
+      "fileFlakes",
+      "codeRabbit",
+    ])
       expect(plan).not.toContain(act);
   });
 

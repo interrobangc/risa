@@ -3,7 +3,7 @@
 // this machine's `risa` link to the hub's newest Risa release, so no one relinks by hand
 // after a ship. Only a link into the releases folder moves (a development checkout's is
 // left), never while the machine is busy (machine-busy.ts: a check lease held, a landing
-// running), one mover per machine, at once (not waiting for a safe mark, RISA-1671).
+// running), one mover per machine, at once.
 //
 //   moveDue({ newest, link, linked, releases, busy, lock, state, now })   pure: `{ version,
 //                         failed }` to move to VERSION (FAILED: the last attempt, not put

@@ -1,18 +1,15 @@
-// The pin bump as a step of the tick (RISA-5075, RISA-1608, RISA-3587): a project pinning
-// `risaVersion` below the newest safe Risa release on the hub, with no mark holding that version back, opens
-// the hotfix `pin-v<x>-<y>-<z>` on the bump's brief, then marks the version on the hub.
-import { branchKinds, loadConfig } from "../config/config.ts";
-import { noticesAside, pinBumpBrief, pinBumpDue, pinMarkKey, pinName } from "../fleet/door.ts";
-import { isSafe } from "../landing/door.ts";
+// The word of a new Risa release as a step of the tick (RISA-5650): a project pinning `risaVersion` below the
+// newest Risa release on the hub has it told to its coordinator, once a release, which upgrades when it
+// thinks it safe. The step opens nothing.
+import { createHash } from "node:crypto";
+import { loadConfig } from "../config/config.ts";
+import { pinMarkKey, releaseDue, releaseWord, sortNotices } from "../fleet/door.ts";
 import type { Release } from "../landing/door.ts";
 import { listMessages, markDone, ownMailbox } from "../messaging/door.ts";
-import { topicOfName } from "../roles/door.ts";
 import { newestOf } from "../shared/versions.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { machineOf } from "./facts.ts";
-import { workOffWhy } from "./keep-alive.ts";
-import { run } from "./run.ts";
-import { projectName, readState } from "./state.ts";
+import { projectName } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
@@ -33,161 +30,112 @@ export const hubPinMarks: PinMarks = {
 };
 
 type Earlier = { list: (opts: { env: NodeJS.ProcessEnv }) => Release[]; marks: PinMarks };
-type TickFacts = StepFacts["g"]["facts"];
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** A pin bump's hotfix session and worktree (`hotfix-pin-v0-2-0`, pinName's form). */
-const pinHotfix = (name: string) => /^pin-v\d/.test(topicOfName(name, "hotfix") ?? "");
-
-/** Why the tick's gates hold the pin bump, or null: a start's, less the lane cap. Pure. */
-export function pinHeldWhy(facts: Pick<TickFacts, "paused" | "work" | "drain" | "busy">): string | null {
-  if (facts.paused) return "the dispatcher is paused";
-  const workOff = workOffWhy(facts.work);
-  if (workOff) return workOff;
-  if (facts.drain && facts.drain.state !== "normal")
-    return `usage is ${facts.drain.state}: ${facts.drain.why}`;
-  return facts.busy ? "the machine is busy" : null;
-}
-
-/**
- * Why another pin bump stops NAME's, or null: a pin hotfix live here (one whose liveness can't be
- * read counts), or another version's worktree with changes or commits not on TRUNK. NAME's own
- * leftover worktree doesn't: its opening reuses it.
- */
-function pinRunningWhy(facts: TickFacts, name: string, trunk: string) {
-  const live = facts.sessions.find((s) => pinHotfix(s.name) && (s.live || s.unknown));
-  if (live) return `${live.name} is live`;
-  for (const w of facts.worktrees) {
-    if (!pinHotfix(w.name) || w.name === `hotfix-${name}`) continue;
-    const changes = run("git", ["-C", w.dir, "status", "--porcelain"]);
-    const ahead = run("git", ["-C", w.dir, "rev-list", "--count", `${trunk}..HEAD`]);
-    if (!changes.ok || !ahead.ok)
-      return `${w.name}'s worktree couldn't be read (${(changes.ok ? ahead : changes).err.split("\n").pop()})`;
-    if (changes.out || ahead.out !== "0") return `${w.name}'s worktree holds unlanded work`;
-  }
-  return null;
-}
-
-/**
- * Marks done every Risa release notice in the project's own mailbox (fleet's noticesAside),
- * one line each naming the release that answers it: the pin bump alone acts on releases, so no
- * backlog or coordinator session takes a notice, and after an outage none is acted on one by
- * one (RISA-3910, RISA-3912). An unreadable mailbox is one line; the pin bump goes on.
- */
-function setNoticesAside({ p, g, env }: StepFacts, seen: { pin: string; newest: string | null }, say: Say) {
-  const { now } = g.facts;
-  const dir = ownMailbox(p.main, env);
-  let aside;
-  try {
-    aside = noticesAside({ messages: listMessages(dir, { now }), ...seen });
-  } catch (e) {
-    return say(`release notices not read: ${messageOf(e)}`);
-  }
-  for (const n of aside) {
-    try {
-      markDone(dir, n.id, now);
-      say(`release notice ${n.id} (v${n.version}) set aside: ${n.why}`);
-    } catch (e) {
-      say(`release notice ${n.id} (v${n.version}) not set aside: ${messageOf(e)}`);
-    }
-  }
-}
-
-/** The version whose bump is due, and what it bumps, or null: nothing to do, or a hub that can't be read. */
-function readPin(facts: StepFacts, { list, marks }: Earlier, say: Say) {
-  const { g, env } = facts;
+/** The project's pin, the newest release and the one due a word, or null: no pin, or a hub that can't be read. */
+function readPin({ env }: StepFacts, { list, marks }: Earlier, say: Say) {
   let config;
   try {
     config = loadConfig({ env }).config;
   } catch (e) {
-    say(`resume: the config failed to load: ${messageOf(e)}`);
+    say(`new release: the config failed to load: ${messageOf(e)}`);
     return null;
   }
   const pin = config.risaVersion ? String(config.risaVersion) : null;
-  const self = config.tool?.self === true;
-  // A project with no pin (or Risa's own) has no pin bump: the hub isn't read for it.
-  if (!pin || self) return null;
+  // A project with no pin, or Risa's own, is told of none: the hub isn't read for it.
+  if (!pin || config.tool?.self === true) return null;
   const project = projectName(env);
   try {
-    const newest = newestOf("risa", list({ env }), isSafe)?.version ?? null;
-    setNoticesAside(facts, { pin, newest }, say);
-    const held = marks.list({ env }).map((r) => r.record);
-    const version = pinBumpDue({ project, pin, newest, marks: held, self, now: g.facts.now });
-    return { project, pin, version, trunk: () => branchKinds(config).trunk };
+    const newest = newestOf("risa", list({ env }))?.version ?? null;
+    const due = releaseDue({ project, pin, newest, marks: marks.list({ env }).map((r) => r.record) });
+    return { project, pin, newest, due };
   } catch (e) {
-    say(`pin bump skipped: couldn't read the hub (${messageOf(e)})`);
+    say(`new release: couldn't read the hub (${messageOf(e)})`);
     return null;
   }
 }
 
-/** Forgets TOLD's failed openings (tellOnce's `pin:` keys), less KEEP. */
-export function forgetPinTells(told: string[], keep: string | null, door: Pick<StepDoor, "update">) {
-  const gone = told.filter((k) => k.startsWith("pin:") && k !== keep);
-  if (gone.length)
-    door.update((s) => {
-      for (const k of gone) delete s.coordinatorTold?.[k];
-    });
+/** The release messages waiting in the project's own mailbox DIR, sorted; none, with a line, where it can't be read. */
+function readNotices(dir: string, seen: { pin: string; newest: string | null; now: number }, say: Say) {
+  try {
+    return sortNotices({ messages: listMessages(dir, { now: seen.now }), ...seen });
+  } catch (e) {
+    say(`release notices not read: ${messageOf(e)}`);
+    return { past: [], carried: [] };
+  }
 }
 
-/** TOLD: the failed openings the coordinator was told of. */
-type Bump = { version: string; pin: string; told: string[]; now: number };
-
 /**
- * Opens the hotfix of B through DOOR, then has MARK hold its version. A failed opening marks nothing (a later
- * tick tries again) and is told to the coordinator once. Returns whether it opened.
+ * Tells the coordinator TEXT of VERSION through DOOR, then has MARK say so on the hub, for the next lead. The message's
+ * id is made of its words: sent again by a later tick, its mark not written or the tick cut off between the two, the
+ * same words arrive once, and others (a notice came meanwhile) arrive as a message of their own, never dropped as a
+ * repeat. Returns whether it went and was marked.
  */
-export function openPinBump(
-  { version, pin, told, now }: Bump,
-  door: StepDoor,
+export function tellRelease(
+  { project, version, text }: { project: string; version: string; text: string },
+  door: Pick<StepDoor, "mail">,
   mark: () => void,
   say: Say,
 ): boolean {
-  const name = pinName(version);
-  const what = `the pin bump (${pin} to ${version})`;
-  const brief = pinBumpBrief(version, pin);
-  if (!door.hotfix({ name, by: "coordinator", what, brief, key: `pin:${name}` }, now, say)) return false;
-  forgetPinTells(told, null, door);
+  try {
+    const words = createHash("sha256").update(text).digest("hex").slice(0, 12);
+    door.mail(text, undefined, `new-release-${project}-${version}-${words}`, true);
+  } catch (e) {
+    say(
+      `new release: v${version} couldn't be told to the coordinator, a later tick retries (${messageOf(e)})`,
+    );
+    return false;
+  }
+  say(`new release: v${version} told to the coordinator`);
   try {
     mark();
   } catch (e) {
-    say(`pin bump: hotfix-${name} opened, but its mark wasn't written (${messageOf(e)})`);
+    say(
+      `new release: v${version} was told, but its mark wasn't written, a later tick sends it again (${messageOf(e)})`,
+    );
+    return false;
   }
   return true;
 }
 
 /**
- * Run only where the home gate lets work start; held by the pause, the work switch, the usage limit and the
- * load gate (pinHeldWhy), and by another pin bump still running (pinRunningWhy), each one line. Nothing is
- * queued, so what opens is the newest safe release at that moment. A down hub logs one line and skips the
- * step. Each tick first sets the mailbox's Risa release notices aside: this step alone answers them.
- * Returns whether it opened one.
+ * The lead's, once a project. Nothing is queued, so what is told is the newest release at that moment: after an
+ * outage or several releases, one word, which says what the notices and the unread words before it said they carry
+ * and takes their place. Each tick sets aside the release messages at or below the pin. A notice that comes after
+ * the word, or that didn't fit in it, is left for the coordinator. A down hub logs one line and skips the step. Returns whether it told one.
  */
 export const pinStep: Step<Earlier> = {
-  name: "pin bump",
+  name: "new release",
   runs: (mode) => !mode.dryRun && !mode.notLead && !mode.hubDown,
   fails: "throws",
   step(facts, earlier, say) {
     const { p, g, env } = facts;
     const { now } = g.facts;
-    const due = readPin(facts, earlier, say);
-    if (!due) return false;
-    const { version, project, pin } = due;
-    const name = version ? pinName(version) : null;
-    const door = stepDoor(facts);
-    const told = Object.keys(readState(p.state).coordinatorTold ?? {});
-    const key = name && `pin:${name}`;
-    forgetPinTells(told, key, door);
-    if (!version || !name || !project) return false;
-    const why = pinHeldWhy(g.facts) ?? pinRunningWhy(g.facts, name, due.trunk());
-    if (why) {
-      say(`pin bump to v${version} not opened: ${why}`);
-      return false;
-    }
+    const read = readPin(facts, earlier, say);
+    if (!read) return false;
+    const { project, pin, newest, due } = read;
+    const dir = ownMailbox(p.main, env);
+    const { past, carried } = readNotices(dir, { pin, newest, now }, say);
+    const aside = (messages: { id: string }[], why: string) => {
+      for (const { id } of messages)
+        try {
+          markDone(dir, id, now);
+          say(`release notice ${id} set aside: ${why}`);
+        } catch (e) {
+          say(`release notice ${id} not set aside: ${messageOf(e)}`);
+        }
+    };
+    aside(past, `it is at or below the pin v${pin}`);
+    if (!due || !project) return false;
     const mark = () => {
       const at = new Date(now).toISOString();
-      const record = { project, version, from: pin, machine: machineOf(env), at };
-      earlier.marks.put({ key: pinMarkKey(project, version), record, at, env });
+      const record = { project, version: due, from: pin, machine: machineOf(env), at };
+      earlier.marks.put({ key: pinMarkKey(project, due), record, at, env });
     };
-    return openPinBump({ version, pin, told: told.filter((k) => k === key), now }, door, mark, say);
+    const { text, told } = releaseWord(due, pin, carried);
+    // Unmarked, the notices stay: the next tick's words are the same with them, and arrive no second time.
+    if (!tellRelease({ project, version: due, text }, stepDoor(facts), mark, say)) return false;
+    aside(told, `the word of v${due} takes its place`);
+    return true;
   },
 };

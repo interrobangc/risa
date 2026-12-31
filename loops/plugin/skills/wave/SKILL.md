@@ -90,7 +90,7 @@ Before each wave, an orchestrator of a fixes topic cuts it from the waiting item
 
 An item neither taken nor left for a later wave or batch never stays triaged: it restarts the topic. Do one of these:
 
-- **It waits on something:** `risa backlog set <id> waits=<id> --note "<what unblocks it>"`. The id is the item it waits on, the `risa ask` filed for the user's call (`a<n>`), or the `risa message` that sent the request to its project (the id it printed).
+- **It waits on something:** `risa backlog set <id> waits=<id> --note "<what unblocks it>"`. The id is the item it waits on, the `risa ask` filed for the user's call (`a<n>`), or the `risa message` that sent the request to its project (the id it printed). Another project's item ends the wait once a release of that project carries it; one no release names, though it landed, you unblock by hand (`waits=`).
 - **`risa job watch` sees its release:** name it in a declared wait.
 - **It waits only on a recurrence:** drop it with a refile-if-it-recurs note.
 - **Declined:** `status=dropped --note "<why>"`.

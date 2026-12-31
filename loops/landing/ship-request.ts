@@ -12,14 +12,19 @@
 //                         `risa ship --by user` passes it on (ship-starter.ts, RISA-4560)
 import { dirname, join } from "node:path";
 import { type Ask, decidedForYou } from "../attention/door.ts";
-import { pinName } from "../fleet/door.ts";
 import { describe } from "../roles/door.ts";
 import { sessionNameOf } from "../sessions/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { TAG_TOPIC } from "./tag-rules.ts";
 
-/** The ship request's name for VERSION: `ship-v0-1-1` (pinName's form). */
-export const shipRequestName = (version: string) => pinName(version).replace(/^pin-/, "ship-");
+/** The ship request's name for VERSION: `ship-v0-1-1` (request names are lowercase words and dashes). */
+export const shipRequestName = (version: string) =>
+  `ship-v${version
+    .trim()
+    .replace(/^v/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")}`;
 
 /**
  * Whether SESSION is named as VERSION's ship task: a task's name, or the one it had before tasks had

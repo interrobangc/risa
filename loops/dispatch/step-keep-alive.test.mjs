@@ -580,7 +580,7 @@ describe("the lease asked for again in a long tick (RISA-5482)", () => {
       "release cycle",
       "session watch",
       "session requests",
-      "pin bump",
+      "new release",
     ];
     for (const act of acts) expect(LIST[names.indexOf(act) - 1].step, act).toBe(leadAgainStep);
     const again = names.findIndex((n) => n.startsWith("lead before"));

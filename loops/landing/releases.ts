@@ -1,13 +1,10 @@
 // The release records (chore-automation, US 8): one hub record per shipped release, so every
-// machine's dispatcher knows what each release carries (pin bumps, holds that lift when an
+// machine's dispatcher knows what each release carries (upgrades, holds and waits that end when an
 // item ships), whichever machine ran the ship.
 //
-//   { project, version, commit, items: ["RISA-n", …], at, safe? }   kind `releases`, key <project>@<version>
+//   { project, version, commit, items: ["RISA-n", …], at }   kind `releases`, key <project>@<version>
 //
-// `safe: { at, by }` (risa-upgrade, RISA-1671) is R's backlog's word that the release runs
-// clean: only a safe release is a project's pin-bump target. It is set by markSafe
-// (`risa release safe`) and kept by putRelease, so re-running the ship's record phase never
-// drops it.
+// An older record may hold `safe: { at, by }`, a mark nothing reads or sets any more (RISA-5650).
 //
 // The records live only on the hub (loops/store/hub-kinds.ts): a down hub throws HubDown.
 //
@@ -19,10 +16,7 @@
 //                         keep, each with its landing; and the commits whose work is in TAG: none a merge
 //                         brought nothing of, none reverted, none the backlog tool's own bookkeeping
 //   itemsCarried(work, items, ids)   those of them that have landed: what a release names
-//   putRelease(release, opts) / listReleases(opts)   the hub record, written (an existing
-//                         record's `safe` kept) and listed
-//   markSafe({ project, version, by, at }, opts)   re-puts that record with `safe`; throws
-//                         when the hub has no record of it
+//   putRelease(release, opts) / listReleases(opts)   the hub record, written and listed
 //   releaseCarrying(id, releases)   the lowest-versioned release carrying ID, or null
 //   notices(release, items)   [{ project, ids }]: each project named by the `notify` field of
 //                         an item the release carries, once, with those items' ids
@@ -38,14 +32,12 @@ import { breakingSince, carriedItem, commitsOf, landedAs, SHORTEST } from "./tag
 /** The hub record kind. */
 export const RELEASES_KIND = "releases";
 
-export type SafeMark = { at: string; by: string };
 export type Release = {
   project: string;
   version: string;
   commit: string;
   items: string[];
   at?: string;
-  safe?: SafeMark;
 };
 type HubKindOpts = import("../store/hub-kinds.ts").HubKindOpts;
 
@@ -619,23 +611,10 @@ export const itemsBetween = (...args: Parameters<typeof workBetween>): string[] 
 /** A release's hub key. */
 export const releaseKey = (r: { project: string; version: string }) => `${r.project}@${r.version}`;
 
-/**
- * Write RELEASE's hub record (kind `releases`, key <project>@<version>), keeping the `safe`
- * mark of the record it replaces: it lists the records first. Throws HubDown.
- */
-export function putRelease({
-  project,
-  version,
-  commit,
-  items,
-  at,
-  safe: _safe,
-  ...opts
-}: Release & HubKindOpts) {
+/** Write RELEASE's hub record (kind `releases`, key <project>@<version>). Throws HubDown. */
+export function putRelease({ project, version, commit, items, at, ...opts }: Release & HubKindOpts) {
   const when = at ?? new Date(opts.now ?? Date.now()).toISOString();
-  const prior = findRelease(project, version, listReleases(opts));
   const record: Release = { project, version, commit, items: [...items], at: when };
-  if (prior?.safe) record.safe = prior.safe;
   return putHubRecord({ kind: RELEASES_KIND, key: releaseKey(record), record, at: when, ...opts });
 }
 
@@ -644,33 +623,6 @@ export function putRelease({
  */
 export const listReleases = (opts: HubKindOpts = {}): Release[] =>
   listHubRecords({ kind: RELEASES_KIND, ...opts }).map((row) => row.record as Release);
-
-/** PROJECT's release VERSION among RELEASES, or null. */
-const findRelease = (project: string, version: string, releases: Release[]) =>
-  releases.find((r) => r.project === project && r.version === version) ?? null;
-
-/**
- * Mark PROJECT's release VERSION safe: its whole hub record re-put (the hub's put replaces
- * it) with `safe: { at, by }`. Throws when the hub has no record of it, HubDown when down.
- * Returns the record written.
- */
-export function markSafe({
-  project,
-  version,
-  by,
-  at,
-  ...opts
-}: { project: string; version: string; by: string; at?: string } & HubKindOpts): Release {
-  const found = findRelease(project, version, listReleases(opts));
-  if (!found) throw new Error(`no release record for ${project}@${version}`);
-  const when = at ?? new Date(opts.now ?? Date.now()).toISOString();
-  const record = { ...found, safe: { at: when, by } };
-  putHubRecord({ kind: RELEASES_KIND, key: releaseKey(record), record, at: when, ...opts });
-  return record;
-}
-
-/** Whether R has its safe mark. */
-export const isSafe = (r: Release): boolean => Boolean(r.safe);
 
 /** Whether A's version is below B's. */
 const below = (a: Release, b: Release) => compareVersions(a.version, b.version) < 0;

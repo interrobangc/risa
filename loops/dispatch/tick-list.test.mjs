@@ -48,7 +48,7 @@ const NOT_DRY = [
   // each would settle, tidy or answer asks;
   ...["coordinator", "due defaults", "asks tidy", "ask fallback", "answers", "keep-alive answers"],
   // each starts a program or a session, or moves something, and has its words on the pick's or the dry words' lines.
-  ...["push helpers", "release cycle", "resume acts", "start", "reopen", "ask", "tidy", "pin bump"],
+  ...["push helpers", "release cycle", "resume acts", "start", "reopen", "ask", "tidy", "new release"],
 ];
 /**
  * With the hub down, only these go on: they read and write this machine's files, its processes and the usage
@@ -79,7 +79,7 @@ const LEAD_ONLY = [
   "tag proposal",
   "other machines' answers",
   "release cycle",
-  "pin bump",
+  "new release",
   "idle queue",
   "untaken mail",
 ];
@@ -186,7 +186,7 @@ describe("the tick's list", () => {
       expect(at(first), `${first} before ${then}: ${why}`).toBeLessThan(at(then));
     }
     // The pin's bump lands a commit of its own: with everything else said and done.
-    expect(LIST.at(-1)?.name).toBe("pin bump");
+    expect(LIST.at(-1)?.name).toBe("new release");
   });
 
   it("hands each step only what a step before it gives, on every kind of tick it runs on", () => {
@@ -362,18 +362,10 @@ describe("the tick's list", () => {
     expect(takes("start", { ...refused, limits: { acct: {} }, claims, opens: {} })).toBeNull();
   });
 
-  it("holds the tidy behind an opened session, and the pin behind the tidy and a machine with no releases", () => {
+  it("holds the tidy behind an opened session", () => {
     const quiet = next({ action: "none" });
     expect(takes("tidy", quiet, { acted: ["drain", "finish"] })).toEqual({ action: "none", busy: false });
     expect(takes("tidy", quiet, { acted: ["session watch"] })).toEqual({ action: "none", busy: true });
-    const given = { releasesGiven: true };
-    expect(takes("pin bump", {}, { given })).not.toBeNull();
-    expect(takes("pin bump", { tidied: true }, { given })).toBeNull();
-    // Over the load, one start a reading (RISA-6015).
-    const start = next({ action: "start", topic: "b" });
-    expect(takes("pin bump", start, { given })).not.toBeNull();
-    expect(takes("pin bump", start, { given, gate: { busy: true } })).toBeNull();
-    expect(takes("pin bump", quiet, { given, gate: { busy: true } })).not.toBeNull();
   });
 });
 
