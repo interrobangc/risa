@@ -23,8 +23,8 @@ import {
   type CloneTries,
 } from "../fleet/door.ts";
 import { dispatcherHere } from "./dispatcher-here.ts";
-import { stayDownMark } from "./marks.ts";
-import { pathsOf as watchdogPaths } from "./watchdog-facts.ts";
+import { readDownRecord, stayDownMark } from "./marks.ts";
+import { bootTime, pathsOf as watchdogPaths } from "./watchdog-facts.ts";
 import { CAP_SESSION } from "./watchdog-rules.ts";
 
 export type Run = (
@@ -37,13 +37,22 @@ const ASK = join(dirname(fileURLToPath(import.meta.url)), "..", "commands", "ask
 /** The tries' key for the URL file itself, when it can't be read. */
 const URLS_KEY = "(the URL file)";
 
+/** Whether `down` was run in PATH with no reboot since (the watchdog's own rule: a record it can't read counts as one of no date). */
+function leftDown(path: string, env: NodeJS.ProcessEnv): boolean {
+  const { record, error } = readDownRecord(path);
+  if (!record && error === undefined) return false;
+  const [down, boot] = [Date.parse(record?.at ?? ""), bootTime(env)];
+  return boot === null || (!Number.isNaN(down) && boot <= down);
+}
+
 /** The tries' key for the first start PATH's dispatcher is still owed. */
 const START = " (first start)";
 const startKey = (path: string) => `${path}${START}`;
 
-/** Whether PATH's dispatcher needs no first start any more: it runs, or was stopped on purpose. */
-function settled(path: string, env: NodeJS.ProcessEnv): boolean {
-  const { alive, stopped } = dispatcherHere(path, { env });
+/** Whether PATH's dispatcher needs no first start any more: it runs, or was stopped on purpose. A file it can't read is said on OUT. */
+function settled(path: string, env: NodeJS.ProcessEnv, out: (line: string) => void): boolean {
+  const unread = (file: string, e: Error) => out(`sweep: ${file} can't be read: ${e.message}`);
+  const { alive, stopped } = dispatcherHere(path, { env, unread });
   return alive || stopped?.by === "--stop" || stayDownMark(path);
 }
 
@@ -192,7 +201,9 @@ export function startOwed({
       const told = (prev?.told === true && prev.why === why) || report(main, env, run, text);
       tries[key] = { at, why, told };
     };
-    if (!existsSync(path) || settled(path, env)) delete tries[key];
+    if (!existsSync(path) || settled(path, env, out)) delete tries[key];
+    // As the watchdog has it: down until a reboot or a recover, which bring it back.
+    else if (leftDown(path, env)) continue;
     else if (job === "failed") owed(line.replace(/^sweep: /, ""), prev?.at ?? 0);
     else if (cloneDue(prev, now)) {
       const why = startCloned(path, { env, run, tool });

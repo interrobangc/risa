@@ -359,6 +359,23 @@ describe("the sweep's clone of a configured project with no checkout (RISA-4170)
     expect(existsSync(join(s.m.env.HOME, ".risa", "clone-tries.json"))).toBe(false);
   });
 
+  it("holds an owed start while the project was taken down, until a reboot", () => {
+    const s = scene();
+    s.fail("dispatch");
+    s.go(T0);
+    s.fail(null);
+    mkdirSync(join(s.acme, ".loops"), { recursive: true });
+    const down = { at: new Date(T0 + 60_000).toISOString() };
+    writeFileSync(join(s.acme, ".loops", ".down.json"), JSON.stringify(down));
+    const starts = () => s.calls.filter((c) => c.args[0] === "dispatch");
+    s.m.env.RISA_BOOT_TIME = String(T0 / 1000);
+    s.go(T0 + HOUR);
+    expect(starts()).toHaveLength(1);
+    s.m.env.RISA_BOOT_TIME = String((T0 + HOUR) / 1000);
+    s.go(T0 + 2 * HOUR);
+    expect(starts()).toHaveLength(2);
+  });
+
   it("forgets the start owed to a project this machine no longer works on", () => {
     const s = scene();
     s.fail("dispatch");
