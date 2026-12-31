@@ -44,8 +44,11 @@ export const RELAY_MIN = 10;
 export const IDLE_MIN = 10;
 /** How long a stall question is held for a live tender, in minutes. */
 export const TENDER_MIN = 30;
-/** How long a question is held for a live coordinator, in minutes. */
-export const COORDINATOR_MIN = 15;
+/**
+ * How long a question is held for a live coordinator, in minutes: past its longest turns, as these questions are its
+ * own and not the user's (RISA-5243); one that dies lets go at once.
+ */
+export const COORDINATOR_MIN = 60;
 /** The session whose questions a live tender takes first: the dispatcher's stall session. */
 export const TENDER_ASKER = "dispatch-stuck";
 /** The sessions whose questions are a live coordinator's before anyone's: the stall and the context one. */

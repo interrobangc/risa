@@ -187,6 +187,6 @@ describe("the asker", () => {
     vi.stubEnv("RISA_TENDER_MIN", "2.5");
     vi.stubEnv("RISA_COORDINATOR_MIN", "soon");
     vi.stubEnv("RISA_ASK_RELAY_MIN", "");
-    expect(windowsOf()).toEqual({ relayMin: 10, tenderMin: 2.5, coordinatorMin: 15 });
+    expect(windowsOf()).toEqual({ relayMin: 10, tenderMin: 2.5, coordinatorMin: 60 });
   });
 });

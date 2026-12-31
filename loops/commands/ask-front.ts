@@ -115,7 +115,7 @@
 //                                     handToUser), so the next relay or fallback takes it at once
 //   asks --to-coordinator <id>        the tender hands a question held for it to a live
 //                                     coordinator (attention's handToCoordinator: `for: "coordinator"`
-//                                     and `handedAt`), held for it RISA_COORDINATOR_MIN (15)
+//                                     and `handedAt`), held for it RISA_COORDINATOR_MIN (60)
 //                                     minutes (attention's heldFor), and puts one message in the
 //                                     project's own mailbox opening "The tender: ": the id, its
 //                                     session and question, `answer <id> "<option>" --settled`, `asks
@@ -178,7 +178,7 @@
 // question filed with --session dispatch-stuck or dispatch-context (RISA-5231; never one about the
 // coordinator itself) gets `for: "coordinator"`, is filed `push: "go-between"`, prints "The coordinator
 // takes it: send no PushNotification.", shows no notification and goes to its mailbox: held for it
-// RISA_COORDINATOR_MIN (15) minutes from its filing, then the user's as any other, at once when it dies.
+// RISA_COORDINATOR_MIN (60) minutes from its filing, then the user's as any other, at once when it dies.
 // With none, while a tender is live (coordinator-live.ts
 // tenderLiveIn) a question filed with --session dispatch-stuck (the dispatcher's stall
 // session) gets `for: "tender"`, is filed `push: "go-between"` whether or not a go-between
@@ -186,7 +186,7 @@
 // line: it is held for the tender RISA_TENDER_MIN (30) minutes (attention's heldFor),
 // neither relayed nor pushed, unless the tender hands it over (asks --to-user) or dies first.
 // The tender may hand it on to a live coordinator (asks --to-coordinator): held for it
-// RISA_COORDINATOR_MIN (15) minutes from the hand-over, then the user's as above.
+// RISA_COORDINATOR_MIN (60) minutes from the hand-over, then the user's as above.
 // Either kind, save one filed for the coordinator, also shows a desktop notification
 // (the host layer, host.ts, when osascript or notify-send is on the PATH), and runs `$RISA_ASK_NOTIFY <id> <kind>
 // <topic> <text>` when that is set (a command line, run by sh), each bounded by
