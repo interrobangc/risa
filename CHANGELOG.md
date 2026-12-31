@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.67.2
+
 ### Changes a project may need to act on
 
 - **A check that still prints runs on past its budget:** the budget comes from past runs, so on a busy machine a full check whose tests were still reporting was stopped (at 614 s of a run that had taken 1016 s there) and its results were lost. It now goes on while it prints, up to the hard limit (`RISA_CHECK_LIMIT`, 2400 s for a full check, 1200 s else), and says so; one that has printed nothing for the silence limit is stopped at its budget as before. A project whose full check may need over 40 minutes on a busy machine sets `RISA_CHECK_LIMIT`; any other does nothing (RISA-6307)
