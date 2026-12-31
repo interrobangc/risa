@@ -51,6 +51,7 @@ describe("a failed check's browser timers", () => {
   it("are asked for by a test's, a hook's or a Playwright step's time limit", () => {
     expect(anyTimedOut("Error: Hook timed out in 10000ms.")).toBe(true);
     expect(anyTimedOut("locator.click: Timeout 15000ms exceeded.")).toBe(true);
-    expect(anyTimedOut("the lease wait timed out")).toBe(false);
+    expect(anyTimedOut("Test timeout of 30000ms exceeded.")).toBe(true);
+    expect(anyTimedOut("the lease wait timed out in 500 ms")).toBe(false);
   });
 });

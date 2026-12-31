@@ -6,11 +6,12 @@
 //
 // CLI: node browser-timers.ts --out <the check's output> --top <its checkout>   check-run.sh runs it
 //     after a failed check. It prints one line when the timers are slow, or when they couldn't be
-//     measured; nothing when they are fine, no test timed out or the project has no Playwright.
+//     measured; nothing when they are fine, no test timed out or the checkout's root has no Playwright.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
+import { PAST_LIMIT } from "../tooling-run.ts";
 
 /** Milliseconds for 60 animation frames, and for 200 timeouts of 0 ms one after another. */
 export type Timers = { frames: number; timeouts: number };
@@ -22,8 +23,8 @@ const SLOW = 2;
 /** The longest the whole measure may take, its browser's start included. */
 const LIMIT_MS = 30_000;
 
-/** Vitest's own words for a test or a hook past its limit, and Playwright's for a step. */
-const TIMED_OUT = /\b(?:timed out in \d+ ?ms|Timeout \d+ ?ms exceeded)/;
+/** Vitest's words for a test or a hook past its limit, and Playwright's for a step and for a test. */
+const TIMED_OUT = new RegExp(`\\b(?:${PAST_LIMIT.source}|(?:Timeout|Test timeout of) \\d+ ?ms exceeded)`);
 
 /** Whether a test's time limit is among OUT's failures. */
 export const anyTimedOut = (out: string): boolean => TIMED_OUT.test(out);
@@ -45,7 +46,7 @@ type Browser = {
 };
 type Playwright = { chromium: { launch(): Promise<Browser> } };
 
-/** The Playwright the checkout TOP installs, or null. */
+/** The Playwright the checkout TOP installs at its root, or null: one that a workspace's package alone has isn't looked for. */
 function playwrightOf(top: string): Playwright | null {
   const need = createRequire(join(top, "package.json"));
   for (const name of ["playwright", "@playwright/test", "playwright-core"]) {
