@@ -41,7 +41,7 @@ describe("releaseDue", () => {
 });
 
 describe("the messages of releases", () => {
-  it("those at or below the pin or before the newest are past, the word's own too; the ship's of the newest is carried", () => {
+  it("those at or below the pin are past; the ship's up to the newest and older words are carried", () => {
     const messages = [
       ...[notice("m1", "0.1.0"), notice("m2", "0.2.0"), notice("m3", "0.3.0"), notice("m4", "0.4.0")],
       from("dispatch", "m5", releaseWord("0.2.0", "0.1.0")),
@@ -49,8 +49,18 @@ describe("the messages of releases", () => {
       from("backlog", "m7", "risa v0.1.0 carries news, which you wait on or reported"),
     ];
     const { past, carried } = sortNotices({ messages, pin: "0.1.0", newest: "0.3.0" });
-    expect(past.map((m) => m.id)).toEqual(["m1", "m2", "m5"]);
-    expect(carried.map((m) => m.id)).toEqual(["m3"]);
+    expect(past.map((m) => m.id)).toEqual(["m1"]);
+    expect(carried.map((m) => m.id)).toEqual(["m2", "m3", "m5"]);
+  });
+
+  it("an unread word's items go into the next one", () => {
+    const old = from(
+      "dispatch",
+      "m1",
+      releaseWord("0.2.0", "0.1.0", [notice("", "0.2.0", "RISA-7 (a fix. Yes)")]),
+    );
+    const word = releaseWord("0.3.0", "0.1.0", [old, notice("m2", "0.3.0", "RISA-9 (a crumb)")]);
+    expect(word).toContain("It carries RISA-7 (a fix. Yes), RISA-9 (a crumb), which");
   });
 
   it("the word says what the ship's notice did, and fits a message however long that is", () => {
@@ -124,7 +134,7 @@ describe("a dispatcher tick tells the coordinator of a new release", () => {
       const box = ownMailbox(main, env);
       const post = (/** @type {any} */ m) =>
         createMessage(box, { from: m.from, to: "fixture", text: m.text });
-      for (const v of ["0.2.0", "0.3.0"]) post(notice("", v));
+      for (const v of ["0.1.0", "0.2.0", "0.3.0"]) post(notice("", v));
       const peer = post(from("backlog", "", "risa v0.2.0 carries news, which you wait on or reported"));
       const marks = hub();
       const releases = () => [rel("0.2.0"), rel("0.1.0"), rel("0.3.0"), rel("9.0.0", "pantry")];

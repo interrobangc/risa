@@ -1,7 +1,7 @@
 // The word of a new Risa release (RISA-5650): a project that pins `risaVersion` below the newest `risa` release
 // has it told to its coordinator, which decides whether and when to upgrade (the user, p646). No hotfix opens
-// by itself, and no release is marked safe. The dispatcher's step (dispatch/step-pin.ts) tells each release
-// once, by a mark on the hub (kind `pin-bump`, loops/store/hub-kinds.ts).
+// by itself, and no release is marked safe. Each release is told once, by a mark on the
+// hub (kind `pin-bump`, loops/store/hub-kinds.ts).
 //
 //   releaseDue({ project, pin, newest, marks, self })   the version to tell of, or null: null for Risa's own
 //         repo (SELF), no PIN, no NEWEST, a pin at or above it, or a mark for <project>@<newest>. A mark with a
@@ -10,8 +10,8 @@
 //   pinMarkKey(project, version)   the mark's hub key, <project>@<version>
 //   noticeOf(message)   the Risa release MESSAGE tells of, and whose word it is: the ship's notice (its
 //         noticeText, sent by session `ship`) or this one; null for any other message
-//   sortNotices({ messages, pin, newest })   those with nothing left to answer, each with why (`past`: at or
-//         below the pin, or older than NEWEST), and the ship's of NEWEST itself (`carried`)
+//   sortNotices({ messages, pin, newest })   those at or below the pin, with nothing left to answer (`past`), and
+//         those above it a word of NEWEST takes the place of (`carried`): the ship's, and the words of older ones
 //
 // All pure.
 //
@@ -65,25 +65,28 @@ export function releaseDue({
 /** A mailbox message, as far as the notice's reading needs it. */
 export type NoticeMessage = { id: string; text?: unknown; from?: { session?: string } | null };
 
-/** What the ship's notice says a release carries (landing/ship-report.ts noticeText). */
+/** What the ship's notice says a release carries (its noticeText). */
 const SHIP_NOTICE = /^risa v(\S+) carries ([\s\S]+?)(?:, which you wait on or reported)?$/;
-/** The opening of this word (words.md, `new-release`). */
-const OWN_WORD = /^Risa v(\S+) is out: /;
+/** This word (words.md, `new-release`): its release, and what it said that carries. */
+const OWN_WORD =
+  /^Risa v(\S+) is out: (?:.* It carries ([\s\S]+?), which this project waits on or reported\.)?/;
 /** The most of the notices' words the message takes: the whole stays well inside a message's limit. */
 const CARRIED_MAX = 1000;
 
 /** The Risa release MESSAGE tells of (no leading `v`) and what it says that carries, or null. */
-export function noticeOf(message: NoticeMessage): { version: string; carries: string | null } | null {
+export function noticeOf(
+  message: NoticeMessage,
+): { version: string; own: boolean; carries: string | null } | null {
   const { text } = message;
   if (typeof text !== "string") return null;
   const session = message.from?.session;
   const ship = session === "ship" ? SHIP_NOTICE.exec(text) : null;
-  if (ship) return { version: bare(ship[1]), carries: ship[2] };
+  if (ship) return { version: bare(ship[1]), own: false, carries: ship[2] };
   const own = session === DISPATCH_SESSION ? OWN_WORD.exec(text) : null;
-  return own ? { version: bare(own[1]), carries: null } : null;
+  return own ? { version: bare(own[1]), own: true, carries: own[2] ?? null } : null;
 }
 
-/** The message that NEWEST is out, to a project pinned at PIN; NOTICES: the ship's of that release. */
+/** The message that NEWEST is out, to a project pinned at PIN; NOTICES: those it takes the place of (sortNotices). */
 export function releaseWord(newest: string, pin: string, notices: NoticeMessage[] = []) {
   const all = notices
     .map((m) => noticeOf(m)?.carries)
@@ -97,9 +100,9 @@ export function releaseWord(newest: string, pin: string, notices: NoticeMessage[
 }
 
 /**
- * The release messages among MESSAGES: those nobody need answer any more, each with why, and the ship's of
- * NEWEST. One newer than NEWEST, or whose version can't be compared, is in neither: whoever reads the mailbox
- * has it.
+ * The release messages among MESSAGES: those at or below PIN, and those a word of NEWEST takes the place of. The
+ * word of NEWEST itself, one newer than it, and one whose version can't be compared are in neither: whoever reads
+ * the mailbox has it.
  */
 export function sortNotices<M extends NoticeMessage>({
   messages,
@@ -109,20 +112,17 @@ export function sortNotices<M extends NoticeMessage>({
   messages: M[];
   pin: string;
   newest: string | null | undefined;
-}): { past: { id: string; version: string; why: string }[]; carried: M[] } {
+}): { past: M[]; carried: M[] } {
   const to = newest ? bare(newest) : null;
-  const past: { id: string; version: string; why: string }[] = [];
+  const past: M[] = [];
   const carried: M[] = [];
   for (const m of messages) {
     const notice = noticeOf(m);
     if (!notice) continue;
-    const { version, carries } = notice;
+    const { version, own } = notice;
     try {
-      if (compareVersions(version, bare(pin)) <= 0)
-        past.push({ id: m.id, version, why: `it is at or below the pin v${bare(pin)}` });
-      else if (to && compareVersions(version, to) < 0)
-        past.push({ id: m.id, version, why: `v${to} is out since` });
-      else if (version === to && carries) carried.push(m);
+      if (compareVersions(version, bare(pin)) <= 0) past.push(m);
+      else if (to && compareVersions(version, to) <= (own ? -1 : 0)) carried.push(m);
     } catch (e) {
       console.error(`new release: couldn't compare notice ${m.id}'s v${version}: ${(e as Error).message}`);
     }

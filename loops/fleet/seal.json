@@ -93,6 +93,7 @@
     "releaseDue",
     "releaseWord",
     "releasesDir",
+    "sortNotices",
     "relink",
     "renderState",
     "repoPeers",

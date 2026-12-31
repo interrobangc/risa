@@ -257,8 +257,8 @@
 // file is stat'd between ticks and read again when it changed, so a move to an inbox store is seen
 // from the next tick, RISA-1083): a lease on the hub, named by no config. Each tick a machine with
 // the work switch on takes the project's lease when it is free or lapsed and renews its own.
-// Another machine's lead stops here only what is done once per project (the tag proposal, the pin
-// bump, the release cycle, the unblock pass, the digest, other machines' answers) and the standing
+// Another machine's lead stops here only what is done once per project (the tag proposal, the word of
+// a new release, the release cycle, the unblock pass, the digest, other machines' answers) and the standing
 // sessions' keep-alive and requested sessions; topics start, plan, reopen, resume and rotate on
 // every machine with work on. Who leads is said when it changes, not each tick. The inbox kind
 // stays closed unless this repo keeps it and the `inbox` lease is this machine's. A project

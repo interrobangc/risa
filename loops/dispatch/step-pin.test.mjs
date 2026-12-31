@@ -4,13 +4,12 @@ import { describe, expect, it } from "vitest";
 import { fakeDoor } from "./step-door-fixture.ts";
 import { pinStep, tellRelease } from "./step-pin.ts";
 
-/** @param {{ sends?: boolean, told?: string[], mark?: () => void }} [how] */
-const tell = ({ sends = true, told = ["dead:a", "pin:0.1.9"], mark = () => {} } = {}) => {
-  const fake = fakeDoor({}, { coordinatorTold: Object.fromEntries(told.map((k) => [k, "1"])) });
+const out = { project: "bakery", version: "0.2.0", text: "out" };
+const tell = (/** @type {any} */ answers = {}, mark = () => {}) => {
+  const fake = fakeDoor(answers);
   /** @type {string[]} */ const lines = [];
-  const door = { ...fake.door, ...(sends ? {} : { tellOnce: () => false }) };
-  const sent = tellRelease({ version: "0.2.0", text: "out", told, now: 0 }, door, mark, (l) => lines.push(l));
-  return { sent, lines, calls: fake.calls, told: Object.keys(fake.state.coordinatorTold ?? {}) };
+  const sent = tellRelease(out, fake.door, mark, (l) => lines.push(l));
+  return { sent, lines, calls: fake.calls };
 };
 
 describe("the word of a new release", () => {
@@ -28,27 +27,23 @@ describe("the word of a new release", () => {
       expect(pinStep.runs({ ...mode, ...not })).toBe(false);
   });
 
-  it("goes to the coordinator, then marks the version; an older version's note is forgotten", () => {
+  it("goes to the coordinator under an id of its own, so one sent again arrives once, then marks the version", () => {
     let marked = 0;
-    const { sent, calls, told } = tell({ mark: () => void marked++ });
-    expect([sent, marked, told]).toEqual([true, 1, ["dead:a"]]);
-    expect(calls).toEqual([["tellOnce", "pin:0.2.0", "out"]]);
+    const { sent, calls } = tell({}, () => void marked++);
+    expect([sent, marked]).toEqual([true, 1]);
+    expect(calls).toEqual([["mail", "out", { storeId: "new-release-bakery-0.2.0" }]]);
   });
 
-  it("marks nothing when it didn't go, and a mark not written is tried again with no second word", () => {
+  it("marks nothing when it didn't go, and says when the mark wasn't written", () => {
     let marked = 0;
-    const not = tell({ sends: false, mark: () => void marked++ });
-    expect([not.sent, marked]).toEqual([false, 0]);
-    const unmarked = tell({
-      mark() {
-        throw new Error("the hub is down");
-      },
+    const not = tell({ mail: "no mailbox" }, () => void marked++);
+    expect([not.sent, marked, not.lines.join()]).toEqual([false, 0, expect.stringContaining("no mailbox")]);
+    const unmarked = tell({}, () => {
+      throw new Error("the hub is down");
     });
     expect([unmarked.sent, unmarked.lines.join()]).toEqual([
       true,
       expect.stringContaining("the hub is down"),
     ]);
-    const again = tell({ told: ["pin:0.2.0"], mark: () => void marked++ });
-    expect([again.sent, again.calls, marked]).toEqual([false, [], 1]);
   });
 });

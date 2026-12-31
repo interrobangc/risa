@@ -8,7 +8,7 @@ import { listMessages, markDone, ownMailbox } from "../messaging/door.ts";
 import { newestOf } from "../shared/versions.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { machineOf } from "./facts.ts";
-import { projectName, readState } from "./state.ts";
+import { projectName } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
@@ -64,47 +64,39 @@ function readNotices(dir: string, seen: { pin: string; newest: string | null; no
   }
 }
 
-/** Forgets the releases told of (tellOnce's `pin:` keys), less KEEP. */
-function forgetPinTells(told: string[], keep: string | null, door: Pick<StepDoor, "update">) {
-  const gone = told.filter((k) => k.startsWith("pin:") && k !== keep);
-  if (gone.length)
-    door.update((s) => {
-      for (const k of gone) delete s.coordinatorTold?.[k];
-    });
-}
-
 /**
- * Tells the coordinator TEXT of VERSION through DOOR, once by TOLD (this machine's own note of it), then has MARK
- * say so on the hub, for the next lead. A message that didn't go is tried again by a later tick; a mark that
- * wasn't written too, with no second message. Returns whether it told it now.
+ * Tells the coordinator TEXT of VERSION through DOOR, then has MARK say so on the hub, for the next lead. The message
+ * has an id of its own, so one whose mark wasn't written, or that was cut off between the two, is sent again by a
+ * later tick and arrives once. Returns whether it went.
  */
 export function tellRelease(
-  { version, text, told, now }: { version: string; text: string; told: string[]; now: number },
-  door: Pick<StepDoor, "tellOnce" | "update">,
+  { project, version, text }: { project: string; version: string; text: string },
+  door: Pick<StepDoor, "mail">,
   mark: () => void,
   say: Say,
 ): boolean {
-  const key = `pin:${version}`;
-  forgetPinTells(told, key, door);
-  const before = told.includes(key);
-  const sent = !before && door.tellOnce(key, text, now, say);
-  if (!before && !sent) {
-    forgetPinTells([key], null, door);
+  try {
+    door.mail(text, undefined, `new-release-${project}-${version}`);
+  } catch (e) {
+    say(
+      `new release: v${version} couldn't be told to the coordinator, a later tick retries (${messageOf(e)})`,
+    );
     return false;
   }
+  say(`new release: v${version} told to the coordinator`);
   try {
     mark();
   } catch (e) {
     say(`new release: v${version} was told, but its mark wasn't written (${messageOf(e)})`);
   }
-  return sent;
+  return true;
 }
 
 /**
  * The lead's, once a project. Nothing is queued, so what is told is the newest release at that moment: after an
- * outage or several releases, one word. Each tick sets aside the release messages with nothing left to answer.
- * The ship's notice of the release told goes into the word, and one that comes after it is left for the
- * coordinator. A down hub logs one line and skips the step. Returns whether it told one.
+ * outage or several releases, one word, which says what the notices and the unread words before it said they carry
+ * and takes their place. Each tick sets aside the release messages at or below the pin. A notice that comes after
+ * the word is left for the coordinator. A down hub logs one line and skips the step. Returns whether it told one.
  */
 export const pinStep: Step<Earlier> = {
   name: "new release",
@@ -118,30 +110,25 @@ export const pinStep: Step<Earlier> = {
     const { project, pin, newest, due } = read;
     const dir = ownMailbox(p.main, env);
     const { past, carried } = readNotices(dir, { pin, newest, now }, say);
-    const aside = ({ id, version, why }: (typeof past)[number]) => {
-      try {
-        markDone(dir, id, now);
-        say(`release notice ${id} (v${version}) set aside: ${why}`);
-      } catch (e) {
-        say(`release notice ${id} (v${version}) not set aside: ${messageOf(e)}`);
-      }
+    const aside = (messages: { id: string }[], why: string) => {
+      for (const { id } of messages)
+        try {
+          markDone(dir, id, now);
+          say(`release notice ${id} set aside: ${why}`);
+        } catch (e) {
+          say(`release notice ${id} not set aside: ${messageOf(e)}`);
+        }
     };
-    past.forEach(aside);
-    const door = stepDoor(facts);
-    const told = Object.keys(readState(p.state).coordinatorTold ?? {});
-    if (!due || !project) {
-      forgetPinTells(told, null, door);
-      return false;
-    }
+    aside(past, `it is at or below the pin v${pin}`);
+    if (!due || !project) return false;
     const mark = () => {
       const at = new Date(now).toISOString();
       const record = { project, version: due, from: pin, machine: machineOf(env), at };
       earlier.marks.put({ key: pinMarkKey(project, due), record, at, env });
     };
     const text = releaseWord(due, pin, carried);
-    if (!tellRelease({ version: due, text, told, now }, door, mark, say)) return false;
-    for (const { id } of carried)
-      aside({ id, version: due, why: "its items are in the word to the coordinator" });
+    if (!tellRelease({ project, version: due, text }, stepDoor(facts), mark, say)) return false;
+    aside(carried, `the word of v${due} takes its place`);
     return true;
   },
 };

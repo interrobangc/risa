@@ -42,7 +42,6 @@ type Answers = {
   ended?: string;
   /** What a session's record reads now; unset: live. */
   state?: ReturnType<StepDoor["sessionState"]>;
-  /** Whether a hotfix doesn't open. */
   /** Whether the session a launch supersedes is mid-call. */
   midCall?: boolean;
 };

@@ -45,10 +45,9 @@ export function mailboxTell(
 
 /**
  * Tells the coordinator's mailbox TEXT once per KEY (RISA-2257): a start it ordered that parked or
- * failed, or a new release. The key goes in the dispatcher's
+ * failed, say. The key goes in the dispatcher's
  * state (coordinatorTold) before the send, so a repeat tick sends none, a failed send included
- * (its line says so); scheduling/pick-words.ts coordinatorTells drops it once its cause passed (a
- * `pin:` key, step-pin.ts).
+ * (its line says so); scheduling/pick-words.ts coordinatorTells drops it once its cause passed.
  * Returns whether it sent.
  */
 export function tellOnce(
