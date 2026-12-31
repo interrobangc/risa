@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.67.0
+
 ### Changes a project may need to act on
 
 - **An agent shows you a picture or a mock by a link:** `risa preview <file or folder>` copies it into a temporary store on the machine and prints a link you tap on your phone, on Tailscale. Before, a question about a look gave a file path, or an agent set up a web server of its own. A preview is deleted after 14 days, and the new skill `risa:preview` tells agents when to use it and to keep anything lasting elsewhere. **A small server now starts by itself on every machine with Tailscale,** read only, on port 8790 of its Tailscale address and no other; `risa preview off` stops it on a machine and `risa preview status` says whether it runs. Risa changes no Tailscale setting. A project does nothing (RISA-6280)
