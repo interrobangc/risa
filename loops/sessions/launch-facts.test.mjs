@@ -1,5 +1,5 @@
 // A session's launch gathered from its role, the machine and the project (launch-facts.ts). Every config and folder is a temp one; nothing is started.
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adapterFor } from "../providers/door.ts";
@@ -117,21 +117,23 @@ describe("a session's launch", () => {
     }
   });
 
-  it("tells a background coordinator past its limit, by the settings it is started with (RISA-4767)", () => {
-    const sessions = join(root, "watched", ".sessions");
+  /** What a background session of KIND hears on a call at 900k of context, by the settings it is started with, and its records' folder. */
+  const heardPastLimit = (/** @type {string} */ kind) => {
+    const home = join(root, `watched-${kind}`);
+    const sessions = join(home, ".sessions");
     mkdirSync(sessions, { recursive: true });
-    const launch = gather("coordinator", { background: true, sessions });
+    const launch = gather(kind, { background: true, sessions });
     const s = launchSettings(launch, /** @type {any} */ (env), { background: true });
     // The record a background launch leaves: the hook knows its session by the launch's id, as it has no pid.
     const at = new Date().toISOString();
     writeFileSync(
-      join(sessions, "coordinator.json"),
+      join(sessions, `${kind}.json`),
       JSON.stringify({
-        ...{ pid: 99_999_999, kind: "coordinator", started: at },
+        ...{ pid: 99_999_999, kind, started: at },
         ...{ headless: true, launchId: "l1", sessionId: "s1" },
       }),
     );
-    const transcript = join(root, "watched", "coordinator.jsonl");
+    const transcript = join(home, `${kind}.jsonl`);
     const usage = { input_tokens: 900_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
     const message = { model: "claude-opus-5-6", usage };
     writeFileSync(transcript, `${JSON.stringify({ type: "assistant", message })}\n`);
@@ -144,7 +146,27 @@ describe("a session's launch", () => {
           env: { ...launch.env, ...s.env, PATH: process.env.PATH },
         }).stdout,
     );
-    expect(said.join("\n")).toMatch(/additionalContext/);
+    return { said: said.join("\n"), home, settings: s };
+  };
+
+  it("tells a background coordinator past its limit, by the settings it is started with (RISA-4767)", () => {
+    expect(heardPastLimit("coordinator").said).toMatch(/additionalContext/);
+  });
+
+  it("records a background hotfix's and recovery's size and state, and tells them nothing of it (RISA-6061)", () => {
+    for (const kind of ["hotfix", "recovery"]) {
+      const { said, home, settings: s } = heardPastLimit(kind);
+      expect(said, kind).not.toMatch(/additionalContext/);
+      const size = JSON.parse(readFileSync(join(home, ".context", `${kind}.json`), "utf8"));
+      expect(size, kind).toMatchObject({ size: 900_000 });
+      const beat = readdirSync(home, { recursive: true }).map(String);
+      expect(
+        beat.some((f) => f.includes(kind) && /session\.json$/.test(f)),
+        `${kind}: ${beat.join(", ")}`,
+      ).toBe(true);
+      // It is watched, and given no leave it hadn't: a side agent's rule.
+      expect(s.permissions?.allow ?? [], kind).not.toContain("Bash(risa land:*)");
+    }
   });
 
   it("where it has no hooks of its own, each it is given notes the session's socket", () => {

@@ -290,7 +290,9 @@ function sizeReminder(
   // A side agent's job id: its session's name, side-<id>.
   const side =
     session.kind === "side" ? { id: topicOfName(name, "side") ?? name, failedLine: facts.failedLine } : null;
-  if (loop && (backlog || inbox || tender || coordinator)) return { message: null, reason: null };
+  // Neither rotates at a size: the watch records theirs and says nothing of it (RISA-6061).
+  const recorded = session.kind === "hotfix" || session.kind === "recovery";
+  if (loop && (backlog || inbox || tender || coordinator || recorded)) return { message: null, reason: null };
   const planTopic = session.topic || topicOfName(name, "plan") || name;
   const plan =
     session.kind === "plan" ? { topic: planTopic, store: () => facts.storeTopic(planTopic, env) } : null;
@@ -304,7 +306,9 @@ function sizeReminder(
   const swap = loop ? null : swapNotice(session, name, sessions, env, facts.storeTopic, inbox);
   const id = c.agent;
   const file = loop ? join(dir, ".agents", name, `${id}.json`) : join(dir, `${name}.json`);
-  const limits = limitsOfRecord(session, { env });
+  const limits = recorded
+    ? { soft: Infinity, urgent: Infinity, hard: Infinity }
+    : limitsOfRecord(session, { env });
   let said: { message: string | null; reason: Reason | null } = { message: null, reason: null };
   updateRecord(file, (current) => {
     // A new session under this name: its old agents' records go too.

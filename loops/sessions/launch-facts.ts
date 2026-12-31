@@ -175,11 +175,12 @@ export function launchOf(ask: LaunchAsk): Launch {
   const program = adapterFor(ask.cli);
   const gets = describe(kind, { when: "open", roles: projectRoles(ask.env) });
   const tools = describe(roleOfSession(kind, ask.role), { when: "open" }).tools[program.id];
-  // In a terminal `watch` (a side agent's, RISA-1926) is the context settings' hooks and status line, so the
-  // context watch and the usage readers see it, and its job's result writer; not their permissions, as a
-  // side agent lands, rotates and ends nothing.
-  const watch = !background && gets.settings.tab === "watch";
-  const settings = watch ? "context" : background ? gets.settings.background : gets.settings.tab;
+  // `watch` (a side agent's in a terminal, RISA-1926; a hotfix's in the background, RISA-6061) is the context
+  // settings' hooks and status line, so the context watch and the usage readers see it, and in a terminal its
+  // job's result writer; not their permissions.
+  const named = background ? gets.settings.background : gets.settings.tab;
+  const watch = named === "watch";
+  const settings = watch ? "context" : named;
   const script =
     kind === "slice" && background
       ? join(HERE, "slice-context.ts")

@@ -139,6 +139,8 @@ const BACKLOG_TOOLS = [
 const EVERYTHING: readonly Drop[] = ["connectors", "plugins", "skills"];
 const NO_SETTINGS = { tab: null, background: null };
 const CONTEXT = { tab: "context", background: "context" } as const;
+/** In the background nobody sees the session, so its state and size are read from the watch (RISA-6061). */
+const BACKGROUND_WATCH = { tab: null, background: "watch" } as const;
 
 const K = 1000;
 const PLAN_LIMITS: Limits = { soft: 160 * K, urgent: 200 * K, hard: 250 * K };
@@ -233,6 +235,7 @@ export const ROLES = {
     kind: "hotfix",
     names: { lead: "hotfix-", topic: true },
     models: { otherwise: { usual: OPUS, from: ["asked", "recorded"] } },
+    settings: BACKGROUND_WATCH,
     attended: "starter",
   }),
   slice: role("slice", {
@@ -265,6 +268,7 @@ export const ROLES = {
     kind: "recovery",
     names: { own: "recover" },
     models: { otherwise: { usual: null, from: ["recorded"] } },
+    settings: BACKGROUND_WATCH,
   }),
   inbox: role("inbox", {
     kind: "inbox",
