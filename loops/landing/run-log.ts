@@ -14,6 +14,8 @@
 //                one returned on: branch, tip, attempt (counted from the topic's last landed
 //                land-end), check, result (passed, failed, not-run, out), round (the code
 //                review's), start, seconds
+//   land-review  landing/check-and-land.ts, a code review run ahead of the landing (--review-only), which is
+//                no attempt: branch, tip, check, result, round, start, seconds
 //   land-static  landing/check-and-land.ts, a tip that passed the project's static check, which
 //                the next call on it then skips: branch, tip, base (the merge base), cmd, and held,
 //                the seconds it ran under its lease, when it did (what the next is expected to take)

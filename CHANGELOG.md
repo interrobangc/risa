@@ -15,6 +15,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A lane that moves to another account counts there at once,** so a parked topic coming back can't take that account's last place in between (RISA-6165)
 - **A parked topic whose launch was cut off keeps its place while that launch may still come up,** and one that came up is put in its record. One that died too often is asked about though every lane is taken (RISA-6156)
 - **Four rare misreadings of who holds a lane are gone:** a fixes topic on hold that another machine runs keeps its share in a hand-over; "nobody is at work" isn't told while the limit of a topic's own program is what holds it; a sessions folder that can't be looked at stops the tick, never frees its lanes; and a machine with a private store and no hub set reopens no worktree it has no claim of its own on. A project does nothing (RISA-6186, RISA-6187, RISA-6189, RISA-6190)
+- **The code review comes before a landing's other checks, and can run ahead of the landing:** `risa check-and-land <topic> --review-only` reviews the committed work while the builder's own checks end, pushing and landing nothing, and its go counts for the landing's call on that commit. In the call itself the PR is opened, and the GitHub tests, Codex and `hooks.landCheck` start, only once the review has said go; they ran beside it, so a failed review threw their runs away. A review run ahead counts as a round, never as a landing try: the run log has it as `land-review`. A project does nothing (RISA-6200)
 
 ## v0.65.0
 

@@ -47,7 +47,7 @@ const STATUS_KEEP_MS = 7 * 24 * 3600_000;
  * @typedef {{ databaseId: number, headSha: string, headBranch?: string, status: string, conclusion?: string, createdAt: string, url?: string, workflowName?: string, attempt?: number }} Run
  * @typedef {{ list: () => { id: string, text: string }[], post: (text: string) => void, withdraw: (id: string) => void }} Board
  * @typedef {{ read: (name: string) => string | null, write: (name: string, text: string) => void }} Cache
- * @typedef {{ git: (args: string[], input?: string, timeoutMs?: number) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, board?: () => Board, cache?: () => Cache, waits?: () => ReturnType<typeof runWaits>, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void, docBudget?: (head: string, trunk: string) => { status: number, out: string, err: string } | null }} Io
+ * @typedef {{ git: (args: string[], input?: string, timeoutMs?: number) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, board?: () => Board, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void, docBudget?: (head: string, trunk: string) => { status: number, out: string, err: string } | null }} Io
  *   record: appends one event to the run log (a CI verdict); fakes may leave it out
  *   docBudget: the project's doc budget on HEAD as land checks it (docBudgetHook); null with
  *   no docBudget hook; fakes may leave it out (no budget)
@@ -155,63 +155,6 @@ function statusCache() {
   };
 }
 
-/**
- * What this machine's processes wait for, a run by its id or a commit's CI by its sha: a file each, named by
- * that and the pid, under the main checkout's .loops/. One whose process is gone counts for nothing, and goes.
- */
-export function runWaits(main = mainCheckout()) {
-  const dir = join(main, ".loops", ".ci-waits");
-  /** Drops the file of a wait that is over. One that can't go is said, and changes no answer (RISA-5797). */
-  const drop = (/** @type {string} */ file) => {
-    try {
-      rmSync(file, { force: true });
-    } catch (e) {
-      console.error(`warning: could not remove ${file}: ${/** @type {Error} */ (e).message}`);
-    }
-  };
-  return {
-    /** Names the process PID as waiting for WHAT; the call returned ends that. */
-    hold: (/** @type {number | string} */ what, pid = process.pid) => {
-      const file = join(dir, `${what}-${pid}`);
-      try {
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(file, "");
-      } catch (e) {
-        console.error(`warning: could not note the wait for ${what}: ${/** @type {Error} */ (e).message}`);
-        return () => {};
-      }
-      return () => drop(file);
-    },
-    /** Whether another live process waits for one of WHAT; yes where the notes can't be read, so that no run it may wait for is cancelled. */
-    others: (/** @type {(number | string)[]} */ ...what) => {
-      /** @type {string[]} */ let names;
-      try {
-        names = readdirSync(dir);
-      } catch (e) {
-        const { code, message } = /** @type {NodeJS.ErrnoException} */ (e);
-        if (code === "ENOENT") return false;
-        console.error(`warning: who waits for ${what.join(", ")} can't be read: ${message}`);
-        return true;
-      }
-      const live = names.filter((name) => {
-        try {
-          process.kill(Number(name.split("-")[1]), 0);
-          return true;
-        } catch (e) {
-          if (/** @type {NodeJS.ErrnoException} */ (e).code === "EPERM") return true;
-          drop(join(dir, name));
-          return false;
-        }
-      });
-      const own = String(process.pid);
-      return live.some((name) => {
-        const [of = "", pid] = name.split("-");
-        return pid !== own && what.map(String).includes(of);
-      });
-    },
-  };
-}
-
 /** The status cache's run list (ci status), dropped: this machine has just asked GitHub for a run. */
 export const forgetRuns = (/** @type {Io} */ io) => io.cache?.().write(RUNS_CACHE, "null");
 
@@ -255,7 +198,6 @@ export const realIo = ({ board, record } = {}) => ({
   gh: (args, timeoutMs) => gh(args, { timeout: timeoutMs }),
   ...(board && { board: () => board(mainCheckout()) }),
   cache: statusCache,
-  waits: () => runWaits(),
   session: () => process.env.RISA_SESSION_NAME ?? "",
   terminal: () => !!process.stdin.isTTY && !!process.stdout.isTTY,
   ask: askTerminal,

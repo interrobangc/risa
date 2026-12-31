@@ -60,12 +60,6 @@ const CHECK = `import { appendFileSync, existsSync, readFileSync, writeFileSync 
 import { spawn } from "node:child_process";
 import { basename, join } from "node:path";
 const name = basename(process.argv[1], ".mjs"), dir = process.env.CASE;
-if (process.argv.includes("--cancel")) {
-  appendFileSync(join(dir, "calls"), "cancel " + process.argv.slice(2).join(" ") + "\\n");
-  // A GitHub that doesn't answer, where the case says so.
-  if (existsSync(join(dir, "cancel-hangs"))) await new Promise(() => setInterval(() => {}, 1000));
-  process.exit(0);
-}
 const note = (what) => appendFileSync(join(dir, "calls"), name + " " + what + "\\n");
 const said = join(dir, name + ".json");
 const { hang, meets, ...answer } = existsSync(said) ? JSON.parse(readFileSync(said, "utf8")) : {};
@@ -294,11 +288,13 @@ describe("a prepare step that fails returns at once", () => {
   });
 });
 
-describe("side by side", () => {
-  it("the checks overlap, and every failure, landCheck's and Codex's with its thread too, comes in one report with no landing", async () => {
-    hooks({ landCheck: "echo 'the map is stale'; exit 1" });
-    answers("review", { meets: "tests start" });
-    answers("tests", { ...FAILED("src/two.test.mjs", "expected 2"), meets: "review start" });
+describe("the checks", () => {
+  it("overlap once the code review said go, and every failure, landCheck's and Codex's with its thread too, comes in one report with no landing", async () => {
+    // The hook ends only once the tests have begun, and the tests once Codex was asked.
+    hooks({
+      landCheck: `until grep -q "^tests start" "$CASE/calls"; do sleep 0.1; done; echo 'the map is stale'; exit 1`,
+    });
+    answers("tests", { ...FAILED("src/two.test.mjs", "expected 2"), meets: "review t --wait" });
     const finding = { path: "src/two.txt", line: 1, priority: "P1", body: "adds twice", threadId: "T_1" };
     on("review", `echo '${JSON.stringify({ state: "findings", findings: [finding] })}'; exit 1`);
     const r = await land();
@@ -316,55 +312,111 @@ describe("side by side", () => {
     });
   });
 
-  it("the GitHub tests and Codex are started before the earlier reviews are gone through", async () => {
-    const go = { kind: "code", verdict: "go", why: "holds up", topic: "t", tip: tip(), round: 1 };
-    recordVerdict(env.RISA_SKEPTIC_DIR, go);
-    commit(wt, "src/two.txt", "two, again\n");
-    // Git, asked first of the reviewed commit, holds the landing until both have begun, or its time is up.
-    const real = runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
-    const seen = join(kase, "seen");
-    const until = Math.ceil(scaledWait(5_000) / 100);
-    const holds = `#!/bin/bash
-if [[ " $* " == *" cat-file -e ${go.tip}^{commit} "* && ! -e ${seen} ]]; then
-  for ((i = 0; i < ${until}; i++)); do
-    grep -q "^tests start" "$CASE/calls" && grep -q "^review " "$CASE/calls" && break
-    sleep 0.1
-  done
-  cp "$CASE/calls" ${seen}
-fi
-exec ${real} "$@"
-`;
-    writeFileSync(join(at, "bin/git"), holds, { mode: 0o755 });
-    vi.stubEnv("PATH", env.PATH);
-    vi.stubEnv("CASE", kase);
-    const r = await land(["--stop-at-ready"]);
+  /** What reaches GitHub, or runs beside it: none of it before the code review's go. */
+  const past = () => readFileSync(join(kase, "calls"), "utf8").match(/^(pr|review t|tests|land)\b/gm) ?? [];
+
+  it("nothing is pushed or asked of GitHub or Codex before the code review's go: one that fails, or gives no answer, ends the call (RISA-6200)", async () => {
+    hooks({ landCheck: `touch "$CASE/hooked"` });
+    for (const answer of [
+      FAILED("src/two.txt:1", "adds twice"),
+      { result: "not-run", note: "no reviewer" },
+    ]) {
+      answers("review", answer);
+      const r = await land();
+      expect([r.code, past(), existsSync(join(kase, "hooked"))], r.text).toEqual([1, [], false]);
+    }
+    answers("review", {});
+    const r = await land();
     expect(r.code, r.text).toBe(0);
-    expect(readFileSync(seen, "utf8")).toMatch(/^tests start$/m);
-    expect(readFileSync(seen, "utf8")).toMatch(/^review /m);
+    const order = readFileSync(join(kase, "calls"), "utf8").split("\n");
+    expect(order.lastIndexOf("review end")).toBeLessThan(order.findIndex((l) => l.startsWith("pr ")));
+    expect(order.findIndex((l) => l.startsWith("pr "))).toBeLessThan(order.indexOf("tests start"));
   });
 
-  it("a code review that fails ends the others at once, their children too, and has the GitHub run cancelled, waiting no longer than its limit for a GitHub that doesn't answer; one that fails after the tests cancels nothing (RISA-5770)", async () => {
-    answers("tests", { hang: true });
-    answers("review", { ...FAILED("src/two.txt:1", "adds twice"), meets: "tests start" });
-    on("review", `while :; do sleep 0.1; done`);
-    writeFileSync(join(kase, "cancel-hangs"), "");
-    const r = await land([], { env: { ...env, RISA_LAND_CANCEL_MS: String(scaledWait(1000)) } });
-    expect([r.code, r.text.includes("adds twice")], r.text).toEqual([1, true]);
-    expect(r.text).toEqual(lineWith(/\bcode review\b.*\bfailed\b/));
-    expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
-    const cancels = () => calls().filter((c) => c === "cancel").length;
-    expect(cancels()).toBe(1);
-    expect(calls()).not.toContain("land");
+  it("a PR that can't be opened after the go ends the call, with no test asked for", async () => {
+    on("pr", "echo 'GitHub said no' >&2; exit 1");
+    const r = await land();
+    expect([r.code, calls().includes("tests"), calls().includes("land")], r.text).toEqual([1, false, false]);
+    expect(r.text).toContain("GitHub said no");
+  });
 
-    expect(r.text).toContain("couldn't be cancelled");
+  it("what a reviewer left in the worktree is no part of what is pushed", async () => {
+    const reviewFile = join(at, "leaves.mjs");
+    writeFileSync(
+      reviewFile,
+      `import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+writeFileSync("left.txt", "left");
+execFileSync("git", ["add", "left.txt"]);
+execFileSync("git", ["commit", "-qm", "stray"]);
+writeFileSync("src/two.txt", "edited");
+writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify({ result: "passed", note: "go", findings: [], others: [] }));
+`,
+    );
+    on("pr", `git status --porcelain > "$CASE/pushed"; git rev-parse HEAD >> "$CASE/pushed"`);
+    const r = await land(["--stop-at-ready"], { reviewFile });
+    expect(r.code, r.text).toBe(0);
+    expect(readFileSync(join(kase, "pushed"), "utf8")).toBe(`${tip()}\n`);
+  });
 
-    // Once the landing has the tests' answer there is nothing to cancel.
-    answers("tests", {});
-    const got = '"check":"GitHub tests","result":"passed"';
-    answers("review", { ...FAILED("src/two.txt:1", "adds twice"), meets: got });
-    const after = await land();
-    expect([after.code, cancels()], after.text).toEqual([1, 1]);
-    expect(after.text).not.toContain("couldn't be cancelled");
+  describe("--review-only (RISA-6200)", () => {
+    const asked = async (args = [], more = {}) => {
+      const lines = [];
+      const argv = ["t", "--review-only", ...args];
+      const code = await checkAndLand(argv, { ...deps(), out: (l) => lines.push(l), ...more });
+      return { code, text: lines.join("\n") };
+    };
+
+    it("runs the code review alone, on the commit as it is, and is no attempt: the landing's report has its time, and its first call is attempt 1", async () => {
+      on("sync", "exit 1");
+      answers("review", { ...FAILED("src/two.txt:1", "adds twice"), round: 1 });
+      const no = await asked();
+      expect([no.code, no.text.includes("adds twice")], no.text).toEqual([1, true]);
+      answers("review", { round: 2 });
+      const go = await asked();
+      expect(go.code, go.text).toBe(0);
+      expect(go.text).toEqual(lineWith(/^reviewed: prd\/t at /));
+      expect([past(), calls().includes("sync"), calls().includes("lease")]).toEqual([[], false, false]);
+      expect(events().map((e) => [e.kind, e.check, e.result, e.round, "attempt" in e])).toEqual([
+        ["land-review", "code review", "failed", 1, false],
+        ["land-review", "code review", "passed", 2, false],
+      ]);
+      gone();
+
+      on("sync", "true");
+      const r = await land();
+      expect(r.code, r.text).toBe(0);
+      expect(r.text).toMatch(
+        /ahead of the landing's calls:\n.*FAILED, round 1.*\n.*passed, round 2.*\n- attempt 1:/,
+      );
+    });
+
+    it("its go counts for the landing's call on that commit, which asks no second review", async () => {
+      recordVerdict(env.RISA_SKEPTIC_DIR, {
+        ...{ kind: "code", verdict: "go", why: "holds up", topic: "t", tip: tip(), round: 1 },
+      });
+      const r = await asked();
+      expect(r.code, r.text).toBe(0);
+      expect((await land()).code).toBe(0);
+      expect(calls().filter((c) => c === "tests")).toHaveLength(2);
+      expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("review start");
+    });
+
+    it("refuses work that isn't committed, and what is a landing's alone", async () => {
+      for (const args of [["-m", "x"], ["--stop-at-ready"], ["--by-user"], ["--order", "p9"], ["--pr"]])
+        expect((await asked(args)).text).toMatch(/^usage:/);
+      write(wt, "src/two.txt", "edited\n");
+      const r = await asked();
+      expect([r.code, r.text.includes("uncommitted")]).toEqual([1, true]);
+      expect(calls()).not.toContain("review");
+    });
+
+    it("at the time limit it is still out, the reviewer ended", async () => {
+      answers("review", { hang: true });
+      const r = await asked(["--wait", String(scaledWait(1500) / 60_000)]);
+      expect(r.code, r.text).toBe(75);
+      expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
+    });
   });
 
   it("Codex's finding below P1 is filed from the first pass and its thread resolved, and the landing's report names one filed on an earlier call (RISA-5125, RISA-5169)", async () => {
@@ -411,7 +463,6 @@ exec ${real} "$@"
     const out = await land(wait);
     expect(out.code).toBe(75);
     expect(out.text).toContain("GitHub tests STILL OUT");
-    expect(calls()).not.toContain("cancel");
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
     expect(out.text).toContain("P1 case 1");
     expect(out.text).toMatch(/P2 case 2 .*NOT FILED: GitHub tests didn't/);
@@ -499,10 +550,14 @@ exec ${real} "$@"
         .filter((l) => l.startsWith("backlog add"));
 
     it("messages it at once, and the checks finish: one report has both, and nothing is filed", async () => {
-      lands("src/two.txt", "another two\n");
-      // The tests answer only once the builder has the message.
+      // The trunk moves once the tests have begun, and they answer only once the builder has the message.
       answers("tests", { meets: "builder told" });
+      let moved = false;
       const r = await landWith(() => {
+        if (!moved && calls().includes("tests")) {
+          moved = true;
+          lands("src/two.txt", "another two\n");
+        }
         if (mail().length) writeFileSync(join(kase, "calls"), "builder told\n", { flag: "a" });
       });
       expect(r.code, r.text).toBe(1);
@@ -515,6 +570,17 @@ exec ${real} "$@"
       for (const n of [1, 2]) expect(r.text).toMatch(new RegExp(`P2 case ${n} .*NOT FILED: .*\\bcame first`));
       expect(adds()).toEqual([]);
       expect(calls()).not.toContain("land");
+    });
+
+    it("coming while the code review runs, that review finishes and nothing after it starts (RISA-6200)", async () => {
+      lands("src/two.txt", "another two\n");
+      answers("review", { meets: "builder told" });
+      const r = await landWith(() => {
+        if (mail().length) writeFileSync(join(kase, "calls"), "builder told\n", { flag: "a" });
+      });
+      expect([r.code, past()], r.text).toEqual([1, []]);
+      expect(r.text).toContain("code review: passed");
+      expect(r.text).toMatch(/a conflict in src\/two\.txt/);
     });
 
     it("coming while a late Codex finding is filed ends that filing, and the next never starts", async () => {
@@ -582,8 +648,18 @@ exec ${real} "$@"
     writeFileSync(join(kase, "calls"), "");
     answers("tests", { hang: true });
     commit(wt, "src/five.txt", "five\n");
-    lands("src/two.txt", "another two\n");
-    r = await land([], watched);
+    // Once the tests run: a conflict before that would keep them from starting.
+    let clashed = false;
+    const timer = setInterval(() => {
+      if (clashed || !existsSync(join(kase, "kid"))) return;
+      clashed = true;
+      lands("src/two.txt", "another two\n");
+    }, 20);
+    try {
+      r = await land([], watched);
+    } finally {
+      clearInterval(timer);
+    }
     expect(r.code, r.text).toBe(1);
     expect(r.text).toMatch(/dev moved to [0-9a-f]{9} while the checks ran.*a conflict in src\/two\.txt/);
     expect(r.text).toContain("risa sync --force");
@@ -829,7 +905,7 @@ writeFileSync(at("--answer"), JSON.stringify({ result: "not-run", note, findings
     expect(git(wt, "status", "--porcelain")).toBe("");
   });
 
-  it("beside a landCheck that edits, commits and adds files, the code review and the tests' tier read the commit, an edit of the builder's is never seen, and the checked commit lands (RISA-5166, RISA-5168)", async () => {
+  it("beside a landCheck that edits, commits and adds files, the tests' tier reads the commit, as the code review before it did, an edit of the builder's is never seen, and the checked commit lands (RISA-5166, RISA-5168)", async () => {
     hooks({
       // One that changes nothing makes no commit.
       landPrepare: "true",
@@ -857,8 +933,10 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
     );
     writeFileSync(
       reviewFile,
-      `import { repoHere } from ${facts};
-${once}const note = "read " + readFileSync(join(repoHere(), "src/two.txt"), "utf8").trim();
+      `import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { repoHere } from ${facts};
+const note = "read " + readFileSync(join(repoHere(), "src/two.txt"), "utf8").trim();
 writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify({ result: "passed", note, findings: [], others: [] }));
 `,
     );
@@ -924,7 +1002,8 @@ describe("run again", () => {
     // In the report, and again after the landing.
     expect(r.text.split("src/two.txt:1 says so")).toHaveLength(3);
     expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("review start");
-    expect(calls()).not.toContain("pr");
+    // The refused call never came to it.
+    expect(calls().filter((c) => c === "pr")).toHaveLength(1);
     expect(calls()).toContain("land");
   });
 

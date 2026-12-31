@@ -658,12 +658,15 @@ export function usage(n: Names): string {
     land ${n.planPrefix}<topic>         a plan branch: always a local merge
     check-and-land <topic> -m "<subject>" [--wait <min>] [--stop-at-ready]   a builder topic's whole landing, from
                               its own worktree: sync, the migration and static checks (a failure returns at once),
-                              the PR, then the code review, the GitHub tests and Codex side by side, for up to
-                              --wait minutes (45); one report of every failure, the logs in a folder, or land;
+                              the code review, and only on its go the PR, then the GitHub tests and Codex side by
+                              side, all for up to --wait minutes (45); one report of every failure, the logs in a folder, or land;
                               after a fix, the same command again (the review reads only the fix);
                               --stop-at-ready: everything but land; exit 1 a failure, 75 a check still out
     check-and-land ${n.hotfixPrefix}<name> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr]   a hotfix's, through its
                               PR; one the user started stops at ready until --pr, given on their word
+    check-and-land <topic>|${n.hotfixPrefix}<name> --review-only [--wait <min>]   the code review alone, while your own
+                              checks end: nothing is pushed or landed, and it is no landing try; its go holds for
+                              the landing's call, past a sync or ordinary docs; exit 0 a go
     check-and-land … --fixed <id>[,<id>…]   the small review findings you fixed, by the report's ids: once landed,
                               every other one is filed as a backlog item
     check-and-land … --by-user   past round-3 blockers, where no review is left to run: the code review passes on
@@ -747,7 +750,7 @@ export function summaries(n: Names): Record<string, string> {
     watch: "each slice agent's state and the next action; --mark, --handoff, --wait",
     metrics: "slice, landing and check durations, the flake rate, review findings",
     "check-and-land":
-      "a builder topic's or a hotfix's landing in one call: every check side by side, one report, then land",
+      "a builder topic's or a hotfix's landing in one call: the code review, then every other check side by side, one report, then land",
     land: `merge a ${n.prdPrefix}, ${n.hotfixPrefix} or ${n.planPrefix} branch through its PR; the landing queue`,
     serve: "a worktree's server in the background",
     browser: "one browser check, the changed ones, smoke mode or the suite",

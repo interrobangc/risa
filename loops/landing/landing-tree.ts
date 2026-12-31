@@ -43,7 +43,7 @@ const GRACE_MS = 5000;
 /** The landing's worktree for the builder's worktree HOME. */
 export const treeOf = (main: string, home: string): string => join(main, ".loops", treeName(basename(home)));
 
-/** The copy of the commit a code review reads while `hooks.landCheck` runs in the tree, which it may write to. */
+/** The copy of the commit the GitHub tests' check reads while `hooks.landCheck` runs in the tree, which it may write to. */
 const copyOf = (main: string, home: string): string => `${treeOf(main, home)}~review`;
 
 /** A tree that can't be had: nothing was landed, and why. */
@@ -283,7 +283,7 @@ export function removeTree(main: string, home: string, { env, say }: Say): void 
 export function readCopy(main: string, home: string, at: string): string {
   const dir = copyOf(main, home);
   if (gitIn(main)("worktree", "add", "--quiet", "--detach", dir, at) === null)
-    throw new Error(`the code review's copy of ${at.slice(0, 7)} couldn't be made in ${dir}`);
+    throw new Error(`the checks' copy of ${at.slice(0, 7)} couldn't be made in ${dir}`);
   return dir;
 }
 

@@ -2,12 +2,12 @@
 // ref for each tier, reuse and re-push, the wait's exit codes, when the ref goes,
 // and what reads as unknown. The verdict is read only as a file; how the
 // project's CI builds one is its own test (verdict.test.mjs).
-import { existsSync, mkdirSync, readFileSync, rmSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import {
   EXIT,
@@ -23,16 +23,9 @@ import {
 } from "./ci.mjs";
 import { brakeNotice, sweepFixedNotices } from "./brake-notice.mjs";
 import { parseReadArgs, resolve } from "./ci-args.mjs";
-import { GIT_SSH_DEFAULT, gitEnv, runWaits } from "./ci-io.mjs";
+import { GIT_SSH_DEFAULT, gitEnv } from "./ci-io.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
-import {
-  cancelRuns,
-  commitRuns,
-  findTipVerdict,
-  findTrunkVerdict,
-  findVerdict,
-  isVerdict,
-} from "./ci-runs.mjs";
+import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
 import { findingKey } from "./finding-key.mjs";
 import { tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
 import { fixtureTierData, sampleFoldersConfig } from "../loops/test-support/config-fixture.mjs";
@@ -2051,71 +2044,6 @@ describe("ci cancel", () => {
       `git push --force-with-lease=refs/heads/${REF}:${SHA} origin :refs/heads/${REF}`,
     );
     expect(w.lines).toContain(`cancelled run 7 on ${REF}`);
-  });
-
-  it("with a ref, that ref's run alone, never another's on the commit (RISA-5770)", async () => {
-    const other = { ...running, databaseId: 9, headBranch: "ci/full/slice-t-2" };
-    const w = cancelWorld([running, other]);
-    expect(cancelRuns({ sha: SHA, ref: REF }, /** @type {any} */ (w.io))).toBe(EXIT.green);
-    expect(w.calls.filter((c) => c.startsWith("gh run cancel"))).toEqual(["gh run cancel 7"]);
-    expect(w.calls.filter((c) => c.startsWith("git push"))).toHaveLength(1);
-  });
-
-  it("with a ref, leaves a run another process waits for going, its ref with it (RISA-5770)", () => {
-    const w = cancelWorld([running]);
-    const waits = () => ({ hold: () => () => {}, others: (/** @type {number} */ id) => id === 7 });
-    expect(cancelRuns({ sha: SHA, ref: REF }, /** @type {any} */ ({ ...w.io, waits }))).toBe(EXIT.green);
-    expect(w.calls.filter((c) => /^gh run cancel|^git push/.test(c))).toEqual([]);
-    expect(w.lines.join()).toContain("run 7 goes on");
-  });
-
-  it("knows a run another live process waits for, never its own wait nor one of a process gone", () => {
-    const main = tempDir("ci-waits-");
-    try {
-      const waits = runWaits(main);
-      const done = waits.hold(7);
-      const file = (/** @type {number} */ pid) => join(main, ".loops/.ci-waits", `7-${pid}`);
-      expect([existsSync(file(process.pid)), waits.others(7)]).toEqual([true, false]);
-      // Past any pid a system gives.
-      writeFileSync(file(2 ** 30), "");
-      expect([waits.others(7), existsSync(file(2 ** 30))]).toEqual([false, false]);
-      waits.hold(SHA, process.ppid);
-      expect([waits.others(7, SHA), waits.others(7)]).toEqual([true, false]);
-      waits.hold(7, process.ppid);
-      expect([waits.others(7), waits.others(8)]).toEqual([true, false]);
-      done();
-      expect(existsSync(file(process.pid))).toBe(false);
-    } finally {
-      removeTemp(main);
-    }
-  });
-
-  it("a wait whose note can't be written ends without a throw, and its folder unread counts as waited for (RISA-5797)", () => {
-    const main = tempDir("ci-waits-");
-    try {
-      // A file where the folder goes: nothing is written, read or removed under it.
-      mkdirSync(join(main, ".loops"));
-      writeFileSync(join(main, ".loops/.ci-waits"), "");
-      const waits = runWaits(main);
-      expect(waits.hold(7)).not.toThrow();
-      expect(waits.others(7)).toBe(true);
-      // Noted, then not to be removed: a folder that isn't empty stands where the note was.
-      rmSync(join(main, ".loops/.ci-waits"));
-      const done = waits.hold(7);
-      const note = join(main, ".loops/.ci-waits", `7-${process.pid}`);
-      rmSync(note);
-      mkdirSync(join(note, "in-the-way"), { recursive: true });
-      const said = vi.spyOn(console, "error").mockImplementation(() => {});
-      try {
-        expect(done).not.toThrow();
-        expect(said.mock.calls.join()).toContain(note);
-      } finally {
-        said.mockRestore();
-      }
-      expect(existsSync(note)).toBe(true);
-    } finally {
-      removeTemp(main);
-    }
   });
 
   it("drops the commit's ci/ ref no run started for, and no other commit's (RISA-3172)", async () => {

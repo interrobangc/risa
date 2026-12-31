@@ -52,6 +52,9 @@ describe("attempts", () => {
     const { times, next } = attemptsOf(events, "prd/t");
     expect(times.map((t) => t.check)).toEqual(["sync", "Codex"]);
     expect(next).toBe(3);
+    // A code review run ahead has its time told and counts as no attempt.
+    const ahead = attemptsOf([event("land-review", { check: "code review" })], "prd/t");
+    expect([ahead.times.length, ahead.next]).toEqual([1, 1]);
     expect(attemptsOf([], "prd/t")).toEqual({ times: [], next: 1 });
   });
 });

@@ -276,7 +276,6 @@ const i = (await import("./i.mjs")).i;`),
     expect(Object.keys(await door.ciClient()).sort()).toEqual([
       "DEFAULT_WAIT_MIN",
       "EXIT",
-      "cancelRuns",
       "ciStatus",
       "ciTiers",
       "commitRuns",

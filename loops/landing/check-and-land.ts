@@ -3,6 +3,11 @@
 //
 //   check-and-land <topic>|hotfix/<name> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr]
 //                  [--fixed <id>[,<id>…]] [--by-user | --order <p-id>]
+//   check-and-land <topic>|hotfix/<name> --review-only [--wait <min>] [--fixed <id>[,<id>…]]
+//       the code review alone, ahead of the landing: run while the builder's own checks end (RISA-6200). Step 1,
+//       then the review on that commit, which nothing is synced into, pushed or landed. Its record is any
+//       code review's, so its go holds for the landing's call by the gate's own rules (land-skeptic.ts codeGo)
+//       and its blockers count as a round; it is a `land-review` event, no attempt. Exit 0 on a go
 //
 // Run in the topic's or the hotfix's own worktree (land-target.ts), the builder's. In order:
 //   1. it refuses, before any work: outside that worktree, a topic that isn't a builder's, work
@@ -13,11 +18,12 @@
 //      worktree of its own at that commit, where all that follows runs;
 //   2. prepare (check-prepare.ts), returning at once on a failure: `sync`, `hooks.landPrepare` (what it changed
 //      is committed), the migration clash, the project's static check (skipped when this tip already
-//      passed it: a `land-static` event), `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
-//   3. side by side on that tip (check-side.ts): the code review (commands/code-review-front.ts), the GitHub tests
+//      passed it: a `land-static` event);
+//   3. on that tip (check-side.ts): the code review (commands/code-review-front.ts) first, which ends the call, exit 1,
+//      unless it says go. Then `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip), and side by side the GitHub tests
 //      (ci-check.ts), Codex (`review --wait`; its findings below P1 are filed, not fixed, once the other checks have passed: codex-late.ts) and `hooks.landCheck`. All end, or the time limit (--wait, 45 minutes
 //      for them together, so that the whole call mostly ends within the hour its session's
-//      prompt cache lives, RISA-4720) ends what is left. A code review that fails ends it at once, exit 1, and the GitHub run this call asked for is cancelled (RISA-5770). The trunk moving into a conflict with the tip meanwhile is a failed check, exit 1: the builder's session is messaged at once and the checks finish (trunk-watch.ts, RISA-5195, RISA-5451); with none to message they are ended. As each ends, a line says which are still out;
+//      prompt cache lives, RISA-4720) ends what is left. The trunk moving into a conflict with the tip meanwhile is a failed check, exit 1: the builder's session is messaged at once and the checks finish (trunk-watch.ts, RISA-5195, RISA-5451); with none to message they are ended. As each ends, a line says which are still out;
 //   4. one report of everything (landing-report.ts), the whole logs in a folder under $TMPDIR;
 //   5. all passed: `land`, told of the landing's worktree (RISA_LANDING_TREE), which decides for
 //      itself, its refusals as ever, the plan saved first if it was edited since (RISA-4948). --stop-at-ready stops before it; the same call without it
@@ -54,7 +60,7 @@ import { isLedgerId } from "../shared/ledger-id.ts";
 import { type Attempt, Groups, tail } from "./check-groups.ts";
 import { prepare } from "./check-prepare.ts";
 import { LAND_ORDER, onOrder, orderRefusedIn } from "./on-order.ts";
-import { type Place, TIMED_OUT, TRUNK_CHECK, sideBySide } from "./check-side.ts";
+import { type Place, TIMED_OUT, TRUNK_CHECK, runChecks } from "./check-side.ts";
 import { lateLines, lateOf } from "./codex-late.ts";
 import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
 import { JOB_BEGUN } from "../jobs/door.ts";
@@ -63,6 +69,7 @@ import { hotfixRecord, landTarget } from "./land-target.ts";
 import { LANDING_TREE, landingRef } from "./landing-ref.ts";
 import { type Hold, type Tree, TreeRefused, configOf, envIn, holdLanding, openTree } from "./landing-tree.ts";
 import {
+  AHEAD,
   type CheckRun,
   type CheckTime,
   attemptsOf,
@@ -76,7 +83,7 @@ import {
 
 const LOOPS = join(import.meta.dirname, "..");
 const USAGE =
-  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]] [--by-user | --order <p-id> (past round-3 blockers)]';
+  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]] [--by-user | --order <p-id> (past round-3 blockers)]\n       check-and-land <topic>|<hotfix branch> --review-only [--wait <min>] [--fixed <id>[,<id>…]]';
 /** With the steps before them, the checks end within the hour a prompt cache lives (RISA-4720). */
 const WAIT_MIN = 45;
 
@@ -122,6 +129,8 @@ type Options = {
   byUser: boolean;
   /** the order of the user's it lands on in place of their word (on-order.ts); "": none */
   order: string;
+  /** the code review alone, ahead of the landing */
+  reviewOnly: boolean;
   fixed: string[];
 };
 
@@ -137,6 +146,7 @@ function optionsOf(argv: string[]): Options {
     pr: false,
     byUser: false,
     order: "",
+    reviewOnly: false,
     fixed: [],
   };
   for (let i = 0; i < argv.length; i++) {
@@ -145,6 +155,7 @@ function optionsOf(argv: string[]): Options {
     else if (a === "--wait") o.waitMin = /^\d+(\.\d+)?$/.test(argv[++i] ?? "") ? Number(argv[i]) : 0;
     else if (a === "--stop-at-ready") o.stopAtReady = true;
     else if (a === "--pr") o.pr = true;
+    else if (a === "--review-only") o.reviewOnly = true;
     else if (a === "--by-user") o.byUser = true;
     else if (a === "--order") {
       o.order = argv[++i] ?? "";
@@ -157,7 +168,9 @@ function optionsOf(argv: string[]): Options {
       throw new Refused(`check-and-land: unknown argument ${a}\n${USAGE}`);
     else o.given = a;
   }
-  if (!o.given || !o.subject || !(o.waitMin > 0) || (o.byUser && o.order)) throw new Refused(USAGE);
+  const lands = o.subject || o.stopAtReady || o.pr || o.byUser || o.order;
+  if (!o.given || !(o.waitMin > 0) || (o.byUser && o.order) || (o.reviewOnly ? lands : !o.subject))
+    throw new Refused(USAGE);
   return o;
 }
 
@@ -274,7 +287,7 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     fixed = [...fixed, ...named];
   }
   const before = attemptsOf(readRunLog(runLog), branch);
-  const n = before.next;
+  const n = o.reviewOnly ? AHEAD : before.next;
   const logs = mkdtempSync(join(tmpdir(), `risa-land-${topic}-${n}-`));
   const file = (name: string) => join(logs, name);
   // Named here, in the builder's worktree: in the landing's its folder names no session, and the code review
@@ -340,14 +353,16 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
         const { check, result, round, start, seconds } = run;
         const fields = { attempt: n, check, result, ...(round ? { round } : {}), start, seconds };
         times.push(fields);
-        appendEvent(runLog, "land-check", { topic, branch, tip: a.tip, ...fields });
+        const { attempt: _, ...ahead } = fields;
+        if (o.reviewOnly) appendEvent(runLog, "land-review", { topic, branch, tip: a.tip, ...ahead });
+        else appendEvent(runLog, "land-check", { topic, branch, tip: a.tip, ...fields });
         return run;
       },
     };
     const report = (checks: CheckRun[], toFile: OpenFinding[] = []): void =>
       d.out(reportText({ topic, tip: a.tip, attempt: n, checks, times, toFile, dir: logs }));
 
-    const failedStep = await prepare(a, d.staticFile);
+    const failedStep = o.reviewOnly ? null : await prepare(a, d.staticFile);
     if (failedStep) {
       report([failedStep]);
       d.out(`Fix it in ${d.dir} and commit, then run the same command again.`);
@@ -355,8 +370,9 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     }
     const { tip } = a;
     const { reviewFile, ciFile, goals } = d;
-    const side = { reviewFile, ciFile, goals, records, byUser: o.byUser || Boolean(o.order) };
-    const { checks, onTheirWord } = await sideBySide(a, side);
+    const byUser = o.byUser || Boolean(o.order);
+    const side = { reviewFile, ciFile, goals, records, byUser, reviewOnly: o.reviewOnly };
+    const { checks, onTheirWord } = await runChecks(a, side);
     // What a check wrote in the worktree, or committed there, is no part of the commit they were given.
     const left =
       inTree("status", "--porcelain") || (inTree("rev-parse", "HEAD") === tip ? "" : "commits of its own");
@@ -379,10 +395,15 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     writeFileSync(a.file("report.json"), `${JSON.stringify({ tip, attempt: n, checks, toFile }, null, 2)}\n`);
     // The trunk moved into a conflict: a check still out is no reason to call again, as waiting on it lands nothing.
     if (checks.some((c) => c.check === TRUNK_CHECK)) return 1;
-    // A failed review ended them: there is nothing to join, only a fix to make.
-    if (checks.some((c) => c.check === "code review" && c.result === "failed")) return 1;
     if (checks.some((c) => c.result === "out")) return TIMED_OUT;
     if (checks.some((c) => c.result !== "passed")) return 1;
+
+    if (o.reviewOnly) {
+      d.out(
+        `reviewed: ${branch} at ${tip.slice(0, 7)}. Its go holds for the landing's call, past a sync or a commit of ordinary docs alone.`,
+      );
+      return 0;
+    }
 
     // The user chooses how a hotfix they started lands: --pr is their word for it.
     const word = hotfix && !o.pr && d.usersHotfix(topic, a.env);
