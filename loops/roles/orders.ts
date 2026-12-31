@@ -30,7 +30,7 @@ export type Known = (carrier: Carrier) => string | null;
 const RISA = "risa:";
 /** The three forms, as a refusal names them. */
 const FORMS =
-  "end it with [risa: <item id>] (Risa should do it), [code: <file>] (the code already does; [code: risa:<file>] for Risa's) or [agents only: <why>]";
+  "end it with [risa: <item id>] (a stand-in the user asked for, until Risa does it), [code: <file>] (the code already does; [code: risa:<file>] for Risa's) or [agents only: <why>]";
 
 /** The mark LINE ends in and where it opens, or null: none, or one that names nothing. */
 function markAt(line: string): { mark: Mark; at: number } | null {
