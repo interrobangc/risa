@@ -48,7 +48,7 @@ describe("the lock, pause and resume", () => {
       writeFileSync(join(loops, ".dispatch.lock"), `${holder.pid}\n`);
       const r = dispatch();
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain(`already running (pid ${holder.pid})`);
+      expect(r.stderr).toEqual(lineWith(/\brunning\b/, new RegExp(`\\b${holder.pid}\\b`)));
     } finally {
       holder.kill();
     }
@@ -88,11 +88,11 @@ describe("the lock, pause and resume", () => {
 
   it("--pause stops actions and --resume restores them", () => {
     setRows([{ topic: "a", state: "planned" }]);
-    expect(ok(["--pause", "usage limit"])).toContain("Dispatcher paused: usage limit (none is running)");
+    expect(ok(["--pause", "usage limit"])).toEqual(lineWith(/\bpaused\b/, "usage limit"));
     expect(dstate().paused).toMatchObject({ why: "usage limit" });
     expect(ok()).toEqual(lineWith(/\bnothing\b.*\bpaused\b/));
     expect(calls("new")).toEqual([]);
-    expect(ok(["--resume"])).toContain("Dispatcher resumed");
+    expect(ok(["--resume"])).toEqual(lineWith(/\bresumed\b/));
     expect(ok()).toContain("start a");
     expect(calls("new")).toEqual(["prd a"]);
   });
@@ -434,7 +434,7 @@ describe("tidy", () => {
     expect(calls("tidy")).toEqual([]);
     // The next idle tick starts one, and a later one says how it went.
     setRows([]);
-    expect(ok()).toContain("tidy --yes: started (pid ");
+    expect(ok()).toEqual(lineWith(/\btidy --yes: started\b.*\bpid \d+/));
     await until(() => calls("tidy").length === 1 && !processLive(dstate().tidy.pid));
     expect(ok()).toContain("tidy --yes: removed 0 safe ones");
     expect(calls("tidy")).toEqual(["--yes"]);

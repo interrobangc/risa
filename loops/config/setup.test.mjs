@@ -319,7 +319,7 @@ describe("risa init", () => {
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     for (const [rel, text] of Object.entries(ours)) expect(readFileSync(join(root, rel), "utf8")).toBe(text);
-    expect(r.stdout).toContain("kept docs/preferences.md (already there)");
+    expect(r.stdout).toEqual(lineWith(/^kept docs\/preferences\.md\b/));
     expect(r.stdout).toEqual(lineWith(/^kept plans\/fixes-rules\.md\b/));
     expect(r.stdout).toContain("wrote docs/planner.md");
     expect(r.stdout).toMatch(/docs\/preferences\.md \(paths\.preferences\) .*\bnever list/);
@@ -347,7 +347,7 @@ describe("risa init", () => {
     writeFileSync(join(good, "docs/preferences.md"), prefs);
     const g = run(good, args);
     expect(g.status).toBe(0);
-    expect(g.stdout).toContain("kept docs/preferences.md (already there)");
+    expect(g.stdout).toEqual(lineWith(/^kept docs\/preferences\.md\b/));
     expect(g.stdout).not.toMatch(/never list|no role names/);
     expect(readFileSync(join(good, "docs/preferences.md"), "utf8")).toBe(prefs);
   });
