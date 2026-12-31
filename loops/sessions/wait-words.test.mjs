@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
-import { waitAsk, createAsk } from "../attention/door.ts";
+import { waitAsk, createAsk, setVerdict } from "../attention/door.ts";
 import { askWaitCommand } from "../commands/card-facts.ts";
 import { waitCommand } from "./wait-words.ts";
 
@@ -85,6 +85,7 @@ describe("askWaitCommand", () => {
   ])("sends a session that pushed back to %s", async (_what, asker, words) => {
     const dir = join(main, `asks-${asker}`);
     createAsk(dir, { kind: "question", topic: "rows", text: "Keep it?", asker, push: "go-between" });
+    setVerdict(dir, "a1", "now");
     const printed = /** @type {string[]} */ ([]);
     const env = { ...process.env, RISA_SESSION_NAME: "plan-rows" };
     const code = await waitAsk(dir, "a1", {

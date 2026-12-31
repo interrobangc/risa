@@ -299,7 +299,7 @@ describe("waitAsk", () => {
   });
 
   it("returns 76 with the push and the wait to start again once no relay came in time", async () => {
-    const { dir, id } = folder({ t0: Date.now() - 60_000, push: "go-between" });
+    const { dir, id } = folder({ t0: Date.now() - 120_000, push: "go-between" });
     /** @type {string[]} */ const out = [];
     const wait = (/** @type {boolean} */ headless, /** @type {any} */ w) =>
       waitAsk(dir, id, {

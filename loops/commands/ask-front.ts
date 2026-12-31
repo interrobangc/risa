@@ -91,12 +91,12 @@
 //                                     already-dismissed one says so and the rest go on
 //   asks --done --shown               dismiss the batch --full last showed, as a list
 //   asks --go-between                 `live` while the main backlog session's record (`backlog`,
-//                                     kind backlog) is live and, its heartbeat known, its
-//                                     `asks --watch` runs, else `none`: whether to file or ask
+//                                     kind backlog) is live, else `none`: whether to file or ask
 //                                     in the tab
 //   asks --relay [--reports] [--json] the go-between's list (attention's relayPlan): the awaiting
 //                                     questions not yet relayed, ranked, each in full with its
-//                                     urgency, reasons and push yes or no (yes: blocks now, a
+//                                     urgency, reasons, verdict and push yes or no (yes: judged
+//                                     `now`, or unjudged past its time and blocking now, a
 //                                     go-between took it, nobody pushed it, and the go-between's
 //                                     user typed nothing in RISA_ASK_IDLE_MIN (10) minutes; with
 //                                     its push line); then one line counting the reports (and the
@@ -105,6 +105,11 @@
 //                                     `push` a boolean and `pushLine` the line to send (null when
 //                                     not pushed)
 //   asks --relayed <id> [--pushed]    mark a question relayed (and pushed), under its lock
+//   asks --now <ids> | --later <ids>  the main backlog session's verdict on open questions, cards too (attention's
+//                                     setVerdict): the user is shown and pushed one judged `now`, and finds one
+//                                     judged `later` in the full list. The newest counts. One nobody judged is shown
+//                                     10 minutes after its filing, 2 when it blocks now, at once when no backlog
+//                                     session was live to take it (`showAt`). Any other session is refused
 //   asks --to-user <id>               the tender (or the coordinator) hands a question held for it
 //                                     to the user: drops its `for` under the lock (attention's
 //                                     handToUser), so the next relay or fallback takes it at once
@@ -165,9 +170,7 @@
 // pushes this question; nothing to send." in place of that line (the dispatcher's tick
 // sends it through its helper, attention's toPush); a report or a decided one is as
 // for any session. While a go-between is live (coordinator-live.ts whoIsLive, over the
-// sessions folder of factsPaths) and, when its heartbeat is known, keeps its `asks --watch`
-// running in the background (goBetweenAttending: one without its watch counts as none,
-// RISA-2218), a tab session's question is filed `push: "go-between"`
+// sessions folder of factsPaths; its wait running or between two), a tab session's question is filed `push: "go-between"`
 // and prints "The backlog session relays it to the user: send no PushNotification unless a wait on it prints one." in
 // place of the push line or the headless one; a headless or ended asker's question the
 // go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,

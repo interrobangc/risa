@@ -123,6 +123,20 @@ describe("the main chat, with two projects that share it", () => {
     expect(hub.ask("bakery", "a1").relayedAt).toBeTruthy();
     expect(hub.ask("mill", "a1").relayedAt ?? getAsk(dir, "a1")?.relayedAt ?? null).toBeNull();
 
+    const judged = await said("--now", "bakery/a1", "--later", "a1,mill/a9,mill/a1");
+    expect(judged.split("\n")).toEqual([
+      "bakery/a1: needs the user now",
+      "a1: can wait",
+      expect.stringMatching(/^mill\/a9 not judged: no ask/),
+      "mill/a1: can wait",
+    ]);
+    expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
+    expect(hub.ask("bakery", "a1")).toMatchObject({ verdict: "now", verdictAt: expect.any(String) });
+    expect([getAsk(dir, "a1")?.verdict, hub.ask("mill", "a1").verdict]).toEqual(["later", "later"]);
+    await said("--now", "a1");
+    expect(getAsk(dir, "a1")?.verdict).toBe("now");
+
     expect((await said("--done", "a1,mill/a1,mill/a9,well/a1")).split("\n")).toEqual([
       "a1 dismissed",
       "mill/a1 dismissed",
@@ -247,6 +261,19 @@ describe("who may name another project's ask", () => {
     as("backlog-2");
     await expect(said("--relayed", "bakery/a1")).rejects.toThrow(/only the main backlog session/);
     expect(hub.ask("bakery", "a1").relayedAt ?? null).toBeNull();
+  });
+
+  it("an extra chat judges none, its own project's neither", async () => {
+    own();
+    as("backlog-2");
+    const exit = vi.spyOn(process, "exit").mockImplementation((code) => {
+      throw new Error(`exit ${code}`);
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(said("--now", "a1")).rejects.toThrow("exit 1");
+    exit.mockRestore();
+    error.mockRestore();
+    expect(getAsk(dir, "a1")?.verdict).toBeUndefined();
   });
 
   it("an extra chat's list is its own project's alone", async () => {

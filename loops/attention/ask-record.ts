@@ -14,6 +14,9 @@
 // - `blocks` (`now`, `soon` or `no`): how blocking a question is; an older ask with none reads `now`
 //   (blocksOf). `relayedAt`: null until a go-between relays it. A report has neither.
 // - `push`, `pushedAt`, `for`, `handedAt`, `notice`: how it reaches the user (reach.ts).
+// - `verdict` (`now` or `later`), `verdictAt`: whether the backlog session judged that a question needs the user now or
+//   can wait; it may change, the newest counts. `showAt`: when one nobody judged is shown to the user anyway (shownNow).
+//   Beside `needsUser`, which says whose it is to answer, never how soon.
 // - `ended`: a report its filer ended (endReport), as `expired` marks one the tidy did.
 // - `acceptedBy`, `awayBy`: the session that answered while away mode was on, a card and any other question.
 // - `said`, `onOrder`: what a session's answer to the user's question rests on: the user's words, or their standing
@@ -67,6 +70,12 @@ export const DISPATCHER_SESSIONS = [
 /** How blocking a question is, most first: what `ask --blocks` takes. */
 export const BLOCKS = ["now", "soon", "no"];
 
+/** What the backlog session judges a question: it needs the user now, or it can wait. */
+export type Verdict = "now" | "later";
+/** How long a question filed for a backlog session waits for its verdict before the user is shown it, in minutes; one that blocks now, less. */
+export const VERDICT_MIN = 10;
+export const VERDICT_NOW_MIN = 2;
+
 /** What a session gives with an answer of the user's: what they said, or the id of a standing order of theirs. */
 export type Word = { said: string } | { order: string };
 
@@ -82,6 +91,9 @@ export interface Ask {
   askedAt: string;
   /** The machine that filed it, on a hub folder (fromHere). */
   machine?: string | null;
+  verdict?: Verdict;
+  verdictAt?: string;
+  showAt?: string;
   /** The session that accepted it, a card, in the user's place while away mode was on (RISA-5788). */
   acceptedBy?: Answerer;
   /** The session that answered it, no card, while away mode was on. */
@@ -292,8 +304,8 @@ export function toldAt(ask: Ask, at: number): Ask {
 }
 
 /** How blocking a question is: its `blocks`, or `now` for an older ask with none; null for a report. */
-export const blocksOf = (ask: Ask): string | null =>
-  ask.kind !== "question" ? null : BLOCKS.includes(ask.blocks) ? ask.blocks : "now";
+export const blocksOf = (ask: { kind: string; blocks?: string | null }): string | null =>
+  ask.kind !== "question" ? null : ask.blocks && BLOCKS.includes(ask.blocks) ? ask.blocks : "now";
 
 /** The report sameStandingReport looks for. */
 export type StandingReport = { topic: string; session: string | null; text: string };
@@ -320,4 +332,19 @@ export function sameStandingReport(
     )
     .reduce<Ask | null>((x, a) => (!x || Date.parse(a.askedAt) >= Date.parse(x.askedAt) ? a : x), null);
   return newest && newest.text === text ? newest : null;
+}
+
+/** ASK's verdict, or null: nobody judged it. */
+export const verdictOf = (ask: Ask): Verdict | null =>
+  ask.verdict === "now" || ask.verdict === "later" ? ask.verdict : null;
+
+/**
+ * Whether a question is one to put before the user at NOW, on a phone too: judged `now`, or unjudged with its time
+ * passed (one with no `showAt`, filed by an older release, at once). The hub's rule is the same (`public.ask_shows`).
+ */
+export function shownNow(ask: Ask, now: number): boolean {
+  const verdict = verdictOf(ask);
+  if (verdict) return verdict === "now";
+  const at = Date.parse(ask.showAt ?? "");
+  return Number.isNaN(at) || at <= now;
 }

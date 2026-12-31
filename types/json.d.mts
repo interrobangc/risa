@@ -87,6 +87,11 @@ export interface AskRow {
   pushedAt?: string;
   needsUser?: boolean;
   needsUserAt?: string;
+  /** The backlog session's: it needs the user now, or can wait. None: not judged. */
+  verdict?: "now" | "later";
+  verdictAt?: string;
+  /** When a question nobody judged is shown to the user anyway. */
+  showAt?: string;
   for?: "tender" | "coordinator";
   handedAt?: string;
   notice?: boolean;

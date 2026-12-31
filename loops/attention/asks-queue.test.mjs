@@ -131,6 +131,7 @@ describe("an outage, then the hub back", () => {
       expect(a1.text).toBe("Rye or spelt?");
       expect(a1.askedAt).toBe(new Date(T1).toISOString());
       expect(Date.parse(a1.defaultAt) - T1).toBe(30 * MIN);
+      expect(Date.parse(a1.showAt)).toBe(T1);
       expect(a1.queuedAt).toBe(new Date(T0).toISOString());
       expect(getAsk(dir, "q1")).toMatchObject({ id: "a1", text: "Rye or spelt?" });
 

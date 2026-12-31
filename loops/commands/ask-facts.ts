@@ -120,11 +120,9 @@ export async function relayFacts(dir: string): Promise<RelayFacts> {
 }
 
 /**
- * Whether a go-between attends: live by its record and, when its session's own heartbeat (its record's
- * pid, no subagent's) is known, keeping a background command that runs `asks --watch` (RISA-2218), or the
- * one wait, which runs it (`wait any`). No heartbeat under its pid (a fresh session, an earlier pid's, a
- * fixture): live by its record alone. In a project that shares the main backlog chat it is that chat, by its
- * presence on the hub.
+ * Whether a go-between takes the asks: live by its record, its wait on them running or between two (the next one tells
+ * it of each filed meanwhile; one it never judges is pushed once its time ends). In a project that shares the main
+ * backlog chat it is that chat, by its presence on the hub.
  */
 export function goBetweenAttending(dir: string, facts?: SessionFacts): boolean {
   return sharedChatLive(dir) ?? attendingHere(facts ?? sessionsBeside(dir, [CAPTAIN_SESSION]));
@@ -137,11 +135,9 @@ export function goBetweenWord(dir: string): "live" | "none" | "away" {
   return attendingHere(sessionsBeside(dir, [CAPTAIN_SESSION])) ? "live" : "none";
 }
 
-/** Whether this checkout's own backlog session attends, by its record and heartbeat in FACTS. */
+/** Whether this checkout's own backlog session is live, by its record in FACTS. */
 function attendingHere(facts: SessionFacts): boolean {
-  if (!whoIsLive(facts.seats.filter((s) => s.name === CAPTAIN_SESSION)).goBetween) return false;
-  const kept = facts.backgroundOf(CAPTAIN_SESSION);
-  return !kept || kept.some((command) => /\basks --watch\b|\bwait any\b/.test(command));
+  return whoIsLive(facts.seats.filter((s) => s.name === CAPTAIN_SESSION)).goBetween;
 }
 
 /** NAME's record in the sessions folder DIR gives; null for no session's name or no such folder. */

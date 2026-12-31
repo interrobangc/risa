@@ -35,7 +35,7 @@ import { awaitingAsks, getAsk, settleAsk } from "./asks.ts";
 import { AskError, isDue } from "./ask-record.ts";
 import { clock } from "./ask-text.ts";
 import { askNamed, asksProjectOf, drainQueue, storeFor } from "./asks-store.ts";
-import { ALL_THERE, heldFor, relayOverdue } from "./reach.ts";
+import { ALL_THERE, askerPushDue, heldFor, relayOverdue } from "./reach.ts";
 import { markAskerPush } from "./reach-marks.ts";
 import { pushLine } from "./reach-text.ts";
 import type { Ask } from "./ask-record.ts";
@@ -315,7 +315,7 @@ export async function waitAsk(
           return 0;
         }
         if (a.doneAt) fail(`${id} was dismissed without an answer`);
-        if (relayOverdue(a, now(), windows) && !(headless ??= isHeadless(dir, a.session))) {
+        if (askerPushDue(a, now(), windows) && !(headless ??= isHeadless(dir, a.session))) {
           let mine: any = null;
           try {
             mine = orDown(() => markAskerPush(dir, id, { now: now(), ...windows }), DOWN);
@@ -335,7 +335,7 @@ export async function waitAsk(
       const ahead = t + SOON_MS;
       const soon =
         end <= ahead ||
-        (a !== DOWN && (isDue(a, ahead) || (headless !== true && relayOverdue(a, ahead, windows))));
+        (a !== DOWN && (isDue(a, ahead) || (headless !== true && askerPushDue(a, ahead, windows))));
       await nap.sleep(end - t, soon);
     }
   } finally {

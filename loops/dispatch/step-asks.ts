@@ -110,7 +110,7 @@ export const fallbackStep: Step<{ shared: SharedBacklog | null }, void> = {
       // Those of a chat that is gone; with it live, only the overdue ones.
       if (shared?.on && pushes.length && handed.mainChatLive(shared.main, { env })) pushes = due(true);
       for (const a of pushes)
-        if (handToDispatcher(p.asks, a.id, { lockWaitMs: 500 }).handed)
+        if (handToDispatcher(p.asks, a.id, { now: g.facts.now, lockWaitMs: 500 }).handed)
           say(`push: ${a.id} (${a.topic}) handed to the dispatcher: the backlog session didn't relay it`);
     } catch (e) {
       say(`push: couldn't hand over the unrelayed questions (${wordsOf(e)})`);
