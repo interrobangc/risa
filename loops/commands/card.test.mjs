@@ -5,15 +5,17 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { answerAsk, createAsk, getAsk, listAsks, settleDue } from "../attention/door.ts";
+import { storeHooks } from "../attention/asks-store.ts";
 import { archiveAsks } from "../attention/tidy.ts";
 import { findCard, verifyCard, isLateCard, cardSection, readCard } from "../planning/door.ts";
 import { askPort, askWaitCommand } from "./card-facts.ts";
 import { cardCommand } from "./card.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { awayEnv } from "../test-support/away-env.ts";
+import { fakeAsksHub } from "../test-support/fake-asks-hub.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CARD = new URL("./card.ts", import.meta.url).pathname;
@@ -408,6 +410,114 @@ describe("risa card --answered (RISA-2183)", () => {
     const r = run(["demo", "--answered", "Build it as carded", "--text-file", cardFile(text)], { backlog });
     expect(r.code).toBe(0);
     expect(calls.filter((a) => a[0] === "add").map((a) => a[2])).toEqual(["a lamp timer", "dimming"]);
+  });
+});
+
+describe("risa card --ask <project>/<id> (RISA-6232)", () => {
+  const YES = "Yes, build it as drawn";
+  const answered = {
+    text: TEXT,
+    options: [YES, "Don't build it"],
+    answer: YES,
+    answeredAt: new Date(T0).toISOString(),
+  };
+  /** @type {ReturnType<typeof fakeAsksHub>} */ let hub;
+  beforeEach(() => {
+    hub = fakeAsksHub();
+    storeHooks.hub = hub.call;
+    writeFileSync(prdFile(), PRD);
+  });
+  afterEach(() => void delete storeHooks.hub);
+  const attach = (/** @type {string} */ id, words = YES, env = {}) =>
+    run(["demo", "--ask", `pond/${id}`, "--go", words], { env });
+  const asks = () => listAsks(dir, { all: true });
+
+  it("files a copy the gate accepts, in away mode too, once however often it runs", () => {
+    const env = awayEnv(root, "plan-demo", null);
+    dir = env.RISA_ASKS_DIR;
+    const id = hub.file("pond", answered);
+    const theirs = structuredClone(hub.ask("pond", id));
+    expect(attach(id, YES, env)).toMatchObject({ code: 0, err: "" });
+    const { answer, answeredAt, options } = answered;
+    const copy = { topic: "demo", card: true, text: TEXT, options, answer, answeredAt, copyOf: `pond/${id}` };
+    expect(asks()).toMatchObject([copy]);
+    expect(attach(id, YES, env).code).toBe(0);
+    expect(asks()).toHaveLength(1);
+    const prd = readFileSync(prdFile(), "utf8");
+    expect(verifyCard(prd, { port: askPort(dir), topic: "demo", waitLine: askWaitCommand }).ok).toBe(true);
+    expect(hub.ask("pond", id)).toEqual(theirs);
+  });
+
+  it("gives the answer to a copy whose filing was cut off before it", () => {
+    const id = hub.file("pond", answered);
+    card("demo", { once: `card demo pond/${id}` });
+    expect(attach(id).code).toBe(0);
+    expect(asks()).toMatchObject([{ answer: YES, copyOf: `pond/${id}` }]);
+  });
+
+  it("keeps who accepted it, and what the user said", () => {
+    const acceptedBy = { project: "pond", session: "taster" };
+    const id = hub.file("pond", {
+      ...answered,
+      answer: "Build it as carded",
+      acceptedBy,
+      said: "yes, go on",
+    });
+    expect(attach(id, "yes, go on").code).toBe(0);
+    expect(asks()).toMatchObject([{ acceptedBy, said: "yes, go on" }]);
+  });
+
+  it.each([
+    ["unanswered", { answer: null, answeredAt: null }, YES],
+    ["defaulted", { defaulted: true }, YES],
+    [
+      "answered by a session while the user was away",
+      { awayBy: { project: "pond", session: "backlog" } },
+      YES,
+    ],
+    ["answered on a standing order", { onOrder: "p1", settled: true }, YES],
+    ["refused by the user", { answer: "Don't build it" }, "Don't build it"],
+    ["answered in other words than --go gives", {}, "Yes"],
+  ])("refuses one %s, filing nothing", (_, fields, words) => {
+    const id = hub.file("pond", { ...answered, ...fields });
+    const r = attach(id, words);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(words === "Yes" ? /isn't the whole of what the user answered/ : `pond/${id}`);
+    expect(asks()).toEqual([]);
+    expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
+  });
+
+  it("refuses one answered before the topic's newer card here, answered or waiting, naming it; a local one too", () => {
+    const id = hub.file("pond", answered);
+    const local = question("demo", { options: [YES] });
+    answerAsk(dir, local.id, YES, { now: T0 });
+    const newer = card("demo", {}, T0 + MIN);
+    const refused = () => {
+      for (const ask of [`pond/${id}`, local.id]) {
+        const r = run(["demo", "--ask", ask, "--go", YES]);
+        expect(r).toMatchObject({ code: 1, err: expect.stringContaining(`demo's card ${newer.id} was`) });
+      }
+      expect(asks()).toHaveLength(2);
+      expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
+    };
+    refused();
+    answerAsk(dir, newer.id, "Build it, after the other", { now: T0 + 2 * MIN });
+    refused();
+  });
+
+  it("attaches one answered after the topic's older card here, which is then its newest", () => {
+    const old = card("demo", {}, T0 - 3 * MIN);
+    answerAsk(dir, old.id, "Steer: smaller", { now: T0 - 2 * MIN });
+    const id = hub.file("pond", { ...answered, askedAt: new Date(T0 - MIN).toISOString() });
+    expect(attach(id).code).toBe(0);
+    expect(findCard(askPort(dir), "demo")).toMatchObject({ copyOf: `pond/${id}`, answer: YES });
+  });
+
+  it("refuses one that isn't there, and files nothing with the hub out", () => {
+    expect(attach("a9")).toMatchObject({ code: 1, err: expect.stringContaining("no ask pond/a9") });
+    hub.down.add("pond");
+    expect(attach("a9").code).toBe(2);
+    expect(asks()).toEqual([]);
   });
 });
 
