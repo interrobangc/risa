@@ -4,6 +4,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A check that still prints runs on past its budget:** the budget comes from past runs, so on a busy machine a full check whose tests were still reporting was stopped (at 614 s of a run that had taken 1016 s there) and its results were lost. It now goes on while it prints, up to the hard limit (`RISA_CHECK_LIMIT`, 2400 s for a full check, 1200 s else), and says so; one that has printed nothing for the silence limit is stopped at its budget as before. A project whose full check may need over 40 minutes on a busy machine sets `RISA_CHECK_LIMIT`; any other does nothing (RISA-6307)
+- **Queued jobs and browser runs wait while the machine is far too busy:** over a 5-minute load of six times the cores, a heavy command started by `risa job` or `risa lease run`, and a `risa browser` suite, started at once, so typechecks and simulators raised a load of 700 further. They now wait up to 10 minutes (`RISA_LOAD_WAIT`), as checks and slice starts do, then go ahead and report it. A simulator counts only where its command is in `commands.heavy` and starts as a job (RISA-6305)
+
+### Other changes
+
+- **A failed check says when the machine's browser timers are slow:** when a test timed out, Risa measures the project's own Playwright Chromium and prints a line if its timers take twice their usual time or more, as they can on a Mac whose display is off. Before, it looked like a fault in the branch. A project does nothing (RISA-6296)
+
 ## v0.67.1
 
 ### Changes a project may need to act on
