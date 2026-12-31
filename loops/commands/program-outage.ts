@@ -115,7 +115,7 @@ export const outageTeller = (main: string, env: NodeJS.ProcessEnv) => ({
       step = "telling the user of a model that keeps failing";
       await reportOnce(told, { topic: TOPIC, text, key });
       step = "the user is told, but the coordinator's message";
-      await runCommand(SELF, [told.main, text, key, since], told);
+      await runCommand(SELF, [told.main, text, key], told);
       step = "both are told, but noting that";
       failureTold(env, program, model, since);
     } catch (e) {
@@ -123,12 +123,15 @@ export const outageTeller = (main: string, env: NodeJS.ProcessEnv) => ({
     }
   },
   onAnswer(program: string, model: string) {
-    try {
-      clearOutage(env, program);
-      clearFailures(env, program, model);
-    } catch (e) {
-      console.error(`skeptic: the note of an outage or failures that are over is still there: ${wordsOf(e)}`);
-    }
+    // Each by itself: one that can't be cleared leaves the other no older.
+    for (const clear of [() => clearOutage(env, program), () => clearFailures(env, program, model)])
+      try {
+        clear();
+      } catch (e) {
+        console.error(
+          `skeptic: the note of an outage or failures that are over is still there: ${wordsOf(e)}`,
+        );
+      }
   },
 });
 
