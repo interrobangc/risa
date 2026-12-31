@@ -508,6 +508,11 @@ describe("an account refused while its status reads logged in (RISA-4275, RISA-4
     expect(ownOut(w.read())).toBe(true);
     noteLogin(w.env, key, { goodAt: Date.now() + 61_000 });
     expect(ownOut(w.read())).toBe(false);
+
+    // With nothing left here that runs on it, a refusal is still asked about: it holds a start by hand.
+    const idle = world();
+    noteLogin(idle.env, adapterFor("codex").account.key(idle.env), { refusedAt: Date.now(), error: "x" });
+    expect(ownOut(idle.read())).toBe(true);
   });
 
   /** The tender's scan over one session, its transcript in the home's own account folder. */

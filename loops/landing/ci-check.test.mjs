@@ -350,7 +350,10 @@ describe("a run GitHub refused for billing (RISA-6077)", () => {
 
   it("passes on what stands in for it, else is no pass and says what is missing", async () => {
     expect(await check(world({ unpaid: true }), { standIn })).toMatchObject({ result: "passed", note: word });
-    const none = await check(world({ unpaid: true }));
+    const w = world({ unpaid: true });
+    const none = await check(w);
+    // Its ref goes, as a final verdict's does.
+    expect(w.calls.filter((c) => c.endsWith("origin :refs/heads/ci/unit/prd-t"))).toHaveLength(1);
     expect(none).toMatchObject({ result: "not-run", note: "no stand-in for run 9 at unit" });
   });
 

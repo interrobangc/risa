@@ -51,7 +51,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRunLog, appendEvent, runLogPath } from "./run-log.ts";
 import { codeRecordsSince, gitOut, skepticDir, trunkRef } from "../review/door.ts";
-import { configPath, loadConfig } from "../config/config.ts";
+import { configPath, loadConfig, storeNameOf } from "../config/config.ts";
 import { builderTopic, rowFlags } from "../planning/door.ts";
 import "../config/config-or-exit.ts";
 import { URGENT_TOPIC } from "../scheduling/door.ts";
@@ -269,7 +269,7 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
   };
   orderWord(at, { cwd: d.dir, env: d.env });
   const unheld = o.localCheck
-    ? d.orderRefused(o.localCheck, { cwd: d.dir, env: d.env, standing: config.name })
+    ? d.orderRefused(o.localCheck, { cwd: d.dir, env: d.env, standing: storeNameOf(config) })
     : null;
   if (unheld) throw new Refused(`nothing landed: --local-check ${o.localCheck} doesn't hold: ${unheld}`);
   let fixed = fixedOf(readRunLog(runLog), branch);

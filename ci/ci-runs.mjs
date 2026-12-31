@@ -387,6 +387,8 @@ async function awaitRun(
         }
         if (!verdict && refusedForBilling(io, run.databaseId)) {
           onRefused?.(run);
+          if (!resumed && !deleteRef(io, ref, sha))
+            io.log(`could not delete ${ref}; ${toolCmd.prd} tidy lists it`);
           return unknown(
             io,
             `GitHub started no job of run ${run.databaseId}: the account's payments or spending limit`,

@@ -110,11 +110,12 @@ export function loginsOf(
   const loggedOut = new Set(all.filter((l) => l.loggedIn === false).map((l) => l.name));
   const inUse = [...used, ...Object.values(machine?.agents ?? {}).map((a) => a?.cli)];
   for (const { id: own, label, account: its } of adapters().filter((a) => !a.can.accounts)) {
-    if (!inUse.includes(own)) continue;
-    const { loggedIn, at } = its.login(null, { run: runs[own], cache: cacheOf(own), now, env });
-    const line = its.loginLine(null, env);
     const noted = its.key(env);
     const refused = refusalOf(env, noted)?.error;
+    // A refusal still open is asked about though nothing here runs on it now: it holds a start by hand too.
+    if (!inUse.includes(own) && !refused) continue;
+    const { loggedIn, at } = its.login(null, { run: runs[own], cache: cacheOf(own), now, env });
+    const line = its.loginLine(null, env);
     all.push(
       refused
         ? { name: label, own, loggedIn: false, at, line, refused, noted }

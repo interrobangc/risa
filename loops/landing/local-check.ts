@@ -6,6 +6,7 @@
 // The backstop: each stand-in is an event of the run log (`land-local`), and the next landing on the machine
 // whose tests GitHub did run asks for one CI run of the trunk (land-after-acts.ts, by owedRun).
 import { tierRank } from "../check-plan.ts";
+import { storeNameOf } from "../config/config.ts";
 import { orderRefusedIn } from "./on-order.ts";
 import { gitIn } from "./phase-run.ts";
 import { fullCheckPassed } from "./tip-checks.ts";
@@ -65,7 +66,8 @@ export const localFacts = (o: {
   env: NodeJS.ProcessEnv;
   warn: (text: string) => void;
 }): LocalFacts => ({
-  orderRefused: (order) => orderRefusedIn(order, { cwd: o.main, env: o.env, standing: o.config.name }),
+  orderRefused: (order) =>
+    orderRefusedIn(order, { cwd: o.main, env: o.env, standing: storeNameOf(o.config) }),
   checked: () => fullCheckPassed(o.home, o.dir, o.config, o.warn),
   holdsTrunk: () => gitIn(o.main, "ignore")("merge-base", "--is-ancestor", o.base, o.tip) !== null,
 });

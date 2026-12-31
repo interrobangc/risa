@@ -861,6 +861,7 @@ export const SCRIPT_PARTS: [script: string, parts: string[]][] = [
       "land-report",
       "land-resume-acts",
       "landing-hook",
+      "local-check",
       "phase-result",
       "phase-run",
       "pr-ready",

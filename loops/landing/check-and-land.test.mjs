@@ -15,7 +15,7 @@ import {
 import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadConfig, sharedNames } from "../config/config.ts";
+import { loadConfig, sharedNames, storeNameOf } from "../config/config.ts";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -1282,7 +1282,7 @@ writeFileSync(args[args.indexOf("--answer") + 1], JSON.stringify({ result: "pass
     const orderRefused = (order, { standing }) => (asked.push([order, standing]), null);
     const r = await land(["--local-check", "p9"], { ciFile, orderRefused });
     expect(r.code, r.text).toBe(0);
-    expect(asked).toEqual([["p9", expect.stringMatching(/./)]]);
+    expect(asked).toEqual([["p9", storeNameOf(loadConfig({ path: FIXTURE_CONFIG }).config)]]);
     expect(readFileSync(join(kase, "told-tests"), "utf8")).toContain(`--local-check|p9|--home|${wt}`);
     expect(readFileSync(join(kase, "landed"), "utf8")).toContain("--local-check|p9|");
 
