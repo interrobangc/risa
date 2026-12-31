@@ -437,7 +437,8 @@ export function usage(n: Names): string {
                               context ones, from the coordinator)
     card <topic> [--ask <id> | --show]   attach the topic's card (its newest ask --card, answered with a go,
                               or unanswered and filed --no-wait on a no-card-wait row) to its PRD in this worktree
-                              as a ## Card section; --ask: a question the user answered with a go, archived or not;
+                              as a ## Card section; --ask: a question the user answered with a go, archived or not
+                              (<project>/<id>: one asked in another project, copied here);
                               --show: print the section (exit 1 with none); a refusal names what to run next
     card <topic> --answered "<words>" --text-file <file>   a card the user answered in a tab: file FILE's
                               text as the topic's card answered WORDS (a go), then attach it as above

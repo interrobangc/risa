@@ -9,7 +9,9 @@
 //                             `no-card-wait` (`prd list --json`), filed unwaited and unanswered
 //   card <topic> --ask <id>   attach question ID, which the user answered with a go (archived
 //                             or not): a follow-on released at its checkpoint, a topic planned
-//                             before the card mark
+//                             before the card mark. `<project>/<id>`: one another project's store on the hub
+//                             holds; its answer is read there, never taken from the caller, and a copy
+//                             of it is filed here for the gate, once (RISA-6232)
 //   card <topic> --show       print the PRD's `## Card` section; exit 1 with none
 //   card <topic> --answered "<words>" --text-file <file>
 //                             a card the user answered in a tab (RISA-2183): file FILE's text as
@@ -25,7 +27,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { unfiledEntries } from "../../backlog/door.ts";
-import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
+import { answerAsk, changeAsk, createAsk, getAsk } from "../attention/door.ts";
+import type { Ask } from "../attention/door.ts";
 import { backlogIds, checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import "../config/config-or-exit.ts";
 import {
@@ -73,7 +76,7 @@ const queuedArgv = (repo: string, warn: (s: string) => void): string[][] => {
 };
 
 const USAGE =
-  'usage: risa card <topic> [--ask <id> | --show | --answered "<the user\'s words>" --text-file <file>] [--go "<their words>"] [--row <topic>]';
+  'usage: risa card <topic> [--ask <id>|<project>/<id> | --show | --answered "<the user\'s words>" --text-file <file>] [--go "<their words>"] [--row <topic>]';
 
 /** A refusal: the command's exit 1 with its reason. */
 class Refusal extends Error {}
@@ -151,6 +154,36 @@ function fileAnswered(
   return getAsk(dir, filed.id) as CardAsk;
 }
 
+/**
+ * The question NAMED `<project>/<id>` in PROJECT's own store, copied into DIR as TOPIC's card; the copy's id. Its
+ * answer, and whose it is, are what that store holds, so away mode has no say in it: the user has given it. Refuses,
+ * filing nothing, one that is no go. Run again, it finds the copy filed before.
+ */
+function copyCard(dir: string, topic: string, named: string, go: string | null): string {
+  const [project = "", id = ""] = named.split("/");
+  const theirs = getAsk({ project }, id) as CardAsk | null;
+  if (!theirs) throw new Refusal(`no ask ${named}: ${project} has no such question on the hub`);
+  const seen = { ...theirs, id: named };
+  const why = readWords(seen, go) === null ? whyNoGo(seen) : null;
+  if (why) throw new Refusal(`${why}${orRead(seen)} attach only a question the user answered with a go`);
+  const { text, options = [], answer, answeredAt, said, acceptedBy } = theirs;
+  const copy = createAsk(dir, {
+    kind: "question",
+    topic,
+    text,
+    options,
+    card: true,
+    once: `card ${topic} ${named}`,
+  });
+  const given = { answer, answeredAt, ...(said ? { said } : {}), ...(acceptedBy ? { acceptedBy } : {}) };
+  // One filed by a run cut off before this has no answer yet.
+  if (!getAsk(dir, copy.id)?.answeredAt)
+    changeAsk(dir, copy.id, (fresh) =>
+      fresh.answeredAt ? null : ({ ...fresh, ...given, copyOf: named } as Ask),
+    );
+  return copy.id;
+}
+
 /** What `card` attaches for TOPIC: the ask and whether it goes in unwaited; throws a Refusal. */
 function chooseCard(
   port: AskPort,
@@ -166,7 +199,7 @@ function chooseCard(
     const ask = findCard(port, topic, { id });
     if (!ask)
       throw new Refusal(
-        `no ask ${id}: name a question the user answered (\`${p} asks\` lists the open ones), or, for a card the user answered in a tab, \`${p} card ${topic} --answered "<their words>" --text-file <file>\``,
+        `no ask ${id}: name a question the user answered (\`${p} asks\` lists the open ones; another project's is <project>/${id}), or, for a card the user answered in a tab, \`${p} card ${topic} --answered "<their words>" --text-file <file>\``,
       );
     // An unanswered --no-wait card on a no-card-wait row attaches as not waited (RISA-2453).
     if (
@@ -242,7 +275,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
     else if (a === "--text-file" && args[i + 1] !== undefined) textFile = args[++i];
     else if (a === "--go" && args[i + 1] !== undefined) go = args[++i];
     else if (a === "--row" && /^[a-z0-9][a-z0-9-]*$/.test(args[i + 1] ?? "")) row = args[++i];
-    else if (a === "--ask" && args[i + 1] && !args[i + 1].startsWith("-")) id = args[++i];
+    else if (a === "--ask" && /^([^-/\s][^/\s]*\/)?[^-/\s][^/\s]*$/.test(args[i + 1] ?? "")) id = args[++i];
     else if (!a.startsWith("-") && topic === null) topic = a;
     else {
       err(USAGE);
@@ -295,6 +328,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
       if (!text) throw new Refusal(`--text-file: ${textFile} is empty: it needs the card as the user saw it`);
       answered = fileAnswered(asksDir(env, cwd), topic, text, said, go, env as NodeJS.ProcessEnv);
     }
+    if (id?.includes("/")) id = copyCard(asksDir(env, cwd), topic, id, go);
     const { ask, unwaited, read } = answered
       ? { ask: answered, unwaited: false, read: go }
       : chooseCard(askPort(asksDir(env, cwd)), topic, id, go, rows);

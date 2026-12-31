@@ -21,6 +21,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A heavy check in a heredoc's body waits its turn:** `cat <<EOF` with `$(pnpm test)` in its text runs the suite, and was let through; a body whose delimiter is quoted is still plain text (RISA-6140). A `<(…)` typed onto the end of a light entry of several commands no longer passes for it (RISA-6195)
 - **A parked topic that can't come back is told of:** where its last launch may have left a session up, the coordinator gets one message after 30 minutes; only the dispatcher's log said so (RISA-6209). Its lane's place is kept while a start claim can't be read, for the ten minutes a launch counts at most (RISA-6205)
 - **The load's brake counts no core it can't use:** on Linux, with the dispatcher held to some of the cores, an idle one out of its reach could let a start go over the load limit (RISA-6141)
+- **A card answered in another project can be attached:** `risa card <topic> --ask <project>/<id>` reads the question and the user's answer from that project's store on the hub, in away mode too, and files a copy as the topic's card. An approved topic whose card was asked elsewhere couldn't land its plan. A project does nothing (RISA-6232)
 
 ## v0.65.1
 
