@@ -356,6 +356,18 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     expect(r.stderr).toContain("--order p9 doesn't land");
   });
 
+  it("land --order asks for the order as check-and-land's does, and takes no other word beside it (RISA-6040)", async (context) => {
+    const { expect, landOn } = gate(context);
+    const r = await landOn(["--order", "p9"]);
+    expect(r.status, out(r)).not.toBe(0);
+    expect(r.stderr).toContain("--order p9 doesn't land");
+    for (const word of [["--by-user"], ["--force"], ["--no-review"], ["--skeptic", "s1", "--no-review"]]) {
+      const both = await landOn(["--order", "p9", ...word]);
+      expect(both.status, out(both)).not.toBe(0);
+      expect(both.stderr).toContain("--order stands for the code review alone");
+    }
+  });
+
   // A fix topic one builder builds is gated as a topic is, and asks Codex as a fix topic does.
   describe("a fix topic's builder (RISA-4689)", () => {
     const BUILDER = { PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing", "builder"] }) };

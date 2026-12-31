@@ -6,7 +6,13 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
+- **A topic named `fixes-…` asks Codex as a fix topic does:** `codexReview.fixTopic` counted only a standing row, so with fixes off and topics on, a one-time fix topic (`fixes-tooling-24`) still had Codex asked and waited for. With topics off and fixes on it is the other way round: such a topic now asks Codex and waits for it. `codexReview.fixTopic` decides for both kinds (RISA-6276)
 - **risa-console can show away mode and turn it on or off:** the view `fleet_read.away_mode` (`AwayModeRow`, and `away_mode()` in `HubReader` of `types/hub-read.d.mts`) has the setting, and the channel `away` tells of each change. `risa away --console` takes a tap signed with the console key as your own, and Risa then messages each project's live backlog session and coordinator. A tap that comes twice, late or after a newer change does nothing. After installing, run `risa db migrate` on the hub's machine (040: a view and a trigger, no stored row changes); the console's own change follows. Any other project does nothing (RISA-5792)
+
+### Other changes
+
+- **`risa land` takes `--order <p-id>`:** a topic built in slices, past its review rounds, had no way to land on a standing order of yours, as `check-and-land` refuses it. That refusal now names the two commands, and `land`'s help lists `--order` and `--local-check`. A project does nothing (RISA-6040, RISA-6275)
+- **Another session's message no longer counts as you typing:** one that came as plain text set the time of your last prompt, so sessions you never wrote to read as just used by you. A project does nothing (RISA-6272)
 
 ## v0.65.3
 

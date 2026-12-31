@@ -91,4 +91,11 @@ describe("codexFor", () => {
     expect(on("prd", "unread", { topic: true, fixTopic: false })).toBe(true);
     expect(on("hotfix", "", { hotfix: false })).toBe(false);
   });
+
+  it("takes a topic named as a fix topic for one, whatever its row says (RISA-6276)", () => {
+    const fixesOff = flags({ topic: true, fixTopic: false });
+    for (const row of ["", "topic", "standing", "unread"])
+      expect(codexFor("prd", row, fixesOff, null, "fixes-lamp-2")?.on).toBe(false);
+    expect(codexFor("prd", "topic", fixesOff, null, "lamp-fixes")?.on).toBe(true);
+  });
 });

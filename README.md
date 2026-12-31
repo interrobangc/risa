@@ -95,7 +95,8 @@ in a tab), with the role's model; each runs on `codex app-server` through a driv
 every project on the machine pins a release that reads it.
 
 `codexReview` says which PR types ask for a Codex review, and wait for its clean verdict to
-land: `{ "topic": false, "fixTopic": true, "hotfix": true }`, each on when left out. A project's
+land: `{ "topic": false, "fixTopic": true, "hotfix": true }`, each on when left out
+(`fixTopic` is a standing row or any topic named `fixes-…`). A project's
 own `codexReview` (the same keys in its config) wins, type by type. A type turned off lands on the
 code skeptic's review instead. Set it only once every project on the machine pins a release that
 reads it: an older one refuses the key.

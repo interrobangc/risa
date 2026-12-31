@@ -111,7 +111,7 @@ function landCall(command: string, prdBranch: (topic: string) => string): string
 }
 
 // land's options that take a value, skipped when finding the branch.
-const VALUED = new Set(["-m", "--tier", "--why", "--fixes", "--skeptic"]);
+const VALUED = new Set(["-m", "--tier", "--why", "--fixes", "--skeptic", "--order", "--local-check"]);
 
 /** The words of a command's tail, quotes honoured (no escapes beyond that). */
 function words(text: string): string[] {

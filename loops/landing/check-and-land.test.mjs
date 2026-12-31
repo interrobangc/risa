@@ -231,6 +231,13 @@ describe("before any work, it refuses", () => {
     await refused(wt, { dir: main });
   });
 
+  it("a topic that isn't a builder's names the landing by hand that takes the same orders (RISA-6040)", async () => {
+    const r = await land(["--order", "p9", "--local-check", "p7"], { isBuilder: () => false });
+    expect(r.code, r.text).toBe(1);
+    expect(r.text).toMatch(/ pr t`, then `.* land t --order p9 --local-check p7 /);
+    expect(calls().filter((c) => c !== "backlog")).toEqual([]);
+  });
+
   it("a landing cut off midway, naming the resume, and a journal it can't read", async () => {
     await refused("land --resume prd/t", { cutOff: () => true });
     const down = () => {

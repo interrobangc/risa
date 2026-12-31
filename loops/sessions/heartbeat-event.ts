@@ -31,9 +31,9 @@ const WAITS = /\s--wait\b|\bwait\s+any\b/;
 const cut = (command: string): string => (WAITS.test(command) ? command : command.slice(0, COMMAND_CHARS));
 
 /** A prompt no person typed: a task notification (a background job's or command's
- * wake-up), another session's or an agent's message, or another system tag. */
+ * wake-up), another session's message, tagged or plain after its opening line (RISA-6272), an agent's, or another system tag. */
 const NOT_TYPED =
-  /^\s*(?:Another Claude session sent a message:\s*)?<(?:task-notification|cross-session-message|agent-message|system-reminder|[a-z]+(?:-[a-z]+)+)\b/;
+  /^\s*(?:Another Claude session sent a message:|<(?:task-notification|cross-session-message|agent-message|system-reminder|[a-z]+(?:-[a-z]+)+)\b)/;
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v : null);
 
