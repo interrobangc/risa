@@ -254,7 +254,12 @@ export async function runChecks(
   const onGo = async (reviewed: CheckRun): Promise<CheckRun[]> => {
     // Whatever the reviewer left in the worktree is no part of what is pushed.
     a.reset(tip);
-    const unopened = await openPr(a);
+    // Under the same limit: its group is ended with what is still out, and it then says why.
+    let own: number | null = null;
+    ends.push(() => void (own !== null && groups.end([own])));
+    const onStart = (pid: number) => void (pids.push(pid), (own = pid));
+    const unopened = await openPr(a, { onStart, over: () => over });
+    own = null;
     if (unopened) return [unopened];
     a.reset(tip);
     a.apart();
@@ -262,7 +267,8 @@ export async function runChecks(
     a.out(`check-and-land: the checks, side by side on ${tip.slice(0, 7)}`);
     const left = a.staticOnGithub ? ["--static", "yes"] : [];
     const hooked = Boolean(a.config.hooks?.landCheck);
-    const tests = beside("GitHub tests", (onStart) =>
+    // Async: a copy that can't be made is then this check's answer, as any other failure of its own is.
+    const tests = beside("GitHub tests", async (onStart) =>
       child(
         "github-tests",
         f.ciFile,
