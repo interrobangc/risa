@@ -350,6 +350,11 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
     const rows = json<Parameters<typeof doneFlags>[0]>(["prd", "list", "--json"]);
     const done = rows && doneFlags(rows, topic);
     if (!done || "skip" in done) return;
+    // Done would take the hold off, and the dispatcher's finish would then remove what it keeps (RISA-6159).
+    if (rows.find((r) => r.topic === topic)?.flags.includes("hold"))
+      return say(
+        `Not marking ${topic} done: it is on hold, which keeps its worktree and stack. Once the hold is lifted the dispatcher closes it`,
+      );
     const items = json<Item[]>(["list", "--all", "--prd", topic, "--json"]);
     const open = items && itemsLeft(items);
     if (!open || open.length)
