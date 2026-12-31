@@ -364,7 +364,7 @@ describe("a light entry of several commands (RISA-6192)", () => {
   const weight = (/** @type {string} */ text, light = [entry]) =>
     checkWeight(["bash", "-c", text], { ...project, light });
 
-  it.each([entry, `${entry} --all`, `${entry} --all | tail -3`, "pnpm  lint && node 'tidy.mjs' --all"])(
+  it.each([entry, `${entry} --all`, `${entry} --all | tail -3`, `${entry} --base "$(git rev-parse HEAD)"`])(
     "is light with what follows it: %s",
     (text) => {
       expect(weight(text)).toBe("light");
@@ -377,10 +377,19 @@ describe("a light entry of several commands (RISA-6192)", () => {
     "pnpm lint && node tidy.mjs-all",
     "pnpm lint --fix && node tidy.mjs",
     "node tidy.mjs && pnpm lint",
+    "pnpm lint || node tidy.mjs",
+    "(pnpm lint) && node tidy.mjs",
+    `${entry} --base "$(pnpm lint)"`,
     `${entry} --all && pnpm exec tsc --noEmit`,
     `pnpm exec tsc --noEmit && ${entry}`,
   ])("exempts nothing else: %s", (text) => {
     expect(weight(text)).toBe("heavy");
+  });
+
+  it("never takes a folder a subshell left again for the entry's", () => {
+    const light = ["cd apps/web && pnpm lint"];
+    expect(weight("cd apps/web && pnpm lint --quiet", light)).toBe("light");
+    expect(weight("(cd apps/web) && pnpm lint", light)).toBe("heavy");
   });
 
   it("is light where the whole line is one of the project's whole checks too", () => {
