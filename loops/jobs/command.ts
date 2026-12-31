@@ -53,7 +53,7 @@ export type Extras = {
    * wait saw the job through: false when its own timeout passed first, or it threw.
    */
   waiting?: (id: string) => (sawItThrough: boolean) => void;
-  /** Told the jobs `list --mine` printed a line of, each with its state now. */
+  /** Told the jobs `list --mine` has a row of, each with its state now. */
   onMine?: (rows: JobRecord[]) => void;
 };
 

@@ -52,7 +52,7 @@ export function withData(record: JobRecord): Record<string, unknown> {
  * each with `format`;
  * `--mine` keeps the caller's owner's jobs started in the caller's checkout. The
  * checkout reads as its folder's name, `main` for the main checkout. ONMINE is told the jobs a
- * `--mine` list had a line of.
+ * `--mine` list has a row of.
  */
 export function list(
   args: string[],
@@ -92,6 +92,7 @@ export function list(
     .map(withState)
     .filter((j: JobRecord) => !mine || (j.owner === owner && inCheckout(j, checkout)));
   const jobs = theirs.filter((j: JobRecord) => listed(j, ids.length > 0 || flags.has("--all")));
+  if (mine) onMine(jobs);
   if (flags.has("--json")) {
     const n = tail;
     const rows = jobs.map((j: JobRecord) => ({
@@ -110,7 +111,6 @@ export function list(
     const about = j.about ? `  (${j.about})` : "";
     out(`${j.id}  ${state}  ${ageOf(now - Date.parse(j.started))}  ${name}  ${j.label}${about}\n`);
   }
-  if (mine) onMine(jobs);
   const hidden = theirs.length - jobs.length;
   if (hidden) out(`${hidden} ended: risa job list${mine ? " --mine" : ""} --all lists them\n`);
 }

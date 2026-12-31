@@ -84,6 +84,8 @@ export const killAfter = (env: NodeJS.ProcessEnv): number =>
   TURN_CALLS * callLimit(HUB_TIMEOUT_MS, env) + 2 * READS_MS + 5_000;
 /** How long the children for things already over have to tell them, once one has. */
 const SETTLE_MS = 10_000;
+/** How long after its start a listed job's end may wait for another's: well within the day an ended job's record is kept. */
+const SEEN_MS = 2 * 3_600_000;
 /** How often this wait looks whether its shell is still there. */
 const ORPHAN_MS = 500;
 const SIGNALS = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 } as const;
@@ -102,8 +104,6 @@ type Thing = {
   args: string[];
   at: number;
   over: boolean;
-  /** Whether it is a job still running, and no declared wait, which may last for days. */
-  working?: boolean;
 };
 type Child = {
   thing: Thing;
@@ -160,10 +160,19 @@ async function questions({ session, asksDir, env, unheard }: Scan, all: boolean)
 const lostId = (r: JobRecord): string | null =>
   !r.watch && comesBack(r) && jobState(r) === "lost" ? `${r.id} lost ${r.rearmedAt ?? r.started}` : null;
 
-/** The jobs of OWNER's started in CHECKOUT to wait on. */
-function jobs({ unheard, watched }: Scan, from: Jobs, owner: string, checkout: string | null): Thing[] {
-  return readJobs(from)
-    .filter((r: JobRecord) => r.owner === owner && checkout !== null && r.checkout === checkout)
+/** The jobs of OWNER's started in CHECKOUT. */
+const jobsOf = (from: Jobs, owner: string, checkout: string | null): JobRecord[] =>
+  readJobs(from).filter((r) => r.owner === owner && checkout !== null && r.checkout === checkout);
+
+/** Those of RECORDS whose end comes soon: running, not put off to a time, and no declared wait, which may last for days. */
+const workingIds = (records: JobRecord[]): string[] =>
+  records
+    .filter((r) => !r.watch && !jobOver(r) && !["waiting", "lost"].includes(jobState(r)))
+    .map((r) => r.id);
+
+/** Those of RECORDS to wait on. */
+function jobs({ unheard, watched }: Scan, records: JobRecord[]): Thing[] {
+  return records
     .filter((r: JobRecord) => !watched(r.id))
     .map((r: JobRecord) => ({ r, lost: lostId(r), over: jobOver(r) }))
     .filter(({ r, lost, over }: { r: JobRecord; lost: string | null; over: boolean }) =>
@@ -179,7 +188,6 @@ function jobs({ unheard, watched }: Scan, from: Jobs, owner: string, checkout: s
       args: ["commands/job-front.ts", "wait", r.id],
       at: ms(r.started),
       over: over || lost !== null,
-      working: !over && !lost && !r.watch,
     }));
 }
 
@@ -312,8 +320,9 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   /** Whether an ended job, passed and listed by the session, waits for the end of another it has running. */
   const canWait = (c: Child): boolean => {
     const [id] = c.thing.ids;
-    if (c.thing.kind !== "job" || !id || !running().some((o) => o.thing.working)) return false;
-    return id in (readHeard(file)?.seen ?? {});
+    if (c.thing.kind !== "job" || !id || !c.done || Date.now() - c.thing.at >= SEEN_MS) return false;
+    const others = working.filter((w) => !children.some((o) => o.done && o.thing.ids.includes(w)));
+    return others.some((w) => !watched(file, w)) && id in (readHeard(file)?.seen ?? {});
   };
   const jobDir: Jobs = { env, cwd: process.cwd() };
   const owner = callerOwner(env, process.cwd());
@@ -357,6 +366,8 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     begin({ key: kind, kind, ids: [], title, args, at: 0, over: false });
   /** Whether other sessions' questions are this one's to relay. */
   const relays = session === "backlog" && (record ? record.kind === "backlog" : true);
+  /** The session's running jobs at the last look, those with no child of their own too. */
+  let working: string[] = [];
   let unlisted = false;
   const missed = new Set<string>();
   let readAll = true;
@@ -382,8 +393,10 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     }
     // The wait ended while the hub was read: nothing more is started.
     if (over) return;
+    const records = jobsOf(jobDir, owner, checkout);
+    working = workingIds(records);
     const waited = new Set(children.map((c) => c.thing.key));
-    const todo = [...asks, ...jobs(scan, jobDir, owner, checkout)]
+    const todo = [...asks, ...jobs(scan, records)]
       .filter((t) => !waited.has(t.key))
       .sort((a, b) => Number(b.over) - Number(a.over) || a.at - b.at);
     // What is over ends its child at once, so it needs no free place: it is never held back.
@@ -440,10 +453,12 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   }
   over = true;
   clearInterval(look);
+  // With nothing else come (the timeout, a signal), a listed job's end is still the next wait's to tell.
+  const later = came.length ? [] : children.filter(canWait);
   await stop(children, killAfter(env));
 
   const results = children
-    .filter((c) => !setAside(c))
+    .filter((c) => !setAside(c) && !later.includes(c))
     .map((c) => resultOf(c, asksDir, jobDir))
     .filter((r) => r !== null);
   for (const r of results) console.log(`== ${r.title}\n${r.text}\n`);
