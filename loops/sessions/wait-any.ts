@@ -317,10 +317,10 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     if (c.thing.kind !== "job" || !id) return false;
     return watched(file, id) || id in (readHeard(file)?.heard ?? {});
   };
-  /** Whether an ended job, passed and listed by the session, waits for the end of another it has running. */
+  /** Whether an ended job, passed and listed by the session, its child ended or not yet, waits for the end of another it has running. */
   const canWait = (c: Child): boolean => {
     const [id] = c.thing.ids;
-    if (c.thing.kind !== "job" || !id || !c.done || Date.now() - c.thing.at >= SEEN_MS) return false;
+    if (c.thing.kind !== "job" || !id || Date.now() - c.thing.at >= SEEN_MS) return false;
     const others = working.filter((w) => !children.some((o) => o.done && o.thing.ids.includes(w)));
     return others.some((w) => !watched(file, w)) && id in (readHeard(file)?.seen ?? {});
   };
