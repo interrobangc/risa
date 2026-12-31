@@ -617,19 +617,15 @@ const ACTS: Line<Taken, Results>[] = [
     as: "tidied",
     acts: true,
   },
-  leadAgain("the pin bump"),
+  leadAgain("the word of a new release"),
   {
-    // Last: its worktree's setup never delays a start. Over the load one start goes a tick (scheduling's loadBrake), so
-    // beside one the bump waits. A machine with no hub has no releases to read.
-    name: "pin bump",
+    // A machine with no hub has no releases to read.
+    name: "new release",
     step: pinStep,
     takes(t) {
       const { releases, releasesGiven, pinMarks } = t.given;
-      if (t.g.gate.busy && picked(t, "start", "plan", "reopen", "resume")) return null;
-      if (t.results.tidied || !(releasesGiven || hubConfigured(t.env))) return null;
-      return { list: releases, marks: pinMarks };
+      return releasesGiven || hubConfigured(t.env) ? { list: releases, marks: pinMarks } : null;
     },
-    acts: true,
   },
 ];
 

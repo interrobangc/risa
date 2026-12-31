@@ -4,7 +4,7 @@
 
 **Slice check:** `staticCheck` (or `typecheck`), then `affectedTests` on the diff and `Check:` (unset: `testFile`); over 40 (`RISA_AFFECTED_CAP`) or what fits the hard limit and time-gate cutoff at the load (by `ci/test-times.json`), importers, then nearest, the rest to CI; 12 a file (`RISA_IMPORTER_BOUND`), its own and the cheapest; prd `--quick`: since last merge.
 
-**Pin:** from a release, `risaVersion` runs `~/.risa/releases/v<pin>` or refuses, naming `risa install <pin>` (`ask`, `asks` run). Each newer hub release: the dispatcher opens the hotfix `pin-v<x>-<y>-<z>` at the newest safe one.
+**Pin:** from a release, `risaVersion` runs `~/.risa/releases/v<pin>` or refuses, naming `risa install <pin>` (`ask`, `asks` run). The dispatcher tells the coordinator once of each newer release; it upgrades when safe (`risa upgrade <v>`), and nothing upgrades by itself.
 
 **Install steps:** `hooks.install`, in the main checkout, ends each `risa install` without `--no-link` (`RISA_*`/`CLAUDE*` unset; a failure only warns; idempotent). `hooks.postUpgrade`: the upgrade command runs it in its worktree; nonzero stops before the commit. `pin.package`: the dependency whose `github:` spec the pin command moves. Set each only once every machine project's pin reads it.
 

@@ -11,7 +11,7 @@ import { promptLines } from "../commands/fleet-prompt-lines.ts";
 import { EXCEPTIONS } from "../build/lander-exceptions.ts";
 import { wakePrompt } from "../build/lander-wake.ts";
 import { reviewPrompt } from "../build/lander-review.ts";
-import { pinBumpBrief } from "../fleet/pin-bump.ts";
+import { releaseWord } from "../fleet/pin-bump.ts";
 import { headlessPrompt } from "../build/door.ts";
 import { carryOnPrompt } from "../sessions/open-choice.ts";
 import { agentPrompt } from "../sessions/agent-job-prompt.ts";
@@ -127,7 +127,7 @@ export async function briefRenders(): Promise<Record<string, string>> {
       orders: "",
       diff: "fictional diff",
     }),
-    pinBumpBrief: pinBumpBrief("v0.0.2", "0.0.1"),
+    releaseWord: releaseWord("v0.0.2", "0.0.1"),
     headlessPrompt: await headlessPrompt({ prompt: "Fictional slice prompt." }),
     ...carryOnRenders(),
     agentPrompt: agentPrompt("Fictional job prompt.", "j1"),

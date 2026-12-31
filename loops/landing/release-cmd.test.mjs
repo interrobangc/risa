@@ -1,10 +1,9 @@
-// The release safe mark (risa-upgrade, RISA-1671): markSafe (loops/landing/releases.ts),
-// putRelease keeping the mark, and `risa release safe|list` (loops/landing/release-cmd.ts),
-// with the hub's records.put and records.list stubbed in memory.
+// `risa release list`, and the retired `safe` (loops/landing/release-cmd.ts), with the hub's records.put and
+// records.list stubbed in memory.
 import { describe, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.ts";
 import { releaseMain } from "./release-cmd.ts";
-import { listReleases, markSafe, putRelease } from "./releases.ts";
+import { listReleases, putRelease } from "./releases.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
@@ -38,28 +37,6 @@ const shipped = (/** @type {string} */ version) => ({
   at: T0,
 });
 
-describe("the safe mark", () => {
-  it("markSafe re-puts the whole record with safe, and refuses an unknown version", () => {
-    const { opts } = stubHub();
-    putRelease({ ...shipped("0.4.0"), ...opts });
-    markSafe({ project: "bakery", version: "0.4.0", by: "backlog", ...opts });
-    expect(listReleases(opts)).toEqual([{ ...shipped("0.4.0"), safe: { at: T1, by: "backlog" } }]);
-    expect(() => markSafe({ project: "bakery", version: "0.5.0", by: "backlog", ...opts })).toThrow(
-      /0\.5\.0/,
-    );
-  });
-
-  it("putRelease of a marked release keeps its safe", () => {
-    const { opts } = stubHub();
-    putRelease({ ...shipped("0.4.0"), ...opts });
-    markSafe({ project: "bakery", version: "0.4.0", by: "backlog", at: T1, ...opts });
-    putRelease({ ...shipped("0.4.0"), items: ["BAKE-3"], ...opts });
-    expect(listReleases(opts)).toEqual([
-      { ...shipped("0.4.0"), items: ["BAKE-3"], safe: { at: T1, by: "backlog" } },
-    ]);
-  });
-});
-
 describe("risa release", () => {
   const run = (/** @type {string[]} */ argv, /** @type {any} */ opts) => {
     /** @type {string[]} */
@@ -70,20 +47,24 @@ describe("risa release", () => {
     return { code, out, err };
   };
 
-  it("list prints not safe, then safe … by backlog after safe", () => {
+  it("list prints each release's ship time, oldest version first", () => {
     const { opts } = stubHub();
     putRelease({ ...shipped("0.10.0"), ...opts });
     putRelease({ ...shipped("0.9.0"), ...opts });
     expect(run(["list", "--project", "bakery"], opts).out).toEqual([
-      `v0.9.0  shipped ${T0}  not safe`,
-      `v0.10.0  shipped ${T0}  not safe`,
+      `v0.9.0  shipped ${T0}`,
+      `v0.10.0  shipped ${T0}`,
     ]);
-    expect(run(["safe", "v0.10.0", "--project", "bakery"], opts).code).toBe(0);
-    expect(run(["list", "--project", "bakery"], opts).out).toEqual([
-      `v0.9.0  shipped ${T0}  not safe`,
-      `v0.10.0  shipped ${T0}  safe ${T1} by backlog`,
-    ]);
-    expect(run(["safe", "0.11.0", "--project", "bakery"], opts).code).toBe(1);
+    expect(run(["list", "--project"], opts).code).toBe(2);
+  });
+
+  it("the retired safe passes and changes no record (RISA-5650)", () => {
+    const { opts } = stubHub();
+    putRelease({ ...shipped("0.4.0"), ...opts });
+    const r = run(["safe", "0.4.0", "--project", "bakery", "--by", "backlog"], opts);
+    expect([r.code, r.err]).toEqual([0, []]);
+    expect(r.out.join()).toContain("retired");
+    expect(listReleases(opts)).toEqual([shipped("0.4.0")]);
   });
 
   it("a down hub exits 2", () => {
@@ -97,6 +78,5 @@ describe("risa release", () => {
     const listed = run(["list"], down);
     expect(listed.code).toBe(2);
     expect(listed.err.join("\n")).toMatch(/hub/);
-    expect(run(["safe", "0.4.0"], down).code).toBe(2);
   });
 });

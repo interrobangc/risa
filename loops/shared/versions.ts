@@ -21,15 +21,14 @@ export function compareVersions(a: string, b: string): number {
   return comparePre(ra.split("."), rb.split("."));
 }
 
-/** PROJECT's highest-versioned release among RELEASES that PASSES lets through (each, by default), or null. */
+/** PROJECT's highest-versioned release among RELEASES, or null. */
 export function newestOf<R extends { project: string; version: string }>(
   project: string,
   releases: R[],
-  passes: (release: R) => boolean = () => true,
 ): R | null {
   let found: R | null = null;
   for (const r of releases)
-    if (r.project === project && passes(r) && (!found || compareVersions(found.version, r.version) < 0))
+    if (r.project === project && (!found || compareVersions(found.version, r.version) < 0))
       found = r;
   return found;
 }

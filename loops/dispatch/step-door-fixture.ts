@@ -43,7 +43,6 @@ type Answers = {
   /** What a session's record reads now; unset: live. */
   state?: ReturnType<StepDoor["sessionState"]>;
   /** Whether a hotfix doesn't open. */
-  noHotfix?: boolean;
   /** Whether the session a launch supersedes is mid-call. */
   midCall?: boolean;
 };
@@ -93,7 +92,6 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
       noted("finish", d.kind, name),
       answers.finished ?? { ok: true, ended: [], filed: true, kept: false, report: "done" }
     ),
-    hotfix: (h) => (noted("hotfix", h.name, h.by), !answers.noHotfix),
     tellOnce: (key, text) => (noted("tellOnce", key, text), true),
     rotateInto: (r) => (noted("rotateInto", r), answers.rotate ?? null),
     nudge: (r) => noted("nudge", r),

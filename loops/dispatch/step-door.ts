@@ -53,7 +53,6 @@ import { endSuperseded, noPushWhy, pushLineOf } from "./facts.ts";
 import { applyFinish } from "./finish-act.ts";
 import type { FinishDecision } from "./finish.ts";
 import { endSession } from "./end-session.ts";
-import { openHotfix } from "./open-hotfix.ts";
 import { resultOf, run } from "./run.ts";
 import { updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
@@ -153,8 +152,6 @@ export interface StepDoor extends LeadDoor {
   openKept(kind: string): Outcome;
   /** Ends a landed topic's sessions and removes its worktree, or files why not. TIP: its branch's. */
   finish(d: FinishDecision, name: string, tip?: string | null): ReturnType<typeof applyFinish>;
-  /** Opens a hotfix of the dispatcher's own; whether it opened. A failed one is told to the coordinator once. */
-  hotfix(h: Parameters<typeof openHotfix>[1], now: number, say: Say): boolean;
   /** Tells the coordinator's mailbox TEXT once per KEY. */
   tellOnce(key: string, text: string, now: number, say: Say): boolean;
   /** Tells the coordinator's mailbox TEXT, or that of session TO; throws when it can't. STOREID: its own id, where it may be sent again. */
@@ -498,7 +495,6 @@ export function stepDoor(facts: DoorFacts): StepDoor {
     ...sessionDoor(facts),
     ...requestDoor(facts),
     ...leadDoor(env, p),
-    hotfix: (h, now, say) => openHotfix(p, h, { bin: launchBin({ main: p.main, env }), tell, out: say, now }),
     tellOnce: (key, text, now, say) => tellOnce(p, key, text, { tell, out: say, now }),
     mail: (text, to, storeId) => tell(text, to, storeId),
     tell: (request, what, say) => tellAsker(p, request, what, { tell, out: say }),

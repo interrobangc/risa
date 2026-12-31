@@ -1,29 +1,12 @@
-# The pin's hotfix
+# The word of a new release
 
-The brief of the hotfix that moves the pin from `from` to `to` (pin-bump.ts's `pinBumpBrief`). Its
-first line is the title of the item the hotfix files.
+What a project's coordinator is told once a Risa release above its pin is out (pin-bump.ts's
+`releaseWord`). Its opening is read back by `noticeOf`.
 
-{{fragment pin-bump}}
-Move the Risa pin to {{to}}
+{{fragment new-release}}
+Risa v{{to}} is out: this project pins `risaVersion` {{from}}. Whether and when to move is yours to decide; nothing upgrades by itself.{{#carries}} It carries {{carries}}, which this project waits on or reported.{{/carries}}
 
-Risa v{{to}} is out, and this project pins `risaVersion` {{from}}. Your dispatcher opened
-this hotfix to move the pin:
-
-1. `risa install {{to}}`.
-2. Read the v{{to}} section (and those between v{{from}} and it) of the install's
-   changelog, `~/.risa/releases/v{{to}}/CHANGELOG.md`: a breaking change (`!`,
-   `BREAKING CHANGE:`) names what this project must change with it.
-3. With no change the project must make by hand, run `risa upgrade {{to}}` from the main
-   checkout, which it needs (it refuses in a worktree): `(cd ../.. && risa upgrade {{to}})`
-   from your worktree's top. In a worktree of its own it moves the pin (`risaVersion`), runs
-   the project's `hooks.postUpgrade`, commits and lands, then tells the peers. Its landing is
-   this hotfix's: your own branch stays empty, with no check, commit or landing of its own.
-   Then go to step 5.
-4. Otherwise, in your worktree: `risa pin {{to}}`, the change step 2 named, and the project's
-   `hooks.postUpgrade` command if it has one (with `RISA_UPGRADE_VERSION={{to}}`). Then
-   commit, check and land as your handbook says.
-5. Mark your item done (after step 3, `risa backlog done <id> --commit <sha>` with the
-   upgrade's commit, now on the trunk), remove your worktree (`risa rm`) and end
-   (`risa bye`), as your handbook says. If something stopped you, tell the coordinator what
-   before you end.
+1. Read what changed: `risa install {{to}} --no-link`, then in `~/.risa/releases/v{{to}}/CHANGELOG.md` each section above v{{from}}'s, _Changes a project may need to act on_ first.
+2. Safe: `risa upgrade {{to}}` from the main checkout, once it suits the running work. Where the project must change something by hand with it, open a hotfix that runs `risa pin {{to}}` and makes the change.
+3. Dangerous (a breaking change, a change to stored data, a forced step, live apps at risk): ask the user first. No other upgrade is theirs to decide.
 {{/fragment}}
