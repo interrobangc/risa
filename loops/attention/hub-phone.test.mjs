@@ -147,6 +147,16 @@ it("takes one that rang while the hub was down as sent, once, and marks another 
   expect(await claim(unsent.id)).toEqual(no("sent"));
 });
 
+it("ends with another machine's one that rang from here for the same outage, so it is over once", async () => {
+  const made = new Date(Date.now() - 600_000).toISOString();
+  const rang = (/** @type {string} */ id) => alarm("twice", { id, createdAt: made, sentAt: made });
+  await rang("galley-2");
+  await over({ tag: "twice" });
+  expect(await rang("pantry-2")).toEqual({ id: "pantry-2", filed: true });
+  expect(await over({ id: "pantry-2" })).toEqual({ ended: null, over: null });
+  expect((await tagged("twice")).filter(([kind]) => kind === "over")).toHaveLength(1);
+});
+
 it("forgets an agent's alarm after its day, no other's, and no notice under 30 days old", async () => {
   const open = async () => (await OPS["phone.open"](db, {})).map((/** @type {any} */ r) => r.tag);
   const old = { createdAt: new Date(Date.now() - 25 * 3_600_000).toISOString() };

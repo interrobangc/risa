@@ -18,6 +18,7 @@ import { removeTemp, spawnGroup, runGroup, tempDir } from "../test-support/test-
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import {
+  phoneOf,
   GIT_FLOOR,
   MachineConfigError,
   USAGE_LINES,
@@ -229,6 +230,27 @@ describe("builder.default (RISA-4691)", () => {
     expect(machineProblems({ repos: [], builder: { default: "no" } })).toHaveLength(1);
     expect(machineProblems({ repos: [], builder: { default: true, fixes: true } })).toHaveLength(1);
     expect(machineProblems({ repos: [], builder: false })).toHaveLength(1);
+  });
+});
+
+describe("phone (RISA-6312)", () => {
+  it("names the sender's command line and, if it is kept here, the devices' file", () => {
+    const file = join(tempDir("machine-phone-"), "machine.json");
+    const phone = {
+      sender: ["node", "/apps/console/cli.js", "push-notice"],
+      devices: "/apps/phone/devices.json",
+    };
+    writeFileSync(file, JSON.stringify({ repos: [], phone }));
+    expect(phoneOf(loadMachineConfig({ path: file }))).toEqual(phone);
+    expect(phoneOf(null)).toBeNull();
+    const fields = (/** @type {unknown} */ value) =>
+      machineProblems({ repos: [], phone: value }).map((p) => p.split(":")[0]);
+    expect(fields({ sender: ["ring"] })).toEqual([]);
+    expect(fields("ring")).toEqual(["phone"]);
+    for (const sender of [undefined, "ring", [], ["ring", ""], [7]])
+      expect(fields({ sender })).toEqual(["phone.sender"]);
+    expect(fields({ sender: ["ring"], devices: "devices.json" })).toEqual(["phone.devices"]);
+    expect(fields({ sender: ["ring"], key: "x" })).toEqual(["phone.key"]);
   });
 });
 

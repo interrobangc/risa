@@ -6,6 +6,7 @@
 //   which lapses LAPSE_HOURS after it was made. With ID a second filing of it changes nothing. CREATEDAT and SENTAT:
 //   one that rang while the hub was down. An alarm needs a TAG, one an outage: { id, filed: true }; or, one with its
 //   tag being open, { id, filed: false, open } with that one, which is marked sent when SENTAT says this one rang.
+//   One that rang so while another machine's of its tag was open, over since, is filed as over too: { id, filed: true }.
 //   Deletes what is over KEEP_DAYS old, and ends the agents' alarms past their time.
 // - phone.over({ id } or { tag }, with { text, title?, project?, session?, machine }): ends the open alarm:
 //   { ended, over }, its id and its `over` notice's, which is filed only when a phone took the alarm; both null when
@@ -119,6 +120,7 @@ async function file(db: Db, a: any) {
       `delete from phone_notices where created_at < now() - make_interval(days => ${KEEP_DAYS}) and not (${OPEN})`,
     );
     const id = await insert(t, a);
+    if (id && a.kind === "alarm" && a.sentAt) await endedElsewhere(t, id);
     if (id) return { id, filed: true };
     const [open] = await t.query(
       `update phone_notices set sent_at = coalesce(sent_at, $2::timestamptz) where ${OPEN} and tag = $1
@@ -131,6 +133,15 @@ async function file(db: Db, a: any) {
       : { id: a.id, filed: true };
   });
 }
+
+/** Ends alarm ID, which rang with the hub down, where another of its tag that was open then is over: one outage has one end. */
+const endedElsewhere = (t: Tx, id: string) =>
+  t.query(
+    `update phone_notices mine set over_at = now() from phone_notices other
+       where mine.id = $1 and other.kind = 'alarm' and other.tag = mine.tag and other.id <> mine.id
+         and other.sent_at is not null and other.over_at > mine.created_at`,
+    [id],
+  );
 
 /** File ALARM's `over`, by MORE's texts where it has them. */
 const fileOver = (t: Tx, alarm: any, more: any = {}) =>

@@ -129,6 +129,12 @@ it only once every project on the machine pins a release that reads it.
 watchdog's notice line: once per account and window, at or over its line, it pushes you a
 notice, kept on the hub so two machines don't both tell.
 
+`phone` (`{ "sender": ["<command>", "<arg>", …], "devices": "<file>" }`, off when unset) lets this
+machine ring your phone by itself when the hub or the console is down: `sender` is the command
+line that sends one notice, `risa-console push-notice` for risa-console's, and `devices` (left
+out on the console's own machine) an absolute path where the watchdog keeps the devices you
+signed up. The same caveat as `hub`'s.
+
 **The fleet folder** is `~/git/risa-fleet` (`RISA_WORKSPACE` overrides it): every project
 lives in it under its configured name, the same on every machine. To move a machine's
 projects in, run from the home folder, where no project's pin applies:

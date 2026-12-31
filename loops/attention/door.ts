@@ -102,6 +102,12 @@ export { COORDINATOR_LINE, RELAY_LINE, TENDER_LINE, UNRELAYED_LINE, formatRelay 
 export { asksOps } from "./hub-asks.ts";
 export { AGENT_TAG, PHONE_DEVICES, phoneOps } from "./hub-phone.ts";
 export type { PhoneKind, PhoneNotice } from "./hub-phone.ts";
+export { endAlarm, fileRang, openAlarms, ring } from "./phone-ring.ts";
+export type { Ended, NewNotice, RingBy, Rung } from "./phone-ring.ts";
+export { keepPhone, phoneKept } from "./phone-kept.ts";
+export type { PhoneKept } from "./phone-kept.ts";
+export { checkSender, sendNotice } from "./phone-send.ts";
+export type { SenderRun, Sent } from "./phone-send.ts";
 export { doneTopicsOf, movedPastWhy, tidyAsks } from "./tidy.ts";
 export { answersOps } from "./hub-answers.ts";
 export {

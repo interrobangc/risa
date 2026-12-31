@@ -287,6 +287,13 @@ export function usage(n: Names): string {
     away off                  turn it off again
     away --console            risa-console's own: your tap there, a signed request on stdin; prints JSON, and
                               messages the live backlog sessions and coordinators
+    ping "<text>" --said "<words>"   ring the user's phone, for a session the user asked to be pinged by: at most
+                              200 characters, their words quoted; a tap opens that session's chat
+    alarm "<text>" [--another]   ring the user's phone: the fleet or a project can't go on, no session can put it
+                              right soon, and the usual ways to reach them don't work or are too slow; also tells the
+                              project's coordinator. One is open at a time for the whole fleet, and a second rings only
+                              with --another
+    alarm --over ["<text>"] [--id <id>]   your alarm is over, or ID: one line on the phone if the alarm rang there
     rotate [<topic>] [--mid-wave] [--reason <text>] [--model <m>]   replace an orchestrator's session with a
                               fresh one; --model: on that model, which it keeps as open's does (a planner's too, then:
                               plan-<topic>)
@@ -830,6 +837,8 @@ export function summaries(n: Names): Record<string, string> {
     usage: "the plan's usage limits as the sessions last read them",
     account: "the machine's Claude accounts: status, setup, use, swap",
     away: "away mode: nobody is there to answer, so every question is filed; on, off, who accepts cards",
+    ping: "ring the user's phone, as they asked you to",
+    alarm: "ring the user's phone: something is badly broken; --over ends it",
     message: "send a line to another project's backlog session; read and mark this one's",
     fleet: "every project's state, readiness, machines, claims and queue",
     db: "the fleet hub's database: migrate, status, state, setup, dumps, roles",

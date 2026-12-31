@@ -80,6 +80,10 @@
 // `builder` (optional, top level; RISA-4691): `{ "default": false }`, whether new topics and fix
 // topics get a builder, on when left out; a project's own `builder.default` wins
 // (commands/builder-default.ts). The same caveat as hub's.
+// `phone` (optional, top level; RISA-6312): `{ "sender": ["<command>", "<arg>", …], "devices": "<file>" }`, how this
+// machine rings the user's phone by itself: `sender` the command line that sends one notice (attention's
+// phone-send.ts), `devices` (optional) an absolute path, a file the watchdog keeps with the devices signed up and hands
+// that command. phoneOf reads it, null without it: nothing rings from here. The same caveat as hub's.
 // An area's own group (`jobs`; RISA-4773): the settings its settings.json marks for a machine
 // (settings.ts, setting.ts); a project's own value wins. The same caveat as hub's.
 //
@@ -390,6 +394,26 @@ function builderProblems(v: unknown): string[] {
   );
 }
 
+const PHONE_SHAPE = '{ "sender": ["<command>", "<arg>"], "devices": "<file>" }';
+
+/** The problems with the `phone` value, one line per field. */
+function phoneProblems(v: unknown): string[] {
+  if (!isObject(v)) return [`phone: must be an object (${PHONE_SHAPE})`];
+  const problems: string[] = [];
+  for (const k of Object.keys(v))
+    if (k !== "sender" && k !== "devices") problems.push(`phone.${k}: unknown key`);
+  const { sender } = v;
+  if (
+    !Array.isArray(sender) ||
+    !sender.length ||
+    !sender.every((w) => typeof w === "string" && w.trim() !== "")
+  )
+    problems.push("phone.sender: must be a command line as a list of non-empty strings");
+  if ("devices" in v && !absPath(v.devices))
+    problems.push("phone.devices: must be an absolute path (a file)");
+  return problems;
+}
+
 const ACCOUNT_NAME = /^[A-Za-z0-9_-]+$/;
 const ACCOUNT_SHAPE = "{ name, dir }";
 
@@ -443,6 +467,7 @@ export function machineProblems(top: unknown): string[] {
         "agents",
         "codexReview",
         "builder",
+        "phone",
         "followReleases",
         "accountMode",
         "install",
@@ -477,6 +502,7 @@ export function machineProblems(top: unknown): string[] {
   if ("agents" in top) problems.push(...agentsProblems(top.agents));
   if ("codexReview" in top) problems.push(...codexReviewProblems(top.codexReview));
   if ("builder" in top) problems.push(...builderProblems(top.builder));
+  if ("phone" in top) problems.push(...phoneProblems(top.phone));
   if (
     "headless" in top &&
     !(Array.isArray(top.headless) && top.headless.every((k) => HEADLESS_KINDS.includes(k)))
@@ -534,6 +560,9 @@ export type MachineRepo = {
 };
 export type MachineAccount = { name: string; dir: string };
 
+/** How this machine rings the user's phone by itself. */
+export type MachinePhone = { sender: string[]; devices?: string };
+
 export type Machine = {
   repos: MachineRepo[];
   path: string;
@@ -551,6 +580,7 @@ export type Machine = {
   agents?: Partial<Record<string, { cli?: AgentCli; model?: string; effort?: Effort }>>;
   codexReview?: Partial<Record<CodexReviewType, boolean>>;
   builder?: { default?: boolean };
+  phone?: MachinePhone;
   /** The settings areas declare (settings.ts), by area; setting.ts reads one. */
   settings?: Record<string, unknown>;
 };
@@ -596,6 +626,7 @@ export function loadMachineConfig({
     ...("agents" in raw ? { agents: raw.agents } : {}),
     ...("codexReview" in raw ? { codexReview: raw.codexReview } : {}),
     ...("builder" in raw ? { builder: raw.builder } : {}),
+    ...("phone" in raw ? { phone: raw.phone } : {}),
     ...("followReleases" in raw ? { followReleases: raw.followReleases } : {}),
     ...("accountMode" in raw ? { accountMode: raw.accountMode } : {}),
     ...("install" in raw ? { install: raw.install } : {}),
@@ -656,6 +687,9 @@ export const tenderToolsOf = (machine: Machine | null | undefined): string | nul
  * folder at the end of every `risa install`, after the projects' steps; `[]` without it.
  */
 export const installStepsOf = (machine: Machine | null | undefined): string[] => machine?.install ?? [];
+
+/** What rings the user's phone from this machine (`phone`), null without one. */
+export const phoneOf = (machine: Machine | null | undefined): MachinePhone | null => machine?.phone ?? null;
 
 /** The variable that names the hub's URL over the machine config's `hub.url`. */
 export const HUB_VAR = "RISA_HUB_URL";
