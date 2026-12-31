@@ -150,6 +150,16 @@ describe("resumeDecision", () => {
     expect(d.acts).toMatchObject([{ type: "open", session: "prd-a" }]);
   });
 
+  it("neither ends nor opens a session whose topic another machine runs (RISA-6160)", () => {
+    const rows = [{ topic: "a", state: "running", elsewhere: "pantry" }];
+    for (const live of [false, true]) {
+      const base = { marks: [mark("prd-a")], sessions: [dead("prd-a", { live })] };
+      expect(decide(base).acts).toHaveLength(1);
+      const d = decide({ ...base, rows });
+      expect([d.acts, d.waits]).toEqual([[], [{ session: "prd-a", why: lineWith("pantry runs") }]]);
+    }
+  });
+
   it("waits while paused, draining, on hold, being rotated, or with a landing marker", () => {
     const base = { marks: [mark("prd-a")], sessions: [dead("prd-a")] };
     const why = (over) => decide({ ...base, ...over }).waits.map((w) => w.why);

@@ -17,6 +17,22 @@ const one = { project: "bakery", topic: "oven-timer" };
 const frozen = (/** @type {any} */ v) => JSON.parse(JSON.stringify(v));
 
 describe("applyClaims", () => {
+  it("with only this machine's own claims known, marks each other topic with a worktree here, a detached planner's and one with no row too (RISA-6160)", () => {
+    const own = claimTopic(none, { ...one, machine: "mac-a", at: AT }).claims;
+    const worktrees = [
+      { name: "oven-timer", branch: "prd/oven-timer" },
+      { name: "plan-bread-log", branch: "", detached: true },
+      { name: "rye", branch: "prd/rye" },
+    ];
+    const rows = ["oven-timer", "bread-log", "far-off"].map((topic) => ({ topic, state: "to-write" }));
+    const r = applyClaims(
+      { rows, worktrees },
+      { ...own, ownOnly: true },
+      { project: "bakery", machine: "mac-a" },
+    );
+    expect(r.facts.rows.filter((x) => x.elsewhere).map((x) => x.topic)).toEqual(["bread-log", "rye"]);
+  });
+
   const facts = {
     rows: [
       { topic: "oven-timer", state: "planned", flags: [] },
@@ -50,6 +66,14 @@ describe("applyClaims", () => {
       "claim bakery/new-elsewhere by mac-c reads as running",
     ]);
     expect(facts).toEqual(before);
+  });
+
+  it("names the machine on a row that already runs here, with no note, and never on this machine's own (RISA-6160)", () => {
+    const here = { rows: facts.rows.map((r) => ({ ...r, state: "running" })) };
+    const r = applyClaims(here, c, { project: "bakery", machine: "mac-a" });
+    const by = Object.fromEntries(r.facts.rows.map((x) => [x.topic, /** @type {any} */ (x).elsewhere]));
+    expect(by).toMatchObject({ "oven-timer": "mac-b", "new-elsewhere": "mac-c", "own-lane": undefined });
+    expect(r.notes.some((n) => n.includes("oven-timer"))).toBe(false);
   });
 
   it("returns FACTS as given with no claim from elsewhere", () => {

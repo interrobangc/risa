@@ -185,6 +185,14 @@ export const launchOf = (record: SessionRecord): string =>
 /** RECORD's very process, `<launch>.<pid>`: a launch resumed keeps its id under another pid. */
 export const processIdOf = (record: SessionRecord): string => `${launchOf(record)}.${record.pid ?? ""}`;
 
+/** The name of every record file in DIR, one that can't be read too, which readRecords leaves out; no folder: none. */
+export const recordNames = (dir: string): string[] =>
+  existsSync(dir)
+    ? readdirSync(dir)
+        .filter((f: string) => f.endsWith(".json"))
+        .map((f: string) => f.slice(0, -".json".length))
+    : [];
+
 /** When readRecords read each record it gave: the start of that record's pass. */
 export const passOf = new WeakMap<object, number>();
 

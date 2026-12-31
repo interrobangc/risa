@@ -152,7 +152,7 @@ describe("the claims on the hub", () => {
     const opts = { hub, dir: cache(), log: () => {}, machine: "galley" };
     expect(claimIn(store, { ...OVEN, machine: "galley" }, { ...opts, now: NOW }).written).toBe(false);
     expect(calls).toBe(1);
-    expect(claimsNow({ ...opts, now: NOW + 1000 })).toEqual({ v: 1, claims: [] });
+    expect(claimsNow({ ...opts, now: NOW + 1000 })).toEqual({ v: 1, claims: [], ownOnly: true });
     expect(renewIn(store, { ...OVEN, machine: "galley" }, { ...opts, now: NOW + 2000 }).written).toBe(false);
     expect(calls).toBe(1);
     renewIn(store, { ...OVEN, machine: "galley" }, { ...opts, now: NOW + QUIET_MS + 1 });

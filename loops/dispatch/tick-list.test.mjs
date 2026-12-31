@@ -3,7 +3,11 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { applyClaims } from "../scheduling/claim-steps.ts";
+import { claimsNow } from "../scheduling/claims.ts";
 import { HubDown } from "../store/hub-db.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { resumeDecision } from "./resume-decision.ts";
 import { takeList } from "./step-list.ts";
 import { EARLY, LIST, TIDY_WAITS, choiceOf } from "./tick-list.ts";
 
@@ -31,6 +35,8 @@ const NOT_DRY = [
   ...["memory", "counts", "tidy clock", "machine move", "tag proposal", "branch push", "away mode"],
   // it tells other sessions of the change;
   "shared backlog",
+  // it would start the clock of a message to the coordinator;
+  "idle queue",
   // each would settle, tidy or answer asks;
   ...["coordinator", "due defaults", "asks tidy", "ask fallback", "answers", "keep-alive answers"],
   // each starts a program or a session, or moves something, and has its words on the pick's or the dry words' lines.
@@ -51,6 +57,7 @@ const NOT_PAUSED = [
   "finish facts",
   "finish",
   "dead lanes",
+  "idle queue",
   "land-idle",
   "lane-idle",
   "release cycle",
@@ -59,7 +66,7 @@ const NOT_PAUSED = [
 /** Not at the usage limit: each would have a session take a turn, or open one. */
 const NOT_LIMITED = ["context", "stuck", "push", "session requests", "lane-idle"];
 /** Not on a machine that isn't the project's lead: the lead does it, once. */
-const LEAD_ONLY = ["tag proposal", "other machines' answers", "release cycle", "pin bump"];
+const LEAD_ONLY = ["tag proposal", "other machines' answers", "release cycle", "pin bump", "idle queue"];
 /** Not with this machine's work switch off: it would claim a topic to start it. */
 const NOT_WORK_OFF = ["claim start"];
 /** On every machine, whoever leads: the picking, the claims and this machine's own lanes and sessions. */
@@ -89,6 +96,7 @@ const ORDER = [
   ["pick", "claim start", "the claim is made for the pick's topic, before its start"],
   ["claim start", "start", "nothing starts that its claim refused"],
   ["finish facts", "resume", "a topic it finds unread isn't resumed"],
+  ["claims", "resume", "a topic another machine runs isn't resumed here"],
   ["finish facts", "pick", "a topic it finds unread is neither reopened nor what a start waited on"],
   ["finish facts", "claimed", "every copy of the facts has what it found"],
   ["resuming", "pick", "a session about to resume is no death to the pick"],
@@ -234,6 +242,62 @@ describe("the tick's list", () => {
     const read = { ...results, shared: { on: false } };
     expect(takes("ask fallback", read, more)).toEqual({ shared: { on: false } });
     expect(takes("shared backlog", read, more)).toMatchObject({ shared: { on: false } });
+  });
+
+  it("resumes no topic another machine may run: by its claim, and with the hub out only on this one's own (RISA-6160)", () => {
+    const NOW = Date.parse("2027-01-15T12:00:00Z");
+    const claimed = (/** @type {string} */ topic, /** @type {string} */ machine) => ({ project: "bakery", topic, machine, account: null, at: "", renewedAt: "", state: "running" }); // prettier-ignore
+    const list = { v: 1, claims: [claimed("garden", "pantry"), claimed("orchard", "galley")] };
+    const dir = testTempDir("tick-list-claims-");
+    const read = (/** @type {() => any} */ hub) => claimsNow({ hub, dir, machine: "galley", log: () => {} });
+    const down = () => {
+      throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
+    };
+    const topics = ["garden", "orchard", "pond"];
+    const facts = {
+      rows: topics.map((topic) => ({ topic, state: "running" })),
+      worktrees: topics.map((topic) => ({ name: topic, branch: `prd/${topic}` })),
+    };
+    /** Each topic's session, stopped on a limit that has reset, by what the resume is handed: what it does with it. */
+    const resumes = (
+      /** @type {any} */ claimsRead,
+      live = false,
+      target = /** @type {any} */ ({ project: "bakery" }),
+      backlog = facts.rows,
+    ) => {
+      const results = {
+        lead: { holds: null, me: "galley" },
+        limits: { resumeDrain: { state: "normal", why: "" } },
+        claims: { claimsTarget: target, claimsRead },
+      };
+      const { rows } = /** @type {any} */ (
+        takes("resume", results, {
+          given: { home: {}, fleet: { applyClaims } },
+          facts: { ...facts, rows: backlog },
+        })
+      );
+      const one = (/** @type {string} */ topic) =>
+        resumeDecision({
+          marks: [],
+          sessions: [{ name: `prd-${topic}`, live, managed: true, pid: 41 }],
+          worktrees: facts.worktrees,
+          rows,
+          claimed: { [`prd-${topic}`]: { at: NOW, since: NOW - 1000, pid: 41, error: "limited" } },
+          drain: { state: "normal", why: "" },
+          now: NOW,
+        }).acts.length > 0;
+      return topics.filter(one);
+    };
+    expect(resumes(read(() => list))).toEqual(["orchard", "pond"]);
+    // The hub out, or the claims unread: neither ended nor opened unless this machine's own claim says so.
+    for (const live of [false, true]) {
+      expect(resumes(read(down), live)).toEqual(["orchard"]);
+      expect(resumes(null, live)).toEqual([]);
+      // The backlog unread too, which leaves no rows.
+      expect(resumes(read(down), live, undefined, [])).toEqual(["orchard"]);
+    }
+    // A project with no store has no other machine.
+    expect(resumes(null, false, null)).toEqual(topics);
   });
 
   it("takes one act for the choice, the last one made of it", () => {

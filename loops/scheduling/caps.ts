@@ -24,3 +24,6 @@ export function worktreeKind(branch: string): { kind: "prd" | "plan"; topic: str
   const topic = kind === "prd" || kind === "plan" ? branchKinds().nameOf(branch, kind) : null;
   return kind && topic && !topic.includes("/") ? { kind: kind as "prd" | "plan", topic } : null;
 }
+
+/** What a row's `elsewhere` reads when the hub can't say who runs its topic, and this machine has no claim on it. */
+export const MAYBE_ELSEWHERE = "another machine, for all this one can tell with the hub out,";

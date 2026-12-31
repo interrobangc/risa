@@ -455,6 +455,7 @@ export function gather(
       planRestarts: state.planRestarts ?? {},
       codexFailed: state.codexFailed ?? {},
       parkedLanes: state.parkedLanes ?? [],
+      parkedUnsure: state.parkedUnsure ?? [],
       busy: brake.held,
       paused: Boolean(state.paused),
       caps: {

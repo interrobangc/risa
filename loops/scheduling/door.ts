@@ -26,6 +26,7 @@ export {
   DIGEST_STALE_MS,
   MAX_ROW_LANES,
   URGENT_TOPIC,
+  MAYBE_ELSEWHERE,
   worktreeKind,
 } from "./caps.ts";
 export type { Budgets } from "./budgets.ts";

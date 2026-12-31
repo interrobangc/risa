@@ -57,8 +57,6 @@
 //                                             3: one that can't be read)
 //   node sessions.ts drop <name>            removes the record (rm.sh, with its worktree)
 //   node sessions.ts list [--json]           every record, live or ended
-//   node sessions.ts idle-down [<loops>]     each topic down since its session was ended idle
-//                                             (idle-end.ts): topic, when, what brings it back
 //   node sessions.ts live <name>             its pid when live (exit 1 if not)
 //   node sessions.ts not-ended <name> <id>   takes back what the end ID (endMark) marked on a
 //                                             session it didn't end (record.ts takeBackEnd)
@@ -109,11 +107,10 @@
 // that forgets to name its own records' folder, and inherits the session's (the
 // real one, which session.sh exports), fails instead of overwriting live records.
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { oursAbove } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { cwdOf, processOf, processProbe, processTable } from "../shared/processes.ts";
-import { idleBack, idleDownTopics } from "./idle-end.ts";
 import { isLive, liveRecord, recordLive } from "./liveness.ts";
 import {
   defaultDir,
@@ -202,11 +199,6 @@ if (isMain(import.meta.url)) {
         else
           for (const r of rows)
             console.log(`${r.name}\t${r.live ? "live" : "ended"}\t${r.pid ?? ""}\t${r.started ?? ""}`);
-        break;
-      }
-      case "idle-down": {
-        for (const { topic, end } of idleDownTopics(dir, args[0] ?? dirname(dir)))
-          console.log(`${topic}\t${end.at}\t${idleBack(end)}`);
         break;
       }
       case "live": {

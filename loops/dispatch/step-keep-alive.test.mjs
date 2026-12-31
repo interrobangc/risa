@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { listAsks } from "../attention/door.ts";
-import { sessionFacts } from "./facts-sessions.ts";
+import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { keptModel } from "../sessions/door.ts";
@@ -396,6 +396,24 @@ describe("what the keep-alive hands on of each session (RISA-5515)", () => {
       sessionFacts(dir, /** @type {any} */ ([{ ...row, ...more }]), false, dir)[0];
     expect(facts({})).toMatchObject({ live: true, starting: true });
     expect(facts({ live: true, starting: false }).starting).toBeUndefined();
+  });
+
+  it("carries an orchestrator's record that can't be read as unknown, and no other file (RISA-6161)", () => {
+    const dir = testTempDir("unread-records-");
+    writeFileSync(join(dir, "prd-dawn.json"), "{ cut");
+    writeFileSync(join(dir, "backlog.json"), "{ cut");
+    writeFileSync(join(dir, "prd-dusk.json"), JSON.stringify({ kind: "prd", topic: "dusk" }));
+    writeFileSync(join(dir, "prd-noon.pending"), "");
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => said.mockRestore());
+    const facts = sessionFacts(dir, recordsNow(dir), false, dir);
+    expect(facts.find((s) => s.name === "prd-dawn")).toMatchObject({
+      live: false,
+      unknown: true,
+      unread: true,
+    });
+    expect(facts.map((s) => s.name).toSorted()).toEqual(["prd-dawn", "prd-dusk"]);
+    expect(sessionFacts(join(dir, "none"), [], false, dir)).toEqual([]);
   });
 
   it("names a session's recorded program only where it resumes there, not where it starts afresh", () => {

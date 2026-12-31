@@ -10,6 +10,7 @@ import {
   pendingPid,
   readRecords,
   recordChangedAt,
+  recordNames,
   savedFacts,
   startingNames,
   startsAfresh,
@@ -74,8 +75,15 @@ export const sessionFacts = (
   records: ReturnType<typeof recordsNow>,
   psFailed: boolean,
   main: string,
-): PickSession[] =>
-  [
+): PickSession[] => {
+  const known = new Set(records.map((r) => r.name));
+  const starting = startingNames(dir, known);
+  // An orchestrator's or a planner's record that is there and wasn't read: whether its session runs isn't known, and
+  // with no word of it, it would read as a worktree with no session (RISA-6161). The keep-alive looks for its own.
+  const unread = recordNames(dir).filter(
+    (name) => /^(prd|plan)-/.test(name) && !known.has(name) && !starting.includes(name),
+  );
+  return [
     ...records.map((r) => ({
       name: r.name,
       live: r.live || r.starting,
@@ -95,7 +103,7 @@ export const sessionFacts = (
       ...(psFailed || r.unknown ? { unknown: true } : {}),
     })),
     // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).
-    ...startingNames(dir, new Set(records.map((r) => r.name))).map((name) => ({
+    ...starting.map((name) => ({
       name,
       live: true,
       starting: true,
@@ -103,7 +111,9 @@ export const sessionFacts = (
       rotating: false,
       rotatingAt: null,
     })),
+    ...unread.map((name) => ({ name, live: false, unknown: true, unread: true })),
   ] as PickSession[];
+};
 
 /**
  * Whether RECORD's session ended itself since its last start (end-session.sh's selfEnded,

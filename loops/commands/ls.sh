@@ -87,33 +87,33 @@ status_prd_count() {
   for d in "$loops"/*/; do
     [[ -d $d && $(wt_branch "$d") == "$prd_prefix"* ]] && n=$((n + 1))
   done
-  [[ -z $idle_lines ]] || n=$((n - $(grep -c . <<<"$idle_lines")))
+  [[ -z $parked_lines ]] || n=$((n - $(grep -c . <<<"$parked_lines")))
   echo "$n"
 }
-# idle_down_load → the topics whose session was ended idle in $idle_lines, a line each: topic, when, what
-# brings it back (sessions/idle-end.ts, RISA-5240). They hold no lane. No Node starts while no record has the
-# mark. A read that fails leaves its exit code in $idle_failed, its own words on stderr.
-idle_lines="" idle_failed=""
-idle_down_load() {
-  local dir=${RISA_SESSIONS_DIR:-$loops/.sessions} rc=0
-  compgen -G "$dir/*.json" >/dev/null || return 0
-  grep -qs '"idleEnd"' "$dir"/*.json || rc=$?
-  # 2: a record grep couldn't read may have the mark, so Node looks.
+# parked_load → the topics whose worktree holds no lane in $parked_lines, a line each as status prints it
+# (parked-lanes.ts, RISA-5240, RISA-5999). No Node starts while neither a record nor the dispatcher's state marks
+# one. A read that fails leaves its exit code in $parked_failed, its own words on stderr.
+parked_lines="" parked_failed=""
+parked_load() {
+  local dir=${RISA_SESSIONS_DIR:-$loops/.sessions} rc=0 marks=()
+  [[ ! -e $loops/.dispatch.json ]] || marks+=("$loops/.dispatch.json")
+  ! compgen -G "$dir/*.json" >/dev/null || marks+=("$dir"/*.json)
+  ((${#marks[@]})) || return 0
+  # An empty parkedLanes list marks none.
+  grep -qsE '"idleEnd"|"parkedLanes": ?\[($|[^]])' "${marks[@]}" || rc=$?
+  # 2: a file grep couldn't read may have a mark, so Node looks.
   ((rc != 1)) || return 0
-  idle_lines=$(RISA_SESSIONS_DIR=$dir node "$(dirname "$0")/../sessions/sessions.ts" idle-down "$loops") ||
-    { idle_failed=$?; idle_lines=""; }
+  parked_lines=$(RISA_SESSIONS_DIR=$dir node "$(dirname "$0")/parked-lanes.ts" "$main" "$loops") ||
+    { parked_failed=$?; parked_lines=""; }
 }
-idle_down_load
-# show_idle_down → those lines as status prints them, or that they can't be read.
-show_idle_down() {
-  local topic at back
-  if [[ -n $idle_failed ]]; then
-    echo "down: the topics at rest can't be read (exit $idle_failed): the PRD worktrees above count them too"
-    return 0
+parked_load
+# show_parked → those lines, or that they can't be read.
+show_parked() {
+  if [[ -n $parked_failed ]]; then
+    echo "parked: the topics whose lane is free can't be read (exit $parked_failed): the PRD worktrees above count them too"
+  elif [[ -n $parked_lines ]]; then
+    printf '%s\n' "$parked_lines"
   fi
-  while IFS=$'\t' read -r topic at back; do
-    [[ -z $topic ]] || printf 'down: %s, at rest since its session ended at %s, its lane free; back once %s\n' "$topic" "$at" "$back"
-  done <<<"$idle_lines"
 }
 
 # --short (RISA-1322): the counts (PRD worktrees of the cap, slices in flight,
@@ -129,7 +129,7 @@ if [[ ${1:-} == --short ]]; then
   short=$(RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions} RISA_ASKS_DIR=${RISA_ASKS_DIR:-$loops/.asks} \
     RISA_STATUS_WHOLE=$(whole_left) node "$(dirname "$0")/status-extra.ts" --short "$counts" 2>/dev/null) || short=""
   printf '%s\n' "${short:-$counts · sessions live: ?}"
-  show_idle_down
+  show_parked
   exit 0
 fi
 
@@ -257,7 +257,7 @@ for dir in "$loops"/*/; do
 done
 [[ -n $found ]] || echo "(no worktrees: ${prd_cmd} start <topic>)"
 echo "PRD worktrees: $(status_prd_count) of $max_prds${max_prds_from:+ ($max_prds_from)}"
-show_idle_down
+show_parked
 
 # The table is read: the sessions and workers may start. In a subshell: a Node already gone is a SIGPIPE.
 # Each part prints nothing, heading included, when it has nothing to show.

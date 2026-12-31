@@ -5,6 +5,7 @@ import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { stateOf } from "../test-support/backlog-text.ts";
 import { applyBudget } from "./budgets.ts";
 import { DEFAULT_CAPS } from "./caps.ts";
+import { applyClaims } from "./claim-steps.ts";
 import { lanesNow } from "./pick-view.ts";
 import { pick } from "./pick.ts";
 
@@ -421,6 +422,49 @@ describe("lanes and parked worktrees", () => {
         expect(lanesNow(f)).toMatchObject({ parked: new Set(), unsure: new Set(["garden"]) });
         expect(pick(f).action).toBe("none");
       }
+    });
+
+    it("counts while another machine runs its topic, though nobody is in it here, and waits its turn after (RISA-6160)", () => {
+      for (const garden of [{ flags: ["hold"] }, {}]) {
+        const f = facts({ bye: NOW }, { garden: { ...garden, elsewhere: "pantry" } });
+        expect(lanesNow(f)).toMatchObject({ parked: new Set(), unsure: new Set(["garden"]) });
+        expect(pick(f).action).toBe("none");
+      }
+    });
+
+    it("isn't reopened while another machine runs it, however its session ended, and counts for a crash beside it", () => {
+      const ours = facts({}, { garden: { elsewhere: "pantry" } });
+      expect(pick(ours).action).toBe("none");
+      expect(pick(ours).reasons.find((r) => r.topic === "garden")?.why).toContain("pantry runs it");
+      expect(lanesNow(ours).unsure).toEqual(new Set(["garden"]));
+      // The closer of its done lander wave, too; it comes back once the claim is gone.
+      const closer = (/** @type {object} */ over) => pick(facts({ lander: "open" }, { garden: over }));
+      expect(closer({ elsewhere: "pantry" }).action).toBe("none");
+      expect(closer({})).toMatchObject({ action: "reopen", topic: "garden" });
+      // With the hub out only this machine's own claims are known: it comes back by its own, and by no other.
+      const known = (/** @type {string[]} */ mine) => {
+        const own = mine.map((topic) => ({ project: "bakery", topic, machine: "galley", state: "running" }));
+        const claims = /** @type {any} */ ({ claims: own, ownOnly: true });
+        return pick(applyClaims(facts({}), claims, { project: "bakery", machine: "galley" }).facts).action;
+      };
+      expect([known(["garden"]), known([])]).toEqual(["reopen", "none"]);
+      // Its lane is taken, so a crash beside it waits for one.
+      const f = facts({ bye: NOW }, { garden: { elsewhere: "pantry" } });
+      f.rows[1] = row("orchard");
+      f.worktrees.push({ name: "orchard", branch: "prd/orchard" });
+      f.sessions.push({ ...live("orchard"), live: false });
+      expect(pick({ ...f, caps: { ...f.caps, prds: 1 } }).action).toBe("none");
+      expect(pick({ ...f, caps: { ...f.caps, prds: 2 } })).toMatchObject({
+        action: "reopen",
+        topic: "orchard",
+      });
+    });
+
+    it("counts while its session's record can't be read, and says so (RISA-6161)", () => {
+      const f = facts({ managed: undefined, unknown: true, unread: true });
+      expect(parked(f)).toBe(false);
+      expect(pick(f).action).toBe("none");
+      expect(pick(f).reasons.find((r) => r.topic === "garden")?.why).toContain("can't be read");
     });
 
     it("holds none while its reopen waits on an answer", () => {
