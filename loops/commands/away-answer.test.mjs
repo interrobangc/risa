@@ -23,10 +23,12 @@ async function answered(
     on = true,
     said = "",
     settled = false,
+    kind = "",
   } = {},
 ) {
   const env = awayEnv(testTempDir("away-answer-"), session, accepts, on);
   const dir = env.RISA_ASKS_DIR;
+  if (kind) writeFileSync(join(env.RISA_SESSIONS_DIR, `${session}.json`), JSON.stringify({ kind }));
   const { id } = createAsk(dir, {
     kind: "question",
     topic: "tarts",
@@ -61,6 +63,21 @@ describe("risa answer on a card in away mode", () => {
     expect(tried.map((t) => [t.status, t.ask?.answeredAt])).toEqual(tried.map(() => [1, null]));
     // Said in one line, no trace.
     for (const { stderr } of tried) expect(stderr.trim().split("\n")).toHaveLength(1);
+  });
+
+  it("takes the user's own words, a steer too, from the backlog session or a coordinator, and no other's (RISA-6078)", async () => {
+    const said = "smaller tarts";
+    const tried = await Promise.all([
+      answered("backlog", "3", { kind: "backlog", said }),
+      answered("coordinator", "1", { kind: "coordinator", said, accepts: null }),
+      answered("plan-tarts", "1", { kind: "plan", said }),
+      answered("backlog", "1", { kind: "backlog" }),
+    ]);
+    expect(tried.map((t) => t.status)).toEqual([0, 0, 1, 1]);
+    for (const { ask } of tried.slice(0, 2)) {
+      expect(ask).toMatchObject({ said });
+      expect(ask).not.toHaveProperty("acceptedBy");
+    }
   });
 
   it("refuses the named session's settle, and files no acceptance for it (RISA-5823)", async () => {

@@ -292,6 +292,7 @@ async function answer(argv: string[]) {
         env: process.env,
         card: ask.card === true,
         answer: picked,
+        said: word !== null && "said" in word,
       })
     : {};
   // A settle is never filed as an acceptance: answerAsk refuses it on a card, as with away mode off (RISA-5823).

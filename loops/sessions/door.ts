@@ -61,6 +61,7 @@ export { callerIdentity, callingSession } from "./caller-identity.ts";
 export type { Calling } from "./caller-identity.ts";
 export {
   awayNow,
+  bringsTheirWords,
   cardAnswer,
   denyCall,
   denyDialog,
