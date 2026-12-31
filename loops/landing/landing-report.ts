@@ -36,8 +36,12 @@ export function goalLines(checks: Pick<CheckRun, "goals">[]): string[] {
 
 /** A check's time in an attempt, as the run log's `land-check` event has it. */
 export type CheckTime = Pick<CheckRun, "check" | "result" | "round" | "start" | "seconds"> & {
+  /** AHEAD: a code review run ahead of the landing's calls, which is none of them */
   attempt: number;
 };
+
+/** The attempt number of a code review run ahead (`--review-only`). */
+export const AHEAD = 0;
 
 /** Two checks' findings this many lines apart or fewer, in one file, are one. */
 const NEAR_LINES = 5;
@@ -107,7 +111,7 @@ const timed = (c: Pick<CheckTime, "round" | "start" | "seconds">): string => {
 export function timesLines(times: CheckTime[]): string[] {
   const attempts = [...new Set(times.map((t) => t.attempt))].toSorted((a, b) => a - b);
   return attempts.flatMap((n) => [
-    `- attempt ${n}:`,
+    n === AHEAD ? "- code reviews ahead of the landing's calls:" : `- attempt ${n}:`,
     ...times.filter((t) => t.attempt === n).map((t) => `  - ${t.check}: ${SAID[t.result]}, ${timed(t)}`),
   ]);
 }
@@ -134,13 +138,16 @@ export const lateFiled = (events: Record<string, any>[], branch: string): LateFi
 
 /**
  * BRANCH's attempts in the run log's EVENTS since its last landing: their checks' times, and the
- * number of the next one.
+ * number of the next one. The code reviews run ahead of them (`land-review` events) are among the times and
+ * count as no attempt: the tries a landing took are what projects compare (RISA-6200).
  */
 export function attemptsOf(
   events: Record<string, any>[],
   branch: string,
 ): { times: CheckTime[]; next: number } {
-  const times = sinceLanding(events, branch).filter((e) => e.kind === "land-check") as unknown as CheckTime[];
+  const times = sinceLanding(events, branch).flatMap((e) =>
+    e.kind === "land-check" ? [e] : e.kind === "land-review" ? [{ ...e, attempt: AHEAD }] : [],
+  ) as unknown as CheckTime[];
   return { times, next: Math.max(0, ...times.map((t) => t.attempt)) + 1 };
 }
 
@@ -166,7 +173,7 @@ export function reportText({
 }): string {
   const bad = checks.filter((c) => c.result !== "passed");
   const lines = [
-    `${topic} at ${tip.slice(0, 7)}, attempt ${attempt}: ${
+    `${topic} at ${tip.slice(0, 7)}, ${attempt === AHEAD ? "the code review alone" : `attempt ${attempt}`}: ${
       bad.length
         ? `${bad.map((c) => `${c.check} ${SAID[c.result]}`).join("; ")}: nothing landed`
         : "every check passed"

@@ -122,9 +122,8 @@ describe("which run it reads", () => {
 
   it("a run still going is joined", async () => {
     const w = world({ runs: [run({ status: "in_progress" })], verdicts: { 1: verdict() } });
-    const own = [];
-    expect(await check(w, { onPushed: (ref) => own.push(ref) })).toMatchObject({ result: "passed" });
-    expect([asked(w), own]).toEqual([[], []]);
+    expect(await check(w)).toMatchObject({ result: "passed" });
+    expect(asked(w)).toEqual([]);
     expect(w.calls.some((c) => c.startsWith("run view 1 "))).toBe(true);
   });
 
@@ -212,22 +211,11 @@ describe("which run it reads", () => {
 
   it("with neither, one is asked for", async () => {
     const w = world({ verdicts: { 9: verdict({ runId: "9" }) } });
-    const own = [];
-    expect(await check(w, { onPushed: (ref) => own.push(ref) })).toMatchObject({ result: "passed" });
+    expect(await check(w)).toMatchObject({ result: "passed" });
     expect(asked(w)).toHaveLength(1);
-    expect(own).toEqual(["ci/unit/prd-t"]);
   });
 
-  it("one another call pushed just before isn't this one's own, though git says the push went well (RISA-5770)", async () => {
-    const w = world({ verdicts: { 9: verdict({ runId: "9" }) } });
-    const git = w.io.git;
-    w.io.git = (args) => ({ ...git(args), ...(args[0] === "push" ? { err: "Everything up-to-date" } : {}) });
-    const own = [];
-    expect(await check(w, { onPushed: (ref) => own.push(ref) })).toMatchObject({ result: "passed" });
-    expect(own).toEqual([]);
-  });
-
-  it("the run to cancel is found under the project's own ref prefix (RISA-5770)", async () => {
+  it("the runs `ci cancel` ends are found under the project's own ref prefix (RISA-5770)", async () => {
     const dir = tempDir("ci-check-prefix-");
     try {
       const config = sampleFoldersConfig(dir);
@@ -242,9 +230,9 @@ describe("which run it reads", () => {
       const gh = w.io.gh;
       w.io.gh = (args) =>
         args[1] === "cancel" ? (w.calls.push(args.join(" ")), { ok: true, out: "" }) : gh(args);
-      expect(cancelRuns({ sha: TIP, ref }, w.io)).toBe(0);
+      expect(cancelRuns({ sha: TIP }, w.io)).toBe(0);
       expect(w.calls).toContain("run cancel 1");
-      expect(w.calls.at(-1)).toBe(`ls-remote origin refs/heads/${ref}`);
+      expect(w.calls.at(-1)).toBe("ls-remote origin refs/heads/runs/ci/*");
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();

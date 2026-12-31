@@ -108,5 +108,6 @@ export const beatRun = (run: SeenRun, behind: number | null = null): CourierRun 
   ...(run.owner !== null && run.owner !== "ours"
     ? { otherOwner: `${run.owner.project}/${run.owner.name}` }
     : {}),
+  ...(run.closed !== null ? { closed: run.closed } : {}),
   ...(behind !== null ? { behindSince: new Date(behind).toISOString() } : {}),
 });

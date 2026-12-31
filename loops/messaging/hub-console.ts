@@ -70,6 +70,8 @@ export type CourierRun = {
   pictures?: boolean;
   /** Another name's conversation, which so takes nothing. */
   otherOwner?: string;
+  /** Why it may take no mail now (being replaced or over, its chat file unreadable); absent: it may. */
+  closed?: string;
   /** Since when it has had turns the hub hasn't got (run-publish.ts). */
   behindSince?: string;
 };
