@@ -144,10 +144,10 @@ load_gate_wait() {
 LOAD_TURN=30
 load_gave_up=""
 load_ceiling_wait() {
-  local what=$1 max=$2 poll=${RISA_LOAD_POLL:-15} state most _l _t _c leases t0 now said last="" load_one="" load_five="" turns="" place="" unplaced=""
+  local what=$1 max=$2 poll=${RISA_LOAD_POLL:-15} state most _l _t _c root t0 now said last="" load_one="" load_five="" turns="" place="" unplaced=""
   load_waited=0 load_gated="" load_end="" load_end_say="" load_wait_on="" load_gave_up=""
   [[ ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]] || return 0
-  read -r state _l _t _c most leases <<< "$3"
+  read -r state _l _t _c most root <<< "$3"
   [[ $most =~ ^[0-9]+([.][0-9]+)?$ && $state != off ]] || return 0
   [[ $max =~ ^[0-9]+$ ]] || max=600
   t0=$(date +%s) said=$t0
@@ -155,7 +155,7 @@ load_ceiling_wait() {
   [[ -n $load_five ]] && load_lt "$most" "$load_five" || return 0
   load_wait_on="the 5-minute load $load_five, over $most"
   echo "The machine is far too busy (5-minute load $load_five, over $most, the most anything starts on): waiting up to ${max}s before $what…"
-  turns=$leases/.load-turns
+  turns=$root/.load-turns
   place=w$(printf '%012d' "$t0")-$$-$RANDOM
   while :; do
     now=$(date +%s)
