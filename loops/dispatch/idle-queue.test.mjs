@@ -88,6 +88,14 @@ describe("nobody at work", () => {
       "another machine may run it, the hub out",
       { rows: [{ ...garden, elsewhere: MAYBE_ELSEWHERE }, ...HELD] },
     ],
+    [
+      "a topic's own program's limit holds it, the others' free (RISA-6187)",
+      {
+        rows: [garden, { topic: "pear", state: "planned", flags: [], open: 1, waiting: 1 }],
+        ownTopics: { "prd-pear": "codex" },
+        ownDrains: { codex: { state: "limited", why: "used up" } },
+      },
+    ],
     ["work is off", { work: { on: false, why: "off" } }],
     ["a session's state is unknown", { sessions: [{ ...off, unknown: true }] }],
   ])("can't be told, or is said elsewhere, when %s", (_, over) => {

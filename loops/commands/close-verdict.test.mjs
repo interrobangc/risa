@@ -197,6 +197,12 @@ describe("a hand-over's verdict", () => {
       expect(standingClose({ ...off, parkedUnsure: ["fixes-a"] }, "fixes-c")).toContain(
         "fixes topics hold 2",
       );
+      // On hold too, which parks a worktree whose sessions aren't handed over (RISA-6186).
+      const onHold = [run("fixes-a", { flags: ["standing", "hold"] }), ...rows.slice(1)];
+      expect(standingClose({ ...off, rows: onHold }, "fixes-c")).toBeNull();
+      expect(standingClose({ ...off, rows: onHold, parkedUnsure: ["fixes-a"] }, "fixes-c")).toContain(
+        "fixes topics hold 2",
+      );
       expect(standingClose({ ...facts(rows, all), sessions: sessions({}) }, "fixes-c")).toContain(
         "fixes topics hold 2 of the 2",
       );
