@@ -1029,6 +1029,21 @@ describe("run again", () => {
     expect(calls()).toContain("land");
   });
 
+  it("where GitHub's copy can't be read before the PR step, git's reason is said and the tip is pushed again (RISA-6226)", async () => {
+    git(wt, "push", "-q", "origin", "prd/t");
+    writeFileSync(join(kase, "pr-open"), "");
+    const real = runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const refused = `#!/bin/sh
+[ "$1" != ls-remote ] || { echo "fatal: the line is down" >&2; exit 128; }
+exec "${real}" "$@"
+`;
+    writeFileSync(join(at, "bin/git"), refused, { mode: 0o755 });
+    const r = await land(["--stop-at-ready"]);
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).toEqual(lineWith(/the line is down.*pushed again/));
+    expect(calls()).toContain("pr");
+  });
+
   it("reads the goals from the skeptic's command, and a failed read is a review not run, never no goals", async () => {
     commit(
       wt,
