@@ -5,7 +5,13 @@ import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { isLive } from "./liveness.ts";
 import { writeRecord } from "./record.ts";
-import { claimPending as claim, pendingPid, readPending, releasePending } from "./start-claim.ts";
+import {
+  claimPending as claim,
+  pendingPid,
+  readPending,
+  readPendings,
+  releasePending,
+} from "./start-claim.ts";
 
 describe("the start claim (RISA-1961)", () => {
   const now = Date.parse("2026-12-03T19:10:00Z");
@@ -26,6 +32,18 @@ describe("the start claim (RISA-1961)", () => {
     const state = /** @type {any} */ (stateOf ?? inTable);
     return claim(dir, name, pid, ps, at, undefined, begun, undefined, state);
   };
+
+  it("a folder's claims are each session's own, an unreadable one null", () => {
+    const dir = testTempDir("sessions-claims-");
+    expect(readPendings(join(dir, "none")).size).toBe(0);
+    claimPending(dir, "prd-oven", 100, procs({ 100: "2026-12-03T19:07:24Z" }), now);
+    writeFileSync(join(dir, "prd-jam.pending"), "{");
+    writeRecord(dir, "prd-old", { pid: 3 });
+    const claims = readPendings(dir);
+    expect([...claims.keys()].sort()).toEqual(["prd-jam", "prd-oven"]);
+    expect(claims.get("prd-oven")).toEqual(readPending(dir, "prd-oven"));
+    expect(claims.get("prd-jam")).toBeNull();
+  });
 
   it("one wrapper holds it; a second gets the holder's pid until it is released", () => {
     const dir = testTempDir("sessions-claim-");

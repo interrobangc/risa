@@ -17,6 +17,8 @@ export type Project = {
   whole: string[];
   /** The project's own light checks, as typed (its config's `commands.light`): never heavy, whatever follows them. */
   light?: string[];
+  /** The project's own heavy commands whose words don't tell (its config's `commands.heavy`), each one plain command: heavy, whatever follows it, but for a light one. */
+  heavy?: string[];
   /** Whether a run on what a variable or a substitution names passes for light: what it names can't be read here. */
   lenient?: boolean;
 };
@@ -160,7 +162,11 @@ function piecesOf(text: string, base = 0): Piece[] {
       end(i);
       cut();
     } else if (/\s/.test(c)) end(i);
-    else add(c, i);
+    else {
+      // A redirection typed onto a word is one of its own (`lamp>out.txt`), but for its number (`2>&1`).
+      if (/[<>]/.test(c) && word !== null && !/^\d*(?:$|[<>])/.test(text.slice(from, i))) end(i);
+      add(c, i);
+    }
   }
   end(text.length);
   return out.filter(({ words }) => words.length);
@@ -317,16 +323,30 @@ function xcrunRuns(args: string[]): string[] | null {
   return i < args.length ? args.slice(i) : null;
 }
 
-/** Whether the command TEXT is one of the project's own light checks, whatever follows it. */
-const isLight = (text: string, project: Project) =>
-  Boolean(project.light?.some((w) => `${text} `.startsWith(`${w.trim()} `)));
+/** Whether a command's WORDS begin with NAMED's, however either was quoted. */
+const beginWith = (words: string[], named: string[] = []) =>
+  named.length > 0 && named.every((w, i) => words[i] === w);
+
+/** Whether a command's WORDS are one of the project's own light checks, whatever follows it. One with a substitution goes by its text. */
+const isLight = (words: string[], project: Project) =>
+  Boolean(
+    project.light?.some((typed) => {
+      const [named, more] = commandsOf(typed);
+      return more ? `${words.join(" ")} `.startsWith(`${typed.trim()} `) : beginWith(words, named);
+    }),
+  );
+
+/** Whether a command's WORDS are one the project names heavy, whatever follows it. */
+const isNamedHeavy = (words: string[], project: Project) =>
+  Boolean(project.heavy?.some((typed) => beginWith(words, commandsOf(typed)[0])));
 
 /** The weight of one command's WORDS on GROUND. */
 function weightOf(words: string[], ground: Ground, depth: number): Weight {
   if (depth > DEEPEST) return null;
   const { project } = ground;
   const text = words.join(" ");
-  if (isLight(text, project)) return "light";
+  if (isLight(words, project)) return "light";
+  if (isNamedHeavy(words, project)) return "heavy";
   if (project.whole.some((w) => w.trim() === text)) return "heavy";
   const [first = "", ...args] = words;
   const again = (rest: string[]) => weightOf(rest, ground, depth + 1);
@@ -397,7 +417,7 @@ function weigh(text: string, ground: Ground, depth: number): Weight {
   const names = (list: string[]) => list.some((w) => w.trim() === text.trim());
   if (names(light)) return "light";
   const found = weighed(text, ground, depth);
-  if (names(whole) && !(found.length === 1 && isLight(text.trim(), ground.project))) return "heavy";
+  if (names(whole) && !(found.length === 1 && isLight(found[0]!.piece.words, ground.project))) return "heavy";
   return together(found.map(({ weight }) => weight));
 }
 

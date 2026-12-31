@@ -3,7 +3,7 @@
 # and must never know is in PAGE.md. The poll is in the shell on purpose: it starts no Node (RISA-4594).
 # shellcheck shell=bash
 
-# load_gate → "<busy|ok|off|unread> <load> <threshold> <cores> <ceiling>" (load-gate.ts decides; busy is
+# load_gate → "<busy|ok|off|unread> <load> <threshold> <cores> <ceiling> <leases>" (load-gate.ts decides; busy is
 # the 5-minute load over RISA_LOAD_BUSY, default twice the cores); a missing or failing module
 # reads as unread (not busy). A caller whose work may be small names a module of its own in
 # load_gate_module, which says so to load-gate.ts and prints the same line.
@@ -11,7 +11,7 @@ load_gate() {
   local s out
   s=${load_gate_module:-"$loops_lib_dir/queueing/load-reading.ts"}
   out=$([[ -f $s ]] && node "$s" 2>/dev/null || true)
-  echo "${out:-unread - - - -}"
+  echo "${out:-unread - - - - -}"
 }
 
 # load_gate_wait WHAT: while the machine is busy, poll (RISA_LOAD_POLL, 15 s)
@@ -135,7 +135,8 @@ load_gate_wait() {
 # for at most MAX seconds, then go ahead and say so. Nothing starts over it at once (RISA-6117): not
 # small work, nor what took a turn another freed, nor what load_gate_wait let go on a rising load. Only
 # the 5-minute load counts, as in the dispatcher's brake: the 1-minute one dips between two bursts.
-# READING is load_gate's line, for the ceiling; a gate turned off and a load that can't be read at
+# READING is load_gate's line, for the ceiling and the leases' folder, where the turns are kept
+# (.load-turns): a Codex session may write there too. A gate turned off and a load that can't be read at
 # the start wait for nothing. The loads are read in the shell. Those that waited end one at a time, oldest first,
 # under the ceiling and at MAX alike (load_turn): together they would only raise the load again. Said
 # again about once a minute. Sets what load_gate_wait sets, load_gated always empty, and
@@ -143,10 +144,10 @@ load_gate_wait() {
 LOAD_TURN=30
 load_gave_up=""
 load_ceiling_wait() {
-  local what=$1 max=$2 poll=${RISA_LOAD_POLL:-15} state most _l _t _c t0 now said last="" load_one="" load_five="" turns="" place="" unplaced=""
+  local what=$1 max=$2 poll=${RISA_LOAD_POLL:-15} state most _l _t _c root t0 now said last="" load_one="" load_five="" turns="" place="" unplaced=""
   load_waited=0 load_gated="" load_end="" load_end_say="" load_wait_on="" load_gave_up=""
   [[ ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]] || return 0
-  read -r state _l _t _c most <<< "$3"
+  read -r state _l _t _c most root <<< "$3"
   [[ $most =~ ^[0-9]+([.][0-9]+)?$ && $state != off ]] || return 0
   [[ $max =~ ^[0-9]+$ ]] || max=600
   t0=$(date +%s) said=$t0
@@ -154,7 +155,7 @@ load_ceiling_wait() {
   [[ -n $load_five ]] && load_lt "$most" "$load_five" || return 0
   load_wait_on="the 5-minute load $load_five, over $most"
   echo "The machine is far too busy (5-minute load $load_five, over $most, the most anything starts on): waiting up to ${max}s before $what…"
-  turns=$(load_turns)
+  turns=$root/.load-turns
   place=w$(printf '%012d' "$t0")-$$-$RANDOM
   while :; do
     now=$(date +%s)
@@ -186,17 +187,6 @@ load_ceiling_wait() {
     [[ -z ${load_wait_tick-} ]] || $load_wait_tick
     load_read
   done
-}
-
-# load_turns → the folder of the turns: in the machine's leases (shared/lease-root.ts), which a Codex
-# session may write too.
-load_turns() {
-  local root=${RISA_LEASE_ROOT:-}
-  if [[ -z $root ]]; then
-    root=$loops/.lease
-    [[ -z ${machine_file:-} ]] || root=$(dirname "$machine_file")/leases
-  fi
-  echo "$root/.load-turns"
 }
 
 # load_place NOW: load_ceiling_wait's place among this machine's waiters, a file named for the second its wait

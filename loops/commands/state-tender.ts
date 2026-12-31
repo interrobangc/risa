@@ -15,12 +15,14 @@ import type { Cursor, Stuck } from "../messaging/door.ts";
 import {
   activityRows,
   presenceFacts,
-  readPending,
+  readPendings,
   readRecords,
   scanSessions,
   sessionsDirOf,
 } from "../sessions/door.ts";
+import type { SessionRecord } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { keptFolder } from "../shared/kept-files.ts";
 import { commandLine } from "../shared/processes.ts";
 import { nightlyIfDue } from "../store/db-dump.ts";
 import { OPS } from "../store/hub-ops.ts";
@@ -30,12 +32,13 @@ import { providerUsageScan } from "./provider-usage-scan.ts";
 import { tryArgs, tryRanked } from "./state-tender-try.ts";
 import { tellStuck } from "./stuck-turns.ts";
 
-/** The real scanners. The turn publisher's cursors, the processes' account folders and what the accounts' programs said of their limits are kept for their life: one set per tender. KEEP false: a scan that writes nothing on this machine. */
+/** The real scanners. The turn publisher's cursors, the processes' account folders, the session records by their files' stamps and what the accounts' programs said of their limits are kept for their life: one set per tender. KEEP false: a scan that writes nothing on this machine. */
 export function scanners({ keep = true } = {}): Scanners {
   const cursors = new Map<string, Cursor>();
   const refused = new Set<string>();
   const stuck = new Map<string, Stuck>();
   const seen = new Map();
+  const sessionFiles = keptFolder<SessionRecord>();
   return {
     sessions: (o) => scanSessions({ ...o, seen, keep }),
     activity: ({ path, now, config }) =>
@@ -43,8 +46,9 @@ export function scanners({ keep = true } = {}): Scanners {
     presence: presenceFacts,
     *sessionRecords(path) {
       const dir = sessionsDirOf(path);
-      for (const { name, record } of readRecords(dir))
-        yield { name, record, pending: readPending(dir, name) };
+      const pending = readPendings(dir);
+      for (const { name, record } of readRecords(dir, undefined, { kept: sessionFiles }))
+        yield { name, record, pending: pending.get(name) ?? null };
     },
     dispatcher(path) {
       const { pid, alive } = dispatcherHere(path, {

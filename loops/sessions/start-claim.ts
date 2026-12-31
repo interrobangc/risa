@@ -1,6 +1,7 @@
 // start-claim.ts: the claim on a session's start, `<name>.pending` beside its record (RISA-1961), and
 // what holds a name so that a start of it must start nothing.
 import {
+  existsSync,
   linkSync,
   mkdirSync,
   readdirSync,
@@ -48,6 +49,19 @@ export function claimFile(f: string): { there: boolean; claim: Claim | null; unr
 /** NAME's claim as written, or null. */
 export const readPending = (dir: string, name: string): Claim | null =>
   claimFile(pendingFileOf(dir, name)).claim;
+
+/** The sessions with a claim among FILES, a records' folder's. */
+const claimNames = (files: string[]): string[] =>
+  files
+    .filter((f) => f.endsWith(".pending"))
+    .map((f) => f.slice(0, -".pending".length))
+    .filter((name) => isSessionName(name));
+
+/** Each claim in DIR by its session's name, null for one that can't be read; a session with none isn't there. No folder: none. */
+export function readPendings(dir: string): Map<string, Claim | null> {
+  if (!existsSync(dir)) return new Map();
+  return new Map(claimNames(readdirSync(dir)).map((n) => [n, readPending(dir, n)]));
+}
 
 /** The pid of a live wrapper still starting NAME (its claim's pid, started when the claim says), or null. */
 export function pendingPid(
@@ -276,8 +290,5 @@ export function startingNames(dir: string, recorded: Set<string>): string[] {
       console.error(`warning: facts: listing the start claims failed: ${(e as Error).message}`);
     return [];
   }
-  return files
-    .filter((f) => f.endsWith(".pending"))
-    .map((f) => f.slice(0, -".pending".length))
-    .filter((name) => !recorded.has(name) && isSessionName(name) && pendingPid(dir, name) !== null);
+  return claimNames(files).filter((name) => !recorded.has(name) && pendingPid(dir, name) !== null);
 }
