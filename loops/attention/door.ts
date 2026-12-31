@@ -96,6 +96,7 @@ export {
   relayOverdue,
   relayPlan,
   toPush,
+  verdictPushes,
 } from "./reach.ts";
 export type { Live, RankedQuestion, RelayFacts, RelayPlan, Windows } from "./reach.ts";
 export {

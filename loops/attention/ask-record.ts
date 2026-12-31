@@ -296,8 +296,8 @@ export function toldAt(ask: Ask, at: number): Ask {
 }
 
 /** How blocking a question is: its `blocks`, or `now` for an older ask with none; null for a report. */
-export const blocksOf = (ask: Ask): string | null =>
-  ask.kind !== "question" ? null : BLOCKS.includes(ask.blocks) ? ask.blocks : "now";
+export const blocksOf = (ask: { kind: string; blocks?: string | null }): string | null =>
+  ask.kind !== "question" ? null : ask.blocks && BLOCKS.includes(ask.blocks) ? ask.blocks : "now";
 
 /** The report sameStandingReport looks for. */
 export type StandingReport = { topic: string; session: string | null; text: string };
@@ -325,13 +325,6 @@ export function sameStandingReport(
     .reduce<Ask | null>((x, a) => (!x || Date.parse(a.askedAt) >= Date.parse(x.askedAt) ? a : x), null);
   return newest && newest.text === text ? newest : null;
 }
-
-/**
- * When a question filed at AT, as blocking as BLOCKS says, is shown to the user unjudged: at once when no backlog
- * session takes it (PUSH says who does), else once that one had its time.
- */
-export const showAtOf = (at: number, blocks: string, push: string | null): string =>
-  nowIso(at + (push === "go-between" ? (blocks === "now" ? VERDICT_NOW_MIN : VERDICT_MIN) * 60_000 : 0));
 
 /** ASK's verdict, or null: nobody judged it. */
 export const verdictOf = (ask: Ask): Verdict | null =>

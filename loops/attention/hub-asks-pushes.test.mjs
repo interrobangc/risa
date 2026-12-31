@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { CLAIM_SECONDS } from "./hub-asks.ts";
+import { shownNow } from "./ask-record.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
@@ -199,4 +200,25 @@ it("gives no claim on a question judged able to wait, nor on an unjudged one bef
   expect(await claim("deli", unjudged)).toEqual(no("waits"));
   expect(await claim("deli", now)).toEqual(GIVEN);
   expect(await claim("deli", past)).toEqual(GIVEN);
+});
+
+it("the hub shows the same questions now as this machine does, by each rule's own words (RISA-6249)", async () => {
+  const [past, soon] = [T0, new Date(Date.now() + 600_000).toISOString()];
+  const cases = [
+    {},
+    { showAt: past },
+    { showAt: soon },
+    { showAt: "soon" },
+    { verdict: "now", showAt: soon },
+    { verdict: "later", showAt: past },
+    { verdict: "maybe", showAt: past },
+    { verdict: "maybe", showAt: soon },
+  ];
+  for (const fields of cases) await ask("rules", fields);
+  const rows = await db.query(
+    "select a.ask, public.ask_shows(a) as shows from asks a where a.project = 'rules' order by a.id",
+  );
+  const here = rows.map((/** @type {any} */ r) => shownNow(r.ask, Date.now()));
+  expect(rows.map((/** @type {any} */ r) => r.shows)).toEqual(here);
+  expect(here).toEqual([true, true, false, true, true, false, true, false]);
 });

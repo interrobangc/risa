@@ -91,8 +91,7 @@
 //                                     already-dismissed one says so and the rest go on
 //   asks --done --shown               dismiss the batch --full last showed, as a list
 //   asks --go-between                 `live` while the main backlog session's record (`backlog`,
-//                                     kind backlog) is live and, its heartbeat known, its
-//                                     `asks --watch` runs, else `none`: whether to file or ask
+//                                     kind backlog) is live, else `none`: whether to file or ask
 //                                     in the tab
 //   asks --relay [--reports] [--json] the go-between's list (attention's relayPlan): the awaiting
 //                                     questions not yet relayed, ranked, each in full with its
@@ -171,9 +170,7 @@
 // pushes this question; nothing to send." in place of that line (the dispatcher's tick
 // sends it through its helper, attention's toPush); a report or a decided one is as
 // for any session. While a go-between is live (coordinator-live.ts whoIsLive, over the
-// sessions folder of factsPaths) and, when its heartbeat is known, keeps its `asks --watch`
-// running in the background (goBetweenAttending: one without its watch counts as none,
-// RISA-2218), a tab session's question is filed `push: "go-between"`
+// sessions folder of factsPaths; its wait running or between two), a tab session's question is filed `push: "go-between"`
 // and prints "The backlog session relays it to the user: send no PushNotification unless a wait on it prints one." in
 // place of the push line or the headless one; a headless or ended asker's question the
 // go-between doesn't relay in RISA_ASK_RELAY_MIN minutes, or whose go-between has gone,

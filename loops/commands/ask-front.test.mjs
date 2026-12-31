@@ -1060,50 +1060,40 @@ describe("the go-between (asks-relay)", () => {
     expect((await here(["asks", "--go-between"], unset)).stdout).toBe("live\n");
   });
 
-  it("a live go-between counts only while its heartbeat keeps an `asks --watch` (RISA-2218)", async () => {
+  it("a live go-between between two waits still takes a question, to judge it first (RISA-6249)", async () => {
     goBetween();
     const hb = join(loopsDir, ".heartbeat", "backlog");
     mkdirSync(hb, { recursive: true });
-    const beat = (pid, commands) =>
-      writeFileSync(
-        join(hb, "session.json"),
-        JSON.stringify({
-          session: "backlog",
-          pid,
-          agent: null,
-          background: Object.fromEntries(
-            commands.map((command, i) => [
-              `toolu_${i}`,
-              { command, at: new Date().toISOString(), taskId: `t${i}` },
-            ]),
-          ),
-        }),
-      );
-    const goBetweenSays = async () => (await here(["asks", "--go-between"])).stdout;
-    // Watching: live, and a tab asker's question goes to it.
-    beat(process.pid, ["risa messages --wait", "risa asks --watch"]);
+    const beat = { session: "backlog", pid: process.pid, agent: null, background: {} };
+    writeFileSync(join(hb, "session.json"), JSON.stringify(beat));
     tab();
-    expect(await goBetweenSays()).toBe("live\n");
-    const r = await fileAs("prd-demo");
-    expect(lines(r)[1]).toMatch(RELAYS);
-    expect(stored("a1").push).toBe("go-between");
-    // The one wait runs the watch.
-    beat(process.pid, ["cd /r && risa wait any"]);
-    expect(await goBetweenSays()).toBe("live\n");
-    // Its watch gone (another background command, then none): none; the asker pushes.
-    beat(process.pid, ["risa messages --wait"]);
-    expect(await goBetweenSays()).toBe("none\n");
-    expect(lines(await fileAs("prd-demo"))[1]).toMatch(PUSH);
-    expect(stored("a2").push).toBeUndefined();
-    beat(process.pid, []);
-    expect(await goBetweenSays()).toBe("none\n");
-    // A headless asker's goes to the dispatcher at once.
-    headless();
-    expect(lines(await fileAs("prd-demo"))[1]).toMatch(/^Headless\b.*dispatcher pushes/);
-    expect(stored("a3").push).toBe("dispatcher");
-    // An earlier pid's heartbeat is no heartbeat: live by the record.
-    beat(GONE, []);
-    expect(await goBetweenSays()).toBe("live\n");
+    expect((await here(["asks", "--go-between"])).stdout).toBe("live\n");
+    expect(lines(await fileAs("prd-demo"))[1]).toMatch(RELAYS);
+    const a = stored("a1");
+    expect(a.push).toBe("go-between");
+    expect(Date.parse(a.showAt) - Date.parse(a.askedAt)).toBe(120_000);
+  });
+
+  it("asks --now prints the push to send while the user is away, once, after a relay as able to wait too", async () => {
+    tab();
+    goBetween();
+    await fileAs("prd-demo");
+    const own = { RISA_SESSION_NAME: "backlog" };
+    expect((await here(["asks", "--later", "a1"], own)).stdout).toBe("a1: can wait\n");
+    await here(["asks", "--relayed", "a1"]);
+    const judged = lines(await here(["asks", "--now", "a1"], own));
+    expect(judged[0]).toBe("a1: needs the user now");
+    expect(judged[1].trim()).toMatch(PUSH);
+    expect(judged[2]).toContain("asks --relayed a1 --pushed");
+    // The user is typing to the backlog session: it shows the question there.
+    const hb = join(loopsDir, ".heartbeat", "backlog");
+    mkdirSync(hb, { recursive: true });
+    const beat = { session: "backlog", pid: process.pid, agent: null, promptAt: new Date().toISOString() };
+    writeFileSync(join(hb, "session.json"), JSON.stringify(beat));
+    expect(lines(await here(["asks", "--now", "a1"], own))).toHaveLength(1);
+    rmSync(hb, { recursive: true });
+    await here(["asks", "--relayed", "a1", "--pushed"]);
+    expect(lines(await here(["asks", "--now", "a1"], own))).toHaveLength(1);
   });
 
   it("a headless asker's question with no go-between live stays push: dispatcher", async () => {

@@ -173,18 +173,22 @@ export function put(
 }
 
 /**
- * The document an entry is filed as at AT: asked now, its default moved by as much, the
+ * The document an entry is filed as at AT: asked now, its default and its `showAt` moved by as much, the
  * queued time kept beside them, the key carried.
  */
 export function filedDoc(entry: QueueEntry, at: number) {
   const doc = entry.doc ?? {};
   const asked = Date.parse(doc.askedAt ?? entry.queuedAt);
   const moved = Number.isNaN(asked) ? 0 : at - asked;
-  const due = doc.defaultAt ? Date.parse(doc.defaultAt) : NaN;
+  const later = (key: "defaultAt" | "showAt") => {
+    const due = Date.parse(doc[key] ?? "");
+    return Number.isNaN(due) ? {} : { [key]: new Date(due + moved).toISOString() };
+  };
   return {
     ...doc,
     askedAt: new Date(at).toISOString(),
-    ...(Number.isNaN(due) ? {} : { defaultAt: new Date(due + moved).toISOString() }),
+    ...later("defaultAt"),
+    ...later("showAt"),
     queuedAt: doc.askedAt ?? entry.queuedAt,
     queueKey: entry.key,
   };

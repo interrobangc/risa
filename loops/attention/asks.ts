@@ -18,7 +18,6 @@ import {
   noOrderOn,
   nowIso,
   sameStandingReport,
-  showAtOf,
   validateAsk,
   wordAsked,
 } from "./ask-record.ts";
@@ -27,7 +26,7 @@ import { clock } from "./ask-text.ts";
 import { askNamed, storeFor } from "./asks-store.ts";
 import type { AsksAt } from "./asks-store.ts";
 import type { Stored } from "./asks-store.ts";
-import { TENDER_ASKER, coordinatorsOwn } from "./reach.ts";
+import { TENDER_ASKER, coordinatorsOwn, showAtOf } from "./reach.ts";
 
 /** A write's options: when (ms) and how long to wait for the ask's lock. */
 type WriteOpts = { now?: number; lockWaitMs?: number };
@@ -110,7 +109,9 @@ export function createAsk(
     ...(card ? { card: true } : {}),
     ...(unwaited ? { unwaited: true } : {}),
     ...(kind === "question" ? { blocks: blocks ?? "now", relayedAt: null } : {}),
-    ...(kind === "question" && valid.chose == null ? { showAt: showAtOf(at, blocks ?? "now", push) } : {}),
+    ...(kind === "question" && valid.chose == null
+      ? { showAt: showAtOf({ kind, askedAt: nowIso(at), blocks, push, for: forWhom }) }
+      : {}),
     ...(kind === "question" &&
     valid.chose == null &&
     (card || (!forWhom && (!defaults || push !== "go-between")))

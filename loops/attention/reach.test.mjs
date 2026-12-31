@@ -408,7 +408,20 @@ describe("judged by the backlog session (RISA-6249)", () => {
     expect(shown({ push: "go-between" })).toBe(iso(T + 2 * MIN));
     expect(shown({ push: "dispatcher", blocks: "soon" })).toBe(iso(T));
     expect(shown({})).toBe(iso(T));
+    // Held for another first: from the end of its hold, when the backlog session is offered it.
+    expect(shown({ push: "go-between", for: "coordinator" })).toBe(iso(T + (COORDINATOR_MIN + 2) * MIN));
+    expect(shown({ push: "go-between", for: "tender" })).toBe(iso(T + (TENDER_MIN + 2) * MIN));
     expect(createAsk(dir, { kind: "report", topic: "oven", text: "Baked", now: T }).showAt).toBeUndefined();
+  });
+
+  it("one that blocks now and nobody judged in its time is pushed then, before its relay is overdue", () => {
+    const early = { showAt: iso(T + 2 * MIN) };
+    const back = (/** @type {any} */ fields, /** @type {number} */ now) =>
+      handedBack([ask({ session: null, ...early, ...fields })], live, now);
+    expect(back({}, T + MIN)).toEqual([]);
+    expect(back({}, T + 2 * MIN)).toEqual(["a1"]);
+    expect(back({ blocks: "soon" }, T + 2 * MIN)).toEqual([]);
+    expect(back({ verdict: "later" }, T + 2 * MIN)).toEqual([]);
   });
 
   it("the list says the verdict, and offers an order's answer for any but a card", () => {

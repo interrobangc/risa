@@ -27,11 +27,13 @@ import {
   listAsks,
   markRelayed,
   movedPastWhy,
+  pushLine,
   rankAsks,
   recordShown,
   relayPlan,
   setVerdict,
   tidyAsks,
+  verdictPushes,
   watchAsks,
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
@@ -52,7 +54,9 @@ import {
   askersBeside,
   gatherFacts,
   goBetweenWord,
+  holdersBeside,
   relayFacts,
+  relayFactsOf,
   relayTimes,
   whoIsLiveIn,
   windowsOf,
@@ -245,13 +249,14 @@ export async function asks(argv: string[]) {
 
 /**
  * `asks --now <ids>` and `--later <ids>`: the main backlog session's verdict on open questions, its own project's and
- * those of the projects that share it. A line each; one that couldn't be judged doesn't stop the rest, and exits 1.
+ * those of the projects that share it. A line each, with the push to send of one that needs the user now; one that couldn't be judged doesn't stop the rest, and exits 1.
  */
 function judge(dir: string, opts: { now?: string; later?: string }) {
   const caller = callerIdentity(factsPaths(dir).main, process.env);
   // The user's own terminal has none.
   if (caller !== null && caller !== CAPTAIN_SESSION)
     fail("only the backlog session says whether a question needs the user now; nothing was judged");
+  let promptAt: string | null | undefined;
   const given = [
     ["now", opts.now],
     ["later", opts.later],
@@ -261,8 +266,17 @@ function judge(dir: string, opts: { now?: string; later?: string }) {
       if (!word) continue;
       try {
         const { at, id } = markAt(word, { dir });
-        setVerdict(at, id, verdict, { now: nowOf() });
-        console.log(`${askNamed(at, id)}: ${verdict === "now" ? "needs the user now" : "can wait"}`);
+        const now = nowOf();
+        const a = setVerdict(at, id, verdict, { now });
+        const name = askNamed(at, id);
+        console.log(`${name}: ${verdict === "now" ? "needs the user now" : "can wait"}`);
+        if (verdict !== "now") continue;
+        promptAt ??= relayFactsOf(holdersBeside(dir)).promptAt ?? "";
+        if (!verdictPushes(a, { promptAt, now, idleMin: relayTimes().idleMin })) continue;
+        console.log(
+          `    ${pushLine(a, typeof at === "string" ? askerLabel(dir, a.session) : `${at.project} · `)}`,
+        );
+        console.log(`    Then: ${toolCmd.prd} asks --relayed ${name} --pushed`);
       } catch (e) {
         if (!(e instanceof AskError)) throw e;
         console.log(`${word} not judged: ${e.message}`);

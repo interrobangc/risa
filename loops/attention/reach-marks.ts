@@ -5,7 +5,7 @@ import type { Ask, Verdict } from "./ask-record.ts";
 import { changeAsk } from "./asks.ts";
 import { askNamed } from "./asks-store.ts";
 import type { AsksAt } from "./asks-store.ts";
-import { askerPushDue, awaitsUser, coordinatorsOwn } from "./reach.ts";
+import { askerPushDue, awaitsUser, coordinatorsOwn, showAtOf } from "./reach.ts";
 import type { Windows } from "./reach.ts";
 
 /** A mark's options: when (ms), and how long to wait for the ask's lock. */
@@ -98,18 +98,25 @@ export function markAskerPush(
   return { pushed: written, ask };
 }
 
-/** Hand an ask left with the go-between back to the dispatcher, which pushes it. */
+/** ASK, a question, with the time it is shown unjudged counted anew. */
+const counted = (ask: Ask): Ask => ({ ...ask, showAt: showAtOf(ask) });
+
+/** Hand an ask left with the go-between back to the dispatcher, which pushes it: nobody is left to judge it, so a question is shown from now. */
 export function handToDispatcher(
   at: AsksAt,
   id: string,
-  { lockWaitMs }: { lockWaitMs?: number } = {},
+  { now = Date.now(), lockWaitMs }: MarkOpts = {},
 ): Handed {
   const { written, ask } = changeAsk(
     at,
     id,
     (a) =>
       awaitsUser(a) && a.push === "go-between" && !a.relayedAt && !a.pushedAt
-        ? { ...a, push: "dispatcher" }
+        ? {
+            ...a,
+            push: "dispatcher",
+            ...(a.showAt && Date.parse(a.showAt) > now ? { showAt: nowIso(now) } : {}),
+          }
         : null,
     lockWaitMs,
   );
@@ -127,7 +134,7 @@ export function handToCoordinator(
     id,
     (a) =>
       awaitsAnswer(a) && a.for === "tender" && coordinatorsOwn(a)
-        ? { ...a, for: "coordinator", handedAt: nowIso(now) }
+        ? counted({ ...a, for: "coordinator", handedAt: nowIso(now) })
         : null,
     lockWaitMs,
   );
@@ -142,7 +149,11 @@ export function handToUser(at: AsksAt, id: string, { now = Date.now(), lockWaitM
     (a) => {
       if (!awaitsAnswer(a) || a.for == null) return null;
       const { for: _gone, ...rest } = a;
-      return { ...rest, ...markNeedsUser(a, now) };
+      return {
+        ...rest,
+        ...markNeedsUser(a, now),
+        showAt: showAtOf({ ...a, askedAt: nowIso(now), for: undefined }),
+      };
     },
     lockWaitMs,
   );

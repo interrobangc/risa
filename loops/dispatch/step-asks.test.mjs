@@ -19,6 +19,7 @@ beforeEach(() => {
 /** A question of a session that is gone, left with the go-between MIN minutes ago. */
 const file = (/** @type {number} */ min, push = "go-between") =>
   createAsk(asks, {
+    blocks: "soon",
     kind: "question",
     topic: "rye",
     text: "Proof overnight?",

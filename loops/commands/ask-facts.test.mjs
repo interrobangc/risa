@@ -141,18 +141,11 @@ describe("who takes an ask before the user", () => {
     expect(whoIsLiveIn(join(main, "elsewhere", ".loops", ".asks"))).toEqual(none);
   });
 
-  it("a go-between attends while it watches the asks, or with no heartbeat of its own to say", () => {
+  it("a go-between attends while it is live, between two of its waits too (RISA-6249)", () => {
     expect(goBetweenAttending(asks)).toBe(false);
     live("backlog");
     expect(goBetweenAttending(asks)).toBe(true);
     beat("sleep 60");
-    expect(goBetweenAttending(asks)).toBe(false);
-    beat("risa asks --watch");
-    expect(goBetweenAttending(asks)).toBe(true);
-    beat("risa wait any");
-    expect(goBetweenAttending(asks)).toBe(true);
-    // An earlier process's heartbeat says nothing of this one.
-    beat("sleep 60", { pid: 999_999 });
     expect(goBetweenAttending(asks)).toBe(true);
   });
 
