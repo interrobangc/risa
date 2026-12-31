@@ -155,16 +155,24 @@ function isStored(n: number, at: () => string | null, { stored, last }: Stored):
 /** What one read of a source's file gave: its turns, and the offset it ended at. */
 type Read = { turns: RunTurn[]; end: number };
 
-/** The first time a turn of SOURCE's file has from the offset FROM on, a read at a time; null: none has one (RISA-6129). */
-function timeAfter(source: Source, from: number): string | null {
+/** SOURCE's file from the offset FROM to its end, a read at a time. */
+function* readsFrom(source: Source, from = 0): Generator<Read> {
   const { wrote } = adapterFor(source);
   for (;;) {
     const got: Read = wrote.turns(source.file, { from, log: () => {} });
-    const at = got.turns.find((t) => t.at)?.at;
-    if (at) return at;
-    if (got.end === from) return null;
+    if (got.end === from) return;
+    yield got;
     from = got.end;
   }
+}
+
+/** The first time a turn of SOURCE's file has from the offset FROM on; null: none has one (RISA-6129). */
+function timeAfter(source: Source, from: number): string | null {
+  for (const { turns } of readsFrom(source, from)) {
+    const at = turns.find((t) => t.at)?.at;
+    if (at) return at;
+  }
+  return null;
 }
 
 /**
@@ -565,8 +573,9 @@ export async function publishTurns({
   const runsOf = (source: Source) => {
     try {
       const from = cursors.get(keyOf(source))?.offset ?? 0;
-      const { turns } = adapterFor(source).wrote.turns(source.file, { from, log: () => {} });
-      return new Set(turns.map((t) => t.run));
+      const runs = new Set<string>();
+      for (const { turns } of readsFrom(source, from)) for (const t of turns) runs.add(t.run);
+      return runs;
     } catch {
       // fallback: any run may be in it; the read that sends it says why it failed
       return null;
@@ -605,15 +614,12 @@ export async function publishTurns({
     });
     const owed = new Set<string>();
     const passed = new Set<string>();
-    for (let from = cursor?.offset ?? 0; ;) {
-      const got: Read = adapterFor(source).wrote.turns(source.file, { from, log: () => {} });
-      if (got.end === from) return new Set([...owed].filter((run) => !passed.has(run)));
+    for (const got of readsFrom(source, cursor?.offset))
       for (const t of await lacking(source, got, places, placeOf)) {
         owed.add(t.run);
         if (t.n < (places.get(t.run)?.last ?? -1)) passed.add(t.run);
       }
-      from = got.end;
-    }
+    return new Set([...owed].filter((run) => !passed.has(run)));
   };
   /** SOURCE's send failed: what else has a run it still owes turns of waits, unless it is stuck or was passed already. */
   const holdBack = async (source: Source) => {
