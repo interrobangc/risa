@@ -311,9 +311,34 @@ function buildersSuite(dir: string, h: Here, env: Env): boolean {
 }
 
 /**
+ * Whether GitHub's copy of BRANCH, a topic's or a hotfix's in DIR, has commits this one lacks (landing/pushed-copy.ts,
+ * which says them): a landing refuses on them, and the merge it asks for moves the tip a full check just passed on
+ * (RISA-6273). One that can't be read, or a look that fails, is no: the check runs.
+ */
+function pushedAhead(dir: string, branch: string, h: Here, env: Env): boolean {
+  const hotfix = String(getValue(h.config, "branches.prefixes.hotfix").value ?? "");
+  if (![h.prefixes.prd, hotfix].some((prefix) => prefix && branch.startsWith(prefix))) return false;
+  if (!run("git", ["-C", dir, "remote"], h.dir, env).out.split("\n").includes("origin")) return false;
+  const looked = run("node", [join(LOOPS_DIR, "landing", "pushed-copy.ts"), dir, branch], dir, env, {
+    stdout: "inherit",
+  });
+  if (looked.status !== 0 && looked.status !== 3)
+    put(
+      2,
+      `check: GitHub's copy of ${branch} couldn't be looked at (exit ${looked.status}): the check runs\n`,
+    );
+  if (looked.status === 3 && landingDoor().landingLive(h.main, dir))
+    put(
+      2,
+      `check: a landing of ${branch} runs: where those commits are its own sync, don't merge them; wait for its end, then \`${configText(h, "tool.prd")} sync\` brings them\n`,
+    );
+  return looked.status === 3;
+}
+
+/**
  * check: the bash arm's steps in its order. `--times` prints the check log's summary; else,
  * in a `.loops` worktree with a clean tree (a builder's full suite refused first, unless
- * `--by-user` gives the user's words for it: buildersSuite), the mode (full; quick; slice on a slice branch),
+ * `--by-user` gives the user's words for it: buildersSuite; then one whose pushed copy is ahead: pushedAhead), the mode (full; quick; slice on a slice branch),
  * the plan's three lines, the header, the lease run, then the failure line and code, or the
  * passing record and its line.
  */
@@ -359,6 +384,7 @@ const check: Command = (_word, args, h, start) => {
   const record = libChild("checked_file", [dir], h.dir, env, { read: true });
   if (record.status !== 0) return record.status;
   const branch = () => git(["branch", "--show-current"]).out;
+  if (!quick && pushedAhead(dir, branch(), h, env)) return 1;
   let asked = "full";
   if (quick) asked = branch().startsWith(h.prefixes.slice) ? "slice" : "quick";
   const based = libChild("check_base", [dir, asked], h.dir, env, { read: true });

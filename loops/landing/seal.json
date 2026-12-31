@@ -38,6 +38,7 @@
     "loops/landing/machine-move.ts",
     "loops/landing/pr-ready-acts.ts",
     "loops/landing/pr.sh",
+    "loops/landing/pushed-copy.ts",
     "loops/landing/quarantine-drop.ts",
     "loops/landing/ready.sh",
     "loops/landing/release-cmd.ts",

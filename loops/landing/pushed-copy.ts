@@ -1,12 +1,24 @@
 // GitHub's copy of a landing's branch, looked at before its steps (RISA-6210): its commits the landing lacks. Its git
 // commands over the network run as the landing's other steps do, so a signal ends them, each with a limit of its own.
-import { readFileSync } from "node:fs";
+//
+//   node landing/pushed-copy.ts <worktree> <branch>
+//       the same look before a full `risa check` (commands/arms-checkout.ts), whose record a landing may stand on and
+//       the merge it would ask for would move the tip from (RISA-6273). Exit 3, the commits on stderr: GitHub's copy
+//       has some this one lacks. Exit 0: none, or it can't be read, which is said on stdout
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isMain } from "../shared/is-main.mjs";
 import { ciClient } from "../testing/door.ts";
 import { type CheckAnswer, failed } from "./check-answer.ts";
-import { type Attempt, tail } from "./check-groups.ts";
+import { type Attempt, Groups, tail } from "./check-groups.ts";
+import { gitIn } from "./phase-run.ts";
+import { must } from "./trunk-drift.ts";
 
-/** What the look at the copy takes of an attempt. */
-type Looking = Pick<Attempt, "dir" | "env" | "groups" | "file" | "branch" | "home" | "out" | "git">;
+/** What the look at the copy takes of an attempt; `caller`, the command that looks, is the landing's unless named. */
+type Looking = Pick<Attempt, "dir" | "env" | "groups" | "file" | "branch" | "home" | "out" | "git"> & {
+  caller?: string;
+};
 
 /** How long one git command over the network may take. */
 const REMOTE_MS = 60_000;
@@ -53,7 +65,7 @@ export const remoteGit = (a: Looking, name: string, ...args: string[]) => limite
 export async function pushedAhead(a: Looking, limitMs = REMOTE_MS): Promise<CheckAnswer | null> {
   const unread = (why: string) => {
     a.out(
-      `check-and-land: GitHub's copy of ${a.branch} can't be read (${why}): the push will say if it has other commits`,
+      `${a.caller ?? "check-and-land"}: GitHub's copy of ${a.branch} can't be read (${why}): the push will say if it has other commits`,
     );
     return null;
   };
@@ -85,7 +97,31 @@ export async function pushedAhead(a: Looking, limitMs = REMOTE_MS): Promise<Chec
       `GitHub's copy of ${a.branch} has ${commits.length} commit(s) yours lacks, and the push is never forced:`,
       ...commits.slice(0, NAMED_COMMITS).map((c) => `  ${c}`),
       ...(more > 0 ? [`  and ${more} more`] : []),
-      `Merge them in ${a.home}: \`git merge ${pushed}\`, or \`git merge -s ours ${pushed}\` once you have seen that yours holds all of their work`,
+      `Merge them in ${a.home}: \`git merge ${pushed}\`, or \`git merge -s ours ${pushed}\` once you have seen that yours holds all of their work (that one changes no file, so a full check recorded on yours still stands)`,
     ].join("\n"),
   );
+}
+
+/** The exit that says GitHub's copy has commits this one lacks: a crash's 1 is no such answer. */
+const AHEAD = 3;
+
+if (isMain(import.meta.url)) {
+  const [dir, branch] = process.argv.slice(2);
+  if (!dir || !branch) throw new Error("usage: pushed-copy.ts <worktree> <branch>");
+  const logs = mkdtempSync(join(tmpdir(), "risa-pushed-copy-"));
+  const groups = new Groups(5000);
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
+    process.on(signal, () => void groups.interrupt(signal, (code) => process.exit(code)));
+  process.on("exit", () => rmSync(logs, { recursive: true, force: true }));
+  const git = gitIn(dir, "ignore");
+  const ahead = await pushedAhead({
+    ...{ dir, home: dir, branch, groups, env: process.env, caller: "check" },
+    ...{ file: (name: string) => join(logs, name), out: (line: string) => console.log(line) },
+    git: (...args) => must(git, ...args),
+  });
+  if (ahead)
+    console.error(
+      `check: ${ahead.note}\nNo check ran: once merged, check the new tip, unless a full check already recorded still stands for it.`,
+    );
+  process.exitCode = ahead ? AHEAD : 0;
 }
