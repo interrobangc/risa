@@ -62,6 +62,8 @@ Which PRDs exist.
 | \`fixes-lamp\` | standing | — | — | standing fixes |
 | \`fixes-shade\` | standing | — | — | standing fixes |
 | \`fixes-m\` | standing, builder-fable | — | — | standing fixes |
+| \`fixes-ui-8\` | — | — | — | numbered fixes |
+| \`fixes-ui-9\` | — | — | — | numbered fixes |
 
 ## Items
 `;
@@ -207,6 +209,15 @@ Which PRDs exist.
     const next = inWt(wt, "loops/planning/status-trim.ts", "fixes-lamp", "--next");
     expect(next.status, `${next.stdout}${next.stderr}`).toBe(0);
     expect(next.stdout.trim()).toBe("1");
+  });
+
+  it("marks a numbered fix topic's row builder, at its planner's start, no draft, and at its own (RISA-6282)", () => {
+    const planned = newSh(["plan", "fixes-ui-8"]);
+    expect(planned.status, planned.out).toBe(0);
+    expect(flagsOf("fixes-ui-8")).toEqual(["builder"]);
+    const started = newSh(["--no-stack", "prd", "fixes-ui-9"]);
+    expect(started.status, started.out).toBe(0);
+    expect(flagsOf("fixes-ui-9")).toEqual(["builder"]);
   });
 
   it("pulls nothing for a fixes topic the repo holds", () => {
