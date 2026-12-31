@@ -558,6 +558,7 @@ const ACTS: Line<Taken, Results>[] = [
     },
     acts: true,
   },
+  leadAgain("the release cycle"),
   {
     name: "release cycle",
     step: cycleStep,

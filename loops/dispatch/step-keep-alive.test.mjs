@@ -573,7 +573,15 @@ describe("the lease asked for again in a long tick (RISA-5482)", () => {
 
   it("comes before each act of the lead's, and what it finds is what that act's mode says", () => {
     const names = LIST.map((l) => l.name);
-    const acts = ["idle queue", "keep-alive", "kept down", "session watch", "session requests", "pin bump"];
+    const acts = [
+      "idle queue",
+      "keep-alive",
+      "kept down",
+      "release cycle",
+      "session watch",
+      "session requests",
+      "pin bump",
+    ];
     for (const act of acts) expect(LIST[names.indexOf(act) - 1].step, act).toBe(leadAgainStep);
     const again = names.findIndex((n) => n.startsWith("lead before"));
     expect(again).toBeLessThan(names.indexOf("digest"));

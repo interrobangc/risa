@@ -7,6 +7,7 @@ import { applyClaims } from "../scheduling/claim-steps.ts";
 import { claimsNow } from "../scheduling/claims.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { leadAgainStep } from "./step-lead.ts";
 import { resumeDecision } from "./resume-decision.ts";
 import { takeList } from "./step-list.ts";
 import { EARLY, LIST, TIDY_WAITS, choiceOf } from "./tick-list.ts";
@@ -25,6 +26,8 @@ const MODES = {
 /** Every line, the ones before the facts first. */
 const ALL = [...EARLY, ...LIST];
 const lineOf = (/** @type {string} */ name) => ALL.find((l) => l.name === name);
+/** The lines that ask for the lease again: one step, on purpose before each later act of the lead's (RISA-5482). */
+const AGAIN = LIST.filter((l) => l.step === leadAgainStep).map((l) => l.name);
 /** The names of LIST's steps that a tick with nothing in its way takes and this change to it stops. */
 const stoppedBy = (/** @type {object} */ more) =>
   LIST.filter(({ step }) => step.runs(MODE) && !step.runs({ ...MODE, ...more })).map((l) => l.name);
@@ -33,6 +36,10 @@ const stoppedBy = (/** @type {object} */ more) =>
 const NOT_DRY = [
   // each would write the state, so the next real tick would take for done what never was;
   ...["memory", "counts", "tidy clock", "machine move", "tag proposal", "branch push", "away mode"],
+  // each would take or renew the lease;
+  ...AGAIN,
+  // it would file a report;
+  "untaken mail",
   // it tells other sessions of the change;
   "shared backlog",
   "side sessions",
@@ -68,7 +75,14 @@ const NOT_PAUSED = [
 /** Not at the usage limit: each would have a session take a turn, or open one. */
 const NOT_LIMITED = ["context", "stuck", "push", "session requests", "lane-idle"];
 /** Not on a machine that isn't the project's lead: the lead does it, once. */
-const LEAD_ONLY = ["tag proposal", "other machines' answers", "release cycle", "pin bump", "idle queue"];
+const LEAD_ONLY = [
+  "tag proposal",
+  "other machines' answers",
+  "release cycle",
+  "pin bump",
+  "idle queue",
+  "untaken mail",
+];
 /** Not with this machine's work switch off: it would claim a topic to start it. */
 const NOT_WORK_OFF = ["claim start"];
 /** On every machine, whoever leads: the picking, the claims and this machine's own lanes and sessions. */
@@ -125,7 +139,7 @@ const next = (/** @type {object} */ choice, laneCare = false) => ({
 });
 
 describe("the tick's list", () => {
-  it("has every step of the folder, each once", async () => {
+  it("has every step of the folder, each once but the lease's, which is asked for again", async () => {
     const files = readdirSync(import.meta.dirname).filter(
       (f) => /^step-.*\.ts$/.test(f) && !/fixture/.test(f),
     );
@@ -138,7 +152,8 @@ describe("the tick's list", () => {
     const listed = ALL.map((l) => l.step);
     // A step written and in no line would never be taken, with nothing said.
     expect(steps.filter((s) => !listed.includes(s)).map((s) => s.name)).toEqual([]);
-    expect(new Set(listed).size).toBe(ALL.length);
+    expect(AGAIN.length).toBeGreaterThan(1);
+    expect(new Set(listed).size).toBe(ALL.length - (AGAIN.length - 1));
     expect(new Set(ALL.map((l) => l.name)).size).toBe(ALL.length);
     for (const name of TIDY_WAITS) expect(LIST.find((l) => l.name === name)?.acts, name).toBe(true);
   });

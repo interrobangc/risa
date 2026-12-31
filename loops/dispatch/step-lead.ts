@@ -187,7 +187,7 @@ export const leadAgainStep: Step<
   LeadNow | null
 > = {
   name: "lead",
-  runs: ({ dryRun }) => !dryRun,
+  runs: ({ dryRun, hubDown }) => !dryRun && !hubDown,
   fails: "throws",
   step({ env }, { home, hub, lead }, say) {
     const askedAt = Date.now();
