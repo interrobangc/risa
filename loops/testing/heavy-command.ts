@@ -345,7 +345,9 @@ function lightEnd(text: string, project: Project): number {
   const from = text.length - text.trimStart().length;
   const ends = (project.light ?? [])
     .map((typed) => typed.trim())
-    .filter((typed) => text.startsWith(typed, from) && /^(?:$|[\s;&|])/.test(text.slice(from + typed.length)))
+    .filter(
+      (typed) => text.startsWith(typed, from) && /^(?:$|[\s;&|<>])/.test(text.slice(from + typed.length)),
+    )
     .filter((typed) => commandsOf(typed).length > 1)
     .map((typed) => from + typed.length);
   return Math.max(0, ...ends);

@@ -364,13 +364,16 @@ describe("a light entry of several commands (RISA-6192)", () => {
   const weight = (/** @type {string} */ text, light = [entry]) =>
     checkWeight(["bash", "-c", text], { ...project, light });
 
-  it.each([entry, `${entry} --all`, `${entry} --all | tail -3`, `${entry} --base "$(git rev-parse HEAD)"`])(
-    "is light with what follows it: %s",
-    (text) => {
-      expect(weight(text)).toBe("light");
-      expect(weight(text, [])).toBe("heavy");
-    },
-  );
+  it.each([
+    entry,
+    `${entry} --all`,
+    `${entry} --all | tail -3`,
+    `${entry}>run.log 2>&1`,
+    `${entry} --base "$(git rev-parse HEAD)"`,
+  ])("is light with what follows it: %s", (text) => {
+    expect(weight(text)).toBe("light");
+    expect(weight(text, [])).toBe("heavy");
+  });
 
   it.each([
     "pnpm lint",
@@ -380,6 +383,7 @@ describe("a light entry of several commands (RISA-6192)", () => {
     "pnpm lint || node tidy.mjs",
     "(pnpm lint) && node tidy.mjs",
     `${entry} --base "$(pnpm lint)"`,
+    `${entry}2>run.log`,
     `${entry} --all && pnpm exec tsc --noEmit`,
     `pnpm exec tsc --noEmit && ${entry}`,
   ])("exempts nothing else: %s", (text) => {
