@@ -356,6 +356,11 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       return say(
         `Not marking ${topic} done: no slice is left, but ${open?.join(", ") || "its items (unreadable)"} aren't landed`,
       );
+    // Done would take the hold off, and the dispatcher's finish would then remove what it keeps (RISA-6159).
+    if (rows.find((r) => r.topic === topic)?.flags.includes("hold"))
+      return say(
+        `Not marking ${topic} done: it is on hold, which keeps its worktree and stack. Once the hold is lifted the dispatcher closes it`,
+      );
     const flags = done.flags.join(",");
     // The builder may have edited the plan while the landing ran: new parts in it are not in the store's.
     const home = join(o.loops, topic);

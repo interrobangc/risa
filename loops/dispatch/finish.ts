@@ -20,7 +20,8 @@
 //                landing journal names its branch, or the registry or the
 //                topic's items can't be read; or, with no report reason, a live
 //                claude's folder can't be read, so it may work in the worktree
-//                (RISA-4588)
+//                (RISA-4588); or its row is on hold, which keeps its worktree and
+//                stack as they are until the hold is lifted (RISA-6159)
 //       report   kept, nothing ended: a code tail, a dirty worktree, slice
 //                worktrees left, a live claude in the worktree no record names,
 //                a live recorded session with no heartbeat record, or no worktree
@@ -186,6 +187,11 @@ function notJudged(facts: FinishFacts, branch: string): FinishDecision | null {
     );
   if (!facts.landed)
     return { kind: "running", topic, why: `${branch} hasn't landed with nothing left to run` };
+  // A hold keeps a topic as it is, its worktree and its stack's data too, until it is lifted (RISA-6159).
+  if (facts.row?.flags?.includes("hold")) {
+    const why = `${topic} is on hold, so its sessions, worktree and stack are kept: lift the hold, or ${toolCmd.prd} rm ${topic}`;
+    return wait(why, why);
+  }
   // Merged is not finished (RISA-1248): the plan's slices and the items, as commands/rm.sh's done check reads them.
   if (facts.itemsLeft === null)
     return wait(

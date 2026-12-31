@@ -118,7 +118,7 @@ describe("landing/land.sh writes a to-test file", () => {
 describe("landing/land.sh marks a topic done at its last landing", () => {
   const STUB = `import { appendFileSync } from "node:fs";
 const a = process.argv.slice(2);
-if (a[0] === "prd" && a[1] === "list") console.log(JSON.stringify([{ topic: "throwaway-x", flags: ["hold"], hot: [] }]));
+if (a[0] === "prd" && a[1] === "list") console.log(JSON.stringify([{ topic: "throwaway-x", flags: ["alone", "replan"], hot: [] }]));
 else if (a[0] === "prd" && a[1] === "set") appendFileSync(process.env.PRD_SET_LOG, a.slice(2).join(" ") + "\\n");
 else console.log(process.env.ITEMS ?? "[]");
 `;
@@ -154,7 +154,7 @@ else console.log(process.env.ITEMS ?? "[]");
     const { r, set } = landLocal([landedItem, { id: "B-2", status: "dropped" }]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stdout).toContain("Marked throwaway-x done");
-    expect(set).toBe("throwaway-x flags=done\n");
+    expect(set).toBe("throwaway-x flags=alone,done\n");
   });
 
   it("leaves it while a slice is left, or an item isn't landed", () => {

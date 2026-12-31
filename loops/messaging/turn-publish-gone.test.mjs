@@ -1,8 +1,8 @@
 // The turn publisher's gone rule (loops/messaging/turn-publish.ts, RISA-4304, RISA-4307) on one
 // freshHub for the file: a failed scan loses no session, and a gone Codex session is set aside
 // before any hub call. Projects, machines, sessions and runs are fictional.
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown, HubOld, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
@@ -199,6 +199,160 @@ describe("publishTurns' gone rule", () => {
     writeFileSync(aside, lines.join("") + today("thr-1", 2, "Sold."));
     writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
     expect(await pr.scan(pr.rows, { call: refusing("Sold.") })).toEqual({ sent: 0, failed: 1 });
+  });
+
+  /** Scans PR for ROWS at a minute of its clock, the stuck ones kept; `restart` starts the tender afresh. */
+  const clocked = (/** @type {ReturnType<typeof project>} */ pr, /** @type {any} */ opts = {}) => {
+    const stuck = new Map();
+    const start = Date.now();
+    return {
+      scanAt: (/** @type {number} */ minute, /** @type {any} */ more = {}) =>
+        pr.scan(opts.rows ?? pr.rows, { now: start + minute * 60_000, stuck, ...opts, ...more }),
+      restart: () => {
+        pr.cursors.clear();
+        stuck.clear();
+      },
+    };
+  };
+  const setAsideFile = (/** @type {ReturnType<typeof project>} */ pr) =>
+    pr.turns.replace(".turns.jsonl", ".turns.kept-1.jsonl");
+
+  it("holds back only its own thread for an older release's file that can't be renamed, for ten minutes (RISA-6124, RISA-6131)", async () => {
+    const pr = project();
+    writeFileSync(pr.turns.replace(".turns.jsonl", ".turns.aside-1.jsonl"), today("thr-1", 0, "Racked."));
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
+    writeFileSync(join(pr.headless, "cellar-keg.codex.turns.jsonl"), today("thr-2", 0, "Tapped."));
+    const rows = [...pr.rows, { name: "cellar-keg", cli: "codex" }];
+    const { scanAt } = clocked(pr, { rows });
+    // Read as ever, but no name in the folder changes.
+    chmodSync(pr.headless, 0o555);
+    try {
+      expect(await scanAt(0)).toEqual({ sent: 1, failed: 1 });
+      expect(await pr.stored()).toEqual(["thr-2 0 Tapped."]);
+      for (let minute = 1; minute < 10; minute++)
+        expect(await scanAt(minute)).toEqual({ sent: 0, failed: 1 });
+      expect(await scanAt(10)).toEqual({ sent: 1, failed: 1 });
+    } finally {
+      chmodSync(pr.headless, 0o755);
+    }
+    expect(await scanAt(11)).toEqual({ sent: 1, failed: 0 });
+    expect(await pr.stored()).toEqual(["thr-1 0 Racked.", "thr-1 900 Corked.", "thr-2 0 Tapped."]);
+  });
+
+  it("lets a thread go on past a file that can't be renamed and owes no turn (RISA-6124)", async () => {
+    const pr = project();
+    writeFileSync(pr.turns, today("thr-1", 0, "Racked."));
+    await pr.scan(pr.rows);
+    pr.cursors.clear();
+    writeFileSync(pr.turns.replace(".turns.jsonl", ".turns.aside-1.jsonl"), today("thr-1", 0, "Racked."));
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
+    chmodSync(pr.headless, 0o555);
+    try {
+      expect(await pr.scan(pr.rows)).toEqual({ sent: 1, failed: 1 });
+    } finally {
+      chmodSync(pr.headless, 0o755);
+    }
+  });
+
+  it("sends a thread that went past a file it can't read on at once after a restart, and one that didn't waits (RISA-6120)", async () => {
+    const pr = project();
+    writeFileSync(setAsideFile(pr), today("thr-1", 0, "Racked."));
+    chmodSync(setAsideFile(pr), 0o000);
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
+    const { scanAt, restart } = clocked(pr);
+    expect(await scanAt(0)).toEqual({ sent: 0, failed: 1 });
+    restart();
+    for (let minute = 0; minute < 10; minute++) expect(await scanAt(minute)).toEqual({ sent: 0, failed: 1 });
+    expect(await scanAt(10)).toEqual({ sent: 1, failed: 1 });
+    restart();
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked.") + today("thr-1", 901, "Sold."));
+    expect(await scanAt(11)).toEqual({ sent: 1, failed: 1 });
+    chmodSync(setAsideFile(pr), 0o644);
+    expect(await scanAt(12)).toEqual({ sent: 1, failed: 0 });
+  });
+
+  it("knows an unnumbered turn the hub has gone past by its place, as the send numbers it (RISA-6132)", async () => {
+    const pr = project();
+    const bare = (/** @type {string} */ text) =>
+      JSON.stringify({ run: "thr-1", role: "user", text, at: new Date().toISOString() }) + "\n";
+    writeFileSync(setAsideFile(pr), bare("Racked."));
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
+    const { scanAt, restart } = clocked(pr, { call: refusing("Racked.") });
+    for (let minute = 0; minute <= 10; minute++) await scanAt(minute);
+    restart();
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked.") + today("thr-1", 901, "Sold."));
+    expect(await scanAt(11)).toEqual({ sent: 1, failed: 1 });
+  });
+
+  it("takes no trimmed turn for one still owed, which would let later ones past (RISA-6133)", async () => {
+    const pr = project();
+    const lines = today("thr-1", 0, "Racked.", 31) + today("thr-1", 1, "Fined.");
+    writeFileSync(pr.turns, lines);
+    await pr.scan(pr.rows);
+    await db.query("delete from session_turns where project = $1 and n = 0", [pr.name]);
+    pr.cursors.clear();
+    writeFileSync(setAsideFile(pr), lines + today("thr-1", 2, "Sold."));
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
+    expect(await pr.scan(pr.rows, { call: refusing("Sold.") })).toEqual({ sent: 0, failed: 1 });
+  });
+
+  it("says why it can't tell what went past a file, beside why that file failed (RISA-6134)", async () => {
+    const pr = project();
+    writeFileSync(setAsideFile(pr), today("thr-1", 0, "Racked."));
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
+    /** @type {string[]} */
+    const said = [];
+    let asked = 0;
+    const cut = async (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "turns.stored" && asked++ > 0) throw new Error("the cellar door is shut");
+      return refusing("Racked.")(op, args);
+    };
+    const log = (/** @type {string} */ line) => said.push(line);
+    expect(await pr.scan(pr.rows, { call: cut, log })).toEqual({ sent: 0, failed: 1 });
+    expect(said.some((l) => l.includes("no such row"))).toBe(true);
+    expect(said.some((l) => l.includes("the cellar door is shut"))).toBe(true);
+  });
+
+  it("leaves a new session's files alone where the old one's draft couldn't be removed (RISA-6130)", async () => {
+    const pr = project();
+    writeFileSync(pr.turns, pr.line("thr-1", 0, "Old."));
+    await pr.scan(pr.rows);
+    // A folder in its place isn't removed as a file is.
+    mkdirSync(pr.draft);
+    expect(await pr.scan([])).toMatchObject({ failed: 1 });
+    rmSync(pr.draft, { recursive: true });
+    // The next scan's rows were made before the new session began.
+    const at = Date.now() - 5000;
+    writeFileSync(pr.turns, pr.line("thr-2", 0, "New."));
+    pr.writeDraft("thr-2", 1, "Fresh");
+    expect(await pr.scan([], { at })).toEqual({ sent: 0, failed: 0 });
+    expect(readdirSync(pr.headless).sort()).toEqual([pr.draft, pr.turns].map((f) => basename(f)).sort());
+  });
+
+  it("finds the time of a turn that ends one read in the next, and sends no trimmed one again (RISA-6129)", async () => {
+    const pr = project();
+    const bare = JSON.stringify({
+      run: "thr-1",
+      n: 0,
+      role: "user",
+      text: "x".repeat(8 * 1024 * 1024 - 200),
+    });
+    writeFileSync(
+      pr.turns,
+      bare + "\n" + today("thr-1", 1, "Racked. ".repeat(40), 31) + today("thr-1", 2, "Corked."),
+    );
+    const at = new Date().toISOString();
+    const turn = {
+      project: pr.name,
+      session: "cellar-cask",
+      run: "thr-1",
+      n: 2,
+      role: "assistant",
+      text: "Corked.",
+      at,
+    };
+    await call("turns.append", { machine: MACHINE, turns: [turn] });
+    expect(await pr.scan(pr.rows)).toEqual({ sent: 0, failed: 0 });
   });
 
   it("lets a resumed session's turns past its old file at once when that was refused for ten minutes while it ran", async () => {

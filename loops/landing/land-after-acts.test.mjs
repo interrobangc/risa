@@ -278,7 +278,7 @@ else console.log('[{"id":"B-1","status":"landed"}]');
       journalOf({ config: JSON.parse(readFileSync(config, "utf8")) }).step(of, step, fields);
     };
     /** The builder's worktree holding the file STATE, its plan's; what the steps, run again, say of it. */
-    const ranWith = (state) => {
+    const ranWith = (state, flags = ["builder"]) => {
       const raw = JSON.parse(readFileSync(config, "utf8"));
       writeFileSync(
         config,
@@ -293,7 +293,7 @@ const [a, b] = process.argv.slice(2);
 if (a === "plans" && b === "show") console.log("${plan}");
 else if (a === "plans" && existsSync(process.argv[process.argv.indexOf("--dir") + 1] + "/unread")) { console.error("no store"); process.exit(1); }
 else if (a === "plans") console.log(existsSync(process.argv[process.argv.indexOf("--dir") + 1] + "/edited") ? "unsaved: plan" : "saved");
-else if (a === "prd") console.log(b === "list" ? '[{"topic":"throwaway-x","flags":["builder"],"hot":[]}]' : "");
+else if (a === "prd") console.log(b === "list" ? '[{"topic":"throwaway-x","flags":${JSON.stringify(flags)},"hot":[]}]' : "");
 else console.log('[{"id":"B-1","status":"landed"}]');
 `,
         },
@@ -314,6 +314,11 @@ else console.log('[{"id":"B-1","status":"landed"}]');
     it("a plan there that can't be read: the topic isn't marked done, and why is said", () => {
       const r = ranWith("unread");
       expect(r.stdout, r.stderr).toEqual(lineWith("throwaway-x", "no store"));
+      expect(r.stdout).not.toEqual(lineWith(/^Marked\b/, "throwaway-x"));
+    });
+    it("a topic on hold keeps its hold and isn't marked done, and that is said (RISA-6159)", () => {
+      const r = ranWith(null, ["builder", "hold"]);
+      expect(r.stdout, r.stderr).toEqual(lineWith("throwaway-x", "on hold"));
       expect(r.stdout).not.toEqual(lineWith(/^Marked\b/, "throwaway-x"));
     });
     it("a plan there that is saved: the topic is marked done", () => {

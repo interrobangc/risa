@@ -219,6 +219,15 @@ describe("finishDecision", () => {
     expect(d.reasons.map((r) => r.reason)).toEqual(["slot"]);
   });
 
+  it("keeps a landed topic on hold, its worktree and sessions with it, until the hold is lifted (RISA-6159)", () => {
+    const held = { row: { topic: "t", flags: ["builder", "hold"] } };
+    const d = finishDecision(facts(held));
+    expect([d.kind, d.why]).toEqual(["wait", expect.stringContaining("on hold")]);
+    // Nor is one with its worktree gone reported for a row that isn't done.
+    expect(finishDecision(facts({ ...held, worktree: null, slot: null })).kind).toBe("wait");
+    expect(finishDecision(facts({ row: { topic: "t", flags: ["builder"] } })).kind).toBe("act");
+  });
+
   it("leaves a standing topic running", () => {
     expect(finishDecision(facts({ row: { topic: "t", flags: ["standing"] } })).kind).toBe("running");
   });
