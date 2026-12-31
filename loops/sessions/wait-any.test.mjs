@@ -453,6 +453,38 @@ describe("a job waited on in the foreground", () => {
     expect(readdirSync(join(main, ".loops/.waits/prd-demo.watching"))).toEqual([]);
   });
 
+  it("a passed job the session listed ends no wait while another runs, and is told with its end; alone, or a failed one, it is told at once (RISA-5933)", async () => {
+    const list = () =>
+      runGroup(process.execPath, [JOB, "list", "--mine", "--all"], { cwd: main, env, encoding: "utf8" });
+    job("demo-1", ended());
+    const end = job("demo-2");
+    expect(list().stdout).toMatch(/demo-1 +done/);
+    const w = start();
+    // The messages' child and the running job's are left: the listed one's has ended.
+    await ready(w, 2);
+    await vi.waitFor(() => expect(under(Number(w.child.pid))).toHaveLength(2), {
+      timeout: scaledWait(15_000),
+      interval: 50,
+    });
+    await new Promise((r) => setTimeout(r, 1000));
+    expect([w.child.exitCode, w.out]).toEqual([null, ""]);
+    end();
+    expect(await w.exit, w.out).toBe(0);
+    expect(w.out).toContain("demo-1");
+    expect(w.out).toMatch(/demo-2.*exit 4/);
+
+    // With only a declared wait beside it, which may last for days.
+    job("demo-3", ended());
+    job("demo-4", { watch: { condition: "the release is out" } });
+    list();
+    expect((await wait()).out).toContain("demo-3");
+    // A failed one, listed too, beside a running one.
+    job("demo-5", { ...ended(), state: "failed", exit: 4 });
+    job("demo-6");
+    list();
+    expect((await wait()).out).toMatch(/demo-5.*exit 4/);
+  });
+
   it("a first heard file is made under the lock: what a foreground wait recorded meanwhile is kept (RISA-5211)", async () => {
     const file = heardFile(main, "prd-demo");
     const since = ago(DAY);

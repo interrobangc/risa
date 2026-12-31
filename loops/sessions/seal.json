@@ -173,6 +173,7 @@
     "recordLimits",
     "recordLive",
     "recordNames",
+    "recordSeen",
     "refreshAway",
     "releaseAsk",
     "releaseCommand",
