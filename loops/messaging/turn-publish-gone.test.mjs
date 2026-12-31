@@ -329,6 +329,24 @@ describe("publishTurns' gone rule", () => {
     expect(readdirSync(pr.headless).sort()).toEqual([pr.draft, pr.turns].map((f) => basename(f)).sort());
   });
 
+  it("leaves a draft written after the rows were made to the next scan, which knows whose it is (RISA-6224)", async () => {
+    const pr = project();
+    writeFileSync(pr.turns, pr.line("thr-1", 0, "Old."));
+    await pr.scan(pr.rows);
+    // A new session of the name began once the rows were made, and wrote its draft.
+    const at = Date.now() - 5000;
+    pr.writeDraft("thr-2", 1, "Fresh");
+    expect(await pr.scan([], { at })).toEqual({ sent: 0, failed: 0 });
+    expect(existsSync(pr.draft)).toBe(true);
+    expect(pr.asides()).toEqual([]);
+    await pr.scan(pr.rows);
+    expect(await pr.drafts()).toEqual(["thr-2 1 Fresh"]);
+    // It was the old session's last after all: the next rows are later than it.
+    await pr.scan([]);
+    expect(readdirSync(pr.headless)).toEqual([]);
+    expect(await pr.drafts()).toEqual([]);
+  });
+
   it("finds the time of a turn that ends one read in the next, and sends no trimmed one again (RISA-6129)", async () => {
     const pr = project();
     const bare = JSON.stringify({
