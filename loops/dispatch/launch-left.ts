@@ -11,6 +11,7 @@ import {
   launchRuns,
   launchUnanswered,
   pendingPid,
+  readRecord,
   readRecords,
   recordLive,
   releaseCommand,
@@ -33,7 +34,8 @@ type Find = typeof findLaunched;
 
 /**
  * Puts the live session a failed launch of SESSION in worktree NAME left running into its record,
- * saying so. What was found: on `none` alone may the worktree go.
+ * saying so. What was found: on `none` alone may the worktree go. A dead session's return is looked for among those
+ * begun since its launch, and its own conversation: an agent job may work in that folder too, with a record of its own.
  */
 export function adoptLaunched(
   p: Paths,
@@ -42,7 +44,11 @@ export function adoptLaunched(
   out: (l: string) => void,
   find: Find = findLaunched,
 ): LaunchFound["state"] {
-  const found = find(p.sessions, session, join(p.loops, name));
+  const record = readRecord(p.sessions, session);
+  const returned = record && (record.pid || record.ended) && launchUnanswered(record);
+  const since = returned ? Date.parse(String(record.launchingAt)) : undefined;
+  const own = returned && record.sessionId ? String(record.sessionId) : undefined;
+  const found = find(p.sessions, session, join(p.loops, name), since, own);
   if (found.state === "live") {
     writeRecord(p.sessions, session, found.fields);
     out(`  ${session}: its launch failed, but its session is live (pid ${found.pid}): adopted`);

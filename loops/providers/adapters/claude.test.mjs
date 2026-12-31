@@ -148,15 +148,21 @@ describe("the Claude adapter", () => {
     const cwd = realpathSync(process.cwd());
     /** Whose folder can't be read, whatever the host. @type {number | undefined} */
     let shut;
+    /** @type {string | undefined} */
+    let own;
     const find = (/** @type {number} */ since, /** @type {string[]} */ taken = [], ...homes) =>
       claude.find({
         ...{ name: "backlog-ux", cwd, files: root, homes: homes.length ? homes : [dir], table },
-        among: { since, taken: new Set(taken) },
+        among: { since, taken: new Set(taken), own },
         cwds: (pids) => new Map(pids.map((pid) => [pid, pid === shut ? null : cwd])),
       });
     expect(find(4000)).toMatchObject({ state: "live", pid: sleeperPid, fields: { sessionId: CHOSEN } });
     expect(find(6000)).toEqual({ state: "none" });
     expect(find(4000, [CHOSEN])).toEqual({ state: "none" });
+    // The conversation the launch goes on with is its own, whenever its row says it began (RISA-6156).
+    own = CHOSEN;
+    expect(find(6000)).toMatchObject({ state: "live", pid: sleeperPid });
+    own = undefined;
     // Another account's, begun since too: which is the launch's can't be told.
     const [other, second] = [configDir(), standIn()];
     writeFileSync(

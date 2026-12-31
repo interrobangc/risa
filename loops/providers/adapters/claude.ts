@@ -473,14 +473,18 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 type LiveLaunch = Extract<LaunchFound, { state: "live" }>;
 
-/** Whether ROW's session began since the launch did and has no record yet. */
-const begunBy = (row: AgentRow, { since, taken }: NonNullable<LeftLaunch["among"]>) =>
-  (row.startedAt ?? 0) >= since && !taken.has(row.sessionId ?? "");
+/** Whether ROW is the conversation the launch goes on with. */
+const goesOn = (row: AgentRow, { own }: NonNullable<LeftLaunch["among"]>) => !!own && row.sessionId === own;
+
+/** Whether ROW's session is the launch's own, or began since the launch did and has no record yet. */
+const begunBy = (row: AgentRow, among: NonNullable<LeftLaunch["among"]>) =>
+  goesOn(row, among) || ((row.startedAt ?? 0) >= among.since && !among.taken.has(row.sessionId ?? ""));
 
 /** Whether ROW is surely not the launch's: it says it began before, or another record has it. One that says neither may be. */
-const surelyOther = (row: AgentRow, { since, taken }: NonNullable<LeftLaunch["among"]>) =>
-  (typeof row.startedAt === "number" && row.startedAt < since) ||
-  (!!row.sessionId && taken.has(row.sessionId));
+const surelyOther = (row: AgentRow, among: NonNullable<LeftLaunch["among"]>) =>
+  !goesOn(row, among) &&
+  ((typeof row.startedAt === "number" && row.startedAt < among.since) ||
+    (!!row.sessionId && among.taken.has(row.sessionId)));
 
 /**
  * The background session working in the launch's folder. The daemon that runs it says which session
