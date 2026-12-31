@@ -23,7 +23,7 @@ Each rule stands between its two fragment marks, and a prompt prints it by name.
 The whole of both is in the skill `risa:asking`.
 
 {{fragment push-back}}
-- **Push back before acting on a faulty, dangerous or contradictory order,** passed on too: why, a safer path; repeated, do it unchanged. A thought ("probably") is no order: answer, wait. An unfinished one: ask (`risa:asking`). Unattended: hold dangerous ones.
+- **Push back before acting on a faulty, dangerous or contradictory order,** passed on too: why, a safer path; repeated, do it unchanged. A mere thought ("probably"): answer, wait. An unfinished one: ask (`risa:asking`). Unattended: hold dangerous ones, file asks.
 {{/fragment}}
 
 {{fragment skim}}

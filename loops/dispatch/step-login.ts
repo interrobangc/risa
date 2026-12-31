@@ -7,12 +7,12 @@
 // `<account>.json` in `login-asks`, beside the account state file, files it ({ at, asks: its
 // asks folder, id }), and whichever next finds the account logged in closes it.
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { dismissAsk, getAsk } from "../attention/door.ts";
-import { accountStatePath, accountsProgram, noteLogin, onOwnAccount } from "../providers/door.ts";
+import { accountsProgram, noteLogin, onOwnAccount } from "../providers/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { HELPER_SESSION } from "./names.ts";
-import { forgetLogins, outWords, startHeld } from "./login-check.ts";
+import { askMarker, forgetLogins, outWords, startHeld } from "./login-check.ts";
 import { ownProgram } from "../scheduling/door.ts";
 import type { Login, Logins } from "./login-check.ts";
 import { expiryAsks } from "./login-expiry.ts";
@@ -108,12 +108,10 @@ export function loginAsks(
     out: (l: string) => void;
   },
 ) {
-  const beside = accountStatePath(env);
-  if (!beside) return;
-  const dir = join(dirname(beside), "login-asks");
   for (const l of logins.all) {
     if (l.loggedIn === null) continue;
-    const marker = join(dir, `${encodeURIComponent(l.name)}.json`);
+    const marker = askMarker(env, l.name);
+    if (!marker) return;
     const m = readMarker(marker);
     if (l.loggedIn) {
       if (m) closeAsk(l, marker, m, now, out);
@@ -125,7 +123,7 @@ export function loginAsks(
     }
     if (m && now - m.at < FILING_MS) continue;
     if (m) unlinkSync(marker);
-    mkdirSync(dir, { recursive: true });
+    mkdirSync(dirname(marker), { recursive: true });
     try {
       writeFileSync(marker, JSON.stringify({ at: now }), { flag: "wx" });
     } catch (e) {

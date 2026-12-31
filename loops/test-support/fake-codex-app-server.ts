@@ -45,7 +45,7 @@ const GLOBAL_ONLY = ["--dangerously-bypass-hook-trust"];
 
 /** The notification that a text sent under CLIENTID is in turn TURNID. */
 export const userItem = (
-  clientId: string,
+  clientId: string | null,
   turnId: string,
   content: unknown = [],
   threadId = "thread-fake-1",

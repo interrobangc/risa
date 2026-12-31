@@ -12,11 +12,14 @@
 // status reads (refusalOf, RISA-4275), until the user answers that they logged in
 // or a later turn on it succeeds.
 // An unknown login (a failed or slow status call) changes nothing. RISA_LOGIN_CHECK=off: none.
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import {
   CONFIG_DIR_VAR,
   accountChoice,
   accountKey,
+  accountStatePath,
   accountsProgram,
   adapters,
   followsCurrent,
@@ -66,6 +69,16 @@ const cacheOf = (program: string): LoginCache => {
   return caches.get(program) as LoginCache;
 };
 
+/** The marker of the login NAME's question, one a machine (step-login.ts); null with no state folder. */
+export function askMarker(env: NodeJS.ProcessEnv, name: string): string | null {
+  const beside = accountStatePath(env);
+  return beside && join(dirname(beside), "login-asks", `${encodeURIComponent(name)}.json`);
+}
+const isAsked = (env: NodeJS.ProcessEnv, name: string) => {
+  const marker = askMarker(env, name);
+  return marker !== null && existsSync(marker);
+};
+
 /** Every login asked again at its next read. */
 export function forgetLogins() {
   caches.clear();
@@ -112,8 +125,9 @@ export function loginsOf(
   for (const { id: own, label, account: its } of adapters().filter((a) => !a.can.accounts)) {
     const noted = its.key(env);
     const refused = refusalOf(env, noted)?.error;
-    // A refusal still open is asked about though nothing here runs on it now: it holds a start by hand too.
-    if (!inUse.includes(own) && !refused) continue;
+    // A refusal still open is asked about though nothing here runs on it now: it holds a start by hand too. Its
+    // question stays with it until it is closed, once a good turn has cleared the refusal (RISA-6267).
+    if (!inUse.includes(own) && !refused && !isAsked(env, label)) continue;
     const { loggedIn, at } = its.login(null, { run: runs[own], cache: cacheOf(own), now, env });
     const line = its.loginLine(null, env);
     all.push(

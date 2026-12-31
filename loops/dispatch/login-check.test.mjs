@@ -513,6 +513,14 @@ describe("an account refused while its status reads logged in (RISA-4275, RISA-4
     const idle = world();
     noteLogin(idle.env, adapterFor("codex").account.key(idle.env), { refusedAt: Date.now(), error: "x" });
     expect(ownOut(idle.read())).toBe(true);
+    // Once a good turn clears it, its question closes by itself (RISA-6267), and it is listed no more.
+    const asked = stepper(idle);
+    asked.step();
+    expect(asked.filed).toHaveLength(1);
+    noteLogin(idle.env, adapterFor("codex").account.key(idle.env), { goodAt: Date.now() + 1000 });
+    asked.step(NOW + 60_000);
+    expect(getAsk(asked.asks, asked.filed[0])?.doneAt).toBeTruthy();
+    expect(idle.read(NOW + 120_000)?.all.some((l) => l.own === "codex")).toBe(false);
   });
 
   /** The tender's scan over one session, its transcript in the home's own account folder. */

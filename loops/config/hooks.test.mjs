@@ -3,7 +3,7 @@
 // and reading its facts; and that a project with no stackEngine or testDb hook
 // has nothing for recover to start.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -12,11 +12,18 @@ import { collectFacts } from "../commands/inventory-facts.ts";
 import { inventory } from "../build/inventory.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 
 let root;
+/** Waits for MET, failing past a bound. */
+const until = async (met) => {
+  for (const end = Date.now() + scaledWait(15_000); !met();) {
+    if (Date.now() > end) throw new Error(`never so: ${met}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+};
 /** A config like this repo's, with these hooks only; its path as RISA_CONFIG. */
 const withHooks = (name, hooks) => {
   const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
@@ -41,6 +48,53 @@ describe("startHook's limit", () => {
     const r = await startHook("landCheck", [], { env, limitMs: scaledWait(1500) });
     expect(r).toMatchObject({ status: 124, ok: false, timedOut: true });
     expect(alive(Number(readFileSync(pid, "utf8")))).toBe(false);
+  });
+});
+
+describe("a hook with a limit, and the process that started it", () => {
+  /** HOOK started by a process of its own, which does THEN once it has the answer. */
+  const started = (name, hook, then = "") => {
+    const { RISA_CONFIG } = withHooks(name, { landed: hook });
+    const code = `const { startHook } = await import(${JSON.stringify(join(HERE, "hooks.ts"))});
+const r = await startHook("landed", [], { limitMs: ${scaledWait(60_000)} });
+console.log(JSON.stringify(r));${then}`;
+    return spawnGroup(process.execPath, ["--input-type=module", "-e", code], {
+      env: { ...process.env, RISA_CONFIG },
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+  };
+  const pidIn = async (file) => {
+    await until(() => existsSync(file) && readFileSync(file, "utf8").trim());
+    return Number(readFileSync(file, "utf8"));
+  };
+
+  it.each(["SIGTERM", "SIGKILL"])(
+    "is ended with it, one deaf to TERM too, on a %s (RISA-6266)",
+    async (signal) => {
+      const file = join(root, `${signal}.pid`);
+      const script = join(root, `${signal}.sh`);
+      writeFileSync(script, `trap "" TERM; echo $$ > ${file}; while [ -d ${root} ]; do sleep 0.2; done`);
+      const child = started(signal, `bash ${script}`);
+      const pid = await pidIn(file);
+      process.kill(child.pid, signal);
+      await until(() => !alive(pid));
+    },
+  );
+
+  it("leaves what a hook that is over left running", async () => {
+    const file = join(root, "left.pid");
+    const script = join(root, "left.sh");
+    writeFileSync(script, `sleep 30 >/dev/null 2>&1 & echo $! > ${file}; echo well`);
+    const child = started("left", `wait; bash ${script}`);
+    let said = "";
+    child.stdout.on("data", (d) => (said += d));
+    await new Promise((r) => child.on("close", r));
+    expect(JSON.parse(said)).toMatchObject({ ok: true, out: "well" });
+    const pid = await pidIn(file);
+    // Longer than the watcher's TERM would take.
+    await new Promise((r) => setTimeout(r, 500));
+    expect(alive(pid)).toBe(true);
+    process.kill(pid, "SIGKILL");
   });
 });
 
