@@ -133,7 +133,10 @@ export async function fileAsk(
     if (opts.topic == null) fail("a card names its topic: add --topic <topic>");
     if (kind === "report") fail("a card is a question: drop --report");
     if (opts.decided) fail("a card is the user's to answer: drop --decided");
-    if (opts.defaults) fail("a card never defaults: drop --defaults");
+    if (opts.defaults)
+      fail(
+        `a card never defaults: drop --defaults. When the user said not to wait for their answer, flag its row (${toolCmd.backlog} prd set ${opts.topic} flags+=no-card-wait) and file it with --waits --no-wait: the plan goes on, and they can still answer`,
+      );
     if (!opts.waits) fail("a card waits for the user: add --waits");
   }
   if (kind === "report" && (opts.defaults || opts.waits))

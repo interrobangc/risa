@@ -14,6 +14,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A card sent with `--defaults` is refused with the way that works:** when you said not to wait for your answer, the refusal names the topic's `no-card-wait` flag and `--no-wait`; a planner had to find them by hand. A project does nothing (RISA-4089)
 - **An item can wait on a message you sent to another project:** `risa message` now prints the message's id, and `risa backlog set <id> waits=<that id>` blocks the item until the message is replied to, marked done or dropped there. Before, only a message received here could be waited on, so such items stayed ready to build. A project does nothing (RISA-2891)
 - **The dispatcher's questions about a stuck or overfull session stay with a live coordinator for an hour, not 15 minutes:** a coordinator in one long turn let them through to you. One that dies still lets go at once; `RISA_COORDINATOR_MIN` sets the time (RISA-5243)
 - **A Codex session goes on with what it was given when its login was refused:** a message, or its first prompt, that came in a turn the login cut off counted as read, and nothing worked on it again. The next turn that can run now picks it up, within 15 minutes of the login's repair. A phone message is still told as maybe not answered, never sent twice (RISA-6265)
