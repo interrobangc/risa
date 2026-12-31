@@ -121,6 +121,7 @@ import {
   speaker,
   standingRefusal,
 } from "./review-facts.ts";
+import { behindTrunk } from "./plan-behind.ts";
 import { reviewFlags, reviewerLaunch } from "./reviewer-launch.ts";
 
 const fail: (msg: string) => never = ((msg: string) => {
@@ -375,6 +376,11 @@ function codeAsked({ topic, tip, round }: Opts) {
   return { topic, tip: tip!, round: round! };
 }
 
+/** Said on stderr, as the brief goes to a file: a plan is judged against the trunk as it is now. */
+const sayBehind = (config: Record<string, any>) => {
+  for (const line of behindTrunk(process.cwd(), config.branches.trunk)) console.error(line);
+};
+
 /** What TOPIC's plan is judged by, for its planner to write to: nothing else, and no evidence is needed. */
 function checklist(kind: string | undefined, { topic, evidence }: Opts) {
   if (kind !== "plan" || !topic || evidence)
@@ -382,6 +388,7 @@ function checklist(kind: string | undefined, { topic, evidence }: Opts) {
   const { config, root } = loadConfig();
   // The rules are read as the brief reads them, so a store that can't be read says so here too.
   if (config.paths.preferences) readRules(root, fixRules, config);
+  sayBehind(config);
   console.log(planChecklist(isBuilder(topic)));
 }
 
@@ -405,6 +412,7 @@ async function brief(argv: string[]) {
   const refused = opts.refused ? textOf(opts.refused, "refused answer's file") : undefined;
   // The configured project's rules (RISA_CONFIG, else the repo's risa.json).
   const { config, root } = loadConfig();
+  if (rest[0] === "plan") sayBehind(config);
   const hotfix = rest[0] === "code" && !!opts.topic && isHotfix(opts.topic, config);
   // A code review's slice or part sections are the reviewed tip's (a repo topic's plan amended on its branch).
   const planText = rest[0] === "code" && opts.topic && !hotfix ? planOf(opts.topic, "plan", opts.tip) : null;

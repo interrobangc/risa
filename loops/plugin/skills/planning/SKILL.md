@@ -35,7 +35,7 @@ Don't load the `write-a-prd`, `prd-to-plan` or `grill-me` skills: they interview
 
 ## Write the plan
 
-**First print what it is judged by** and write to it: `risa prompt skeptic plan --topic <topic> --checklist`.
+**First print what it is judged by** and write to it: `risa prompt skeptic plan --topic <topic> --checklist`. On stderr it says when your checkout is behind the trunk, as the brief does later: bring it up by the command it names, read again what changed under your plan, and fix the plan before you go on.
 
 **A builder topic** (your prompt says parts): in parts, with no slices, as the handbook's _A builder topic's plan_ says. One session, the builder, builds it whole. A fix topic's has one part per backlog item, with your assumed decisions in it: the plan is the whole spec.
 

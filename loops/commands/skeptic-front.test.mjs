@@ -248,6 +248,53 @@ describe("the commands", () => {
     expect(unreached.stdout).toBe("");
   });
 
+  it("tells a planner whose checkout is behind the trunk, for the checklist and the brief, and moves nothing (RISA-3415)", async () => {
+    const place = mkdtempSync(join(root, "behind-"));
+    const [origin, plan, other] = ["origin.git", "plan", "other"].map((d) => join(place, d));
+    const git = (cwd, ...a) => {
+      const r = runGroup("git", ["-C", cwd, "-c", "user.name=T", "-c", "user.email=t@example.com", ...a], {
+        encoding: "utf8",
+      });
+      expect(r.status, `git ${a.join(" ")}: ${r.stderr}`).toBe(0);
+      return r.stdout.trim();
+    };
+    const land = (what) => {
+      git(other, "commit", "-q", "--allow-empty", "-m", what);
+      git(other, "push", "-q", "origin", "HEAD:dev");
+    };
+    git(place, "init", "-q", "--bare", "-b", "dev", origin);
+    git(place, "clone", "-q", origin, other);
+    land("the first bed");
+    git(place, "clone", "-q", origin, plan);
+    git(plan, "switch", "-q", "--detach");
+    const file = join(dir, "evidence.md");
+    writeFileSync(file, "the plan\n");
+    const env = { ...envHere(), RISA_MAIN: plan };
+    const say = async (...args) =>
+      (await skeptic(["brief", "plan", "--topic", "wick", ...args], { cwd: plan, env })).err;
+
+    expect(await say("--checklist")).not.toContain("behind");
+    land("the garden gate");
+    const at = git(plan, "rev-parse", "HEAD");
+    for (const args of [["--checklist"], ["--evidence", file]]) {
+      const said = await say(...args);
+      expect(said, args.join(" ")).toContain("1 commit behind origin/dev");
+      expect(said).toContain("the garden gate");
+      expect(said).toContain("git switch --detach origin/dev");
+    }
+    expect(git(plan, "rev-parse", "HEAD")).toBe(at);
+    // A commit of its own would be lost by a switch.
+    git(plan, "commit", "-q", "--allow-empty", "-m", "own");
+    expect(await say("--checklist")).toContain("git merge origin/dev");
+    // Behind by what was fetched before, with an origin that doesn't answer: both said.
+    git(plan, "remote", "set-url", "origin", join(place, "gone.git"));
+    const unfetched = await say("--checklist");
+    expect(unfetched).toContain("couldn't be fetched");
+    expect(unfetched).toContain("1 commit behind");
+    git(plan, "switch", "-q", "-c", "plan/wick");
+    expect(await say("--checklist")).not.toContain("behind");
+  });
+
   it("prints a brief from an evidence file and refuses a missing one", async () => {
     const file = join(dir, "evidence.md");
     writeFileSync(file, "the failing test is unrelated\n");
