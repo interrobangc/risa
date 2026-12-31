@@ -355,6 +355,7 @@ describe("the user's prompts", () => {
     for (const text of [
       "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>",
       'Another Claude session sent a message:\n<cross-session-message from="prd-x">done</cross-session-message>',
+      "Another Claude session sent a message:\nThe wave has landed.\n\nThis came from another Claude session",
       '<agent-message from="a2f84c3da">report</agent-message>',
       "  <system-reminder>wake</system-reminder>",
     ])
@@ -363,6 +364,7 @@ describe("the user's prompts", () => {
     expect(prompt(undefined)).toBeNull();
     // A typed prompt that merely mentions a tag is still typed.
     expect(prompt("what is a <task-notification>?")?.type).toBe("prompt");
+    expect(prompt("why does it say Another Claude session sent a message: ?")?.type).toBe("prompt");
   });
 
   it("a wake sets busyAt but never promptAt; a typed prompt sets both", () => {
