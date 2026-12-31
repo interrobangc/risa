@@ -10,6 +10,7 @@ const NOTHING = {
   go: false,
   slices: [],
   handed: [],
+  merged: [],
   questions: [],
   waits: [],
   after: [],
@@ -17,7 +18,7 @@ const NOTHING = {
   unsaved: false,
   unlanded: false,
 };
-const IN_HAND = { handed: ["garden-2"], edits: true, unsaved: true, unlanded: true };
+const IN_HAND = { edits: true, unsaved: true, unlanded: true };
 const NAMED = { questions: ["a3"], waits: [{ id: "w1", named: true }], after: ["orchard"] };
 const rest = (/** @type {Partial<Parameters<typeof restOf>[0]>} */ facts) => restOf({ ...NOTHING, ...facts });
 
@@ -31,6 +32,16 @@ describe("restOf", () => {
       waits: ["w1"],
       after: ["orchard"],
     });
+  });
+
+  it("names the slices finished there, one handed off no rest by itself", () => {
+    const facts = { handed: ["garden-2"], merged: ["garden-1"] };
+    expect(rest({ ...facts, waits: NAMED.waits })).toEqual({
+      waits: ["w1"],
+      slices: ["garden-2", "garden-1"],
+    });
+    expect(rest({ merged: ["garden-1"] })).toEqual({ slices: ["garden-1"] });
+    expect(rest(facts)).toHaveProperty("why");
   });
 
   it("rests with nothing in hand, naming nothing", () => {
@@ -47,12 +58,9 @@ describe("restOf", () => {
     expect(rest({ ...NAMED, ...facts })).toHaveProperty("why");
   });
 
-  it.each([["handed"], ["edits"], ["unsaved"], ["unlanded"]])(
-    "doesn't rest with %s alone in hand",
-    (what) => {
-      expect(rest({ [what]: IN_HAND[/** @type {keyof typeof IN_HAND} */ (what)] })).toHaveProperty("why");
-    },
-  );
+  it.each([["edits"], ["unsaved"], ["unlanded"]])("doesn't rest with %s alone in hand", (what) => {
+    expect(rest({ [what]: true })).toHaveProperty("why");
+  });
 
   it("takes a bare wait, or one past its time, for no reason, and leaves it off the mark", () => {
     const bare = [{ id: "w2" }, { id: "w3", named: true, over: true }];

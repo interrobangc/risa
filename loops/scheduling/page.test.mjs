@@ -182,6 +182,7 @@ describe("scheduling's page", () => {
     const at = { ...door.drainSettings({}), now: 0, staleMs: 1 };
     expect(door.drainDecision(/** @type {any} */ (usage), at).state).toBe("draining");
     expect(door.isIdle({ session: "slice-a-1", stoppedAt: "2026-03-04T12:00:00.000Z" })).toBe(true);
+    expect(door.worksIn({ session: "slice-a-1", stoppedAt: null }, "a-1", Date.now())).toBe(true);
     expect(door.isMergedSlice("/none", "no-number")).toEqual({ merged: false, error: null });
     expect(door.sliceQueue({ RISA_SLICE_QUEUE: "/slots" }, "/none")).toBe("/slots");
     const claims = door.claimsNow({ store: { read: () => null } });

@@ -111,10 +111,14 @@ function viewOf(facts: PickFacts) {
   ]);
   const runningRows = [...running].map((t) => byTopic.get(t) ?? { topic: t, state: "running" });
 
+  /** The names of TOPIC's slice worktrees. */
+  const slicesOf = (topic: string): string[] =>
+    (facts.worktrees ?? [])
+      .filter((w) => branchKinds().sliceOf(w.branch)?.topic === topic)
+      .map((w) => w.name);
   /** Whether TOPIC has work in flight that its items don't show: a slice worktree, or a builder's unlanded code. */
   const inFlight = (topic: string): boolean =>
-    !!facts.unlanded?.includes(topic) ||
-    (facts.worktrees ?? []).some((w) => branchKinds().sliceOf(w.branch)?.topic === topic);
+    !!facts.unlanded?.includes(topic) || slicesOf(topic).length > 0;
   const standing = (r: PickRow | undefined): boolean => flags(r).includes("standing");
   const urgent = (r: PickRow): boolean => r.topic === URGENT_TOPIC;
   // A standing row's waiting items the project files in another topic, with no go: none is its work (RISA-4233).
@@ -163,6 +167,7 @@ function viewOf(facts: PickFacts) {
     running,
     lanes: running,
     runningRows,
+    slicesOf,
     inFlight,
     standing,
     urgent,

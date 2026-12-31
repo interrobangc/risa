@@ -27,6 +27,8 @@ export type IdleEnd = {
   questions?: string[];
   /** a `self` end's awaited topics (scheduling's `awaited`), each of which can still land */
   after?: string[];
+  /** a `self` end's slices whose worktrees were still there, their work handed off or merged: no reason to come back */
+  slices?: string[];
 };
 
 /** RECORD's idle end, or null: none, one that can't be read, or one from before its last start. */

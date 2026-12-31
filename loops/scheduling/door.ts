@@ -180,6 +180,7 @@ export const formatQueue = onCall(offersModule, "formatQueue");
 
 const slotReadingModule = (): typeof import("./slot-reading.ts") => require("./slot-reading.ts");
 export const isIdle = onCall(slotReadingModule, "isIdle");
+export const worksIn = onCall(slotReadingModule, "worksIn");
 
 const slotFactsModule = (): typeof import("./slot-facts.ts") => require("./slot-facts.ts");
 export const isMergedSlice = onCall(slotFactsModule, "isMergedSlice");

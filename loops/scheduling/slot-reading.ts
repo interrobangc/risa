@@ -139,6 +139,15 @@ export const isIdle = (h: Beat) =>
   Object.values(h.background ?? {}).every((e) => isDevServer(e) || isMailWait(e)) &&
   !(h.busyAt && Date.parse(h.busyAt) > Date.parse(h.stoppedAt as string));
 
+/**
+ * Whether heartbeat H, of a session that is up, is work in the slice worktree NAME: its own session's, not idle, or
+ * an agent's in it, not stopped nor gone quiet. Pure.
+ */
+export const worksIn = (h: Beat, name: string, now: number, quietMs = QUIET_MS): boolean =>
+  h.agent
+    ? h.worktree === name && working(h) && !quiet(h, now, quietMs)
+    : h.session === recordOf(name) && !isIdle(h);
+
 type SliceArgs = {
   slices: string[];
   records: { name: string; record: Record<string, any>; live: boolean }[];
@@ -174,9 +183,7 @@ export function sliceHolders({
       if (!(done.has(name) && own && isIdle(own))) out.push({ name, since: at(rec.record.started) });
       continue;
     }
-    const agents = heartbeats.filter(
-      (h) => h.agent && h.worktree === name && working(h) && !quiet(h, now, quietMs),
-    );
+    const agents = heartbeats.filter((h) => h.agent && worksIn(h, name, now, quietMs));
     if (agents.length) {
       const starts = agents.map((h) => at(h.firstAt)).filter((t): t is number => t !== null);
       out.push({ name, since: starts.length ? Math.min(...starts) : null });
