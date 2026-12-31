@@ -322,14 +322,26 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
         return null;
       }
     };
+    /**
+     * What TOPIC's claim is for now, by which the other machines count their lanes (RISA-5449): a planner's only where
+     * its plan worktree is all there is. Undefined for this tick's CLAIMED, whose claim went out with it, and for one
+     * nobody can tell of.
+     */
+    const kindOf = (topic: string) => {
+      if (topic === claimed || unsure.has(topic)) return undefined;
+      if (atRest.has(topic)) return "rest";
+      const planned = existsSync(join(p.loops, `plan-${topic}`)) && !existsSync(join(p.loops, topic));
+      return planned ? "plan" : "lane";
+    };
     const { lines } = fleet.laneStep({
       project,
       machine,
       lanes,
       claims,
       accountOf,
+      kindOf,
       down: parked,
-      renew: (c, on) =>
+      renew: (c, on, kind) =>
         dryRun ||
         renewIn(target.store, {
           project,
@@ -337,6 +349,7 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
           machine,
           at,
           ...(on === undefined ? {} : { account: on }),
+          ...(kind ? { kind } : {}),
         }),
       land: (c) => dryRun || landIn(target.store, { project, topic: c.topic, machine, at }),
       drop: (c) => dryRun || dropIn(target.store, { project, topic: c.topic, by: machine }),
@@ -352,6 +365,7 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
           machine,
           account: parked.includes(topic) || unsure.has(topic) ? null : (account?.(topic) ?? null),
           at,
+          kind: kindOf(topic),
         }),
     });
     lines.map((l) => (dryRun ? l.replace(/^fleet: /, "fleet: would have ") : l)).forEach(say);

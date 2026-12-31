@@ -109,6 +109,10 @@ function viewOf(facts: PickFacts) {
     ...prdWorktrees.map((w) => w.topic),
     ...rows.filter((r) => r.state === "running").map((r) => r.topic),
   ]);
+  // Those another machine only plans or keeps at rest, with no worktree here: no machine's lane (RISA-5449).
+  const laneless = new Set(
+    rows.filter((r) => r.noLane && !prdWorktrees.some((w) => w.topic === r.topic)).map((r) => r.topic),
+  );
   const runningRows = [...running].map((t) => byTopic.get(t) ?? { topic: t, state: "running" });
 
   /** The names of TOPIC's slice worktrees. */
@@ -165,6 +169,7 @@ function viewOf(facts: PickFacts) {
     worktrees,
     planWorktrees,
     running,
+    laneless,
     lanes: running,
     runningRows,
     slicesOf,
@@ -190,14 +195,15 @@ export function pickView(facts: PickFacts): PickView {
   // A caller that hands no sessions says which are parked, and its word is all: the rule, seeing nobody anywhere, would
   // find one that holds its lane parked again (RISA-6186).
   const parked = facts.parkedNow ? new Set(facts.parkedNow) : found;
-  return { ...view, parked, unsure, lanes: new Set([...view.running].filter((t) => !parked.has(t))) };
+  const lanes = [...view.running].filter((t) => !parked.has(t) && !view.laneless.has(t));
+  return { ...view, parked, unsure, lanes: new Set(lanes) };
 }
 
 /**
  * The running topics of FACTS by lane: HELD, those that hold one, and PARKED, those of a prd/ worktree that hold none,
  * their session gone and nothing about to bring one back. A parked one keeps its hot files and its claim: the worktree
  * still has the edits. UNSURE: those of HELD parked at the last tick, of which this one can't tell, and those parked
- * here that another machine runs. DRAINED: a usage limit or a login holds the starts or the plans, or a topic with work on
+ * here that another machine runs in a lane. DRAINED: a usage limit or a login holds the starts or the plans, or a topic with work on
  * a program or an account of its own (RISA-6187).
  */
 export function lanesNow(

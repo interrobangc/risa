@@ -129,10 +129,12 @@ const ACCOUNT_LOCK = 1326;
 const EDITS: Record<string, (claims: Claims, args: any) => Edit> = { claim: claimTopic, renew, land, drop };
 
 const COLUMNS = `project, topic, machine, account, at, renewed_at, state, fence`;
+/** The claim-kind migration's number, from the release's files (renumbered at landing). */
+const claimKindSchema = () => migrationFiles().find((f) => f.name === "claim-kind")?.n ?? Infinity;
 
 type Fenced = Claim & { fence: number };
 
-/** A row as a claim, with its fence. */
+/** A row as a claim, with its fence; no `kind` from a hub without the column (RISA-5449). */
 const toClaim = (r: any): Fenced => ({
   project: r.project,
   topic: r.topic,
@@ -142,6 +144,7 @@ const toClaim = (r: any): Fenced => ({
   renewedAt: iso(r.renewed_at),
   state: r.state,
   fence: Number(r.fence),
+  ...(r.kind === undefined ? {} : { kind: r.kind }),
 });
 
 /** A claim's column values, fence aside: project … state. */
@@ -150,13 +153,13 @@ const values = (c: Claim) => [c.project, c.topic, c.machine, c.account ?? null, 
 async function list(db: Tx, a?: any): Promise<{ v: typeof CLAIMS_V; claims: Fenced[] }> {
   const project = a?.project;
   const rows = project
-    ? await db.query(`select ${COLUMNS} from claims where project = $1 order by project, topic`, [project])
-    : await db.query(`select ${COLUMNS} from claims order by project, topic`);
+    ? await db.query(`select * from claims where project = $1 order by project, topic`, [project])
+    : await db.query(`select * from claims order by project, topic`);
   return { v: CLAIMS_V, claims: rows.map(toClaim) };
 }
 
-/** Write CLAIM's row: a new fence when FRESH, else its fence kept. Returns the fence. */
-async function put(t: Tx, c: Claim, fresh: boolean) {
+/** Write CLAIM's row: a new fence when FRESH, else its fence kept. Returns it as written, its kind where the hub has the column. */
+async function put(t: Tx, c: Claim, fresh: boolean): Promise<Fenced> {
   const [r] = await t.query(
     `insert into claims (${COLUMNS}) values ($1, $2, $3, $4, $5, $6, $7, nextval('claims_fence'))
      on conflict (project, topic) do update set machine = excluded.machine,
@@ -165,7 +168,11 @@ async function put(t: Tx, c: Claim, fresh: boolean) {
      returning fence`,
     [...values(c), fresh],
   );
-  return Number(r.fence);
+  const { kind = null, ...rest } = c;
+  const row = { ...rest, fence: Number(r.fence) };
+  if ((await schemaOf(t)) < claimKindSchema()) return row;
+  await t.query("update claims set kind = $3 where project = $1 and topic = $2", [c.project, c.topic, kind]);
+  return { ...row, kind };
 }
 
 async function edit(db: Db, a: any) {
@@ -190,9 +197,9 @@ async function edit(db: Db, a: any) {
       for (const c of after) {
         if ((before.claims as Claim[]).includes(c)) continue;
         const old = before.claims.find((b) => b.topic === c.topic);
-        const fence = await put(t, c, !old || old.machine !== c.machine);
+        const row = await put(t, c, !old || old.machine !== c.machine);
         written++;
-        if (c === holder) holder = { ...c, fence };
+        if (c === holder) holder = row;
       }
     }
     return r.over ? { holder, written: written || null, over: r.over } : { holder, written: written || null };

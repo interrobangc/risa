@@ -23,7 +23,7 @@ import type { RunningView } from "./pick-view.ts";
  * the topics that are down; and those parked, which hold no lane (RISA-6014): a prd/ worktree nobody is in and
  * no reopen, resume, rotation, lander or closer is about to fill. UNSURE: those parked at the last tick that count now,
  * as this one can't tell whether somebody is in them or whether they landed, and those with nobody in them here that
- * another machine's claim runs, whose lane is that one's (RISA-6160); both still come back as parked ones do.
+ * another machine's claim runs in a lane, whose lane is that one's (RISA-6160); both still come back as parked ones do.
  * Neither ever rests on the view's lanes, as those are counted from PARKED (pick-view.ts).
  */
 export function reopenRule(facts: PickFacts, view: RunningView) {
@@ -41,6 +41,7 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
     reopenAskOf,
     worktrees,
     running,
+    laneless,
     lanes,
     workOff,
     runningRows,
@@ -59,7 +60,12 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
   const parked = new Set<string>();
   const unsure = new Set<string>();
   /** Nobody is in TOPIC's worktree here, and nothing is about to fill it. */
-  const park = (topic: string) => (byTopic.get(topic)?.elsewhere ? unsure : parked).add(topic);
+  const park = (topic: string) => (laneElsewhere(topic) ? unsure : parked).add(topic);
+  /** Whether another machine runs TOPIC in a lane: not where it only plans it or keeps it at rest (RISA-5449). */
+  const laneElsewhere = (topic: string): boolean => {
+    const row = byTopic.get(topic);
+    return !!row?.elsewhere && !row.noLane;
+  };
   /** Whether S is being rotated: marked, within the grace (an unreadable time: yes). */
   const beingRotated = (s: PickSession | undefined): boolean => {
     const at = asTime(s?.rotatingAt);
@@ -83,7 +89,7 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
       .map((o) => o.topic),
   );
   const atWorkBeside = (topic: string): number =>
-    [...running].filter((t) => t !== topic && (!gone.has(t) || byTopic.get(t)?.elsewhere)).length +
+    [...running].filter((t) => t !== topic && !laneless.has(t) && (!gone.has(t) || laneElsewhere(t))).length +
     urgentHotfixes;
   /**
    * What a topic ended idle, or parked at the last tick, waits for though it may come back, or null: it is a start,

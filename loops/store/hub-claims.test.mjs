@@ -1,7 +1,7 @@
 // The hub's claims operations (loops/store/hub-ops.ts) on a fresh hub per case (a database on the test
 // Postgres copied from one migrated template, else in-memory PGlite), and the bridge (loops/store/hub.ts
 // hubCall) through a child process against a hub from freshHub (test-support/test-hub.ts).
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate } from "./hub-db.ts";
@@ -128,6 +128,46 @@ describe("claims.edit", () => {
     await withHub(async (db) => {
       await expect(edit(db, "steal", { machine: "galley" })).rejects.toThrow(/no edit "steal"/);
     });
+  });
+});
+
+describe("what a claim is for (RISA-5449)", () => {
+  it("a planner's claim becomes a lane's with its machine's own start, never by another's, and a landed one is for nothing", async () => {
+    await withHub(async (db) => {
+      const plan = await edit(db, "claim", { machine: "galley", account: "crew", at: T0, kind: "plan" });
+      expect(plan.holder.kind).toBe("plan");
+      await edit(db, "claim", { machine: "pantry", account: "crew", at: T1, kind: "lane" });
+      expect(await row(db)).toEqual(plan.holder);
+      await edit(db, "claim", { machine: "galley", account: "crew", at: T1, kind: "lane" });
+      expect(await row(db)).toMatchObject({ kind: "lane", fence: plan.holder.fence });
+      await edit(db, "renew", { machine: "galley", account: null, at: T1, kind: "rest" });
+      expect(await row(db)).toMatchObject({ kind: "rest", account: null });
+      await edit(db, "land", { machine: "galley", at: T2 });
+      expect(await row(db)).toMatchObject({ state: "landed", kind: null });
+    });
+  });
+
+  it("claims, renews and lands on a hub without the column yet, its claims telling no kind", async () => {
+    const dir = join(testTempDir("hub-claims-mig-"), "m");
+    mkdirSync(dir);
+    const files = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql"));
+    const kind = files.find((f) => f.endsWith("-claim-kind.sql"));
+    for (const f of files.filter((f) => f < String(kind)))
+      copyFileSync(join(MIGRATIONS_DIR, f), join(dir, f));
+    const hub = await freshHub(join(testTempDir("hub-claims-"), "db"), SERVER, { migrate: false });
+    drops.push(hub.drop);
+    const db = await connect(hub.url);
+    try {
+      await migrate(db, { dir });
+      await edit(db, "claim", { machine: "galley", at: T0, kind: "plan" });
+      await edit(db, "renew", { machine: "galley", at: T1, kind: "lane" });
+      expect(await row(db)).toMatchObject({ machine: "galley", renewedAt: T1 });
+      expect(await row(db)).not.toHaveProperty("kind");
+      await edit(db, "land", { machine: "galley", at: T2 });
+      expect(await row(db)).toMatchObject({ state: "landed" });
+    } finally {
+      await db.end();
+    }
   });
 });
 

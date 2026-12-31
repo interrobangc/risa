@@ -174,6 +174,38 @@ describe("claimStep: claim, then start", () => {
   });
 });
 
+describe("laneStep with what the topic is run for (RISA-5449)", () => {
+  const T = Date.parse(AT);
+  /** What a renewal a minute after the claim, not due yet, says; a claim on a hub without the column has no KIND. */
+  const step = (/** @type {any} */ was, /** @type {any} */ now) => {
+    const { kind: _, ...bare } = /** @type {any} */ (
+      claimTopic(none, { ...one, machine: "mac-home", at: AT }).holder
+    );
+    /** @type {any[]} */
+    const renewed = [];
+    laneStep({
+      ...{ project: "bakery", machine: "mac-home", lanes: ["oven-timer"], now: T + 60_000 },
+      claims: { v: 1, claims: [was === undefined ? bare : { ...bare, kind: was }] },
+      renew: (_c, _on, kind) => renewed.push(kind),
+      land: () => {},
+      drop: () => {},
+      merged: () => false,
+      kindOf: () => now,
+    });
+    return renewed;
+  };
+
+  it("renews at once a claim that says another kind or none, and no other", () => {
+    expect(step("plan", "lane")).toEqual(["lane"]);
+    expect(step("lane", "rest")).toEqual(["rest"]);
+    expect(step(null, "plan")).toEqual(["plan"]);
+    expect(step("lane", "lane")).toEqual([]);
+    expect(step("rest", undefined)).toEqual([]);
+    // Written every tick otherwise, until the hub is migrated.
+    expect(step(undefined, "lane")).toEqual([]);
+  });
+});
+
 describe("laneStep with the lane's account (RISA-1782)", () => {
   const T = Date.parse(AT);
   const claims = claimTopic(none, { ...one, machine: "mac-home", account: "personal", at: AT }).claims;

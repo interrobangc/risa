@@ -3,6 +3,7 @@
 // start is in loops/scheduling/claim-steps.test.mjs. All projects, machines and topics are fictional.
 import { describe, expect, it } from "vitest";
 import { pick } from "./pick.ts";
+import { lanesNow } from "./pick-view.ts";
 import { RENEW_MS, applyClaims, laneStep } from "./claim-steps.ts";
 import { claimTopic, land } from "./claim-rules.ts";
 
@@ -62,6 +63,48 @@ describe("applyClaims on a machine's own facts", () => {
       now: T,
     });
     expect(dropped).toEqual(["oven-timer"]);
+  });
+});
+
+describe("another machine's planner, or its topic at rest (RISA-5449)", () => {
+  const theirs = (/** @type {any} */ kind) =>
+    claimTopic(NO_CLAIMS, { project: PROJECT, topic: "oven-timer", machine: AWAY, at: AT, kind }).claims;
+  const read = (/** @type {any} */ facts, /** @type {any} */ kind) =>
+    applyClaims(facts, theirs(kind), { project: PROJECT, machine: HOME }).facts;
+  const rows = [row("oven-timer", "planned"), row("crust-gauge", "planned")];
+
+  it("leaves the last lane to a ready topic, and isn't started here itself", () => {
+    const facts = { now: T, rows, caps: { prds: 1 } };
+    for (const kind of ["plan", "rest"])
+      expect(pick(read(facts, kind)), kind).toMatchObject({ action: "start", topic: "crust-gauge" });
+    // A lane does count, and so does a claim whose kind an older release didn't tell.
+    for (const kind of ["lane", undefined])
+      expect(pick(read(facts, kind)).action, String(kind)).not.toBe("start");
+  });
+
+  it("holds no lane where a worktree of it is left here with nobody in it, and holds one with a session there", () => {
+    const here = {
+      now: T,
+      rows,
+      caps: { prds: 1 },
+      worktrees: [{ name: "oven-timer", branch: "prd/oven-timer" }],
+    };
+    const session = (/** @type {boolean} */ live) => [{ name: "prd-oven-timer", live, managed: true }];
+    expect(lanesNow(read({ ...here, sessions: session(false) }, "rest")).held.size).toBe(0);
+    expect(lanesNow(read({ ...here, sessions: session(false) }, "lane")).held.size).toBe(1);
+    expect(lanesNow(read({ ...here, sessions: session(true) }, "rest")).held.size).toBe(1);
+  });
+
+  it("isn't at work beside a dead session that waits for the last lane", () => {
+    const facts = {
+      now: T,
+      caps: { prds: 1 },
+      rows: [rows[0], row("crust-gauge", "running")],
+      worktrees: [{ name: "crust-gauge", branch: "prd/crust-gauge" }],
+      sessions: [{ name: "prd-crust-gauge", live: false, managed: true }],
+    };
+    expect(pick(read(facts, "plan"))).toMatchObject({ action: "reopen", topic: "crust-gauge" });
+    expect(pick(read(facts, "lane")).action).toBe("none");
   });
 });
 

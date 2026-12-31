@@ -206,9 +206,16 @@ describe("laneTick's re-claim", () => {
   it("claims again what runs here with no claim row, a held lane too", () => {
     const { lines, claimed } = tickOf(false);
     expect(claimed).toEqual([
-      { project: "bakery", topic: "oven-timer", machine: "mac-a", account: "personal", at: AT },
-      { project: "bakery", topic: "flour-scale", machine: "mac-a", account: "personal", at: AT },
-      { project: "bakery", topic: "fleet-x", machine: "mac-a", account: "personal", at: AT },
+      { project: "bakery", topic: "oven-timer", machine: "mac-a", account: "personal", at: AT, kind: "lane" },
+      {
+        project: "bakery",
+        topic: "flour-scale",
+        machine: "mac-a",
+        account: "personal",
+        at: AT,
+        kind: "lane",
+      },
+      { project: "bakery", topic: "fleet-x", machine: "mac-a", account: "personal", at: AT, kind: "lane" },
     ]);
     expect(lines).toEqual([
       "fleet: claimed bakery/oven-timer again: the hub had no claim",
