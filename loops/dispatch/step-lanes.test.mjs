@@ -458,6 +458,16 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
     expect(moved([dusk, theirs])).toBe("harbor");
     // Claimed between the move's choice and its lock.
     expect(moved([dusk], [dusk, theirs])).toBe("harbor");
+    // Dusk was brought back by hand, its claim on no account yet: it has its place beside the other's (RISA-6207).
+    expect(moved([{ ...dusk, account: null }, theirs])).toBe("harbor");
+    expect(moved([{ ...dusk, account: null }])).toBe("lantern");
+    // Another project's topic of the same name is a lane of its own.
+    expect(
+      moved([
+        { ...dusk, account: null },
+        { ...dusk, project: "cellar" },
+      ]),
+    ).toBe("harbor");
   });
 });
 
