@@ -1629,6 +1629,14 @@ describe("the small findings", () => {
     expect(adds()[0]).not.toContain("--prd");
   });
 
+  it("of Codex that land itself filed are in the report too, though the landing's end follows them (RISA-6054)", async () => {
+    const filed = { kind: "land-late", branch: "prd/t", item: "LAMP-7", where: "src/two.txt:1", what: "dim" };
+    const end = { kind: "land-end", branch: "prd/t", landed: true, exit: 0 };
+    const lines = [filed, end].map((e) => JSON.stringify(e)).join("\n");
+    on("land", `echo '${lines}' >> "$RISA_RUN_LOG"`);
+    expect((await land()).text).toMatch(/LAMP-7: src\/two\.txt:1: dim/);
+  });
+
   it("that can't be filed leave the landing's exit code, and are named", async () => {
     reviewed("a long name");
     on("backlog", '[[ $2 != add ]] || { echo "the hub said no" >&2; exit 1; }');

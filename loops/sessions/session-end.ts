@@ -183,9 +183,9 @@ function restOf(
     return not(`it can't be judged (${messageOf(e)})`);
   }
   if (!rest) {
-    // Told here, since its row reads the same whether its worktree goes or stays (RISA-5658).
+    // Not judged here: the dispatcher parks one it has no reason to reopen, its lane free (RISA-5658, RISA-6014).
     console.error(
-      `${topic} is a standing topic, never at rest: with work waiting a fresh session is opened, with none its worktree keeps the lane until \`${toolCmd.prd} rm ${topic}\` (a plain \`${toolCmd.prd} rotate ${topic}\` in place of this end closes both).`,
+      `${topic} is a standing topic: a fresh session is opened once it has work it can start, and until then its lane is free and its worktree stays. A plain \`${toolCmd.prd} rotate ${topic}\` in place of this end closes it, \`${toolCmd.prd} rm ${topic}\` after it.`,
     );
     return undefined;
   }

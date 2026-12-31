@@ -224,25 +224,19 @@ function runReady(o: Options): PhaseResult {
         return facts.git("push", "--quiet", "origin", heads) !== null;
       },
       review: (again) => script("review.sh", ...(again ? ["--again"] : []), "--wait", wait),
-      fileLate: () =>
-        void spawnSync(
+      fileLate() {
+        const own = hotfixOf(o.branch, config)?.topic ?? topic;
+        const r = spawnSync(
           process.execPath,
-          [
-            join(HERE, "codex-late-acts.ts"),
-            ...[
-              "--branch",
-              o.branch,
-              "--topic",
-              hotfixOf(o.branch, config)?.topic ?? topic,
-              "--main",
-              o.main,
-            ],
-          ],
+          [join(HERE, "codex-late-acts.ts"), "--branch", o.branch, "--topic", own, "--main", o.main],
           {
             stdio: "inherit",
             env: { ...process.env, ...(o.tree && { [LANDING_TREE]: o.tree }), _gh_repo: repo },
           },
-        ),
+        );
+        const why = r.error?.message ?? (r.signal && `ended by ${r.signal}`);
+        if (why) warn(`Codex's small findings weren't all filed: ${why}`);
+      },
       codeGate: (seen, tip) =>
         noted(facts.codeGate(o.verdicts + verdicts, seen.state === "clean" ? seen.head : "", tip)),
       // A hotfix's review is recorded under its worktree's name (RISA-2329).

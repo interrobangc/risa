@@ -25,7 +25,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **Codex's findings below P1 no longer stop a landing after its own sync:** `risa land` files them as backlog items and resolves their threads, as `risa check-and-land` does on its first look (RISA-6054)
 - **What a review leaves unfixed on `fixes-urgent` is filed in `fixes-bug`,** or for triage where that topic isn't running: each batch's small findings opened the next (RISA-5863)
 - **A card takes the user's own words in away mode:** `risa answer <id> <option> --said "<their words>"`, a steer or a stop too, from the main backlog session or a coordinator (RISA-6078)
-- **A fix topic with nothing to land closes:** one whose fresh branch held only a commit and its revert opened a builder at each `risa rotate` (RISA-5580). One that ended itself is no longer said to have died, and `risa end` says that its worktree keeps the lane (RISA-5658)
+- **A fix topic with nothing to land closes:** one whose fresh branch held only a commit and its revert opened a builder at each `risa rotate` (RISA-5580). One that ended itself is no longer said to have died, and `risa end` says what becomes of it: its lane is free, its worktree stays (RISA-5658)
 - **A fix topic started by hand before the main checkout pulled gets its one builder:** the trunk's own newer commits read as unlanded work (RISA-6038)
 
 ## v0.65.0

@@ -60,7 +60,8 @@ export function onOrder(
     const since = carryReport(repo, trunk, from, tip, NO_DOCS, { overlap: true });
     if (since.why || since.renames.length) return false;
     // With no docs, `docs` counts the commits whose every file is a CI list in a copy of the trunk's; an empty one
-    // names no list. A carry on an unchanged tree counts neither.
+    // alone names no list (beside a merge that took one it passes, as it changes nothing). A carry on an unchanged
+    // tree counts neither.
     return since.docs > 0 ? since.lists.length > 0 : since.merges > 0;
   };
   try {

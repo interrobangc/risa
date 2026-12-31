@@ -443,12 +443,21 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     const landsOn = orderWord(tip, { cwd: dir, env: a.env });
     const landings = () => landingsOf(readRunLog(runLog), branch);
     const earlier = landings();
-    const late = lateFiled(readRunLog(runLog), branch);
+    const logged = readRunLog(runLog);
+    const late = lateFiled(logged, branch);
     const code = await groups.run(d.risa, land, {
       cwd: dir,
       env: landsOn ? { ...a.landEnv, [LAND_ORDER]: o.order } : a.landEnv,
       land: true,
     });
+    // What `land` itself filed, after its own sync (codex-late-acts.ts): its landing's end hides them from a later read.
+    const since = readRunLog(runLog).slice(logged.length);
+    late.push(
+      ...lateFiled(
+        since.filter((e) => e.kind === "land-late"),
+        branch,
+      ),
+    );
     d.out(
       [
         ...goalLines(checks),
