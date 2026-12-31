@@ -14,7 +14,8 @@
 //                                  (it waits for a line on stdin first: a caller that dies
 //                                  before onStart returns leaves the hook unrun, exit 125)
 //                                  limitMs: the hook runs in a process group of its own, all
-//                                  of it ended at the limit (TERM, then KILL): status 124, timedOut
+//                                  of it ended at the limit (TERM, then KILL): status 124, timedOut;
+//                                  and ended the same way when this process dies first, however it does
 //   docBudgetHook(head, { trunk, repo, env })   the docBudget hook as landing/land.sh runs it
 //                                  (`land TRUNK --head HEAD --repo REPO`): runHook's result,
 //                                  or null when the config sets none (RISA-2550)
@@ -43,6 +44,13 @@ export type HookResult = {
 
 /** From a hook's TERM at its limit to its KILL. */
 const GRACE_MS = 2000;
+
+/**
+ * Bash, run in a hook's own group before its command: a watcher that ends the group once fd 3 closes with no line
+ * on it, as it does when the process that started the hook dies, a KILL included (RISA-6266). A line says the hook
+ * is over, and what it left running stays. It is no child of the hook's shell, whose `wait` would wait for it.
+ */
+const LIFELINE = `( ( IFS= read -r _ <&3 && exit; trap "" TERM; kill -TERM -$$; sleep ${GRACE_MS / 1000}; kill -KILL -$$ ) >/dev/null 2>&1 & ); exec 3<&-; `;
 
 /**
  * The main checkout of the repo the config's folder is in (the first worktree
@@ -104,7 +112,7 @@ export function runHook(
  * runHook as a promise, for a caller that must know the hook's pid while it runs
  * (ship.ts's lock). The hook's shell reads one line from stdin before the command
  * runs; ONSTART gets the pid, then the line is sent. With LIMITMS the hook has a process group
- * of its own, ended whole at the limit. ONOUT gets its stdout as it comes.
+ * of its own, ended whole at the limit, or once this process is gone (LIFELINE). ONOUT gets its stdout as it comes.
  */
 export function startHook(
   name: string,
@@ -126,13 +134,17 @@ export function startHook(
 ): Promise<HookResult> {
   const hook = hookCommand(name, env, from);
   if (!hook) return Promise.resolve(noHook(name));
-  const script = `IFS= read -r _ || exit 125; exec 0</dev/null; ${hook.cmd} "$@"`;
+  const own = limitMs !== undefined;
+  const script = `IFS= read -r _ || exit 125; exec 0</dev/null; ${own ? LIFELINE : ""}${hook.cmd} "$@"`;
   const child = spawn("bash", ["-c", script, name, ...args], {
     cwd: hook.cwd,
     env,
-    stdio: ["pipe", "pipe", "pipe"],
-    detached: limitMs !== undefined,
+    stdio: ["pipe", "pipe", "pipe", ...(own ? (["pipe"] as const) : [])],
+    detached: own,
   });
+  const lifeline = own ? (child.stdio[3] as typeof child.stdin) : null;
+  lifeline?.on("error", () => {}); // the watcher is gone with its group
+  child.on("exit", () => lifeline?.end("over\n"));
   return new Promise((resolve) => {
     let timedOut = false;
     const atLimit = async () => {
@@ -141,6 +153,7 @@ export function startHook(
       // What left the group may hold the pipes open: the answer doesn't wait for it, only for the group.
       child.stdout.destroy();
       child.stderr.destroy();
+      lifeline?.destroy();
       resolve({ status: 124, ok: false, out: out.trim(), err: err.trim(), timedOut });
     };
     const timer = limitMs === undefined ? undefined : setTimeout(() => void atLimit(), limitMs);
