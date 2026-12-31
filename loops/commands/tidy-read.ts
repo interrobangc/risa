@@ -53,8 +53,16 @@ export function livePids(
   now: number,
 ): number[] | null {
   // A record that can't be read is told and left out of PASS: its session may be live.
-  if (unread || [...pass].some(([dir, records]) => recordNames(dir).some((n) => !records.has(n))))
-    return null;
+  const missing = ([dir, records]: [string, Map<string, SessionRecord>]) => {
+    try {
+      return recordNames(dir).some((n) => !records.has(n));
+    } catch (e) {
+      // The folder was read a moment ago: whose sessions are live isn't known any more (RISA-6198).
+      console.error(`tidy: the session records in ${dir} can't be read: ${messageOf(e)}`);
+      return true;
+    }
+  };
+  if (unread || [...pass].some(missing)) return null;
   return [...pass.values()]
     .flatMap((records) => [...records.values()])
     .flatMap((r) => (r.pid && !r.ended && recordLive(r, { now, probe }) ? [Number(r.pid)] : []));

@@ -1,7 +1,7 @@
 // The simulators up on a machine, as tidy reads them from the process table (RISA-6174).
-import { writeFileSync } from "node:fs";
+import { symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { collectSimulators } from "./tidy-simulators.ts";
 import { livePids } from "./tidy-read.ts";
@@ -100,4 +100,18 @@ it("knows no session's pids for sure while one record can't be read", () => {
   writeFileSync(join(dir, "prd-garden.json"), "{");
   const probe = () => ({ state: /** @type {const} */ ("gone") });
   expect(livePids({ pass: new Map([[dir, new Map()]]), probe, unread: false }, Date.now())).toBeNull();
+});
+
+it("knows none for sure once a folder read before can't be read any more, and says so (RISA-6198)", () => {
+  // Nothing can look at it, root neither: a link to itself.
+  const dir = join(testTempDir("tidy-simulators-"), "sessions");
+  symlinkSync(dir, dir);
+  const said = vi.spyOn(console, "error").mockImplementation(() => {});
+  const probe = () => ({ state: /** @type {const} */ ("gone") });
+  try {
+    expect(livePids({ pass: new Map([[dir, new Map()]]), probe, unread: false }, Date.now())).toBeNull();
+    expect(said.mock.calls.flat().join()).toContain(dir);
+  } finally {
+    said.mockRestore();
+  }
 });
