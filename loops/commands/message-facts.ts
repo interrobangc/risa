@@ -7,7 +7,13 @@ import { dirname, join } from "node:path";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { leadsNow, leadsUnready, repoPeers } from "../fleet/door.ts";
-import { STANDING, ownMailbox, sessionMailbox, topicInName } from "../messaging/door.ts";
+import {
+  STANDING,
+  readerOf as rowReaderOf,
+  ownMailbox,
+  sessionMailbox,
+  topicInName,
+} from "../messaging/door.ts";
 import type {
   AddressFacts,
   Caller,
@@ -278,10 +284,11 @@ function backlogOwned(sessions: string, env: Env): boolean {
   return record?.kind === "backlog" && record?.role === "task";
 }
 
-/** Whether SESSION is among those LISTED live; a list that can't be read knows of none. */
-function isPresent(session: string, listed: () => { session: string }[]): boolean {
+/** Whether the session NAMED is among those LISTED live; a name or a list that can't be read knows of none. */
+function isPresent(named: () => string, listed: () => { session: string }[]): boolean {
   try {
-    return listed().some((s) => s.session === session);
+    const name = named();
+    return listed().some((s) => s.session === name);
   } catch {
     // fallback: the send's line says it waits for one, as where none is known
     return false;
@@ -290,12 +297,12 @@ function isPresent(session: string, listed: () => { session: string }[]): boolea
 
 /**
  * A send's reader asked of CALL, the send's own hub call in this process (no child: RISA-4461): TOPIC's holder
- * by the claims, else PROJECT's lead by the leases. A failure is the lead not known, and why.
+ * by the claims, else PROJECT's lead by the leases, with whether the session STANDING names is up (null: the row is for no such one). A failure is the lead not known, and why.
  */
 async function readerHere(
   project: string,
-  session: string | null,
   topic: string | null,
+  standing: (() => string) | null,
   here: () => Here,
   call: (op: string, args?: any) => any,
   given: Pick<ClaimOpts, "env" | "hub">,
@@ -313,10 +320,10 @@ async function readerHere(
     const unready = leadsUnready(listed);
     if (unready !== null) throw new Error(unready);
     const lead: string | null = listed.leads[0]?.machine ?? null;
-    if (session === null || !STANDING.has(session)) return { lead };
+    if (!standing) return { lead };
     // Its own failure leaves the lead known.
     const present = await (async () => call("facts.list", { kind: "presence" }))().catch(() => null);
-    return { lead, up: isPresent(session, () => presentIn(project, present)) };
+    return { lead, up: isPresent(standing, () => presentIn(project, present)) };
   } catch (e) {
     // fallback: the send goes on, its line saying the reader isn't known
     return unreadBy(e);
@@ -332,6 +339,12 @@ export function sendFacts(
   const here = () => (known ??= hereOf(env));
   let copy: RouteFacts | null = null;
   const routes = () => (copy ??= routesOf(here(), main, env));
+  /** The standing session that reads a row for SESSION of PROJECT: a shared project's coordinator reads its backlog's, by the checkout here if there is one. */
+  const takenBy = (project: string, session: string): string => {
+    const there = project === here().self ? main : routes().peers.find((p) => p.name === project)?.main;
+    const shared = session === "backlog" && there !== undefined && sharedOf(there, env).on;
+    return rowReaderOf({ session }, { shared }) ?? session;
+  };
   return {
     ...naming,
     routes,
@@ -381,7 +394,8 @@ export function sendFacts(
     },
     reader: (project, session, inProcess) => {
       const topic = session ? (topicOfName(session, "prd") ?? topicOfName(session, "plan")) : null;
-      if (inProcess) return readerHere(project, session, topic, here, inProcess, { env, hub });
+      const asks = session !== null && STANDING.has(session) ? () => takenBy(project, session) : null;
+      if (inProcess) return readerHere(project, topic, asks, here, inProcess, { env, hub });
       try {
         const asked = topic && leased(here(), { env, hub });
         const holder = asked ? holderOf(topic, project, here(), { env, hub, log, live: true }) : null;
@@ -391,9 +405,10 @@ export function sendFacts(
         return unreadBy(e);
       }
       const leader = leadFor(project, here(), { env, hub, log });
-      if (session === null || !STANDING.has(session) || leader.lead === null) return leader;
+      // With no lease in use there is no hub to ask, and an unread lead says so itself.
+      if (!asks || leader.unread !== undefined || !leased(here(), { env, hub })) return leader;
       const listed = () => sessionsOnHub(project, { env: env as NodeJS.ProcessEnv, hub });
-      return { ...leader, up: isPresent(session, listed) };
+      return { ...leader, up: isPresent(asks, listed) };
     },
   };
 }

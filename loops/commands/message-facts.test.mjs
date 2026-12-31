@@ -382,6 +382,17 @@ describe("whether a standing session is up, for a send's line (RISA-5461)", () =
       expect(await up("backlog", none)).toEqual({ lead: "alpha", up: false });
     expect(await up("prd-oats", listed)).toEqual({ lead: "alpha" });
   });
+
+  it("is its coordinator for the backlog's mail of a project that shares the main chat", async () => {
+    vi.mocked(sharedOf).mockReturnValue({ on: true, main: "mill" });
+    onTestFinished(() => void vi.mocked(sharedOf).mockReset());
+    const coordinator = {
+      ready: true,
+      rows: [{ ...presence, fact: { ...presence.fact, session: "coordinator" } }],
+    };
+    expect(await up("backlog", coordinator)).toEqual({ lead: "alpha", up: true });
+    expect(await up("backlog", { ready: true, rows: [presence] })).toEqual({ lead: "alpha", up: false });
+  });
 });
 
 describe("a caller", () => {

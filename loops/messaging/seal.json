@@ -70,6 +70,7 @@
     "readConsoleKey",
     "readNote",
     "readTakeMark",
+    "readerOf",
     "recordWatchedInbox",
     "releaseDelivered",
     "reply",

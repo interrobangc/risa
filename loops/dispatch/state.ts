@@ -145,6 +145,8 @@ export type DispatchState = PauseState & {
   sideDown?: Record<string, string>;
   /** Since when nobody is at work and nothing may start, with work left, and whether that was told (idle-queue.ts). */
   idleQueue?: { since: number; told?: true };
+  /** Mail that has waited long (step-untaken.ts): when this dispatcher first saw each oldest message so. */
+  untaken?: Record<string, number>;
   /** Each topic git gives no answer on, landed or not: since when, seen last, whether it was told, and its last cause of its own (unread-landing.ts). */
   landedUnread?: Record<string, { since: number; last: number; told?: true; why?: string }>;
   /** Each topic whose start here a fault holds (`*`: every topic's): since when, and when it was last seen (start-held.ts). */

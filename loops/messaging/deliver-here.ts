@@ -132,7 +132,7 @@ export function untakenLong(
   const sentAt = (r: Row) => Date.parse(r.sentAt ?? "");
   const waiting = rows
     .map((r) => forReader(r, { shared }))
-    .filter((r) => r.keep !== true && !Number.isNaN(sentAt(r)))
+    .filter((r) => r.id && r.keep !== true && !Number.isNaN(sentAt(r)))
     .sort((a, b) => sentAt(a) - sentAt(b));
   return [...STANDING].flatMap((session) => {
     const its = waiting.filter((r) => r.session === session);
