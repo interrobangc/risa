@@ -2,7 +2,7 @@
 // and the landed ids read from a throwaway repo's trunk. Every topic and id is made up.
 import { describe, expect, it, onTestFinished } from "vitest";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { landedBetween, laneReport } from "./lane-report.ts";
+import { formatLanes, landedBetween, laneReport } from "./lane-report.ts";
 
 const at = (/** @type {string} */ hm) => Date.parse(`2026-03-10T${hm}:00.000Z`);
 const MIN = 60e3;
@@ -111,6 +111,25 @@ describe("laneReport", () => {
     expect(r.total.items).toBe(3);
   });
 
+  it("gives a lane what a landing in its name brought, wherever the item is filed now, and no item still open (RISA-5931)", () => {
+    const by = { at: at("04:00"), scope: "garden", sha: "abc1234" };
+    const landed = ["DEMO-1", "DEMO-2", null].map((id) => ({ id, ...by }));
+    const facts = {
+      rows: rows("garden", ["01:00", "01:04"]),
+      landed: [...landed, { id: null, at: at("05:00"), scope: "parser", sha: "def5678" }],
+      itemTopic: { "DEMO-1": "pond", "DEMO-2": "garden" },
+      unfinished: new Set(["DEMO-2"]),
+    };
+    const r = report(facts);
+    expect(r.lanes).toHaveLength(1);
+    expect(lane(r, "garden")).toMatchObject({ items: ["DEMO-1"], landings: ["abc1234"] });
+    // With no item to name it built something all the same.
+    const bare = report({ ...facts, unfinished: new Set(["DEMO-1", "DEMO-2"]) });
+    const [, line] = formatLanes(bare);
+    expect(line).toContain("abc1234");
+    expect(line).not.toContain("DEMO-2");
+  });
+
   it("lists a lane with only unlanded commits, and none that neither worked nor is open", () => {
     const r = report({
       rows: rows("old", ["01:00", "01:02"]),
@@ -171,10 +190,11 @@ describe("landedBetween", () => {
       to: at("08:00"),
       ids: /** @type {any} */ (ids),
     });
-    expect(got).toEqual([
-      { id: "DEMO-1", at: at("01:30") },
+    expect(got.filter((l) => l.id)).toMatchObject([
+      { id: "DEMO-1", at: at("01:30"), scope: "garden" },
       { id: "DEMO-2", at: at("01:30") },
       { id: "DEMO-3", at: at("02:00") },
     ]);
+    expect(got.filter((l) => !l.id).map((l) => l.at)).toEqual([at("01:30"), at("02:00")]);
   });
 });
