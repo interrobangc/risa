@@ -244,6 +244,12 @@ describe("the parked topics kept for the next tick (RISA-6014)", () => {
     writeFileSync(join(sessions, "prd-a.launching"), JSON.stringify(starting));
     expect(marked({}, { facts: { parkedLanes: ["a"] } })).toBe(true);
     rmSync(join(sessions, "prd-a.launching"));
+    // Either claim there, but holding nothing that can be read: no word that nothing runs (RISA-6205).
+    for (const claim of ["prd-a.pending", "prd-a.launching"]) {
+      writeFileSync(join(sessions, claim), "{}");
+      expect(marked({}, { facts: { parkedLanes: ["a"] } }), claim).toBe(true);
+      rmSync(join(sessions, claim));
+    }
     expect(marked({}, { facts: { parkedLanes: ["a"] } })).toBe(false);
   });
 });

@@ -158,6 +158,17 @@ export function launchRuns(sessions: string, name: string): boolean {
   return claim ? claimRuns(claim) : unread !== undefined;
 }
 
+/**
+ * Whether a start of NAME may still be on its way: its wrapper's claim or its launch's is there, and its process runs
+ * or can't be told. A claim that can't be read, or holds none, is no word that nothing runs (RISA-6205): the caller
+ * says for how long that counts.
+ */
+export const mayBeStarting = (sessions: string, name: string): boolean =>
+  [join(sessions, `${name}${STARTING}`), launchFile(sessions, name)].some((file) => {
+    const { there, claim } = claimFile(file);
+    return there && (!claim || claimRuns(claim));
+  });
+
 /** NAME's record is written: its launch's claim goes. */
 export const launchRecorded = (sessions: string, name: string) =>
   rmSync(launchFile(sessions, name), { force: true });

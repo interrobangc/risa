@@ -84,9 +84,19 @@ const losePlan = (/** @type {string} */ topic) => {
 const keptTold = (/** @type {Record<string, string> | undefined} */ told, /** @type {number} */ now) =>
   coordinatorTells(told, /** @type {any} */ ({ now, rows: TOPICS.map(row) })).told;
 
-/** The step at NOW on galley, the pick real, over ROWS and what more the pick reads; what it claimed and mailed. */
+/**
+ * The step at NOW on galley, the pick real, over ROWS and what more the pick reads; what it claimed and mailed. LEFT: a
+ * parked topic picked first for its return, its last launch one that may have left a session up.
+ */
 const step = (
-  /** @type {any} */ { now = NOW, rows = TOPICS.map(row), pick = {}, mode = {}, claimed = {} } = {},
+  /** @type {any} */ {
+    now = NOW,
+    rows = TOPICS.map(row),
+    pick = {},
+    mode = {},
+    claimed = {},
+    left = "",
+  } = {},
 ) => {
   const pickWithout = (/** @type {any} */ refused) =>
     nextPick(/** @type {any} */ ({ now, rows, refused, ...pick }), {
@@ -110,7 +120,9 @@ const step = (
   };
   const earlier = {
     ...{ fleet: { claimIn }, target: { project: "bakery", store: {} }, machine: "galley" },
-    ...{ account: () => null, room: () => ({ ok: true, why: null }), next: pickWithout({}), pickWithout },
+    ...{ account: () => null, room: () => ({ ok: true, why: null }), pickWithout },
+    next: left ? { choice: { action: "reopen", topic: left, returns: true, reasons: [] } } : pickWithout({}),
+    maybeLive: new Set(left ? [`prd-${left}`] : []),
   };
   const { state } = facts.p;
   if (existsSync(state)) {
@@ -146,6 +158,18 @@ describe("one plan of three lost in the store's copy", () => {
     expect(at(4 * HELD_START_MIN - 5)).toEqual([]);
     expect(at(4 * HELD_START_MIN)).toHaveLength(1);
   });
+});
+
+it("a parked topic that can't come back, as its last launch may have left a session, is told of once (RISA-6209)", () => {
+  const rows = [row("dough-log", 1)];
+  const at = (/** @type {number} */ min, left = "oven-timer") => step({ now: NOW + min * MIN, rows, left });
+  // The other topics start meanwhile.
+  expect(at(0)).toMatchObject({ tried: ["dough-log"], mail: [] });
+  expect(at(HELD_START_MIN - 5).mail).toEqual([]);
+  const { mail } = at(HELD_START_MIN);
+  expect(mail).toHaveLength(1);
+  for (const part of ["oven-timer", "prd-oven-timer", "30 min"]) expect(mail[0]).toContain(part);
+  expect(at(HELD_START_MIN + 5).mail).toEqual([]);
 });
 
 it("a store with no copy here that can't be reached holds every topic, asked for once", () => {
