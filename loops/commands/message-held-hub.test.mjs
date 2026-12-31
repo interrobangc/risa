@@ -33,7 +33,11 @@ describe.skipIf(!SERVER)("a message command's hub calls", { timeout: scaledWait(
     const sessions = join(main, ".loops", ".sessions");
     mkdirSync(sessions, { recursive: true });
     const store = join(dir, "store.git");
-    runGroup("git", ["init", "-q", "--bare", "-b", "main", store], { limit: LIMIT });
+    const made = runGroup("git", ["init", "-q", "--bare", "-b", "main", store], {
+      encoding: "utf8",
+      limit: LIMIT,
+    });
+    expect([made.status, made.stderr]).toEqual([0, ""]);
     const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     writeFileSync(
       join(main, "risa.json"),
@@ -54,6 +58,8 @@ describe.skipIf(!SERVER)("a message command's hub calls", { timeout: scaledWait(
       RISA_MACHINE_CONFIG: join(dir, "machine.json"),
       RISA_MACHINE_NAME: "mac-a",
       RISA_INBOX_STORE: join(dir, "clones"),
+      // An `off` of the machine's would leave the pickup nothing to do.
+      RISA_MESSAGES_WATCH: "",
       RISA_MESSAGES_DIR: "",
       RISA_SESSIONS_DIR: "",
       RISA_HUB_URL: proxy.url,
@@ -105,25 +111,26 @@ describe.skipIf(!SERVER)("a message command's hub calls", { timeout: scaledWait(
     expect(await filed(), pass.out).toEqual(["c-1"]);
     expect(pass.opened, pass.out).toBe(1);
 
-    const before = proxy.opened();
+    // A proxy of its own: a send's connections, made meanwhile, aren't counted with the watcher's.
+    const its = await hubProxy(hub.url);
     const watcher = spawnGroup(process.execPath, [at("./message-pickup.ts"), "watch", "--main", main], {
       cwd: main,
-      env: { ...env, RISA_MESSAGES_WATCH: "", RISA_MESSAGES_WATCH_SEC: "0.05" },
+      env: { ...env, RISA_HUB_URL: its.url, RISA_MESSAGES_WATCH_SEC: "0.05" },
       stdio: "ignore",
       limit: LIMIT,
     });
     const ended = new Promise((done) => watcher.on("close", done));
     try {
-      let sends = 0;
       for (const id of ["c-2", "c-3"]) {
-        sends += (await send(id)).opened;
+        await send(id);
         await expect.poll(filed, { timeout: scaledWait(30_000), interval: 100 }).toContain(id);
       }
-      // The one it listens on, and the one all its calls share.
-      expect(proxy.opened() - before - sends).toBe(2);
+      // Its listener's two (the client's own, and the one it listens on), and the one all its calls share.
+      expect(its.opened()).toBe(3);
     } finally {
       watcher.kill("SIGTERM");
       await ended;
+      await its.close();
     }
   });
 });
