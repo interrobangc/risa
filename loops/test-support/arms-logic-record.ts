@@ -59,6 +59,14 @@ stub_lines "$@"
 `;
 
 /**
+ * A poll that waits, in Node: its pid named by a rename, its last act, so a signal sent once the file
+ * is there ends it at once (a bash waiting for a child could let a SIGINT pass).
+ */
+const WAITING = `const fs = require("node:fs"); const file = process.argv[1];
+fs.writeFileSync(file + ".new", String(process.pid)); fs.renameSync(file + ".new", file);
+setTimeout(() => {}, 30000);`;
+
+/**
  * The status script: what it was given, on stdout; STUB_STATUS=fail adds a line on stderr and
  * exits 1. Past STUB_STATUS_MAX calls it waits, its pid in STUB_LOG.status-pid, so no frame after
  * the last the test reads.
@@ -68,10 +76,7 @@ ${SHELL_LINES}
 count=$STUB_LOG.status-count
 n=$(( $(cat "$count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" >"$count"
-if (( n > \${STUB_STATUS_MAX:-1} )); then
-  echo "$$" >"$STUB_LOG.status-pid.new"; mv "$STUB_LOG.status-pid.new" "$STUB_LOG.status-pid"
-  exec sleep 30
-fi
+if (( n > \${STUB_STATUS_MAX:-1} )); then exec ${JSON.stringify(NODE)} -e '${WAITING}' "$STUB_LOG.status-pid"; fi
 stub_lines "$@"
 if [[ \${STUB_STATUS:-} == fail ]]; then echo "status stub: the poll failed" >&2; exit 1; fi
 `;
