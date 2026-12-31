@@ -4,7 +4,7 @@
 // is told once it has lasted IDLE_QUEUE_MIN, and again only after somebody was seen at work in between.
 import { MAX_TEXT } from "../messaging/door.ts";
 import type { Pick as Choice, PickFacts } from "../scheduling/door.ts";
-import { lanesNow } from "../scheduling/door.ts";
+import { MAYBE_ELSEWHERE, lanesNow } from "../scheduling/door.ts";
 import { readState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
@@ -56,7 +56,8 @@ function leftOver(facts: PickFacts, choice: Choice, parked: Set<string>): Left[]
 export function leftIdle(facts: PickFacts, choice: Choice): Left[] | "unclear" | null {
   const { paused, busy, work, sessions = [], rows } = facts;
   const lanes = sessions.filter((s) => /^(prd|plan|slice|hotfix)-/.test(s.name));
-  if (rows.some((r) => r.elsewhere) || lanes.some((s) => s.live && !s.starting)) return null;
+  const ran = rows.some((r) => r.elsewhere && r.elsewhere !== MAYBE_ELSEWHERE);
+  if (ran || lanes.some((s) => s.live && !s.starting)) return null;
   const { held, parked, drained } = lanesNow(facts);
   const unknown = held.size > 0 || lanes.some((s) => s.live || s.unknown);
   if (choice.action !== "none" || unknown || paused || busy || work?.on === false || drained)

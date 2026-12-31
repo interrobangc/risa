@@ -4,7 +4,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { applyClaims } from "../scheduling/claim-steps.ts";
+import { claimsNow } from "../scheduling/claims.ts";
 import { HubDown } from "../store/hub-db.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { resumeDecision } from "./resume-decision.ts";
 import { takeList } from "./step-list.ts";
 import { EARLY, LIST, TIDY_WAITS, choiceOf } from "./tick-list.ts";
 
@@ -241,21 +244,54 @@ describe("the tick's list", () => {
     expect(takes("shared backlog", read, more)).toMatchObject({ shared: { on: false } });
   });
 
-  it("hands the resume the other machines' claims, in a hub outage too, when the pick gets none (RISA-6160)", () => {
-    const read = { rows: [{ topic: "garden", state: "running" }] };
-    const running = { project: "bakery", topic: "garden", machine: "pantry", state: "running", at: "" };
-    const results = {
-      read,
-      lead: { holds: null, me: "Ada" },
-      limits: { resumeDrain: { state: "normal", why: "" } },
-      claims: { claimsTarget: { project: "bakery" }, claimsRead: { claims: [running] } },
+  it("resumes no topic another machine may run: by its claim, and with the hub out only on this one's own (RISA-6160)", () => {
+    const NOW = Date.parse("2027-01-15T12:00:00Z");
+    const claimed = (/** @type {string} */ topic, /** @type {string} */ machine) => ({ project: "bakery", topic, machine, account: null, at: "", renewedAt: "", state: "running" }); // prettier-ignore
+    const list = { v: 1, claims: [claimed("garden", "pantry"), claimed("orchard", "galley")] };
+    const dir = testTempDir("tick-list-claims-");
+    const read = (/** @type {() => any} */ hub) => claimsNow({ hub, dir, machine: "galley", log: () => {} });
+    const down = () => {
+      throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
     };
-    const given = { home: {}, fleet: { applyClaims } };
-    const rows = (/** @type {any} */ more) =>
-      /** @type {any} */ (takes("resume", { ...results, ...more }, { given })).rows;
-    expect(rows({})).toMatchObject([{ topic: "garden", elsewhere: "pantry" }]);
-    // No claim could be read: the rows as they are.
-    expect(rows({ claims: { claimsTarget: null, claimsRead: null } })).toEqual(read.rows);
+    const topics = ["garden", "orchard", "pond"];
+    const facts = {
+      rows: topics.map((topic) => ({ topic, state: "running" })),
+      worktrees: topics.map((topic) => ({ name: topic, branch: `prd/${topic}` })),
+    };
+    /** Each topic's session, stopped on a limit that has reset, by what the resume is handed: what it does with it. */
+    const resumes = (
+      /** @type {any} */ claimsRead,
+      live = false,
+      target = /** @type {any} */ ({ project: "bakery" }),
+    ) => {
+      const results = {
+        lead: { holds: null, me: "galley" },
+        limits: { resumeDrain: { state: "normal", why: "" } },
+        claims: { claimsTarget: target, claimsRead },
+      };
+      const { rows } = /** @type {any} */ (
+        takes("resume", results, { given: { home: {}, fleet: { applyClaims } }, facts })
+      );
+      const one = (/** @type {string} */ topic) =>
+        resumeDecision({
+          marks: [],
+          sessions: [{ name: `prd-${topic}`, live, managed: true, pid: 41 }],
+          worktrees: facts.worktrees,
+          rows,
+          claimed: { [`prd-${topic}`]: { at: NOW, since: NOW - 1000, pid: 41, error: "limited" } },
+          drain: { state: "normal", why: "" },
+          now: NOW,
+        }).acts.length > 0;
+      return topics.filter(one);
+    };
+    expect(resumes(read(() => list))).toEqual(["orchard", "pond"]);
+    // The hub out, or the claims unread: neither ended nor opened unless this machine's own claim says so.
+    for (const live of [false, true]) {
+      expect(resumes(read(down), live)).toEqual(["orchard"]);
+      expect(resumes(null, live)).toEqual([]);
+    }
+    // A project with no store has no other machine.
+    expect(resumes(null, false, null)).toEqual(topics);
   });
 
   it("takes one act for the choice, the last one made of it", () => {

@@ -9,10 +9,22 @@
 //   merged into origin's trunk and drops it otherwise, and drops a landed claim once the lead's own row reads
 //   done.
 import { branchKinds } from "../config/config.ts";
+import { MAYBE_ELSEWHERE, worktreeKind } from "./caps.ts";
 import type { PickFacts } from "./pick-facts.ts";
 import { claimName } from "./claim-rules.ts";
 import type { Claim, Claims } from "./claim-rules.ts";
 import type { StartHere } from "./start-here.ts";
+
+/**
+ * ROWS with each topic of a worktree here that none of CLAIMS, this machine's own as last read, covers marked as run
+ * elsewhere: a topic has one claim, so only that one says the lane is still this machine's (RISA-6160).
+ */
+const ownedOnly = (rows: PickFacts["rows"], worktrees: PickFacts["worktrees"], ours: Set<string>) => {
+  const here = new Set((worktrees ?? []).map((w) => worktreeKind(w.branch)?.topic));
+  const unsure = (r: PickFacts["rows"][number]) =>
+    here.has(r.topic) && !ours.has(r.topic) && r.state !== "done" && !r.elsewhere;
+  return rows.map((r) => (unsure(r) ? { ...r, elsewhere: MAYBE_ELSEWHERE } : r));
+};
 
 /**
  * FACTS with PROJECT's claims from other machines applied. Pure: FACTS is never changed,
@@ -21,13 +33,19 @@ import type { StartHere } from "./start-here.ts";
  * counts it out of the lane cap, though a worktree of it here is parked (`elsewhere`, RISA-6160); its landed claim
  * makes a non-standing row done. A
  * standing row ignores a landed claim; a done row stays done; MACHINE's own claims are
- * left alone. NOTES: one line per effect.
+ * left alone. Of claims that are `ownOnly`, the topics here they don't cover may be another machine's (ownedOnly).
+ * NOTES: one line per effect.
  */
 export function applyClaims<F extends PickFacts>(
   facts: F,
-  claims: Pick<Claims, "claims"> | null | undefined,
+  claims: Pick<Claims, "claims" | "ownOnly"> | null | undefined,
   { project, machine }: { project: string; machine: string },
 ): { facts: F; notes: string[] } {
+  if (claims?.ownOnly) {
+    const ours = claims.claims.filter((c) => c.project === project && c.machine === machine);
+    const topics = new Set(ours.filter((c) => c.state === "running").map((c) => c.topic));
+    return { facts: { ...facts, rows: ownedOnly(facts.rows ?? [], facts.worktrees, topics) }, notes: [] };
+  }
   const theirs = (claims?.claims ?? []).filter((c) => c.project === project && c.machine !== machine);
   if (!theirs.length) return { facts, notes: [] };
   const notes: string[] = [];

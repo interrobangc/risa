@@ -5,6 +5,7 @@ import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { stateOf } from "../test-support/backlog-text.ts";
 import { applyBudget } from "./budgets.ts";
 import { DEFAULT_CAPS } from "./caps.ts";
+import { applyClaims } from "./claim-steps.ts";
 import { lanesNow } from "./pick-view.ts";
 import { pick } from "./pick.ts";
 
@@ -440,6 +441,13 @@ describe("lanes and parked worktrees", () => {
       const closer = (/** @type {object} */ over) => pick(facts({ lander: "open" }, { garden: over }));
       expect(closer({ elsewhere: "pantry" }).action).toBe("none");
       expect(closer({})).toMatchObject({ action: "reopen", topic: "garden" });
+      // With the hub out only this machine's own claims are known: it comes back by its own, and by no other.
+      const known = (/** @type {string[]} */ mine) => {
+        const own = mine.map((topic) => ({ project: "bakery", topic, machine: "galley", state: "running" }));
+        const claims = /** @type {any} */ ({ claims: own, ownOnly: true });
+        return pick(applyClaims(facts({}), claims, { project: "bakery", machine: "galley" }).facts).action;
+      };
+      expect([known(["garden"]), known([])]).toEqual(["reopen", "none"]);
       // Its lane is taken, so a crash beside it waits for one.
       const f = facts({ bye: NOW }, { garden: { elsewhere: "pantry" } });
       f.rows[1] = row("orchard");

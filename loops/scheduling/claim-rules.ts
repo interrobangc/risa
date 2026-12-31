@@ -26,7 +26,8 @@ export type Claim = {
   renewedAt: string;
   state: "running" | "landed";
 };
-export type Claims = { v: 1; claims: Claim[] };
+/** OWNONLY: the hub couldn't be asked, so these are this machine's own alone, as last read: the others' are unknown. */
+export type Claims = { v: 1; claims: Claim[]; ownOnly?: true };
 /** OVER: a claim refused because its account, named, is at its budget (claimTopic); nothing written, no holder. */
 export type Edit = { claims: Claims; holder: Claim | null; over?: string };
 

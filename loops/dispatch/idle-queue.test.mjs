@@ -1,6 +1,7 @@
 // Nobody at work, and work left (RISA-5999): what counts as that, and the one message to the coordinator. All made up.
 import { describe, expect, it } from "vitest";
 import { MAX_TEXT } from "../messaging/door.ts";
+import { MAYBE_ELSEWHERE } from "../scheduling/caps.ts";
 import { pick } from "../scheduling/pick.ts";
 import { IDLE_QUEUE_MIN, actOnIdleQueue, idleQueueText, leftIdle } from "./idle-queue.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
@@ -82,6 +83,10 @@ describe("nobody at work", () => {
     [
       "its own program's limit holds it",
       { ownKinds: { prd: "codex" }, ownDrains: { codex: { state: "limited", why: "used up" } } },
+    ],
+    [
+      "another machine may run it, the hub out",
+      { rows: [{ ...garden, elsewhere: MAYBE_ELSEWHERE }, ...HELD] },
     ],
     ["work is off", { work: { on: false, why: "off" } }],
     ["a session's state is unknown", { sessions: [{ ...off, unknown: true }] }],

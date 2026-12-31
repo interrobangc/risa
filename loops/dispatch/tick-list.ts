@@ -4,7 +4,7 @@
 // the two lists. With the hub down it is the same list: those that start, plan, reopen or ask don't run.
 import type { Release } from "../landing/door.ts";
 import { accountNameOf } from "../scheduling/door.ts";
-import type { Pick as DispatchPick } from "../scheduling/door.ts";
+import type { Claims, Pick as DispatchPick } from "../scheduling/door.ts";
 import type { SharedBacklog } from "../config/shared-backlog.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 import { deadLaneStep } from "./dead-lane.ts";
@@ -18,7 +18,7 @@ import { awayStep } from "./step-away.ts";
 import { answeredStep, dueDefaultsStep, fallbackStep, keptAnswersStep, tidyAsksStep } from "./step-asks.ts";
 import { jobsStep, landerTickStep, pickupStep } from "./step-children.ts";
 import { claimedStep, claimsStep, ranksStep } from "./step-claims.ts";
-import type { ClaimsNow, PickFacts } from "./step-claims.ts";
+import type { ClaimsNow, PickFacts, Target } from "./step-claims.ts";
 import { contextStep } from "./step-context.ts";
 import { cycleStep } from "./step-cycle.ts";
 import { digestStep } from "./step-digest.ts";
@@ -155,10 +155,15 @@ function claimsHere(t: Taken) {
   const { claimsTarget: target, claimsRead: claims } = need(t, "claims");
   return target && claims ? { target, claims } : null;
 }
-/** The pick's rows by the claims last read, in a hub outage too: no claim is applied for the pick then, and a resume still opens. */
+/** claimsHere, a read of the claims that failed standing as one that knows none of them, the others' least. */
+function claimsKnown(t: Taken): { target: Target; claims: Claims } | null {
+  const { claimsTarget: target, claimsRead } = need(t, "claims");
+  return target && { target, claims: claimsRead ?? { v: 1, claims: [], ownOnly: true } };
+}
+/** The pick's rows by the claims, in a hub outage too: none is applied for the pick then, and a resume still opens. */
 function rowsByClaims(t: Taken) {
   const read = readOf(t);
-  const seen = claimsHere(t);
+  const seen = claimsKnown(t);
   const apply = fleetHere(t)?.applyClaims;
   if (!seen || !apply) return read.rows;
   return apply(read, seen.claims, { project: seen.target.project, machine: need(t, "lead").me }).facts.rows;
@@ -275,7 +280,7 @@ const PICK: Line<Taken, Results>[] = [
     step: claimedStep,
     takes(t) {
       const fleet = fleetHere(t);
-      const read = claimsHere(t);
+      const read = claimsKnown(t);
       if (!fleet || !read) return null;
       const { target, claims } = read;
       return { fleet, read: readOf(t), claims, project: target.project, machine: need(t, "lead").me };
