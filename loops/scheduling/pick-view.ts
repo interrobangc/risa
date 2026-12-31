@@ -10,7 +10,7 @@ import { usageWord } from "../usage/door.ts";
 import { DEFAULT_CAPS, URGENT_TOPIC } from "./caps.ts";
 import { accountDrain, drainHolds, ownProgram } from "./drain-state.ts";
 import { entryOf, planning } from "./pick-facts.ts";
-import { openQuestions, worktreeOf } from "./pick-holds.ts";
+import { openQuestions, spentRow, worktreeOf } from "./pick-holds.ts";
 import { reopenRule } from "./pick-reopen.ts";
 import { outsideWaits } from "./pick-standing.ts";
 import { strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
@@ -205,7 +205,7 @@ export function lanesNow(
     heldKind,
     rows,
     flags,
-    standing,
+    idleStanding,
     landedWhy,
     holds,
     sessions,
@@ -213,7 +213,7 @@ export function lanesNow(
   const heldTopic = rows.some((r) => {
     if (r.state === "done" || r.state === "hold" || flags(r).includes("hold") || landedWhy(r.topic))
       return false;
-    if (standing(r) && !(r.open ?? r.waiting)) return false;
+    if (idleStanding(r) || spentRow(r, facts.worktrees)) return false;
     const kind = planning(r.state) ? "plan" : "prd";
     return holds(r.topic, kind, sessions.get(`${kind}-${r.topic}`));
   });
