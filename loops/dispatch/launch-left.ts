@@ -218,8 +218,10 @@ export const settleLeftStep: Step<object, Set<string>, EarlyFacts> = {
       for (const left of readLeft(p.sessions))
         try {
           // The launcher outlives its wrapper: till it ends, nothing says what it leaves.
-          if (launchRuns(p.sessions, left.session) || settleOne(left, now, door, say))
+          if (launchRuns(p.sessions, left.session)) {
             unsettled.add(left.session);
+            say(`  ${left.session}: its cut-off launch still runs, or can't be told of`);
+          } else if (settleOne(left, now, door, say)) unsettled.add(left.session);
         } catch (e) {
           // Its session may be up, and its record not written.
           unsettled.add(left.session);

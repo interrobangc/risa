@@ -1,6 +1,7 @@
 // The starts held here by a fault (RISA-5484): a topic whose plan or needs can't be read, or every topic while no
 // claim can be made. The pick's line says so each tick, which nobody reads, so one held for HELD_START_MIN is told
-// to the coordinator's mailbox once, with its cause, and again only after it was free in between. A wait that is as
+// to the coordinator's mailbox once, with its cause, and again only after it was free in between. So is a parked topic
+// whose last launch may have left a session up (RISA-6209). A wait that is as
 // it should be (the lane cap, another machine's tag or claim, no account with room) is none.
 import { readState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
