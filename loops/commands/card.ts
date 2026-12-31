@@ -28,8 +28,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { unfiledEntries } from "../../backlog/door.ts";
-import { answerAsk, changeAsk, createAsk, getAsk } from "../attention/door.ts";
-import type { Ask } from "../attention/door.ts";
+import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
 import { backlogIds, checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import "../config/config-or-exit.ts";
 import {
@@ -189,29 +188,27 @@ function copyCard(dir: string, topic: string, named: string, go: string | null):
   refuseOutdated(askPort(dir), topic, seen);
   const why = readWords(seen, go) === null ? whyNoGo(seen) : null;
   if (why) throw new Refusal(`${why}${orRead(seen)} attach only a question the user answered with a go`);
-  const { text, options = [], askedAt, answer, answeredAt, said, acceptedBy } = theirs;
-  const copy = createAsk(dir, {
+  const { text, options = [], said, acceptedBy } = theirs;
+  // A go has both, by whyNoGo and readWords.
+  const { answer, answeredAt } = theirs as { answer: string; answeredAt: string };
+  return createAsk(dir, {
     kind: "question",
     topic,
     text,
     options,
     card: true,
     once: `card ${topic} ${named}`,
-  });
-  // Asked when theirs was, not now: the topic's newest card is told by it.
-  const given = {
-    askedAt,
-    answer,
-    answeredAt,
-    ...(said ? { said } : {}),
-    ...(acceptedBy ? { acceptedBy } : {}),
-  };
-  // One filed by a run cut off before this has no answer yet.
-  if (!getAsk(dir, copy.id)?.answeredAt)
-    changeAsk(dir, copy.id, (fresh) =>
-      fresh.answeredAt ? null : ({ ...fresh, ...given, copyOf: named } as Ask),
-    );
-  return copy.id;
+    // Dated by its answer, the newest word on TOPIC here (refuseOutdated): findCard takes the newest card for the
+    // topic's, and one asked here after theirs, and steered before it was answered, isn't.
+    now: Date.parse(answeredAt),
+    given: {
+      answer,
+      answeredAt,
+      copyOf: named,
+      ...(said ? { said } : {}),
+      ...(acceptedBy ? { acceptedBy } : {}),
+    },
+  }).id;
 }
 
 /** What `card` attaches for TOPIC: the ask and whether it goes in unwaited; throws a Refusal. */

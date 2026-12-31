@@ -125,6 +125,14 @@ export interface AskInput {
   unwaited?: boolean;
   queue?: boolean;
   once?: string | null;
+  /** The answer it was given already, elsewhere: it is filed answered. */
+  given?: {
+    answer: string;
+    answeredAt: string;
+    said?: string;
+    acceptedBy?: Answerer;
+    copyOf?: string;
+  } | null;
   now?: number;
 }
 

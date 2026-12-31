@@ -46,6 +46,7 @@ type WriteOpts = { now?: number; lockWaitMs?: number };
  * queue: on a folder on the hub that can't reach it (HubDown), queue the ask on this machine
  * (asks-queue.ts) and return it with its q<n> id and `queued: true`; off by default.
  * once: a key it is filed under at most once in the project: the ask that has it already is returned, `reused`.
+ * given: the answer another project's store holds for it, stored in the one write: nobody sees it waiting.
  */
 export function createAsk(
   dir: string,
@@ -69,6 +70,7 @@ export function createAsk(
     unwaited = false,
     queue = false,
     once = null,
+    given = null,
     now,
   }: AskInput,
 ) {
@@ -111,6 +113,7 @@ export function createAsk(
     ...(kind === "question" ? { blocks: blocks ?? "now", relayedAt: null } : {}),
     ...(kind === "question" &&
     valid.chose == null &&
+    !given &&
     (card || (!forWhom && (!defaults || push !== "go-between")))
       ? markNeedsUser(null, at)
       : {}),
@@ -118,7 +121,7 @@ export function createAsk(
   const settled =
     valid.chose != null
       ? { answer: valid.chose, answeredAt: nowIso(at), defaulted: true }
-      : { answer: null, answeredAt: null, defaulted: false };
+      : { answer: null, answeredAt: null, defaulted: false, ...given };
   return storeFor(dir).create({ ...base, ...settled, doneAt: null }, { queue, once });
 }
 
