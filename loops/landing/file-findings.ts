@@ -6,8 +6,12 @@
 // They are read before `risa land`, which marks the topic landed, so that its records are no
 // longer this landing's; and filed after it, since an open item would keep the topic's row from
 // being marked done.
+import { branchKinds, loadConfig } from "../config/config.ts";
+import { planText, rowFlags } from "../planning/door.ts";
 import type { Finding, SkepticRecord } from "../review/door.ts";
+import { isFixTopic } from "../shared/fix-topic.ts";
 import { isAncestor } from "../shared/is-main.mjs";
+import { planLeft } from "./landed-slices.ts";
 
 /** An unfixed finding: its id, `<record>.<its number there>`, and the review it is of. */
 export type OpenFinding = Finding & {
@@ -38,6 +42,31 @@ export function openFindings(
     }
   }
   return [...open.values()].filter((f) => !fixed.includes(f.id));
+}
+
+/**
+ * Whether an item filed under TOPIC now, its commit TIP just landed, is still built there: its row is a
+ * builder's, not done, and it is a fix topic, which opens again for a waiting item, or its plan has a part left.
+ * That is the dispatcher's own reading (planLeft). Any other has landed whole and is never started again (RISA-6291). False, said, when that can't be read.
+ */
+export function takesItems(
+  topic: string,
+  { main, tip, env }: { main: string; tip: string; env: NodeJS.ProcessEnv },
+): boolean {
+  try {
+    const { config } = loadConfig({ env });
+    const flags = rowFlags(topic, main, env, config);
+    if (!flags.includes("builder") || flags.includes("done")) return false;
+    if (isFixTopic(topic) || flags.includes("standing")) return true;
+    const plan = planText(config, main, topic, "plan", { ref: tip, env, strict: true });
+    const kinds = branchKinds(config);
+    return Boolean(planLeft(main, kinds.branch("prd", topic), kinds.trunk, plan ?? "")?.length);
+  } catch (e) {
+    console.error(
+      `check-and-land: whether ${topic} has more to build can't be read (${e instanceof Error ? e.message : e}), so its findings go to the bug topic`,
+    );
+    return false;
+  }
 }
 
 /** The backlog command with ARGS: its exit code and what it printed. */

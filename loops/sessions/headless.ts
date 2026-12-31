@@ -57,6 +57,7 @@ import { companionOf, launchOf } from "./launch-facts.ts";
 import { keepInboxJob } from "./ended-jobs.ts";
 import { dropRun, processIdOf, reserveRun } from "./chat-run.ts";
 import { takesPosts } from "./posts.ts";
+import { promptMark } from "./prompt-mark.ts";
 import { whileLaunching } from "./removal-hold.ts";
 import { START_ROUNDING_MS, processProbe, sleep, terminateTree } from "../shared/processes.ts";
 
@@ -114,7 +115,8 @@ function launch(
   if (program.can.posts || program.can.companion) reserveRun(run, { program: program.id });
   try {
     const { guessed, ...said } = program.launch(asked);
-    const fields = { settingsFile: "", chat: "", ...said, ...other, launchId };
+    const openedWith = promptMark(asked.prompt);
+    const fields = { settingsFile: "", chat: "", ...said, ...other, launchId, openedWith };
     if (kind === "inbox" && program.can.hosted) keepInboxJob(dir, name, fields, guessed);
     return fields;
   } catch (e) {
@@ -157,6 +159,7 @@ function resume(name: string, words: string[]) {
     settingsFile: record.settingsFile,
     // Unsaid (a live session's input, a program with none), the record's stays.
     chat: fields.chat,
+    openedWith: promptMark(prompt),
   });
   // Live by its pid, or under the one its program's service moved it to (RISA-3329).
   const now = liveState(record);
@@ -165,7 +168,14 @@ function resume(name: string, words: string[]) {
     // Said just before it has the prompt: whoever found it idle judged it before this, though this start dies here
     // (RISA-5882). A send that fails sooner gave it nothing, and it stays the session judged (RISA-5993).
     program.send(launched, prompt, () => {
-      if (!writeRecord(defaultDir(), name, { opened: true }, { ifPid: record.pid }))
+      if (
+        !writeRecord(
+          defaultDir(),
+          name,
+          { opened: true, openedWith: promptMark(prompt) },
+          { ifPid: record.pid },
+        )
+      )
         throw new Refusal(`${name}'s record is another session's by now`);
     });
     // Input only: no reopen, and the command it runs is the record's (session.sh writes these first).

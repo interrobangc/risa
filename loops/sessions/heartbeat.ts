@@ -29,7 +29,8 @@
 //              watch reads its end for an unanswered notification), or null
 //   promptAt   the session's last prompt a person typed or poll they answered (its
 //              own record only), or null. A prompt that is a task notification, a
-//              background command's wake-up or another session's message sets none:
+//              background command's wake-up, another session's message or the one the
+//              session was opened with (the record's `openedWith`, RISA-6286) sets none:
 //              Claude Code's UserPromptSubmit input carries only the prompt's text,
 //              so it goes by that (one opening with such a system tag): such a
 //              prompt is a wake (it sets busyAt alone), no start and no stop.
@@ -179,14 +180,14 @@ export function recordHeartbeat(
   input: any,
   env: NodeJS.ProcessEnv,
   now: number,
-  session: { pid: number } | null,
+  session: { pid: number; openedWith?: unknown } | null,
 ): boolean {
   const name = env.RISA_SESSION_NAME;
   const pid = sessionPidFor(env, session, input);
   const sessions = env.RISA_SESSIONS_DIR;
   if (!name || !pid || !sessions || !nameOk(name)) return false;
   tagClaude(input, env, session, pid);
-  const event = heartbeatEvent(input, dirname(sessions));
+  const event = heartbeatEvent(input, dirname(sessions), session?.openedWith);
   if (!event) return false;
   const dir = join(heartbeatDirOf(sessions), name);
   const file = join(dir, `${event.agent ?? "session"}.json`);

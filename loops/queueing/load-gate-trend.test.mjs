@@ -21,9 +21,9 @@ afterAll(() => removeTemp(CACHE));
  * from poll UNREAD on (when given), the file holds no load. ENV adds to the wait's env.
  * With START, check_gate runs instead, a check of LANE whose gate read START as it
  * started (check-run.sh's RISA_CHECK_GATE_START; the leases' folder is added), its state in STATE. SETUP runs in the
- * shell once they are sourced.
+ * SHELL once they are sourced.
  */
-function wait(next, one, { unread, env: more = {}, start, lane = "light", setup = "" } = {}) {
+function wait(next, one, { unread, env: more = {}, start, lane = "light", setup = "", shell = "bash" } = {}) {
   const dir = testTempDir("load-trend");
   const file = join(dir, "load");
   const state = join(dir, "state");
@@ -53,7 +53,7 @@ function wait(next, one, { unread, env: more = {}, start, lane = "light", setup 
     ${start === undefined ? `load_wait_tick=tick load_gate_wait "the check's tests"` : "check_gate"}
     echo "waited=$load_waited gated=$load_gated end=$load_end"
   `;
-  const r = runGroup("bash", ["-c", script], {
+  const r = runGroup(shell, ["-c", script], {
     cwd: dir,
     encoding: "utf8",
     env: {
@@ -97,6 +97,22 @@ describe("the load's ceiling", () => {
       },
     );
     expect(r).toMatchObject({ waited: 60, gated: "", end: "50 40 0", on: "the 5-minute load 90, over 60" });
+  });
+
+  // macOS's own bash (3.2) takes a character past ASCII for part of the variable's name before it.
+  it("waits in a UTF-8 locale too, unset variables refused, on the machine's own bash (RISA-6284)", () => {
+    const r = held(
+      (i) => `${i} < 1 ? 90 : 50`,
+      (i) => `${i} < 1 ? 95 : 40`,
+      {
+        ...{ start: over, lane: "ceiling", shell: "/bin/bash" },
+        env: { LC_ALL: "en_US.UTF-8" },
+        setup: "set -u; check_gate_beat() { tick; }",
+      },
+    );
+    expect(r.waited).toBe(15);
+    // A machine without that locale says so on stderr too.
+    expect(r.err).not.toContain("unbound");
   });
 
   it("holds that check for nothing under it, busy as the load is", () => {

@@ -16,7 +16,7 @@ import {
   registryRepo,
 } from "../../backlog/test-registry-fixture.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { fileFindings, openFindings } from "./file-findings.ts";
+import { fileFindings, openFindings, takesItems } from "./file-findings.ts";
 import { reportText } from "./landing-report.ts";
 
 const finding = (level, where, what) => ({ level, where, what });
@@ -27,9 +27,9 @@ const small = (n, what, level = "follow-up") => ({
   review,
 });
 
-let prd;
+let prd, main;
 beforeAll(() => {
-  ({ prd } = registryRepo(BACKLOG.replace(OLD_TABLE, NEW_TABLE)));
+  ({ prd, main } = registryRepo(BACKLOG.replace(OLD_TABLE, NEW_TABLE)));
 });
 
 describe("openFindings", () => {
@@ -61,6 +61,41 @@ describe("openFindings", () => {
     expect(at(fix)).toEqual([`${one}.3`, `${two}.1`, `${two}.2`]);
     // A review of a later tip isn't an earlier one's.
     expect(at(first)).toEqual([`${one}.2`, `${one}.3`]);
+  });
+});
+
+describe("takesItems (RISA-6291)", () => {
+  /** TOPIC's answer, its row flagged so and its plan's parts in STATES at the landed commit. */
+  const takes = (topic, flags, ...states) => {
+    cli(prd, "prd", "set", topic, `flags=${flags}`);
+    const rows = states.map((state, i) => `| ${i + 1} | A part | 1 | ${state} | |`);
+    const parts = states.map((_, i) => `## Part ${i + 1}: A part\n`);
+    writeFileSync(
+      join(prd, `plans/${topic}-plan.md`),
+      [
+        "# Plan",
+        ...parts,
+        "## Status\n",
+        "| Part | Title | Wave | State | Merge |",
+        "| --- | --- | --- | --- | --- |",
+        ...rows,
+        "",
+      ].join("\n"),
+    );
+    git(prd, "add", ".");
+    git(prd, "commit", "-q", "--allow-empty", "-m", "plan");
+    return takesItems(topic, { main, tip: git(prd, "rev-parse", "HEAD"), env });
+  };
+
+  it("holds for a topic with a part left, not for one that landed whole or is done", () => {
+    expect(takes("beta", "builder", "done", "to do")).toBe(true);
+    expect(takes("beta", "builder", "landed", "done")).toBe(false);
+    expect(takes("beta", "builder,done", "done", "to do")).toBe(false);
+    expect(takes("beta", "", "done", "to do")).toBe(false);
+  });
+
+  it("holds for a fix topic with no part left: a waiting item opens it again", () => {
+    expect(takes("fixes-x", "builder", "done")).toBe(true);
   });
 });
 

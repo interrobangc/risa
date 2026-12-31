@@ -192,7 +192,7 @@ const deps = () => ({
     usersHotfix: () => false,
     goals: () => [],
     orderRefused: () => null,
-    rowOpen: () => true,
+    takesItems: () => true,
     cutOff: () => false,
     begun: () => {},
   },
@@ -1689,6 +1689,15 @@ describe("the small findings", () => {
     expect(adds()[1]).not.toContain("--prd");
   });
 
+  it("of a topic that landed whole go to the bug topic, as nothing is built there again (RISA-6291)", async () => {
+    reviewed("a long name");
+    const rows = JSON.stringify([{ topic: "fixes-bug", flags: ["standing"] }]);
+    on("backlog", `[[ $2 != prd ]] || echo '${rows}'`);
+    expect((await land([], { takesItems: () => false })).code).toBe(0);
+    expect(adds()).toHaveLength(1);
+    expect(adds()[0]).toContain("a long name --prd fixes-bug");
+  });
+
   it("are filed too when land merged and then ended non-zero, with its exit code", async () => {
     reviewed("a long name");
     const end = JSON.stringify({ kind: "land-end", branch: "prd/t", landed: true, exit: 5 });
@@ -1742,7 +1751,7 @@ function started(env_ = env) {
     driver,
     `import { runAsProcess } from ${JSON.stringify(join(import.meta.dirname, "check-and-land.ts"))};
 const d = JSON.parse(process.argv[2]);
-await runAsProcess(["t", "-m", "feat: t"], { ...d, env: process.env, isBuilder: () => true, usersHotfix: () => false, goals: () => [], rowOpen: () => true, cutOff: () => false, begun: () => {}, out: (l) => console.log(l) });\n`,
+await runAsProcess(["t", "-m", "feat: t"], { ...d, env: process.env, isBuilder: () => true, usersHotfix: () => false, goals: () => [], takesItems: () => true, cutOff: () => false, begun: () => {}, out: (l) => console.log(l) });\n`,
   );
   const o = { cwd: wt, env: env_, stdio: ["ignore", "pipe", "inherit"] };
   const child = spawnGroup(process.execPath, [driver, JSON.stringify(deps())], o);

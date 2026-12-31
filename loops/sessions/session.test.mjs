@@ -23,6 +23,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { personaFor } from "../roles/persona.ts";
 import { MIN_CLAUDE } from "../providers/claude/version.ts";
 import { processOf } from "../shared/processes.ts";
+import { promptMark } from "./prompt-mark.ts";
 import { writeRecord } from "./record.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -204,7 +205,7 @@ describe("session.sh's project", () => {
   it("outside any repo without RISA_MAIN, falls back to the tool's own checkout", () => {
     expect(session(outside).status).toBe(0);
     expect(readFileSync(join(state, "config-dir"), "utf8").trim()).toBe("/acct/tool");
-    expect(record(tool)).toMatchObject({ kind: "inbox", dir: outside });
+    expect(record(tool)).toMatchObject({ kind: "inbox", dir: outside, openedWith: promptMark("a prompt") });
   });
 });
 

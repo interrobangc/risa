@@ -7,6 +7,8 @@ import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { applyHeartbeat, heartbeatEvent, worktreeOfCwd, worktreesIn } from "./heartbeat-event.ts";
 import { claudeTag, lastPrompt, readHeartbeats } from "./heartbeat.ts";
+import { inboxText } from "./inbox-post.ts";
+import { promptMark } from "./prompt-mark.ts";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 
 const CONTEXT = new URL("./context.ts", import.meta.url).pathname;
@@ -365,6 +367,34 @@ describe("the user's prompts", () => {
     // A typed prompt that merely mentions a tag is still typed.
     expect(prompt("what is a <task-notification>?")?.type).toBe("prompt");
     expect(prompt("why does it say Another Claude session sent a message: ?")?.type).toBe("prompt");
+  });
+
+  it("mail Risa put in while a turn ran is a wake, whoever sent it; the user's own word is typed (RISA-6286)", () => {
+    const peer = { id: "m1", from: { project: "lamp", session: "coordinator", machine: "tern" }, text: "hi" };
+    const claim = { id: "m2", via: "console", from: { project: "lamp", machine: "tern" }, text: "hi" };
+    for (const [m, box] of [
+      [peer, "session"],
+      [claim, "session"],
+      [peer, "project"],
+    ])
+      expect(prompt(inboxText([m], {}, NOW, { box })), box).toMatchObject({ type: "wake", prompted: false });
+    expect(prompt("Messages from other people: where are they?")?.type).toBe("prompt");
+  });
+
+  it("the prompt the session was opened with is a wake, words before it or not; the next one is typed (RISA-6286)", () => {
+    const opening = `You are the builder for "jar".\n\n${"- Keep the rules.\n".repeat(60)}Start by reading the plan.`;
+    const openedWith = promptMark(opening);
+    const event = (text) =>
+      heartbeatEvent(
+        { hook_event_name: "UserPromptSubmit", cwd: "/fixture/main", prompt: text },
+        LOOPS,
+        openedWith,
+      );
+    for (const text of [opening, `${opening}\n`, `Another program's preface.\n\n${opening}`])
+      expect(applyHeartbeat(null, event(text), facts())).toMatchObject({ busyAt: at(0), promptAt: null });
+    expect(event("Start by reading the plan.")?.type).toBe("prompt");
+    expect(prompt(opening)?.type).toBe("prompt");
+    expect(promptMark(" \n")).toBe("");
   });
 
   it("a wake sets busyAt but never promptAt; a typed prompt sets both", () => {

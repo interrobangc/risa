@@ -478,11 +478,11 @@ esac
 # What the words say, for the record: the model, kept so a reopen or rotation uses the same one; the Remote
 # Control name, so a rotation reopens under it; and a hotfix's conversation id, so a reopen goes on with
 # that one by id (open-choice.ts, RISA-1186), none from a former one left for a fresh one (RISA-1974).
-model="" remote="" claude_session="" goes_on="" given_mode=""
+model="" remote="" claude_session="" goes_on="" given_mode="" opened_with=""
 if [[ $how != plain && $how != resume ]]; then
   answer words "not starting: the words it was given weren't read"
   ((ans_code == 0)) || exit 2
-  { read -r model || true; read -r remote || true; read -r claude_session || true; read -r goes_on || true; read -r given_mode || true; } <<< "$ans_out"
+  { read -r model || true; read -r remote || true; read -r claude_session || true; read -r goes_on || true; read -r given_mode || true; read -r opened_with || true; } <<< "$ans_out"
 fi
 session_field=${claude_session:+"session=$claude_session"}
 mode=()
@@ -728,12 +728,12 @@ code=0
 if $plain; then plain_field=plain=true; cli_field=cli=; set -- "${plain_cmd[@]}"; else plain_field=plain=; cli_field=cli=$cli; set -- "${launch_args[@]}"; fi
 export -f bounded no_answer pid_tree start_now start_line start_step
 RISA_CLAIM_PID=$wrapper_pid drop_brief=$drop_brief start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
-  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= idleEnd= exit= bye= removing= lander= reopened= headless= sessionId= launchId= bgId= configDir= settingsFile= chat= markUntold= cameUnmarked= "${20}" "${21}" "${22}" ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" "${19}" &&
+  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= idleEnd= exit= bye= removing= lander= reopened= headless= sessionId= launchId= bgId= configDir= settingsFile= chat= markUntold= cameUnmarked= "${20}" "${21}" "${22}" "${23}" ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" "${19}" &&
   echo $$ > "${12}" && start_step record && { [[ -z $drop_brief ]] || rm -f "$drop_brief"; } && unset drop_brief && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
   export -nf bounded no_answer pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
-  shift 22 && export RISA_SESSION_PID=$$ &&
+  shift 23 && export RISA_SESSION_PID=$$ &&
   { [[ -z ${RISA_SESSION_TMP:-} ]] || export TMPDIR=$RISA_SESSION_TMP CLAUDE_CODE_TMPDIR=$RISA_SESSION_TMP; } && exec "$@"' _ \
-  "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$builder_field" "$cli_field" "$interactive_field" "$model_by_field" "$@" || code=$?
+  "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$builder_field" "$cli_field" "$interactive_field" "$model_by_field" "openedWith=$opened_with" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid && ! -e $pidfile ]]; then

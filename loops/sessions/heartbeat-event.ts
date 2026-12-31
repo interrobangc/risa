@@ -1,6 +1,7 @@
 // What one hook event does to a heartbeat record (heartbeat.ts keeps the files, and says what each field is).
 import { dirname } from "node:path";
 import { hookInput } from "../providers/door.ts";
+import { NOTE_OPENINGS, promptMark } from "./prompt-mark.ts";
 
 /** What a hook input stands for (heartbeatEvent). */
 export type HeartbeatEvent = {
@@ -88,9 +89,17 @@ export const waitsOnUser = (kind: unknown): boolean =>
 const asking = (running: Record<string, { tool?: string }>): boolean =>
   Object.values(running).some((c) => c?.tool === "AskUserQuestion");
 
-/** Whether a UserPromptSubmit's PROMPT is one a person typed. Pure. */
-export const typedPrompt = (prompt: unknown): prompt is string =>
-  typeof prompt === "string" && prompt.trim() !== "" && !NOT_TYPED.test(prompt);
+/**
+ * Whether a UserPromptSubmit's PROMPT is one a person typed: no wake's, no mail note Risa put in while a turn ran
+ * (bare then, with no opening line of the program's), nor the one the session was opened with, whose mark
+ * (promptMark) is OPENED WITH. Pure.
+ */
+export const typedPrompt = (prompt: unknown, openedWith?: unknown): prompt is string =>
+  typeof prompt === "string" &&
+  prompt.trim() !== "" &&
+  !NOT_TYPED.test(prompt) &&
+  !Object.values(NOTE_OPENINGS).some((opening) => prompt.trimStart().startsWith(opening)) &&
+  !(openedWith && promptMark(prompt) === openedWith);
 
 /** Whether N can name a session or a worktree. */
 export const nameOk = (n: string): boolean => /^[\w][\w.-]*$/.test(n);
@@ -125,9 +134,9 @@ function pathsOf(toolInput: any): string {
  * The event a hook input stands for, or null for anything else. Pure. A session's own
  * UserPromptSubmit no person typed is a wake; a Notification that waits on the user
  * (waitsOnUser) is a notify, any other Notification null. INPUT: the hook's JSON
- * input; LOOPS: the main checkout's .loops.
+ * input; LOOPS: the main checkout's .loops; OPENED WITH: the session's record's.
  */
-export function heartbeatEvent(input: any, loops: string): HeartbeatEvent | null {
+export function heartbeatEvent(input: any, loops: string, openedWith?: unknown): HeartbeatEvent | null {
   if (!input || typeof input !== "object") return null;
   const c = hookInput(input);
   if (!c) return null;
@@ -147,7 +156,7 @@ export function heartbeatEvent(input: any, loops: string): HeartbeatEvent | null
   if (rawAgent && !/^[\w-]+$/.test(rawAgent)) return null;
   // A prompt is the session's own: one a person typed, else (any other text) a wake.
   if (type === "prompt" && (rawAgent || typeof c.prompt !== "string" || c.prompt.trim() === "")) return null;
-  if (type === "prompt" && !typedPrompt(c.prompt)) type = "wake";
+  if (type === "prompt" && !typedPrompt(c.prompt, openedWith)) type = "wake";
   if (type === "notify" && !waitsOnUser(c.notificationType)) return null;
   // A session's own Stop has no agent; a SubagentStop always names one.
   if (c.event === "SubagentStop" && !rawAgent) return null;

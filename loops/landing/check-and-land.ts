@@ -32,8 +32,9 @@
 //      round-3 blockers no review is left to run: --by-user, the user's word, passes the code review
 //      then, and only then, and `land` is told so (RISA-4727);
 //   6. once landed, each small finding of its code reviews is filed as a backlog item
-//      (file-findings.ts), but those --fixed named by the ids the report gives them, on this call
-//      or an earlier one (a `land-fixed` event in the run log). The exit code stays the landing's.
+//      (file-findings.ts), in the topic while it has more to build, else in the project's bug topic,
+//      but those --fixed named by the ids the report gives them, on this call or an earlier one (a
+//      `land-fixed` event in the run log). The exit code stays the landing's.
 // However it ends, the builder's branch is moved up to what the landing added when nothing was committed
 // there since, else its next `sync` brings it in, and the landing's worktree goes.
 // Exit 0 landed or ready; 1 a failure or a refusal; 75 a check still out at the time limit; else
@@ -52,7 +53,7 @@ import { join } from "node:path";
 import { readRunLog, appendEvent, runLogPath } from "./run-log.ts";
 import { codeRecordsSince, gitOut, skepticDir, trunkRef } from "../review/door.ts";
 import { configPath, loadConfig, storeNameOf } from "../config/config.ts";
-import { builderTopic, rowFlags } from "../planning/door.ts";
+import { builderTopic } from "../planning/door.ts";
 import "../config/config-or-exit.ts";
 import { URGENT_TOPIC } from "../scheduling/door.ts";
 import { callerSession } from "../sessions/door.ts";
@@ -63,7 +64,7 @@ import { prepare } from "./check-prepare.ts";
 import { LAND_ORDER, onOrder, orderRefusedIn } from "./on-order.ts";
 import { type Place, TIMED_OUT, TRUNK_CHECK, runChecks } from "./check-side.ts";
 import { bugTopic, lateLines, lateOf } from "./codex-late.ts";
-import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
+import { type OpenFinding, fileFindings, openFindings, takesItems } from "./file-findings.ts";
 import { JOB_BEGUN } from "../jobs/door.ts";
 import { journalOf } from "./journal-store.ts";
 import { hotfixRecord, landTarget } from "./land-target.ts";
@@ -104,8 +105,8 @@ export type Deps = {
   isBuilder(topic: string): boolean;
   /** whether the user started the hotfix whose session is TOPIC */
   usersHotfix(topic: string, env: Env): boolean;
-  /** whether TOPIC's row takes a waiting item: it has one, not done */
-  rowOpen(topic: string, env: Env): boolean;
+  /** whether an item filed under TOPIC, whose commit TIP just landed, is still built there (file-findings.ts takesItems) */
+  takesItems(topic: string, tip: string, env: Env): boolean;
   /** the goals of TOPIC's card a code review of TIP answers (commands/skeptic-front.ts goals) */
   goals(topic: string, tip: string, at: Place): string[];
   /** why the user's order ORDER, in the ledger of their words, doesn't hold now (STANDING: as any order covering that project); null: it does */
@@ -517,9 +518,13 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
           return true;
         }
       };
-      const own = !hotfix && (code === 0 || !stopped()) && d.rowOpen(topic, a.env) ? topic : null;
-      // What a review leaves is never urgent: filed there, each batch's findings opened the next (RISA-5863).
-      const under = own === URGENT_TOPIC ? ((await bugTopic({ backlog, say: d.out }))[1] ?? null) : own;
+      let under: string | null = null;
+      if (!hotfix && (code === 0 || !stopped())) {
+        // What a review leaves is never urgent: filed there, each batch's findings opened the next (RISA-5863).
+        const own = topic !== URGENT_TOPIC && d.takesItems(topic, tip, a.env);
+        // A topic with nothing left to build is never started again, so nobody would build them there (RISA-6291).
+        under = own ? topic : ((await bugTopic({ backlog, say: d.out }))[1] ?? null);
+      }
       const lines = fileFindings(toFile, { branch, topic: under, run: backlog });
       d.out(["The code reviews' small findings, as backlog items:", ...lines].join("\n"));
     }
@@ -576,17 +581,7 @@ if (isMain(import.meta.url)) {
     goals: goalsIn,
     orderRefused: orderRefusedIn,
     usersHotfix: (topic, env) => hotfixRecord(topic, main, env).users,
-    rowOpen: (topic, env) => {
-      try {
-        const flags = rowFlags(topic, main, env);
-        return flags.includes("builder") && !flags.includes("done");
-      } catch (e) {
-        console.error(
-          `check-and-land: ${topic}'s row can't be read (${e instanceof Error ? e.message : e}), so its findings go to the inbox`,
-        );
-        return false;
-      }
-    },
+    takesItems: (topic, tip, env) => takesItems(topic, { main, tip, env }),
     cutOff: (branch, config) => journalOf({ config, env, root: join(main, ".loops") }).get(branch) !== null,
     out: (line) => console.log(line),
     begun: () => void (begun && writeFileSync(begun, "")),
