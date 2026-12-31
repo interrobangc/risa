@@ -9,7 +9,7 @@
 // the state view, the state tender, the installs, the pin, the upgrade, the
 // autostart job and the workspace move.
 import { createRequire } from "node:module";
-export { INBOX_LEAD, LAPSE_MS as LEAD_LAPSE_MS } from "./lead-rules.ts";
+export { INBOX_LEAD, LAPSE_MS as LEAD_LAPSE_MS, RENEW_MS as LEAD_RENEW_MS } from "./lead-rules.ts";
 export type { Lead } from "./lead-rules.ts";
 export { leadOps, leadsSchema } from "./lead-hub.ts";
 export {

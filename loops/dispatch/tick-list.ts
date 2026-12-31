@@ -32,7 +32,7 @@ import { inboxReportStep, inboxTrustStep, keepAliveStep } from "./step-keep-aliv
 import type { InboxTrust, Kept } from "./step-keep-alive.ts";
 import { keptDownStep } from "./step-kept-down.ts";
 import { landIdleStep } from "./step-land-idle.ts";
-import { leadStep, otherAnswersStep, tagProposalStep } from "./step-lead.ts";
+import { leadAgainStep, leadStep, otherAnswersStep, tagProposalStep } from "./step-lead.ts";
 import type { LeadNow } from "./step-lead.ts";
 import { idleQueueStep } from "./idle-queue.ts";
 import { idleMarksStep, laneIdleStep } from "./step-lane-idle.ts";
@@ -197,6 +197,14 @@ export const EARLY: Line<EarlyTaken, Results>[] = [
 ];
 
 // ---- on the facts ------------------------------------------------------------------
+
+/** The lease asked for again before BEFORE, an act of the lead's far into the tick, when its answer is over a minute old (RISA-5482). */
+const leadAgain = (before: string): Line<Taken, Results> => ({
+  name: `lead before ${before}`,
+  step: leadAgainStep,
+  takes: ({ given: { home, hub }, results: { lead } }) => (lead ? { home, hub, lead } : null),
+  as: "lead",
+});
 
 /** What is brought up to date in the facts before the pick reads them. */
 const BEFORE: Line<Taken, Results>[] = [
@@ -400,6 +408,7 @@ const digestTakes = (t: Taken) => {
 
 /** Beside the pick, never in its way: the store's records, the lanes, and the sessions that are up. */
 const BESIDE: Line<Taken, Results>[] = [
+  leadAgain("the digest"),
   // Each machine's own copy, whoever leads.
   { name: "away mode", step: awayStep, takes: ({ given: { hub } }) => ({ hub }) },
   {
@@ -478,6 +487,7 @@ const BESIDE: Line<Taken, Results>[] = [
   },
   { name: "side sessions", step: sideDownStep, takes: nothing },
   // Told once, by the machine that leads.
+  leadAgain("the idle queue"),
   { name: "idle queue", step: idleQueueStep, takes: (t) => ({ read: readOf(t), choice: choiceOf(t) }) },
   { name: "land-idle", step: landIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },
   // After land-idle: a standing topic with nothing runnable is its to close (RISA-5240).
@@ -502,6 +512,7 @@ const picked = (t: Taken, ...actions: DispatchPick["action"][]) => {
 
 /** What is opened, ended or filed: the kept sessions, the requests, the resume, then the pick. */
 const ACTS: Line<Taken, Results>[] = [
+  leadAgain("the keep-alive"),
   {
     name: "keep-alive",
     step: keepAliveStep,
@@ -523,6 +534,8 @@ const ACTS: Line<Taken, Results>[] = [
     as: "kept",
     acts: true,
   },
+  // Each opening before it may have taken minutes.
+  leadAgain("the kept down"),
   {
     // On what the keep-alive decided of each session, and nothing else.
     name: "kept down",
@@ -541,6 +554,7 @@ const ACTS: Line<Taken, Results>[] = [
     takes: (t) => ({ ...drainOf(t), shared: sharedNow(t) }),
     acts: true,
   },
+  leadAgain("the requests"),
   // The start watch first: its confirm and fail run through a usage limit and a work switch that is off.
   { name: "session watch", step: watchStep, takes: nothing, acts: true },
   {
@@ -591,6 +605,7 @@ const ACTS: Line<Taken, Results>[] = [
     as: "tidied",
     acts: true,
   },
+  leadAgain("the pin bump"),
   {
     // Last: its worktree's setup never delays a start. Over the load one start goes a tick (scheduling's loadBrake), so
     // beside one the bump waits. A machine with no hub has no releases to read.

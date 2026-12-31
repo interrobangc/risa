@@ -20,9 +20,10 @@ import {
   toldNow,
 } from "./step-keep-alive.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { leadStep } from "./step-lead.ts";
+import { leadAgainStep, leadStep } from "./step-lead.ts";
 import { pushOne } from "./step-push.ts";
 import { takeStep } from "./step.ts";
+import { LIST } from "./tick-list.ts";
 import { actOnWait, tenderWait } from "./tender-wait-step.ts";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
@@ -508,5 +509,82 @@ describe("a throw once the lease has its answer (RISA-5483)", () => {
     expect(now).toMatchObject({ holds: true, notLead: null });
     expect(now.inboxWhy).toContain("the inbox's row is odd");
     expect(lines.join("\n")).toMatch(/wasn't kept in the state/);
+  });
+});
+
+describe("the lease asked for again in a long tick (RISA-5482)", () => {
+  /** What the step makes of a lead read AGO ms back, the hub now giving ANSWER; `asked`: the leases it asked for. */
+  const again = (/** @type {number} */ ago, /** @type {any} */ answer, /** @type {any} */ was = {}) => {
+    /** @type {string[]} */ const asked = [];
+    const home = {
+      INBOX_LEAD: "inbox",
+      leadTick: (/** @type {{ project: string }} */ { project }) => {
+        asked.push(project);
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    };
+    const lead = {
+      ...{ notLead: null, workOff: null, inboxWhy: "kept elsewhere", holds: true, since: "s1" },
+      ...{
+        away: false,
+        vacant: false,
+        target: { project: "bakery", store: {} },
+        me: "galley",
+        keepsInbox: false,
+      },
+      askedAt: Date.now() - ago,
+      ...was,
+    };
+    const facts = /** @type {any} */ ({ env: {}, mode: { dryRun: false } });
+    const now = leadAgainStep.step(facts, /** @type {any} */ ({ home, hub: null, lead }), () => {});
+    return { asked, now };
+  };
+  const LONG = 11 * 60_000;
+  const HELD = { holds: true, since: "s1", took: false };
+
+  it("isn't, while its answer is fresh, nor by a machine that didn't lead", () => {
+    expect(again(1000, HELD)).toEqual({ asked: [], now: null });
+    expect(again(LONG, HELD, { holds: false, notLead: "pantry leads" })).toEqual({ asked: [], now: null });
+  });
+
+  it("goes on as the lead when it still holds, the answer fresh again", () => {
+    const { asked, now } = again(LONG, HELD);
+    expect(asked).toEqual(["bakery"]);
+    expect(now).toMatchObject({ holds: true, notLead: null, since: "s1", inboxWhy: "kept elsewhere" });
+    expect(Date.now() - (now?.askedAt ?? 0)).toBeLessThan(LONG);
+  });
+
+  it("does the lead's work no more once another machine has it, or nobody can say", () => {
+    expect(again(LONG, { holds: false, machine: "pantry" }).now).toMatchObject({
+      ...{ holds: false, since: null, away: true, notLead: expect.stringContaining("pantry") },
+    });
+    for (const answer of [{ unknown: "the hub is slow" }, new Error("the hub is slow")])
+      expect(again(LONG, answer).now).toMatchObject({
+        ...{ holds: false, away: false, vacant: false, notLead: expect.stringContaining("the hub is slow") },
+      });
+  });
+
+  it("asks for the inbox's lease too where that session is kept", () => {
+    const { asked, now } = again(LONG, { holds: false, machine: "pantry" }, { inboxWhy: null });
+    expect(asked).toEqual(["bakery", "inbox"]);
+    expect(now?.inboxWhy).toContain("pantry");
+  });
+
+  it("comes before each act of the lead's, and what it finds is what that act's mode says", () => {
+    const names = LIST.map((l) => l.name);
+    for (const act of [
+      "digest",
+      "idle queue",
+      "keep-alive",
+      "session requests",
+      "release cycle",
+      "pin bump",
+    ]) {
+      const at = LIST.slice(0, names.indexOf(act)).findLastIndex((l) => l.step === leadAgainStep);
+      expect(at, act).toBeGreaterThan(names.indexOf("lead"));
+    }
+    expect(LIST.filter((l) => l.step === leadAgainStep).every((l) => l.as === "lead")).toBe(true);
+    expect(new Set(names).size).toBe(names.length);
   });
 });
