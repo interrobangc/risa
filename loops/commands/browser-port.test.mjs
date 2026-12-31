@@ -64,7 +64,8 @@ const stackOn = (port) =>
   );
 
 /**
- * A stub server holding a port of its own, in a group the caller ends: { pid, port, stop }.
+ * A stub server holding a port of its own, in a group the caller ends: { pid, port, stop, began }; began: from when
+ * to when it started, in seconds.
  * It waits SETTLE seconds after it starts, so no serve call after it can count it as its
  * own (a process's start is known to within a second; lib.sh's served_by).
  */
@@ -75,6 +76,7 @@ const holdPort = (settle = 2.1) => {
   const src = `require("node:net").createServer().listen(0, "127.0.0.1", function () {
     require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, process.pid + " " + this.address().port);
   });`;
+  const before = Math.floor(Date.now() / 1000);
   const r = runGroup(
     "bash",
     [
@@ -88,7 +90,7 @@ const holdPort = (settle = 2.1) => {
   );
   expect(r.status).toBe(0);
   const [pid, port] = readFileSync(pidFile, "utf8").split(" ").map(Number);
-  return { pid, port, stop: r.stopGroup };
+  return { pid, port, stop: r.stopGroup, began: [before, Math.ceil(Date.now() / 1000)] };
 };
 
 /** commands/browser.sh ARGS in the worktree: { out, status, ran } (ran: the runner's calls). */
@@ -168,8 +170,7 @@ describe("browser and the port's holder (RISA-1337)", SLOW, () => {
   it("keeps a server that started during a serve call for its kind", async () => {
     try {
       stackOn(holder.port);
-      const now = Math.floor(Date.now() / 1000);
-      writeFileSync(servedFile(), `dev ${now - 30} ${now + 30}\n`);
+      writeFileSync(servedFile(), `dev ${holder.began.join(" ")}\n`);
       // Started in a dev call: refused for the check build, kept for --dev.
       expect((await run(["specpass"])).ran).toBe("");
       const dev = await run(["specpass", "--dev"]);
