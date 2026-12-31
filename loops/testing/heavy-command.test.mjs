@@ -315,25 +315,51 @@ it("holds a script the project names heavy to the queue, whatever follows it, an
   expect(heavyRefusal("pnpm try:lamp", project, "risa")).toBe("");
 });
 
-it("knows a heavy script by its words, however the config and the line are typed (RISA-6150)", () => {
+describe("a named command (RISA-6150)", () => {
   const phone = "node scripts/try.mjs --device 'iPhone 16'";
-  const named = { ...project, heavy: ["cd apps && node try.mjs", phone, "pnpm try:lamp"] };
+  const named = {
+    ...project,
+    heavy: ["cd apps && node try.mjs", phone, "pnpm try:lamp ios", "cd api && node all.mjs && cd .."],
+    light: ["cd apps && node try.mjs --list", "pnpm lint && node tidy.mjs"],
+  };
   const weight = (/** @type {string} */ text) => checkWeight(["bash", "-c", text], named);
-  for (const text of [
+
+  it.each([
     "cd apps && node try.mjs",
     "echo go; cd apps\nnode try.mjs --slow | tail -3",
+    'cd apps && node try.mjs --device "$(cat device.txt)"',
+    "cd apps && CI=1 timeout 60 node try.mjs",
+    "if cd apps; then node try.mjs; fi",
+    'out="$(cd apps && node try.mjs)"',
+    "cd api && node all.mjs && cd ..",
     phone,
     'node scripts/try.mjs --device "iPhone 16" --slow',
-    "pnpm try:lamp>run.log 2>&1",
-  ])
-    expect(weight(text), text).toBe("heavy");
-  for (const text of [
+    "pnpm try:lamp ios>run.log 2>&1",
+    // A light one beside it takes nothing from it.
+    "cd apps && node try.mjs --list && node try.mjs; cd apps && node try.mjs",
+  ])("is heavy: %s", (text) => {
+    expect(weight(text)).toBe("heavy");
+  });
+
+  it.each([
+    "cd apps && node try.mjs --list",
+    "cd apps && node try.mjs --list --json",
+    "pnpm lint && node tidy.mjs --all",
+  ])("is light: %s", (text) => {
+    expect(weight(text)).toBe("light");
+  });
+
+  it.each([
     "node try.mjs",
     "cd apps/web && node try.mjs",
+    'cd apps && echo "$(node try.mjs)"',
     "cd apps && node try.mjs.bak",
+    "pnpm try:lamp 'ios>16'",
     "cd apps",
-  ])
-    expect(weight(text), text).toBeNull();
+    "cd api && node all.mjs",
+  ])("is neither: %s", (text) => {
+    expect(weight(text)).toBeNull();
+  });
 });
 
 it("reads both lists from the project's own config (RISA-6150)", () => {
