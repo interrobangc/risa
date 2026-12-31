@@ -6,6 +6,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **`risa wait any` no longer ends for a passed job the session has listed** (`risa job list --mine`) while another of its jobs runs: a wait for a landing ended at once for a type check read long before. The passed one is told with the next result, or two hours after it started. A failed job ends the wait as before, and so does a passed one when nothing else runs. A project does nothing (RISA-5933)
+- **`risa tidy` names an iOS simulator left up:** one that booted over an hour ago and before every session now running on the machine began, or that has been up for over a day, with the command that shuts it down. It is only reported, never shut down. A project does nothing (RISA-6174)
+- **A light check of several commands is known with more after it:** with `pnpm lint && node tidy.mjs` in `commands.light`, `pnpm lint && node tidy.mjs --all` was refused. The line must begin with the entry as it is written, and what comes after it is judged by itself. A project does nothing (RISA-6192)
 - **A Codex session outside a lane that is killed is told of:** a hotfix, a researcher, a task or an extra backlog session whose driver went without an end stayed down in silence. The project's coordinator now gets one message, with the line that goes on with its conversation. It isn't reopened by itself. A project does nothing (RISA-6101)
 - **Two projects' starts no longer share a machine's last lane:** a start takes its place before its worktree is made, not only once its session has a record. The place is a small file beside the machine config (`.lane-place.<id>.json`), and a dispatcher that is gone holds none. A project does nothing (RISA-6164)
 - **A lane that moves to another account counts there at once,** so a parked topic coming back can't take that account's last place in between (RISA-6165)

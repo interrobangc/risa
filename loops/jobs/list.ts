@@ -51,13 +51,15 @@ export function withData(record: JobRecord): Record<string, unknown> {
  * `list`: one line a job (id, state, age, checkout, label), or the records as JSON, a row
  * each with `format`;
  * `--mine` keeps the caller's owner's jobs started in the caller's checkout. The
- * checkout reads as its folder's name, `main` for the main checkout.
+ * checkout reads as its folder's name, `main` for the main checkout. ONMINE is told the jobs a
+ * `--mine` list has a row of.
  */
 export function list(
   args: string[],
   env: Record<string, string | undefined>,
   cwd: string,
   out: (s: string) => void,
+  onMine: (rows: JobRecord[]) => void = () => {},
 ) {
   const flags = new Set();
   const ids: string[] = [];
@@ -90,6 +92,7 @@ export function list(
     .map(withState)
     .filter((j: JobRecord) => !mine || (j.owner === owner && inCheckout(j, checkout)));
   const jobs = theirs.filter((j: JobRecord) => listed(j, ids.length > 0 || flags.has("--all")));
+  if (mine) onMine(jobs);
   if (flags.has("--json")) {
     const n = tail;
     const rows = jobs.map((j: JobRecord) => ({

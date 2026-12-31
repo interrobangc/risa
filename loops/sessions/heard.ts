@@ -3,7 +3,7 @@
 // session's writes it too (foregroundWait, RISA-5186), so the next one wait doesn't tell a job's
 // end the session has read already.
 //
-// The heard file is `.loops/.waits/<session>.json`, { since, heard: { <id>: <when> } }. A job a
+// The heard file is `.loops/.waits/<session>.json`, { since, heard: { <id>: <when> }, seen: { <id>: <when> } }. A job a
 // foreground wait watches has a mark beside it while that wait runs,
 // `.loops/.waits/<session>.watching/<job id>.<pid>`: one whose process is gone, or whose pid a
 // later process took (writerOf, RISA-5210), counts for nothing and is removed when read,
@@ -24,7 +24,8 @@ export const HEARD_MS = 7 * 86_400_000;
 /** The env a one wait gives its own child waits: they are no foreground wait of the session's. */
 export const ONE_WAIT_CHILD = "RISA_ONE_WAIT_CHILD";
 
-export type Heard = { since: string; heard: Record<string, string> };
+/** SEEN: passed jobs the session's `job list --mine` had a row of, which a pipe may have hidden: still to tell. */
+export type Heard = { since: string; heard: Record<string, string>; seen?: Record<string, string> };
 
 const ms = (iso: unknown): number => Date.parse(String(iso ?? "")) || 0;
 
@@ -78,11 +79,15 @@ export function takePlace(main: string, session: string, whose: string): () => b
 }
 
 /** Writes the heard file whole, those heard over HEARD_MS ago left out: under its lock only. */
-function writeHeard(file: string, { since, heard }: Heard, now: number): void {
-  const kept = Object.fromEntries(Object.entries(heard).filter(([, at]) => now - ms(at) < HEARD_MS));
+function writeHeard(file: string, { since, heard, seen = {} }: Heard, now: number): void {
+  const fresh = (of: Record<string, string>) =>
+    Object.fromEntries(Object.entries(of).filter(([, at]) => now - ms(at) < HEARD_MS));
+  const kept = fresh(heard);
+  const listed = Object.fromEntries(Object.entries(fresh(seen)).filter(([id]) => !(id in kept)));
+  const all = { since, heard: kept, ...(Object.keys(listed).length ? { seen: listed } : {}) };
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ since, heard: kept }, null, 2)}\n`);
+  writeFileSync(tmp, `${JSON.stringify(all, null, 2)}\n`);
   renameSync(tmp, file);
 }
 
@@ -90,13 +95,17 @@ function writeHeard(file: string, { since, heard }: Heard, now: number): void {
  * Adds IDS, heard at NOW, to the heard file FILE, under its lock: a foreground wait and the one wait
  * may each record at once, and neither's ids are lost. A new file starts at SINCE.
  */
-export function recordHeard(file: string, ids: string[], since: string, now = Date.now()): Heard {
+export const recordHeard = (file: string, ids: string[], since: string, now = Date.now()): Heard =>
+  record(file, "heard", ids, since, now);
+
+/** recordHeard, IDS under WHAT. */
+function record(file: string, what: "heard" | "seen", ids: string[], since: string, now: number): Heard {
   mkdirSync(dirname(file), { recursive: true });
   return withLock(`${file}.lock`, () => {
-    const known = readHeard(file) ?? { since, heard: {} };
+    const known: Heard = readHeard(file) ?? { since, heard: {} };
     const at = new Date(now).toISOString();
     const told = Object.fromEntries(ids.map((id) => [id, at]));
-    const all = { since: known.since, heard: { ...known.heard, ...told } };
+    const all = { ...known, [what]: { ...known[what], ...told } };
     writeHeard(file, all, now);
     return all;
   });
@@ -152,6 +161,31 @@ export function watched(file: string, id: string): boolean {
   return live;
 }
 
+/** The heard file of the session ENV's caller in CWD is, and when a first one starts; null where it is none, or a one wait's own child. */
+function callersFile(env: NodeJS.ProcessEnv, cwd: string): { file: string; since: () => string } | null {
+  if (env[ONE_WAIT_CHILD]) return null;
+  const common = gitCommonDir(cwd);
+  if (!common) return null;
+  const main = dirname(common);
+  const session = callerSession(main, env, cwd);
+  if (!session || !isSessionName(session)) return null;
+  const since = () =>
+    readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), session)?.started ?? new Date().toISOString();
+  return { file: heardFile(main, session), since };
+}
+
+/**
+ * Records that the caller's session listed its passed jobs IDS (RISA-5933). Their ends are still to tell, as a pipe
+ * may have hidden the rows, but no longer end its one wait while another job of its runs. Nothing new writes nothing.
+ */
+export function recordSeen(env: NodeJS.ProcessEnv, cwd: string, ids: string[]): void {
+  const caller = ids.length ? callersFile(env, cwd) : null;
+  if (!caller) return;
+  const known = readHeard(caller.file);
+  const news = ids.filter((id) => !(id in (known?.heard ?? {})) && !(id in (known?.seen ?? {})));
+  if (news.length) record(caller.file, "seen", news, caller.since(), Date.now());
+}
+
 /**
  * For a `risa job run` or `job wait` in the foreground of the caller's session: given the job's id as
  * the wait starts, it marks the job watched and returns what to call as the wait ends, with whether
@@ -164,13 +198,9 @@ export function foregroundWait(
   cwd: string,
   over: (id: string) => boolean,
 ): ((id: string) => (sawItThrough: boolean) => void) | null {
-  if (env[ONE_WAIT_CHILD]) return null;
-  const common = gitCommonDir(cwd);
-  if (!common) return null;
-  const main = dirname(common);
-  const session = callerSession(main, env, cwd);
-  if (!session || !isSessionName(session)) return null;
-  const file = heardFile(main, session);
+  const caller = callersFile(env, cwd);
+  if (!caller) return null;
+  const { file, since } = caller;
   return (id) => {
     const mark = join(watchingDir(file), `${id}.${process.pid}`);
     mkdirSync(dirname(mark), { recursive: true });
@@ -178,8 +208,7 @@ export function foregroundWait(
     return (sawItThrough) => {
       try {
         if (!sawItThrough || !over(id)) return;
-        const started = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), session)?.started;
-        recordHeard(file, [id], started ?? new Date().toISOString());
+        recordHeard(file, [id], since());
       } finally {
         rmSync(mark, { force: true });
       }

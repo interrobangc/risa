@@ -5,7 +5,7 @@ import { sessionPids } from "../providers/door.ts";
 import { collectFacts } from "./inventory-facts.ts";
 import { type CwdsRead, cwdsOf, processTable } from "../shared/processes.ts";
 import { branchKinds } from "../config/config.ts";
-import { git, lines } from "./tidy-read.ts";
+import { git, lines, livePids } from "./tidy-read.ts";
 import {
   processCwds,
   worktreeFacts,
@@ -32,6 +32,7 @@ import {
   leftovers,
   hangLogFacts,
 } from "./tidy-sources-machine.ts";
+import { collectSimulators } from "./tidy-simulators.ts";
 
 type Processes = Map<number, { ppid: number; args: string }>;
 
@@ -60,6 +61,17 @@ function claudeFolders(
   for (const [pid, cwd] of claudeCwds) folders.set(pid, cwd);
   return { folders, claudeCwds };
 }
+
+/** The simulators up, against every session on the machine: those the process table tells, and those a record does. */
+const simulatorsUp = (
+  procs: Processes | null,
+  read: ReturnType<typeof readSessions>,
+  { env, now }: { env: NodeJS.ProcessEnv; now: number },
+) =>
+  collectSimulators(procs, () => {
+    const recorded = livePids(read, now);
+    return recorded && [...recorded, ...(procs ? sessionPids(procs, env) : [])];
+  });
 
 /** Git's list of worktrees, the branches checked out in them, and the topics with a prd/ one. */
 function checkouts(main: string) {
@@ -156,5 +168,6 @@ export function collectTidyFacts({
     sessionTmp: collectSessionTmp({ main, env, now, probe, pass }),
     ...(releases ? { releases } : {}),
     pictures: collectPictures({ env, now }),
+    simulators: simulatorsUp(procs, read, { env, now }),
   };
 }

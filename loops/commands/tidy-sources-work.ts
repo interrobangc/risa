@@ -466,6 +466,7 @@ export function readSessions(main: string, env: NodeJS.ProcessEnv, now: number) 
   const pass: Map<string, Map<string, SessionRecord>> = new Map([
     [sessionsDir, new Map(records.map((r) => [r.name, r.record]))],
   ]);
+  let unread = false;
   for (const r of machineRepos(env)) {
     const d = sessionsDirOf(r);
     if (!pass.has(d))
@@ -473,13 +474,14 @@ export function readSessions(main: string, env: NodeJS.ProcessEnv, now: number) 
         pass.set(d, new Map(readRecords(d).map((x) => [x.name, x.record])));
       } catch {
         // fallback: an unreadable folder is releaseKeep's to name; its records are read alone
+        unread = true;
       }
   }
   const probe = passProbe(
     [...pass.values()].flatMap((m) => [...m.values()].map((record) => ({ record }))),
     now,
   );
-  return { sessionsDir, records, pass, probe };
+  return { sessionsDir, records, pass, probe, unread };
 }
 
 /** When NAME's record in DIR was last written (ms), or null. */

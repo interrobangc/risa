@@ -415,6 +415,15 @@ describe("a job waited on in the foreground", () => {
     const r = runGroup(process.execPath, [JOB, verb, id, ...more], { cwd: main, env, encoding: "utf8" });
     return { code: r.status, out: `${r.stdout}${r.stderr}` };
   };
+  /** `risa job list --mine --all` in the session: what it printed. */
+  const list = (/** @type {string[]} */ ...more) =>
+    String(
+      runGroup(process.execPath, [JOB, "list", "--mine", "--all", ...more], {
+        cwd: main,
+        env,
+        encoding: "utf8",
+      }).stdout,
+    );
   /** A foreground wait's mark on job ID, of the process PID. */
   const mark = (/** @type {string} */ id, /** @type {number} */ pid) => {
     const dir = join(main, ".loops/.waits/prd-demo.watching");
@@ -451,6 +460,42 @@ describe("a job waited on in the foreground", () => {
     for (const id of ["demo-1", "demo-2"]) expect(foreground(id, [], "show").code).toBe(0);
     expect(Object.keys(readHeard(heardFile(main, "prd-demo"))?.heard ?? {})).toEqual(["demo-1"]);
     expect(readdirSync(join(main, ".loops/.waits/prd-demo.watching"))).toEqual([]);
+  });
+
+  it.each([[[]], [["--json"]]])(
+    "a passed job the session listed (list %j) ends no wait while another runs, its timeout's neither, and is told with that one's end (RISA-5933)",
+    async (as) => {
+      job("demo-1", ended());
+      const end = job("demo-2");
+      expect(list(...as)).toContain("demo-1");
+      // Its child may still run as the first timeout passes, and has ended by the second, in which a job nobody listed is told.
+      expect((await wait("prd-demo", 0.7)).code).toBe(75);
+      const early = await wait();
+      expect([early.code, early.out]).toEqual([75, ""]);
+      end();
+      const { code, out } = await wait();
+      expect(code, out).toBe(0);
+      expect(out).toContain("demo-1");
+      expect(out).toMatch(/demo-2.*exit 4/);
+    },
+  );
+
+  it.each([
+    [
+      "beside a declared wait alone, which may last for days",
+      {},
+      { watch: { condition: "the release is out" } },
+    ],
+    ["beside one put off to a time", {}, { state: "waiting", at: ago(-DAY) }],
+    ["when it began hours ago", { started: ago(3 * 3_600_000) }, {}],
+    ["when it failed", { state: "failed", exit: 4 }, {}, 4],
+  ])("a listed job's end is told at once %s (RISA-5933)", async (_, end, beside, exit = 0) => {
+    job("demo-1", { ...ended(), ...end });
+    job("demo-2", beside);
+    list();
+    const { code, out } = await wait();
+    expect(code, out).toBe(0);
+    expect(out).toMatch(new RegExp(`demo-1.*exit ${exit}`));
   });
 
   it("a first heard file is made under the lock: what a foreground wait recorded meanwhile is kept (RISA-5211)", async () => {

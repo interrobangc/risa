@@ -31,6 +31,7 @@ import { startJob, stopJob, waitJob } from "./control.ts";
 import type { LostWords } from "./control.ts";
 import { LIST_USAGE, SHOW_USAGE, list, show } from "./list.ts";
 import { JobRefusal, JobUsageError } from "./record.ts";
+import type { JobRecord } from "./record.ts";
 import { TICK_USAGE, tick } from "./tick.ts";
 
 /** The words of the commands here. */
@@ -52,6 +53,8 @@ export type Extras = {
    * wait saw the job through: false when its own timeout passed first, or it threw.
    */
   waiting?: (id: string) => (sawItThrough: boolean) => void;
+  /** Told the jobs `list --mine` has a row of, each with its state now. */
+  onMine?: (rows: JobRecord[]) => void;
 };
 
 /** The words of `start` and `run` before `--`, and the command after it; TIMEOUT (ms) is `run`'s alone. */
@@ -93,6 +96,7 @@ export function jobCommand(
     wrap = () => null,
     begins = () => false,
     waiting,
+    onMine,
   }: Extras = {},
 ): number {
   const out = (s: string | Uint8Array) => void process.stdout.write(s);
@@ -154,7 +158,7 @@ export function jobCommand(
       return waited(id, timed ? Number(value) * 1000 : Infinity);
     }
     case "list":
-      list(args, env, cwd, out);
+      list(args, env, cwd, out, onMine);
       return 0;
     case "show":
       show(args, env, cwd, out);

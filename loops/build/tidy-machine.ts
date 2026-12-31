@@ -1,10 +1,12 @@
 // Tidy's findings about the machine: tickets, test databases, the stack's leftovers, logs, loose files, releases,
-// messages' pictures.
+// messages' pictures, simulators.
 import {
   HANG_LOG_DAYS,
   LOOSE_FILE_DAYS,
   RELEASE_KEEP,
   RELEASE_NAME,
+  SIMULATOR_LONG_SECS,
+  SIMULATOR_SECS,
   TICKET_GRACE_SECS,
   none,
 } from "./tidy-facts.ts";
@@ -115,6 +117,26 @@ export function pictures(facts: TidyFacts): Lists {
     });
   for (const { what, why } of unread)
     kept.push({ kind: "picture", target: what, why: `not checked: ${why}` });
+  return lists;
+}
+
+/** Simulators left up: asked about, as nothing says whose one is. The words name no age that moves, so the same one is reported once. */
+export function simulators(facts: TidyFacts, now = Date.now()): Lists {
+  const lists = none();
+  for (const { device, bootedMs, outlived } of facts.simulators?.up ?? []) {
+    const secs = (now - bootedMs) / 1000;
+    const long = secs >= SIMULATOR_LONG_SECS;
+    if (!long && !(outlived && secs >= SIMULATOR_SECS)) continue;
+    const sign = outlived ? "before any session now running began" : "over a day ago";
+    lists.ask.push({
+      kind: "simulator",
+      target: device,
+      why: `an iOS simulator up since ${new Date(bootedMs).toISOString().slice(0, 16).replace("T", " ")} UTC, ${sign}`,
+      how: `if nothing needs it, xcrun simctl shutdown ${device}`,
+    });
+  }
+  for (const { what, why } of facts.simulators?.unread ?? [])
+    lists.kept.push({ kind: "simulator", target: what, why: `not checked: ${why}` });
   return lists;
 }
 
