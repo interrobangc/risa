@@ -31,6 +31,7 @@ import { answerAsk } from "../attention/door.ts";
 import { carryOnPrompt } from "../sessions/open-choice.ts";
 import { adapterFor } from "../providers/door.ts";
 import { actAs } from "../test-support/in-process.ts";
+import { processOf } from "../shared/processes.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
@@ -345,6 +346,12 @@ export const until = async (what, ms = 10_000) => {
   }
 };
 
+/** Waits for the end of each removal of a failed start's worktree: it goes on beside the ticks (RISA-4785). */
+export const removed = () => {
+  const pids = Object.values(dstate().removals ?? {}).map((r) => r.pid);
+  return until(() => pids.every((pid) => processOf(pid) === null));
+};
+
 /** The file's throwaway repo: call once at the top of a test file. */
 export function useDispatchRepo() {
   const compileCache = useCompileCache();
@@ -456,7 +463,9 @@ export function useDispatchRepo() {
     await stopGroupsUnder(root);
     removeTemp(root);
   });
-  beforeEach(() => {
+  beforeEach(async () => {
+    // One the last case left to itself would take its worktree away under the clean-up below.
+    if (existsSync(join(loops, ".dispatch.json"))) await removed();
     for (const d of [
       state,
       sessions,

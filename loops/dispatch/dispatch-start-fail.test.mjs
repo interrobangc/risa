@@ -10,6 +10,7 @@ import {
   loops as fixtureLoops,
   main as fixtureMain,
   openCalls,
+  removed,
   scripts,
   setRows,
   useDispatchRepo,
@@ -30,7 +31,10 @@ describe("a start that meets a stray folder, or that the coordinator ordered and
     const { pathsOf, tick } = await loadDispatch();
     const env = { ...fixtureEnv, ...stubs };
     Object.assign(process.env, env);
-    return tick(pathsOf(fixtureMain, env), { env, say: () => {}, ...(tell ? { tell } : {}) });
+    const did = await tick(pathsOf(fixtureMain, env), { env, say: () => {}, ...(tell ? { tell } : {}) });
+    // The next tick finds what it left gone.
+    await removed();
+    return did;
   };
   const listed = (/** @type {string} */ dir) =>
     runShort("git", ["-C", fixtureMain, "worktree", "list", "--porcelain"], { encoding: "utf8" })

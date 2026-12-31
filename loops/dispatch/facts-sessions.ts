@@ -69,12 +69,23 @@ function opensAfresh({ name, record, live, starting }: ReturnType<typeof records
   }
 }
 
-/** What the pick is told of RECORDS, of MAIN's repo, and of the sessions still starting. PSFAILED: `ps` couldn't be run. */
+/** When the removal of R's worktree began, by its record or by the dispatcher's own REMOVALS under way; or undefined. */
+const removingOf = (
+  { name, record }: ReturnType<typeof recordsNow>[number],
+  removals: Record<string, { at: number }>,
+): string | undefined =>
+  record.removing || (removals[name] && new Date(removals[name].at).toISOString()) || undefined;
+
+/**
+ * What the pick is told of RECORDS, of MAIN's repo, and of the sessions still starting. PSFAILED: `ps` couldn't be run.
+ * REMOVALS: those the dispatcher has under way, by session.
+ */
 export const sessionFacts = (
   dir: string,
   records: ReturnType<typeof recordsNow>,
   psFailed: boolean,
   main: string,
+  removals: Record<string, { at: number }> = {},
 ): PickSession[] => {
   const known = new Set(records.map((r) => r.name));
   const starting = startingNames(dir, known);
@@ -94,7 +105,8 @@ export const sessionFacts = (
       // One sure to start afresh may start on another program than its record's: its topic's says which (ownTopics).
       ...(opensAfresh(r, main) ? {} : { own: onOwnAccount(r.record.cli)?.id ?? null }),
       ...(r.record.bye ? { bye: r.record.bye } : {}),
-      ...(r.record.removing ? { removing: r.record.removing } : {}),
+      // From its removal's start: rm marks the record only once past its checks.
+      ...(removingOf(r, removals) ? { removing: removingOf(r, removals) } : {}),
       ...(r.record.lander ? { lander: String(r.record.lander) } : {}),
       ...(selfEndedOf(r.record)
         ? { selfEnded: String(r.record.selfEnded), ...selfEndItemsOf(r.record) }

@@ -1,4 +1,6 @@
 // Running a command from a tick: each within a limit, the heartbeat told of it while it runs.
+import { spawn } from "node:child_process";
+import { appendFileSync, closeSync, existsSync, openSync } from "node:fs";
 import { basename, join } from "node:path";
 import { RUN_GROUP_GRACE_MS, boundedRun } from "../shared/bounded-run.ts";
 import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
@@ -32,6 +34,43 @@ export const run = (cmd: string, args: string[], opts: Record<string, any> = {})
     if (cmd !== "git" && !args.includes("--dry-run")) sessionsMayHaveChanged();
   }
 };
+
+/**
+ * SCRIPT ARGS under bash, detached (offload-runner-0): its own process group, outliving the
+ * tick, its output appended to LOG: a rotation waits for the end of the session it replaces, and a
+ * removal for a whole worktree to go, longer than a tick's run may take. Ok once started; a missing
+ * script or a log that can't be opened fails, said in err; a start that fails later is written
+ * to LOG.
+ */
+export function detach(
+  script: string,
+  args: string[],
+  { cwd, env, log }: { cwd: string; env: NodeJS.ProcessEnv; log: string },
+) {
+  const failed = (err: string) => ({ ok: false, code: null, out: "", err, pid: undefined });
+  if (!existsSync(script)) return failed(`${script} is missing`);
+  let fd: number;
+  try {
+    fd = openSync(log, "a");
+  } catch (e) {
+    return failed(`couldn't open ${log}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  try {
+    const child = spawn("bash", [script, ...args], { cwd, env, detached: true, stdio: ["ignore", fd, fd] });
+    child.on("error", (e: Error) => appendFileSync(log, `bash ${script} didn't start: ${e.message}\n`));
+    child.unref();
+    return {
+      ok: true,
+      code: 0,
+      out: `started (pid ${child.pid ?? "?"}, its output in ${log})`,
+      err: "",
+      pid: child.pid,
+    };
+  } finally {
+    closeSync(fd);
+    sessionsMayHaveChanged();
+  }
+}
 
 /** This release's own backlog command, run in MAIN. */
 export const backlog = (main: string, args: string[]) =>

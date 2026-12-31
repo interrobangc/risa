@@ -1,8 +1,6 @@
 // The door a step acts through (RISA-5075): the asks, the rotations, the sessions it opens, wakes and ends,
 // the finish of a topic, the coordinator's mailbox, the session requests and the dispatcher's own state. The
 // real one is built here alone (stepDoor); a test hands a step's act a fake.
-import { spawn } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   asksProjectOf,
@@ -38,7 +36,6 @@ import { Refusal, writeAccountState } from "../providers/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { lastLine as lastWords } from "../shared/last-line.ts";
 import { sh } from "../shared/shell-word.ts";
-import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { updateRecord } from "../shared/update-record.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { clearStalled, markStalled } from "../usage/door.ts";
@@ -53,7 +50,7 @@ import { endSuperseded, noPushWhy, pushLineOf } from "./facts.ts";
 import { applyFinish } from "./finish-act.ts";
 import type { FinishDecision } from "./finish.ts";
 import { endSession } from "./end-session.ts";
-import { resultOf, run } from "./run.ts";
+import { detach, resultOf, run } from "./run.ts";
 import { updateState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import type { HubCall } from "./step-early.ts";
@@ -200,37 +197,6 @@ const lastLine = (r: Ran) => (r.err || r.out).split("\n").pop() ?? "";
 const whyNot = (r: Ran) => (r.ok ? null : lastLine(r));
 const failedOf = (r: Ran): Failed => ({ failed: lastLine(r), exit: r.code, said: resultOf(r) });
 const outcomeOf = (r: Ran): Outcome => ({ ok: r.ok, said: resultOf(r) });
-
-/**
- * SCRIPT ARGS under bash, detached (offload-runner-0): its own process group, outliving the
- * tick, its output appended to LOG. A rotation ends the session it replaces and waits for its
- * end, longer than a tick's run may take, and needs no terminal. Ok once started; a missing
- * script or a log that can't be opened fails, said in err; a start that fails later is written
- * to LOG.
- */
-function detach(
-  script: string,
-  args: string[],
-  { cwd, env, log }: { cwd: string; env: NodeJS.ProcessEnv; log: string },
-) {
-  const failed = (err: string) => ({ ok: false, code: null, out: "", err });
-  if (!existsSync(script)) return failed(`${script} is missing`);
-  let fd: number;
-  try {
-    fd = openSync(log, "a");
-  } catch (e) {
-    return failed(`couldn't open ${log}: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  try {
-    const child = spawn("bash", [script, ...args], { cwd, env, detached: true, stdio: ["ignore", fd, fd] });
-    child.on("error", (e: Error) => appendFileSync(log, `bash ${script} didn't start: ${e.message}\n`));
-    child.unref();
-    return { ok: true, code: 0, out: `started (pid ${child.pid ?? "?"}, its output in ${log})`, err: "" };
-  } finally {
-    closeSync(fd);
-    sessionsMayHaveChanged();
-  }
-}
 
 type Asks = "ask" | "report" | "settle" | "push" | "helper" | "queuePush" | "markPushed";
 

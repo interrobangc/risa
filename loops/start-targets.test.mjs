@@ -13,6 +13,7 @@ import {
   loops,
   ok,
   openCalls,
+  removed,
   sessions,
   setRows,
   useDispatchRepo,
@@ -30,9 +31,10 @@ describe("the dispatcher's topic start", () => {
     expect(existsSync(join(loops, "a"))).toBe(true);
   });
 
-  it("takes a failed background launch as never started: no slot kept, counted toward MAX_REOPENS", () => {
+  it("takes a failed background launch as never started: no slot kept, counted toward MAX_REOPENS", async () => {
     setRows([{ topic: "a", state: "planned" }]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_SESSION_FAIL: "1" });
+    await removed();
     expect(calls("rm")).toEqual(["a --no-registry"]);
     expect(existsSync(join(loops, "a"))).toBe(false);
     expect(existsSync(join(sessions, "prd-a.json"))).toBe(false);
