@@ -45,14 +45,17 @@ export const liveSessions = (
 /**
  * Whether a session is live here now, for whom its mail is taken: the records read at the first name asked, by their
  * exact names, and the sessions' service asked since then, once for all of an account's. STATE learns what it says.
- * One that can't be told live, its process gone and the service's read failed, may live on another machine: `unsure`, never `has`.
+ * One that can't be told live, its process gone and the service's read failed, may live on another machine: `unsure`, saying why, never `has`.
  */
 export function liveNow(main: string, state?: HoldersWatch["state"]): LiveNow {
   let read: ReturnType<typeof sessionFacts> | null = null;
   const facts = () => (read ??= sessionFacts(sessionsDirOf(main), { state, unended: true, fresh: true }));
   return {
     has: (name) => facts().liveOf(name).state === "live",
-    unsure: (name) => facts().liveOf(name).state === "unknown",
+    unsure: (name) => {
+      const live = facts().liveOf(name);
+      return live.state === "unknown" ? live.cause : null;
+    },
     any: () => facts().seats.some((s) => s.live),
   };
 }

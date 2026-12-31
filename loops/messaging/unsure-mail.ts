@@ -11,7 +11,8 @@ const UNSURE_TELL_MS = 30 * 60_000;
 type Held = { at: number; ids: string[]; next: number | null };
 type HeldBy = Record<string, Held>;
 type Out = (line: string) => void;
-type Row = { id: string; session?: string | null };
+/** A message held, and WHY its session can't be told live. */
+type HeldRow = { row: { id: string; session?: string | null }; why: string };
 
 /** News due to the user: its words, the key it is told once under, and the session whose mail it tells of. */
 export type HeldMail = { session: string; text: string; key: string };
@@ -42,7 +43,7 @@ function write(file: string, held: HeldBy): void {
  * forgotten. Returns the news due at NOW; each is due again only UNSURE_TELL_MS on, until `unsureTold`.
  */
 export function keepUnsure(
-  rows: Row[],
+  rows: HeldRow[],
   {
     dir,
     project,
@@ -55,14 +56,19 @@ export function keepUnsure(
   const was = read(file, out);
   const held: HeldBy = {};
   const due: HeldMail[] = [];
-  for (const { id, session } of rows) {
+  const reasons = new Map<string, string>();
+  for (const { row, why } of rows) {
+    const { id, session } = row;
     if (!session) continue;
+    reasons.set(session, why);
     const h = (held[session] ??= was[session]
       ? { ...was[session], ids: [] }
       : { at: now, ids: [], next: now + UNSURE_TELL_MS });
     h.ids.push(id);
     if (!was[session]?.ids.includes(id))
-      out(`pickup: ${id} for ${session} is left on the hub: whether ${session} is up here can't be told now`);
+      out(
+        `pickup: ${id} for ${session} is left on the hub: whether ${session} is up here can't be told now (${why})`,
+      );
   }
   for (const [session, h] of Object.entries(held)) {
     if (h.next === null || h.next > now) continue;
@@ -71,7 +77,7 @@ export function keepUnsure(
     due.push({
       session,
       key: `unsure mail ${session} ${h.ids[0]}`,
-      text: `${many} on the hub for ${project}'s session ${session}, unread for ${Math.round((now - h.at) / 60_000)} minutes: its process on ${machine} is gone, and the program it ran on doesn't say whether the session still lives, so ${machine} neither takes the mail nor gives it up. Nothing is lost. Open ${session} again and it reads them; if it has ended for good, ask the coordinator to end it here too.`,
+      text: `${many} on the hub for ${project}'s session ${session}, unread for ${Math.round((now - h.at) / 60_000)} minutes: ${machine} can't tell whether that session runs there (${reasons.get(session)}), so it neither takes the mail nor gives it up. Nothing is lost: once it can tell, the mail moves by itself. If the session has ended for good, ask the coordinator to end it there too.`,
     });
   }
   if (JSON.stringify(held) !== JSON.stringify(was)) {

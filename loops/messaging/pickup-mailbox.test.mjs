@@ -238,7 +238,7 @@ describe("the pickup of a moved checkout", () => {
           out: (/** @type {string} */ l) => void said.push(l),
           liveNow: () => ({
             has: () => up,
-            unsure: (/** @type {string} */ s) => !up && s !== "prd-piers",
+            unsure: (/** @type {string} */ s) => (up || s === "prd-piers" ? null : "no answer"),
             any: () => true,
           }),
           tellUnsure: async (/** @type {string} */ _main, /** @type {any} */ _env, /** @type {any} */ r) => {
@@ -250,7 +250,7 @@ describe("the pickup of a moved checkout", () => {
       await pass(0);
       await pass(29);
       expect(lines()).toHaveLength(1);
-      expect(lines()[0]).toContain("coordinator");
+      expect(lines()[0]).toContain("no answer");
       expect(reports).toEqual([]);
       // One that couldn't be filed is tried again, under its key; one that was, isn't.
       await pass(31);
