@@ -13,7 +13,7 @@
 // (start-claim.ts claimPending, with the wrapper's own begin in ms when --begun gives it, RISA-1973:
 // exit 3 refused, its pid or why; a refusal or failure ends the run), words (its program's reading of them: the
 // model, the remote-control name, the conversation's id, a fresh one for a hotfix that names none,
-// whether it goes on with one, and their permission mode, a line each), release (package.json's version, empty when unreadable),
+// whether it goes on with one, their permission mode, and their prompt's mark (prompt-mark.ts), a line each), release (package.json's version, empty when unreadable),
 // permission-mode (the words' own, else machine.ts's; empty for a program that takes none; 2: the config didn't
 // load), version (the program's own answer: too old, or what kept it from being asked), launch (below, its answer
 // the command the record names; 2 on a failure) and session-names
@@ -31,6 +31,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import type { LaunchWords } from "../providers/door.ts";
+import { promptMark } from "./prompt-mark.ts";
 
 type Answer = { code: number; out?: string; err?: string };
 type Step = { step: string; run: () => Answer | Promise<Answer> };
@@ -145,9 +146,14 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
               : (!words.copy && "resume" in now && now.resume) || words.id || "";
         return {
           code: 0,
-          out: [words.model, words.remote, id, c && !("id" in c) ? "goes-on" : "", words.permissionMode].join(
-            "\n",
-          ),
+          out: [
+            words.model,
+            words.remote,
+            id,
+            c && !("id" in c) ? "goes-on" : "",
+            words.permissionMode,
+            promptMark(words.prompt),
+          ].join("\n"),
         };
       },
     });

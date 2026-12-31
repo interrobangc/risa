@@ -42,6 +42,8 @@ export type SessionRecord = {
   /** Who chose `model` (roles/describe.ts judges it): a person or a program that named it, or its topic's row; none: neither, or a session from before the mark. */
   modelBy?: ModelBy;
   remote?: string;
+  /** The mark (prompt-mark.ts) of the prompt its last start or resume gave it, which nobody typed. */
+  openedWith?: string;
   dir?: string;
   auto?: boolean;
   managed?: boolean;

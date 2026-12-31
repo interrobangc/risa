@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { sessionPidFor } from "./heartbeat.ts";
+import { promptMark } from "./prompt-mark.ts";
 import { processOf } from "../shared/processes.ts";
 import { isLive } from "./liveness.ts";
 import { writeRecord } from "./record.ts";
@@ -226,6 +227,7 @@ describe("session.sh --headless", () => {
       model: "opus",
       remote: "plan-T",
     });
+    expect(rec.openedWith).toBe(promptMark("a prompt"));
     expect(rec.ended).toBeUndefined();
     const proc = processOf(pidA);
     expect(Math.abs(Date.parse(rec.started) - (proc?.startedMs ?? 0))).toBeLessThan(3_000);
@@ -408,6 +410,7 @@ describe("session.sh --headless --resume", () => {
       settingsFile,
       model: "opus",
       remote: "plan-T",
+      openedWith: promptMark("carry on"),
     });
     expect(isLive(rec, processOf(pidB))).toBe(true);
   });
