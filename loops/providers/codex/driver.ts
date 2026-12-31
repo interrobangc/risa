@@ -44,6 +44,7 @@ import { chatFileOf } from "./chat-file.ts";
 import { NotSent, companionOf, type Companion } from "./companion.ts";
 import { answers, serveControl, type Answer, type DriverRequest } from "./control.ts";
 import { SOCKET_PATH_MAX, readDriverState, type DriverSpec, type DriverState } from "./files.ts";
+import { ownSnapshot } from "./limits.ts";
 import { snapshotLimits } from "./log.ts";
 import { loginRefused } from "./outage.ts";
 import { owedTexts } from "./owed-texts.ts";
@@ -480,7 +481,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
       threadId: r.thread.id,
     });
     void req<GetAccountRateLimitsResponse>("account/rateLimits/read", undefined).then(
-      (r) => tellLimits(r?.rateLimitsByLimitId?.codex ?? r?.rateLimits),
+      (r) => tellLimits(ownSnapshot(r)),
       (e: Error) => log("rate limits not read", { error: e.message }),
     );
     if (spec.prompt) await serial(() => startTurn(spec.prompt!));

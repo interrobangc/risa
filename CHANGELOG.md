@@ -11,6 +11,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **Codex's limits stay current with no Codex session open:** the hub's figure moved only when one of Risa's own Codex sessions reported it, so an idle Codex stood still (56% shown, 85% used) and its use elsewhere never showed. Each machine's state tender now asks Codex every 30 minutes, as it asks Claude, starting no thread and no turn. A limit Codex doesn't give, or a machine where its command isn't found, has a problem in words, never a 0. A project does nothing (RISA-6315)
 - **A failed check says when the machine's browser timers are slow:** when a test timed out, Risa measures the project's own Playwright Chromium and prints a line if its timers take twice their usual time or more, as they can on a Mac whose display is off. Before, it looked like a fault in the branch. A project does nothing (RISA-6296)
 
 ## v0.67.1

@@ -7,6 +7,7 @@ import { LOGIN_LIMIT_MS, keptLogin, loginCheckOff } from "../login.ts";
 import type { AccountFacts, LoginRun } from "../login.ts";
 import { refusalOf } from "../login-refusals.ts";
 import { CODEX, codexHome } from "./home.ts";
+import { askLimits } from "./limits.ts";
 
 /** `codex login status`'s outcome: true logged in, false logged out, null neither (no codex, an odd answer). Pure. */
 export function parseCodexLogin({ status, out }: { status: number | null; out: string }): boolean | null {
@@ -55,4 +56,5 @@ export const account: AccountFacts = {
     return `Codex is logged out, nothing started; log in: ${line}`;
   },
   plan: () => null,
+  limits: askLimits,
 };
