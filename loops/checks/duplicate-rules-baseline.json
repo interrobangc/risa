@@ -5,7 +5,7 @@
   },
   {
     "sources": ["brief:agentPrompt", "loops/roles/words/shared.md"],
-    "hash": "2f0f88e279"
+    "hash": "1e666c5c05"
   },
   {
     "sources": ["brief:agentPrompt", "loops/roles/words/shared.md"],

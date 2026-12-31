@@ -282,6 +282,55 @@ describe("the blocked status", () => {
   });
 });
 
+describe("an item filed on the user's words (RISA-6021)", () => {
+  const add = (...a) => ["add", "change", ...a, "--prd", "alpha", "--status", "triaged"];
+  const their = ["--said", "prefs should probably end some day", "--filled", "30 days"];
+  const added = (out) => item(/^added (\S+)/.exec(out)[1]);
+
+  it("with an open question is blocked on it, its words kept, so no builder can take it", () => {
+    const out = cli(main, ...add("Preferences end", "--note", "why"), ...their, "--open", "A31");
+    const it = added(out);
+    expect(it).toMatchObject({ status: "blocked", waits: "a31", prd: "alpha" });
+    for (const said of ["why", "prefs should probably end some day", "30 days"])
+      expect(it.notes).toContain(said);
+    expect(cliFails(main, "claim", it.id, "--as", "prd/alpha")).toMatch(/is blocked on a31/);
+  });
+
+  it("with nothing open waits to be built like any other", () => {
+    const it = added(cli(main, ...add("Export button moves"), ...their, "--open", "nothing"));
+    expect(it).toMatchObject({ status: "triaged", prd: "alpha" });
+    expect(it.waits).toBeUndefined();
+  });
+
+  it("is refused with a part left out, or an open that names no question", () => {
+    const before = file();
+    expect(cliFails(main, ...add("Colour change"), "--said", "make it red")).toMatch(/--filled and --open/);
+    expect(cliFails(main, ...add("Colour change"), "--open", "a31")).toMatch(/--said and --filled/);
+    expect(cliFails(main, ...add("Colour change"), ...their, "--open", "which red?")).toMatch(/risa ask/);
+    expect(file()).toBe(before);
+  });
+
+  it("a topic that takes no work refuses it, blocked or not", () => {
+    const before = file();
+    const args = ["add", "change", "Ghost work", "--prd", "ghost", ...their, "--open", "a31"];
+    expect(cliFails(main, ...args)).toMatch(/ghost/);
+    expect(file()).toBe(before);
+  });
+
+  it("a note that quotes the user without the three is filed, with a warning", () => {
+    const quoted = run(
+      "node",
+      [CLI, ...add("Bigger font"), "--note", "The user, today: 'make it big'"],
+      main,
+    );
+    expect(quoted.status).toBe(0);
+    expect(String(quoted.stderr)).toMatch(/quotes the user/);
+    const plain = run("node", [CLI, ...add("Smaller logo"), "--note", "the user's screen shows 'x'"], main);
+    expect(plain.status).toBe(0);
+    expect(String(plain.stderr)).not.toMatch(/quotes the user/);
+  });
+});
+
 describe("set note=", () => {
   it("adds the note with no other pair", () => {
     handCommit();

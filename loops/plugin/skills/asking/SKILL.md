@@ -79,6 +79,18 @@ Every session, whether the user gave it the order or another agent passed it on.
 - **It is a question, not a veto:** the user decides, and an order they repeat after hearing it is carried out. Never ignore an order or quietly change one.
 - **Unattended:** hold a dangerous order and file an ask; don't guess.
 
+## An order that isn't finished
+
+Every session, before it files, sends or builds on the user's words.
+
+1. **An order, or a thought?** "Do X" is an order. "Probably", "should", a complaint or a question is a thought: answer it, say what you would do, and wait.
+2. **Could two sensible people build it differently, in a way the user would notice?** Then ask the 1 to 3 questions that matter most, each with your pick. A difference they wouldn't notice is never asked.
+3. **Neither:** act at once. Fill small gaps that are easy to undo, and say which you filled.
+
+**Unattended,** nobody answers in the chat: ask with `risa ask`.
+
+**An item filed on their words** says what they said, what you filled in and what is still open: `risa:filing`, _An item that isn't a report_.
+
 ## Writing to the user
 
 Every message, report and ask they read, so they can skim it:
