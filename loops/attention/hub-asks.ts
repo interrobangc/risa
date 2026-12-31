@@ -16,9 +16,9 @@
 // - asks.archive({ project, ids, at? }): sets archived_at (AT, else the clock) on the
 //   unarchived rows of IDS; returns how many.
 // - asks.state({ project }): { home }: whether PROJECT's first import has happened.
-// - asks.import({ project, machine, home, asks, highest }): in one transaction, holding
+// - asks.import({ project, machine, home, asks, highest, first? }): in one transaction, holding
 //   PROJECT's ask_seq row. With HOME false before the first import: { wait: "home" },
-//   nothing stored. Else each of ASKS (documents with their id; `archived: true` stores one
+//   nothing stored. With FIRST after the first import: { wait: "moved" }, nothing stored. Else each of ASKS (documents with their id; `archived: true` stores one
 //   archived, the flag dropped) is stored under its id when that is free, skipped when it is
 //   held by the same ask (same askedAt and session), and stored under the next number when
 //   held by another ask, unless a row of the project already holds the same ask (an
@@ -232,6 +232,7 @@ async function importAsks(db: Db, a: any) {
       project,
     ]);
     const [seq] = await t.query("select n, home_at from ask_seq where project = $1 for update", [project]);
+    if (a.first && seq.home_at != null) return { wait: "moved" };
     let n = Math.max(Number(seq.n), highest, ...asks.map((x) => askNumber(x.id) ?? 0));
     let imported = 0;
     let skipped = 0;

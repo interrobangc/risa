@@ -40,7 +40,7 @@ The fleet brief is a `fleet-brief` record; an area's open lead an `area-lead` on
 
 One queue per project: `asks` rows by project and filing machine once moved (`.on-hub` in the folder, `asks-store.ts`); else files.
 
-- **The move** (`attention/asks-import.ts`): `risa asks --move` once per checkout, after `risa db migrate`, the lead first, its sessions on the release; elsewhere, clashes renumber; files stay unread (tidy deletes sent ones after a day); a rerun sends strays. Refused, exit 1: no hub, down or old; lead not moved; store unreadable.
+- **The move** (`attention/asks-import.ts`): `risa asks --move` once per checkout, after `risa db migrate`, the lead first, its sessions on the release; files stay unread (tidy deletes sent ones after a day); a rerun sends strays. Once the project's are there, another checkout's old files go to `.asks/aside`, unsent (refused while a question is open); one with none is marked by itself. Refused, exit 1: no hub, down or old; lead not moved; store unreadable.
 - The dispatcher moves nothing: it says once asks are in files, naming strays. Waits wake on `asks` notifications (60 s check); on files they poll.
 
 ## The claims and the lead

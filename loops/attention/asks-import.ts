@@ -14,9 +14,14 @@
 // nothing filed during the move is lost; a crash leaves a stale lock, taken over as an
 // ask's is. The files stay, unread.
 //
-// On a marked folder it sends the strays (strayAsks: ask files written after the marker by a
-// session on an older release, or left unsent by an interrupted move) under the same lock,
-// under a free id, the marker keeping their ids and any renumbering. After a move it names what still runs an older release
+// Where the project's asks were on the hub before this folder's first move, from another checkout, it sends
+// nothing: the folder's own are set aside (asks-aside.ts), unless a question among them still
+// awaits its answer: refused, naming it. A move of this folder whose import went through but whose
+// marker was never written is told from that by the hub holding an ask of the folder, and goes on.
+//
+// On a marked folder it finishes a setting aside cut short, then sends the strays (strayAsks:
+// ask files written after the marker by a session on an older release, or left unsent by an
+// interrupted move) under the same lock, under a free id, the marker keeping their ids and any renumbering. After a move it names what still runs an older release
 // (restart): each waiting command (`ask --wait`, `asks --watch`, `tend --watch`) under the
 // checkout's live sessions whose script is not this release's, and the watchdog job when it
 // runs another release. It never holds for them.
@@ -32,7 +37,9 @@ import { realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StoreError } from "../store/private-store-read.ts";
-import { AskError } from "./ask-record.ts";
+import { AskError, awaitsAnswer } from "./ask-record.ts";
+import { finishAside, markAside } from "./asks-aside.ts";
+import type { Aside } from "./asks-aside.ts";
 import {
   MOVE_WAIT_MS,
   RENUMBERED_MS,
@@ -63,7 +70,15 @@ export type Restart =
   | { pid: number; ask: string | null; what: string; script: string; line: string }
   | { job: string; line: string };
 export type MoveResult =
-  | { moved: boolean; imported: number; renumbered: Renumbered[]; strays: number; restart: Restart[] }
+  | {
+      moved: boolean;
+      imported: number;
+      renumbered: Renumbered[];
+      strays: number;
+      restart: Restart[];
+      /** What this checkout set aside, by this run or an earlier one. */
+      aside?: Aside;
+    }
   | { refused: string };
 export type ProcessTable = Map<number, { ppid: number; args: string }>;
 export type MoveHooks = {
@@ -101,7 +116,7 @@ function homeHere(
 }
 
 /**
- * The unarchived ask files in the marked folder DIR not yet sent (the marker keeps the sent
+ * The unarchived ask files in the marked folder DIR neither sent nor set aside (the marker keeps those
  * ids): one written after the move, and one an interrupted move left unsent, whenever it was
  * written (RISA-1806). A marker with no sent list keeps only those written after its `at`.
  * None for an unmarked folder.
@@ -111,7 +126,7 @@ export function strayAsks(dir: string): string[] {
   if (!marker) return [];
   const at = Date.parse(marker.at ?? "");
   const listed = Array.isArray(marker.sent);
-  const sent = new Set(listed ? marker.sent : []);
+  const sent = new Set([...(listed ? marker.sent : []), ...(marker.aside ?? [])]);
   return askFileIds(dir).filter((id) => {
     if (sent.has(id)) return false;
     const f = readAskFile(dir, id);
@@ -288,7 +303,7 @@ export function moveAsks(
         return { refused: `the store can't be read for the project's lead (${e.message})` };
       }
     }
-    return moveFolder(dir, {
+    const moved = moveFolder(dir, {
       call,
       project,
       machine,
@@ -299,6 +314,8 @@ export function moveAsks(
       state,
       restart,
     });
+    if (moved !== "aside") return moved;
+    return { ...moveStrays(dir, { call, project, machine, restart }), moved: true, restart: restart() };
   } catch (e) {
     const why = hubRefusal(e) ?? (e instanceof AskError ? e.message : null);
     if (!why) throw e;
@@ -308,8 +325,17 @@ export function moveAsks(
   }
 }
 
+/** Whether the hub holds one of ASKS, a folder's files, as PROJECT's: an earlier move of that folder sent them. */
+function sentBefore(asks: any[], project: string, call: Hub): boolean {
+  const timed = asks.filter((a) => a?.askedAt);
+  if (!timed.length) return false;
+  const rows: any[] = call("asks.list", { project, archived: true }) ?? [];
+  return rows.some((r) => timed.some((a) => sameAsk(r, a) && r.ask.text === a.text));
+}
+
 /**
- * The move of the unmarked folder DIR, under its folder lock and each ask's.
+ * The move of the unmarked folder DIR, under its folder lock and each ask's. "aside": the project's were on the
+ * hub already, and DIR is marked with its own named as old, their renames left to moveStrays.
  */
 function moveFolder(
   dir: string,
@@ -334,7 +360,7 @@ function moveFolder(
     state: { marked: boolean };
     restart: () => Restart[];
   },
-): MoveResult {
+): MoveResult | "aside" {
   const release = takeMoveLock(dir);
   const held = new Map<string, () => void>();
   const hold = (id: string) => {
@@ -352,7 +378,21 @@ function moveFolder(
       sent.set(id, f.text);
       asks.push(f.ask);
     }
-    const first = call("asks.import", { project, machine, home, asks, highest: highestNumber(dir) });
+    const all = { project, machine, home, asks, highest: highestNumber(dir) };
+    let first = call("asks.import", { ...all, first: true });
+    if (first?.wait === "moved") {
+      if (!sentBefore(asks, project, call)) {
+        const open = asks.filter(awaitsAnswer).map((a) => a.id);
+        if (open.length)
+          return {
+            refused: `${project}'s asks are on the hub already, so this checkout's own are set aside, not sent, and ${open.join(", ")} still await${open.length > 1 ? "" : "s"} an answer: answer or dismiss here first`,
+          };
+        markAside(dir, [...sent.keys()], { call, project, machine });
+        state.marked = true;
+        return "aside";
+      }
+      first = call("asks.import", all);
+    }
     if (first?.wait)
       return {
         refused: `this machine is not ${project}'s lead: move the asks on ${homeMachine ?? "the machine that leads it"} first`,
@@ -403,7 +443,7 @@ function moveFolder(
 }
 
 /**
- * The strays of the marked folder DIR sent under its folder lock, under a free id.
+ * What the marked folder DIR sets aside put there, then its strays sent, under its folder lock, under a free id.
  */
 function moveStrays(
   dir: string,
@@ -417,6 +457,8 @@ function moveStrays(
   const release = takeMoveLock(dir);
   const held: (() => void)[] = [];
   try {
+    const set = finishAside(dir);
+    const aside = set ? { aside: set } : {};
     const ids: string[] = [];
     const asks = [];
     for (const id of strayAsks(dir)) {
@@ -426,11 +468,18 @@ function moveStrays(
       ids.push(id);
       asks.push(f.ask);
     }
-    if (!asks.length) return { moved: false, imported: 0, renumbered: [], strays: 0, restart: [] };
+    if (!asks.length) return { moved: false, imported: 0, renumbered: [], strays: 0, restart: [], ...aside };
     const r = call("asks.import", { project, machine, home: true, asks, highest: 0 });
     const renumbered = r.renumbered ?? [];
     updateMarker(dir, (m) => withSent(m, ids, renumbered));
-    return { moved: false, imported: r.imported ?? 0, renumbered, strays: ids.length, restart: restart() };
+    return {
+      moved: false,
+      imported: r.imported ?? 0,
+      renumbered,
+      strays: ids.length,
+      restart: restart(),
+      ...aside,
+    };
   } finally {
     for (const r of held) r();
     release();

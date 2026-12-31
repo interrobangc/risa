@@ -1,6 +1,7 @@
 // What the ask, asks and answer commands share (ask-front.ts, ask-filing.ts, asks-front.ts): the refusal,
 // their clock, the asks folder and their options.
 import { readFileSync } from "node:fs";
+import { markMoved } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 
 export const fail: (msg: string, code?: number) => never = ((msg: string, code = 1) => {
@@ -18,8 +19,12 @@ export const nowOf = () => {
   return Date.now();
 };
 
-export const dirOf = () =>
-  process.env.RISA_ASKS_DIR || fail(`RISA_ASKS_DIR isn't set (run this through ${toolCmd.prd})`);
+/** The asks folder, on the hub from here on when it holds none and its project's are there (markMoved). */
+export const dirOf = () => {
+  const dir = process.env.RISA_ASKS_DIR || fail(`RISA_ASKS_DIR isn't set (run this through ${toolCmd.prd})`);
+  markMoved(dir);
+  return dir;
+};
 
 /** The parsed options: a valued one its text, a flag `true`; --option and --own-words every value. */
 export type Options = { option: string[]; "own-words"?: string[]; [name: string]: any };
