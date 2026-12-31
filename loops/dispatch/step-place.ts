@@ -292,7 +292,8 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       if (returns && maybeLive?.has(session))
         return {
           start: false,
-          why: "its last launch may have left a session running, which can't be told yet",
+          why: `its last launch may have left a session running (${session}), which can't be told yet; the dispatcher's log says why`,
+          fault: true,
         };
       let slot = false;
       const slotBack = () => {

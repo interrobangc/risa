@@ -12,7 +12,7 @@ import { branchKinds, configPath, loadConfig, toolCmd } from "../config/config.t
 import { gitWithin, itemsLeft, planLeft, planOn } from "../landing/door.ts";
 import { downTopics, lanesNow } from "../scheduling/door.ts";
 import type { PickFacts, Reason } from "../scheduling/door.ts";
-import { launchOut, launchRuns, namesNothing, pendingPid, readRecord } from "../sessions/door.ts";
+import { launchOut, mayBeStarting, namesNothing, readRecord } from "../sessions/door.ts";
 import { adoptLaunched } from "./launch-left.ts";
 import { clearFailed } from "./start-count.ts";
 import { readState } from "./state.ts";
@@ -176,7 +176,8 @@ function placesBack(
   for (const topic of parked) {
     const session = `prd-${topic}`;
     if (topic === back || !launchOut(readRecord(p.sessions, session) ?? {}, Date.now())) continue;
-    if (pendingPid(p.sessions, session) !== null || launchRuns(p.sessions, session)) continue;
+    // No longer than its mark counts as a launch: past that it holds no lane anyway.
+    if (mayBeStarting(p.sessions, session)) continue;
     const left = adoptLaunched(p, session, topic, say);
     if (left === "none") door.writeRecord(session, { launchingAt: undefined });
     if (left === "live") clearFailed({ session, kind: "prd", topic }, g.facts.codexFailed, door);

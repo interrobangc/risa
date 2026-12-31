@@ -1,11 +1,19 @@
 // The place a start holds on its machine till its session is recorded (lane-places.ts, RISA-6164). All made up.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { runningLanes } from "../sessions/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { fakeDoor } from "./step-door-fixture.ts";
 import { givePlace, lanesTaken, takePlace } from "./lane-places.ts";
 import { startStep } from "./step-start.ts";
+
+/** The start's door a case hands the step; none: the real one. */
+const doors = vi.hoisted(() => ({ next: /** @type {any} */ (null) }));
+vi.mock(import("./start-door.ts"), async (real) => {
+  const module = await real();
+  return { ...module, startDoor: (...args) => doors.next ?? module.startDoor(...args) };
+});
 
 /** Two projects on one machine, the first with a start's place taken, and what the second counts as taken. */
 function machine() {
@@ -51,7 +59,46 @@ it("isn't missed by a count during which its session is recorded and the place g
   expect(taken(recordsRead(true))).toBeGreaterThanOrEqual(1);
 });
 
-it("is given back by the start step itself, one that fails too", () => {
+it.each([
+  ["comes up", true],
+  ["fails", false],
+])("is given back by the start step itself once its launch %s (RISA-6206)", (_, ok) => {
+  const { env, bakery, taken } = machine();
+  const fake = fakeDoor();
+  /** @type {number[]} */
+  const during = [];
+  const undone = vi.fn(() => "rye removed");
+  doors.next = {
+    ...fake.door,
+    folder: () => ({ state: "none" }),
+    make: () => (during.push(taken()), { ok: true, said: "made" }),
+    launch: () => (
+      during.push(taken()),
+      { ok, said: ok ? "up" : "failed", why: "no such model", cli: "claude" }
+    ),
+    adopt: () => "none",
+    undo: undone,
+    unplace: () => "",
+  };
+  try {
+    const facts = /** @type {any} */ ({
+      p: { sessions: bakery, loops: join(bakery, "..") },
+      g: { facts: { now: Date.now(), rows: [{ topic: "rye", state: "planned", flags: [] }], reopens: {} } },
+      ...{ env, mode: {} },
+    });
+    const choice = { action: "start", topic: "rye", reasons: [] };
+    const account = { of: () => null, planMoves: () => false, nameOf: () => null };
+    startStep.step(facts, /** @type {any} */ ({ choice, account, placed: null }), () => {});
+  } finally {
+    doors.next = null;
+  }
+  // Another project's start is barred while this one is on its way, and free to go right after.
+  expect(during).toEqual([1, 1]);
+  expect(undone).toHaveBeenCalledTimes(ok ? 0 : 1);
+  expect(taken()).toBe(0);
+});
+
+it("is given back by the start step itself, one that throws too", () => {
   const { env, bakery, taken } = machine();
   const facts = /** @type {any} */ ({
     p: { sessions: bakery, loops: join(bakery, "..") },

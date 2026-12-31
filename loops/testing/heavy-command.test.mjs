@@ -73,6 +73,11 @@ describe("a heavy command", () => {
     'echo "$X"; pnpm lint',
     "echo ${X:-a} && pnpm lint",
     "echo $(pnpm lint)",
+    // A heredoc's body runs its substitutions, where its delimiter isn't quoted (RISA-6140).
+    "cat <<EOF\n$(pnpm test)\nEOF",
+    "cat <<-EOF > out.md\n\tit's `pnpm lint`\n\tEOF",
+    "cat <<'A' <<B\n$(ls)\nA\n${X} $(pnpm lint)\nB",
+    "cat <<EOF\nx\nEOF\npnpm lint",
     // What a tool or a filter takes for more than one file.
     "pnpm exec eslint ci loops/a.mjs",
     "pnpm exec vitest run test.mjs",
@@ -177,6 +182,9 @@ describe("a session's shell (RISA-6020)", () => {
     "git commit -F - <<'EOF'\nfix: a lamp\n\npnpm typecheck\npnpm test\nEOF",
     "cat > plan.md <<EOF\npnpm lint\nEOF\ngit add plan.md",
     "cat <<-'A B' >> x.md\n\tpnpm lint\n\tA B\necho done",
+    "cat <<'EOF'\n$(pnpm test) `pnpm lint`\nEOF",
+    "cat <<\\EOF\n$(pnpm test)\nEOF",
+    "cat <<EOF\n\\$(pnpm test) \\`pnpm lint\\` $(git log -1)\nEOF",
     "ls # then pnpm typecheck",
     "git log <<< 'pnpm lint'",
     // What can't be told.
@@ -370,6 +378,8 @@ describe("a light entry of several commands (RISA-6192)", () => {
     `${entry} --all | tail -3`,
     `${entry}>run.log 2>&1`,
     `${entry} --base "$(git rev-parse HEAD)"`,
+    `${entry} <(echo x)`,
+    `${entry}<in.txt`,
   ])("is light with what follows it: %s", (text) => {
     expect(weight(text)).toBe("light");
     expect(weight(text, [])).toBe("heavy");
@@ -383,6 +393,8 @@ describe("a light entry of several commands (RISA-6192)", () => {
     "pnpm lint || node tidy.mjs",
     "(pnpm lint) && node tidy.mjs",
     `${entry} --base "$(pnpm lint)"`,
+    `${entry}<(echo x)`,
+    `${entry}>(cat)`,
     `${entry}2>run.log`,
     `${entry} --all && pnpm exec tsc --noEmit`,
     `pnpm exec tsc --noEmit && ${entry}`,

@@ -40,7 +40,7 @@ export {
 } from "./liveness.ts";
 export type { LiveState } from "./liveness.ts";
 export { pendingPid, readPending, readPendings, startHolder, startingNames } from "./start-claim.ts";
-export { holdFolder, launchRuns, lookIn, openedMs, recordEnds } from "./removal-hold.ts";
+export { holdFolder, launchRuns, lookIn, mayBeStarting, openedMs, recordEnds } from "./removal-hold.ts";
 export type { Judged, Look } from "./removal-hold.ts";
 export { LEAD_ROLE, areaOf, isLead } from "./lead-name.ts";
 export { sessionFacts } from "./session-facts.ts";

@@ -81,14 +81,14 @@ type Piece = { words: string[]; spans: [number, number][] };
 
 /**
  * TEXT's simple commands, in order; an operator of the shell ends one. A comment and a heredoc's body are no
- * commands. A substitution's are its own, before the command it stands in, quoted or not; there it stays a
- * word's part, as typed. BASE is where TEXT starts in the whole.
+ * commands, but for the substitutions in a body whose delimiter isn't quoted. A substitution's are its own, before
+ * the command it stands in, quoted or not; there it stays a word's part, as typed. BASE is where TEXT starts in the whole.
  */
 function piecesOf(text: string, base = 0): Piece[] {
   const out: Piece[] = [{ words: [], spans: [] }];
   let word: string | null = null;
   let from = 0;
-  let docs: { delim: string; dash: boolean }[] = [];
+  let docs: { delim: string; dash: boolean; quoted: boolean }[] = [];
   const add = (more: string, at: number) => {
     if (word === null) from = at;
     word = (word ?? "") + more;
@@ -111,6 +111,12 @@ function piecesOf(text: string, base = 0): Piece[] {
     const close = tick ? closeTick(text, start) : closeParen(text, start);
     out.splice(-1, 0, ...piecesOf(text.slice(start, close), base + start));
     return Math.min(close, text.length - 1);
+  };
+  /** The substitutions in the heredoc's body from START to STOP, their commands taken: a quote is plain text there. */
+  const body = (start: number, stop: number) => {
+    for (let i = start; i < stop; i++)
+      if (text[i] === "\\") i++;
+      else i = substitution(i, true) ?? i;
   };
   for (let i = 0; i < text.length; i++) {
     const c = text[i]!;
@@ -152,7 +158,11 @@ function piecesOf(text: string, base = 0): Piece[] {
     } else if (c === "\n" && docs.length) {
       end(i);
       cut();
-      for (const { delim, dash } of docs) i = heredocEnd(text, i + 1, delim, dash);
+      for (const { delim, dash, quoted } of docs) {
+        const start = i + 1;
+        i = heredocEnd(text, start, delim, dash);
+        if (!quoted) body(start, i);
+      }
       docs = [];
     } else if (
       (/[;&|\n()]/.test(c) && !(c === "&" && /[<>]/.test(text[i - 1] ?? ""))) ||
@@ -346,7 +356,10 @@ function lightEnd(text: string, project: Project): number {
   const ends = (project.light ?? [])
     .map((typed) => typed.trim())
     .filter(
-      (typed) => text.startsWith(typed, from) && /^(?:$|[\s;&|<>])/.test(text.slice(from + typed.length)),
+      (typed) =>
+        text.startsWith(typed, from) &&
+        // A `<(…)` or `>(…)` typed onto the entry is a part of its last word, no redirection (RISA-6195).
+        /^(?:$|[\s;&|]|[<>](?!\())/.test(text.slice(from + typed.length)),
     )
     .filter((typed) => commandsOf(typed).length > 1)
     .map((typed) => from + typed.length);

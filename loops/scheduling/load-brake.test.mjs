@@ -54,6 +54,11 @@ describe("over the load's limit", () => {
     // A record's start is cut to its second.
     ["a session started within the reading's first second", { lastStart: T }],
     ["the sessions can't be read", { lastStart: null }],
+    // One core more is counted than this process may use, and it idles (RISA-6141).
+    [
+      "a core out of reach is counted",
+      { from: { ...was, cores: 11 }, cpu: { ...after(90, 35), total: was.total + 990_000, cores: 11 } },
+    ],
   ])("holds it when %s", (_, over) => {
     expect(brake(over).held).toBe(true);
   });
