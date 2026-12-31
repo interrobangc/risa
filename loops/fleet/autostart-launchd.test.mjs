@@ -188,6 +188,32 @@ esac`,
     expect(run("install").status).toBe(0); // back to the full path
   });
 
+  it("an agent program in a folder of its own is on the job's PATH, and one that isn't installed fails nothing", () => {
+    const without = run("install");
+    expect(without.stdout).not.toMatch(/Not found on this PATH/);
+    const none = run("status");
+    expect(none.status, none.stdout).toBe(0);
+    expect(none.stdout).toMatch(/codex: doesn't resolve on the job's PATH \(only if you use it/);
+    const own = join(root, "codex-bin");
+    stub(own, "codex", "exit 0");
+    try {
+      const r = run("install", { PATH: `${own}:${tools}:${join(root, "sbin")}:/usr/bin:/bin` });
+      expect(r.status, r.stderr).toBe(0);
+      for (const f of [file(), dispatcherFile()]) {
+        const dirs = pathOf(readFileSync(f, "utf8")).split(":");
+        expect(dirs).toContain(own);
+        // Behind the needed tools', though the installer's own PATH has it first.
+        expect(dirs.indexOf(own)).toBeGreaterThan(dirs.indexOf(tools));
+      }
+      const there = run("status");
+      expect(there.status, there.stdout).toBe(0);
+      expect(there.stdout).toContain(`codex: ${join(own, "codex")}`);
+    } finally {
+      rmSync(own, { recursive: true });
+      expect(run("install").status).toBe(0);
+    }
+  });
+
   it("status shows a stay-down mark", () => {
     writeFileSync(
       join(main, ".loops/.stay-down.json"),
