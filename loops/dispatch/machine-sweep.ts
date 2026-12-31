@@ -138,7 +138,9 @@ export function sweep({
     results.push(res);
   }
   try {
-    startOwed({ main, cloned, jobs: results, env, run, out, now, tool });
+    // MAIN too, whose own job runs this: a clone listed first leads from the next tick on.
+    const own: SweepLine = { repo: main, job: "ok", line: "" };
+    startOwed({ main, cloned, jobs: [own, ...results], env, run, out, now, tool });
   } catch (e) {
     out(`sweep: no cloned project started this tick (${message(e)})`);
   }

@@ -22,6 +22,8 @@ import {
   writeCloneTries,
   type CloneTries,
 } from "../fleet/door.ts";
+import { dispatcherHere } from "./dispatcher-here.ts";
+import { stayDownMark } from "./marks.ts";
 import { pathsOf as watchdogPaths } from "./watchdog-facts.ts";
 import { CAP_SESSION } from "./watchdog-rules.ts";
 
@@ -36,7 +38,14 @@ const ASK = join(dirname(fileURLToPath(import.meta.url)), "..", "commands", "ask
 const URLS_KEY = "(the URL file)";
 
 /** The tries' key for the first start PATH's dispatcher is still owed. */
-const startKey = (path: string) => `${path} (first start)`;
+const START = " (first start)";
+const startKey = (path: string) => `${path}${START}`;
+
+/** Whether PATH's dispatcher needs no first start any more: it runs, or was stopped on purpose. */
+function settled(path: string, env: NodeJS.ProcessEnv): boolean {
+  const { alive, stopped } = dispatcherHere(path, { env });
+  return alive || stopped?.by === "--stop" || stayDownMark(path);
+}
 
 const lastLine = (text: string) => text.split("\n").pop() ?? "";
 
@@ -145,7 +154,8 @@ function startCloned(
 /**
  * Start the dispatcher of each of JOBS' checkouts that is owed its first start: one of CLONED (this sweep's),
  * or one an earlier sweep cloned and never started. Its watchdog job comes first: where that failed, the start
- * waits for it. A failure of either is reported once from MAIN; a failed start is tried again an hour on.
+ * waits for it. A failure of either is reported once from MAIN; a failed start is tried again an hour on. JOBS are
+ * all this machine works on, MAIN too: a start owed to any other checkout is forgotten, as is one no longer needed.
  */
 export function startOwed({
   main,
@@ -169,6 +179,8 @@ export function startOwed({
   // One that can't be read was said by cloneMissing: this sweep's own clones are started all the same.
   const { tries: before } = readCloneTries(env);
   const tries: CloneTries = { ...before };
+  const paths = new Set(jobs.map((j) => startKey(resolve(j.repo))));
+  for (const key of Object.keys(tries)) if (key.endsWith(START) && !paths.has(key)) delete tries[key];
   for (const { repo, job, line } of jobs) {
     const path = resolve(repo);
     const key = startKey(path);
@@ -180,7 +192,7 @@ export function startOwed({
       const told = (prev?.told === true && prev.why === why) || report(main, env, run, text);
       tries[key] = { at, why, told };
     };
-    if (!existsSync(path)) delete tries[key];
+    if (!existsSync(path) || settled(path, env)) delete tries[key];
     else if (job === "failed") owed(line.replace(/^sweep: /, ""), prev?.at ?? 0);
     else if (cloneDue(prev, now)) {
       const why = startCloned(path, { env, run, tool });

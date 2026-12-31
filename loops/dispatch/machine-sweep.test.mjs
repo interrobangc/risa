@@ -266,9 +266,13 @@ describe("the sweep's clone of a configured project with no checkout (RISA-4170)
     /** The command that fails, by its first word. */
     let failing = /** @type {string | null} */ (null);
     /** One sweep at AT; FAILS: the clone's failure. */
-    const go = (/** @type {number} */ at, /** @type {string | null} */ fails = null) =>
+    const go = (
+      /** @type {number} */ at,
+      /** @type {string | null} */ fails = null,
+      main = m.repos[0].path,
+    ) =>
       sweep({
-        main: m.repos[0].path,
+        main,
         env: m.env,
         run: (cmd, args, o) => {
           const done = r.run(cmd, args, o);
@@ -330,6 +334,42 @@ describe("the sweep's clone of a configured project with no checkout (RISA-4170)
       expect(existsSync(join(s.m.env.HOME, ".risa", "clone-tries.json"))).toBe(false);
     },
   );
+
+  it("a clone that leads the next sweep makes its own owed start (RISA-5470)", () => {
+    const s = scene();
+    s.fail("dispatch");
+    s.go(T0);
+    s.fail(null);
+    s.go(T0 + HOUR, null, s.acme);
+    expect(s.calls.filter((c) => c.args[0] === "dispatch").map((c) => c.cwd)).toEqual([s.acme, s.acme]);
+  });
+
+  it.each([
+    ["runs", ".dispatch.lock", String(process.pid)],
+    ["was stopped on purpose", ".dispatch.json", JSON.stringify({ stopped: { by: "--stop" } })],
+  ])("forgets an owed start once the dispatcher %s", (_, file, text) => {
+    const s = scene();
+    s.fail("dispatch");
+    s.go(T0);
+    s.fail(null);
+    mkdirSync(join(s.acme, ".loops"), { recursive: true });
+    writeFileSync(join(s.acme, ".loops", file), text);
+    s.go(T0 + HOUR);
+    expect(s.calls.filter((c) => c.args[0] === "dispatch")).toHaveLength(1);
+    expect(existsSync(join(s.m.env.HOME, ".risa", "clone-tries.json"))).toBe(false);
+  });
+
+  it("forgets the start owed to a project this machine no longer works on", () => {
+    const s = scene();
+    s.fail("dispatch");
+    s.go(T0);
+    const file = s.m.env.RISA_MACHINE_CONFIG;
+    const config = JSON.parse(readFileSync(file, "utf8"));
+    config.repos[1].work = false;
+    writeFileSync(file, JSON.stringify(config));
+    s.go(T0 + 60_000);
+    expect(existsSync(join(s.m.env.HOME, ".risa", "clone-tries.json"))).toBe(false);
+  });
 
   it("starts the dispatcher of a clone made though the record of failed clones can't be read or kept", () => {
     const s = scene();
