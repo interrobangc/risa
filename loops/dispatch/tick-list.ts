@@ -564,9 +564,10 @@ const ACTS: Line<Taken, Results>[] = [
     takes: (t) => ({ ...drainOf(t), shared: sharedNow(t) }),
     acts: true,
   },
-  leadAgain("the requests"),
+  leadAgain("the session watch"),
   // The start watch first: its confirm and fail run through a usage limit and a work switch that is off.
   { name: "session watch", step: watchStep, takes: nothing, acts: true },
+  leadAgain("the session requests"),
   {
     name: "session requests",
     step: requestsStep,
