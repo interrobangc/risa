@@ -292,7 +292,8 @@ hook refuses each, in every project, as the console can't show one and its sessi
 answered. By day a question comes as text, and is filed after 30 seconds' silence. Away mode never turns itself
 on or off, and it changes nothing about what always waits for you (releases, going live, money, data, holds). It
 doesn't cover a Claude you open outside Risa; a machine that can't reach the hub goes by the last setting it
-saw. Tell the backlog session that you go or are back: the coordinator turns it on and off.
+saw. Tell the backlog session that you go or are back: the coordinator turns it on and off. You can also do it with
+one tap in risa-console, and Risa then messages the live backlog sessions and coordinators.
 
 The account mode says how a start's account is chosen. `risa fleet account-mode <mode> --why "<text>"`
 sets it for the whole fleet (one row on the hub; every machine follows it from its next start), and the

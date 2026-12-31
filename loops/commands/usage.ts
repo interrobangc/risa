@@ -285,6 +285,8 @@ export function usage(n: Names): string {
                               the inbox or your own terminal); cards wait for you, or go to the session --cards names, which may
                               only accept them; lists the sessions already stopped on an open question dialog
     away off                  turn it off again
+    away --console            risa-console's own: your tap there, a signed request on stdin; prints JSON, and
+                              messages the live backlog sessions and coordinators
     rotate [<topic>] [--mid-wave] [--reason <text>] [--model <m>]   replace an orchestrator's session with a
                               fresh one; --model: on that model, which it keeps as open's does (a planner's too, then:
                               plan-<topic>)

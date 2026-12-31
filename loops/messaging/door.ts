@@ -10,6 +10,8 @@ import { createRequire } from "node:module";
 export { consoleTo, parseConsole } from "./console-send.ts";
 export type { ConsoleFacts } from "./console-send.ts";
 export { readTakeMark, takeMark } from "./console-envelope.ts";
+export { awaySig, readAwayRequest } from "./console-away.ts";
+export type { AwayRequest } from "./console-away.ts";
 export { topicInName } from "./address.ts";
 export type { AddressFacts, Naming } from "./address.ts";
 export type { PostResult, Reading, SweepTarget } from "./inbox-sweep.ts";

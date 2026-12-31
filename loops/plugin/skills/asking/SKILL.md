@@ -20,7 +20,7 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 3. **You are that session:** each card reaches you by message, in full. Read it whole, then accept it with the command the message gives. You can only accept: a steer, a stop, or a card that needs what always waits for the user (a release, going live, money, data, a hold) waits for them.
 4. **The user writes to you:** they are back. The backlog session passes that to the coordinator, the inbox runs `risa away off`, and any other session tells the backlog session. Answer them in plain text meanwhile, your own questions too, as _While they talk with you_ says.
 
-**Setting it is the coordinator's,** on or off: the backlog session sends it the user's words at once (`risa message <project> --to coordinator "<text>"`) and goes on with its reply. With `coordinator: none` it runs the command itself: `risa away on --why "<their words>"`, or `risa away off`.
+**Setting it is the coordinator's,** on or off: the backlog session sends it the user's words at once (`risa message <project> --to coordinator "<text>"`) and goes on with its reply. With `coordinator: none` it runs the command itself: `risa away on --why "<their words>"`, or `risa away off`. The user can also turn it on or off in the console: Risa then messages the live backlog sessions and coordinators.
 
 ## Where the question goes
 

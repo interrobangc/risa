@@ -4,18 +4,35 @@
 //   node away.ts --main <main checkout> [--json]     whether it is on, since when, who set it, what happens to cards
 //   node away.ts --main <main> on [--why "<words>"] [--cards [<project>/]<session>]
 //   node away.ts --main <main> off
+//   node away.ts --main <main> --console             the user's tap in risa-console: a signed request on stdin
 //
 // `on` while on replaces the row and keeps its start. Cards wait for the user unless --cards names the session that
 // accepts them: that one is sent every open card, and warned of when no machine has it live. Once it is on, the
 // sessions already stopped on an open question dialog are listed, as the guard can't close one, and so is each
 // machine that couldn't be asked: every machine is waited for, up to WAIT_SEC, until it has looked since the switch. Only a coordinator, a main backlog session, the inbox and the user's own terminal turn it on or off.
-import { realpathSync } from "node:fs";
+//
+// --console asks for no session: the signature is what lets it (messaging's readAwayRequest). It prints one JSON object,
+// { changed, reason, state, untold }: whether it changed, why not ("same", "newer"), the state after, and which live
+// sessions couldn't be told (away-tell.ts). Refused, or with no hub to ask, it exits 1 with one line on stderr alone.
+// It never goes by this machine's copy, which may be of an older state, and waits for no machine.
+import { readFileSync, realpathSync } from "node:fs";
 import { awaitsAnswer } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
+import { machineName } from "../config/machine-name.ts";
 import { machinesNow, tenderScanSec } from "../fleet/door.ts";
-import { awayNow, byHere, callingSession, mayFlip, nextAway, setAway } from "../sessions/door.ts";
+import { MessageError, readAwayRequest, readConsoleKey } from "../messaging/door.ts";
+import {
+  awayNow,
+  byHere,
+  callingSession,
+  consoleFlip,
+  mayFlip,
+  nextAway,
+  refreshAway,
+  setAway,
+} from "../sessions/door.ts";
 import type { AwayMode, AwayRead, ProjectSession } from "../sessions/door.ts";
 import { COORDINATOR_KIND } from "../shared/dispatch-names.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -26,13 +43,15 @@ import { byText } from "../shared/written-by.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { defaultHub, unserved } from "../store/live-backend.ts";
 import { projectOf } from "./away-answer.ts";
+import { tellFlip } from "./away-tell.ts";
 import { mailCard, senderFrom } from "./card-mail.ts";
 import type { SendTo } from "./card-mail.ts";
 import { viewStore } from "./fleet-args.ts";
 
 type HubCall = (op: string, args?: any) => any;
-const USAGE = `usage: ${toolCmd.prd} away [--json] | away on [--why "<words>"] [--cards [<project>/]<session>] | away off`;
-const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const USAGE = `usage: ${toolCmd.prd} away [--json] | away on [--why "<words>"] [--cards [<project>/]<session>] | away off | away --console (a signed request on stdin)`;
+/** E in one line. */
+const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s*\n\s*/g, "; ");
 
 /** A refusal: exit 1 with its reason. */
 class Refusal extends Error {}
@@ -56,6 +75,7 @@ export function awayText({ row, unread }: AwayRead, now = Date.now()): string {
 
 type Args =
   | { verb: "view"; json: boolean }
+  | { verb: "console" }
   | { verb: "on"; why: string | null; cards: string | null }
   | { verb: "off" };
 
@@ -64,6 +84,10 @@ function readArgs(args: string[]): Args {
   if (verb === undefined || verb === "--json") {
     if (rest.length) throw new Usage(`unexpected ${rest.join(" ")}`);
     return { verb: "view", json: verb === "--json" };
+  }
+  if (verb === "--console") {
+    if (rest.length) throw new Usage(`--console takes nothing, not ${rest.join(" ")}`);
+    return { verb: "console" };
   }
   if (verb === "off") {
     if (rest.length) throw new Usage(`off takes nothing, not ${rest.join(" ")}`);
@@ -99,6 +123,8 @@ export type AwayGiven = {
   machines: () => string[];
   /** A send as the calling session. */
   sender: () => Promise<SendTo>;
+  /** The console's request. */
+  stdin: () => string;
   sleep: (ms: number) => Promise<unknown>;
 };
 /** The longest the machines are waited for: each publishes at least every 20 seconds. */
@@ -215,6 +241,41 @@ async function afterOn(
   }
 }
 
+/** The row as the command prints it, in JSON: never set is off. */
+const stateOf = (row: AwayMode | null) =>
+  row ?? { on: false, since: null, by: null, why: null, cards: null, at: null };
+
+/** The user's tap in the console: RAW is its signed request, what is printed the answer. NOW: a test's time. */
+async function fromConsole(
+  raw: string,
+  {
+    env,
+    hub,
+    sender,
+    now,
+  }: Pick<AwayGiven, "sender"> & {
+    env: NodeJS.ProcessEnv;
+    hub: HubCall | null;
+    now?: number;
+  },
+): Promise<string> {
+  // The time once the request is read, which is never before it was made.
+  const at = now ?? Date.now();
+  const request = readAwayRequest(raw, readConsoleKey(env), at);
+  const by = { machine: machineName(env), project: null, session: "console", role: null };
+  for (let i = 0; i < TRIES; i++) {
+    const row = refreshAway({ env, hub });
+    const does = consoleFlip(row, request);
+    if (does !== "flip")
+      return JSON.stringify({ changed: false, reason: does, state: stateOf(row), untold: [] });
+    const next = nextAway(row, { on: request.on, by }, at);
+    if (!setAway(next, row, { env, hub })) continue;
+    const untold = await tellFlip(next, { hub: hub ?? defaultHub(env), sender });
+    return JSON.stringify({ changed: true, reason: null, state: stateOf(next), untold });
+  }
+  throw new Refusal("away mode is being changed by others just now, and this changed nothing: tap again");
+}
+
 /** `risa away` with ARGS, in MAIN's checkout: the exit code. */
 export async function awayCommand(
   args: string[],
@@ -223,7 +284,7 @@ export async function awayCommand(
     env = process.env,
     out = console.log,
     err = console.error,
-    now = Date.now(),
+    now: fixed,
     cwd = process.cwd(),
     given = {},
   }: {
@@ -237,17 +298,23 @@ export async function awayCommand(
     given?: Partial<AwayGiven>;
   },
 ): Promise<number> {
+  const now = fixed ?? Date.now();
   try {
     const asked = readArgs(args);
     const hub = given.hub ?? null;
     if (asked.verb === "view") {
       const read = awayNow({ env, hub });
-      const off = { on: false, since: null, by: null, why: null, cards: null, at: null };
-      out(asked.json ? JSON.stringify({ ...(read.row ?? off), unread: read.unread }) : awayText(read, now));
+      out(asked.json ? JSON.stringify({ ...stateOf(read.row), unread: read.unread }) : awayText(read, now));
       return 0;
     }
     if (!hub && !hubConfigured(env))
       throw new Refusal("away mode is kept on the hub, and none is configured: nothing was changed");
+    if (asked.verb === "console") {
+      const raw = (given.stdin ?? (() => readFileSync(0, "utf8")))();
+      const sender = given.sender ?? (() => senderFrom(main, null, env));
+      out(await fromConsole(raw, { env, hub, sender, now: fixed }));
+      return 0;
+    }
     const caller = callingSession(main, env);
     if (!mayFlip(caller))
       throw new Refusal(
@@ -300,7 +367,7 @@ export async function awayCommand(
       err(`${toolCmd.prd}: away: ${e.message}\n${USAGE}`);
       return 2;
     }
-    if (e instanceof Refusal) err(`${toolCmd.prd}: ${e.message}`);
+    if (e instanceof Refusal || e instanceof MessageError) err(`${toolCmd.prd}: ${e.message}`);
     else if (unserved(e))
       err(`${toolCmd.prd}: the hub can't be reached (${wordsOf(e)}): away mode is unchanged`);
     else err(`${toolCmd.prd}: away: ${wordsOf(e)}`);

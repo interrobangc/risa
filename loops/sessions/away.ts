@@ -8,6 +8,7 @@
 //   setAway(row, over, opts)  writes the hub over the row it was made from, then the copy; false: another came between.
 //                        HubDown goes to the caller, nothing changed
 //   mayFlip(session)     whether that session may turn it on or off
+//   consoleFlip(row, …)  what the user's tap in the console does to it
 //   dialogRefusal(…)     why a question dialog doesn't open: none ever does, away or not (RISA-6062)
 //   denyDialog(…)        the same for a hook: its deny decision
 //   cardAnswer(…)        whose answer a card's is, while it is on
@@ -195,6 +196,18 @@ export function nextAway(
   const at = new Date(Math.max(now, prev ? Date.parse(prev.at) + 1 : 0)).toISOString();
   const since = prev?.on === on ? prev.since : at;
   return { on, since, by, why: on ? why : null, cards: on ? cards : null, at };
+}
+
+/**
+ * What the user's request in the console, of SENTAT, does to ROW (null: never set, which is off): turns it, or nothing,
+ * as the row was written no earlier than it was made, or is that way already. So one that comes twice does nothing.
+ */
+export function consoleFlip(
+  row: AwayMode | null,
+  { on, sentAt }: { on: boolean; sentAt: string },
+): "flip" | "newer" | "same" {
+  if (row && Date.parse(row.at) >= Date.parse(sentAt)) return "newer";
+  return (row?.on ?? false) === on ? "same" : "flip";
 }
 
 /**

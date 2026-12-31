@@ -17,6 +17,7 @@ import {
   awayNow,
   bringsTheirWords,
   cardAnswer,
+  consoleFlip,
   denyDialog,
   dialogRefusal,
   mayFlip,
@@ -93,6 +94,25 @@ describe("the row and its copy", () => {
     const again = nextAway(first, { on: true, by, why: "still out" }, T0 - 60_000);
     expect(again).toMatchObject({ since: first.since, why: "still out" });
     expect(Date.parse(again.at)).toBeGreaterThan(Date.parse(first.at));
+  });
+});
+
+describe("the user's tap in the console", () => {
+  const off = nextAway(on(T0 - 1000), { on: false, by }, T0);
+  /** @type {[string, any, boolean, number, string][]} */
+  const table = [
+    ["on, never set", null, true, 0, "flip"],
+    ["off, never set", null, false, 0, "same"],
+    ["on while off", off, true, 1, "flip"],
+    ["off while on", on(T0), false, 1, "flip"],
+    ["on while on", on(T0), true, 1, "same"],
+    ["off while off", off, false, 1, "same"],
+    ["on, made as the row was written", off, true, 0, "newer"],
+    ["off, made before the row was written", on(T0), false, -1, "newer"],
+    ["on, made before it went on", on(T0), true, -1, "newer"],
+  ];
+  it.each(table)("%s", (_what, row, wants, ms, does) => {
+    expect(consoleFlip(row, { on: wants, sentAt: new Date(T0 + ms).toISOString() })).toBe(does);
   });
 });
 
