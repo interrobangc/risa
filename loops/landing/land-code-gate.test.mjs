@@ -361,7 +361,7 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     const r = await landOn(["--order", "p9"]);
     expect(r.status, out(r)).not.toBe(0);
     expect(r.stderr).toContain("--order p9 doesn't land");
-    for (const word of [["--by-user"], ["--force"], ["--skeptic", "s1", "--no-review"]]) {
+    for (const word of [["--by-user"], ["--force"], ["--no-review"], ["--skeptic", "s1", "--no-review"]]) {
       const both = await landOn(["--order", "p9", ...word]);
       expect(both.status, out(both)).not.toBe(0);
       expect(both.stderr).toContain("--order stands for the code review alone");

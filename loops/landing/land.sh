@@ -127,8 +127,8 @@ esac
 topic=${branch#*/}
 # --order: past the last review round, on an order of the user's in place of their word (landing/on-order.ts).
 if [[ -n $order ]]; then
-  [[ -z $byuser$skeptics$force$hot ]] ||
-    die "--order stands for the code review alone: not with --by-user, --skeptic, --force or --hot"
+  [[ -z $byuser$skeptics$force$hot$noreview ]] ||
+    die "--order stands for the code review alone: not with --by-user, --skeptic, --force, --no-review or --hot"
   byuser=1
   export RISA_LAND_ORDER=$order
 fi

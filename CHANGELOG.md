@@ -6,7 +6,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **A topic named `fixes-…` asks Codex as a fix topic does:** `codexReview.fixTopic` counted only a standing row, so with fixes off and topics on, a one-time fix topic (`fixes-tooling-24`) still had Codex asked and waited for. A project that wants Codex on those sets `codexReview.fixTopic` (RISA-6276)
+- **A topic named `fixes-…` asks Codex as a fix topic does:** `codexReview.fixTopic` counted only a standing row, so with fixes off and topics on, a one-time fix topic (`fixes-tooling-24`) still had Codex asked and waited for. With topics off and fixes on it is the other way round: such a topic now asks Codex and waits for it. `codexReview.fixTopic` decides for both kinds (RISA-6276)
 
 ### Other changes
 
