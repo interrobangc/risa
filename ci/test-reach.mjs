@@ -126,7 +126,7 @@ export function testReach(io, sha, changed) {
       try {
         const seen = new Set([test]);
         /** @type {string[]} */ const hits = [];
-        for (let front = [test]; front.length && seen.size < MOST;) {
+        for (let front = [test]; front.length;) {
           /** @type {string[]} */ const next = [];
           for (const { file, spec } of importsOf(front))
             for (const to of resolve(file, spec)) {
@@ -136,6 +136,10 @@ export function testReach(io, sha, changed) {
               if (CODE.test(to)) next.push(to);
             }
           front = next;
+          if (seen.size < MOST || !front.length) continue;
+          // The nearest are read: those found stand, and none found says nothing.
+          if (!hits.length) throw new Error(`${test} imports over ${MOST} files, and not all were read`);
+          break;
         }
         return hits;
       } catch (e) {
