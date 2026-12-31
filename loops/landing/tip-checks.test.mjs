@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
+import { landCheck } from "./land-check-acts.ts";
 import { checkRecord, contextChecks, contextGate, recordLine, runRecord, toolingGate } from "./tip-checks.ts";
 
 const TIP = "abcdef0123456789";
@@ -38,6 +39,89 @@ describe("the context gate", () => {
       exit,
       why: expect.stringContaining(why),
     });
+  });
+});
+
+describe("the project's own check on a plain land (RISA-4968)", () => {
+  const event = (over = {}) => ({
+    ...{ kind: "land-check", branch: "prd/x", check: "landCheck", attempt: 1, tip: TIP, result: "passed" },
+    ...over,
+  });
+  /** landCheck on OVER: its answer, and what it ran and recorded. */
+  const checked = async (over = {}) => {
+    const did = { runs: 0, recorded: [] };
+    const answer = await landCheck({
+      ...{ branch: "prd/x", worktree: "/w/x", force: false, ran: false },
+      ...{ set: () => true, tip: () => TIP, events: () => [], keep: () => "/logs/landCheck.log" },
+      git: (...a) => (a[0] === "rev-parse" ? TIP : ""),
+      run: async () => (did.runs++, { status: 0, ok: true, out: "", err: "" }),
+      record: (fields) => void did.recorded.push(fields),
+      say: () => {},
+      ...over,
+    });
+    return { answer, ...did };
+  };
+  const line = (r) => r.answer.values?.land_check;
+
+  it("runs on the tip, and records what it came to", async () => {
+    const r = await checked();
+    expect(line(r)).toContain("passed on abcdef0");
+    expect(r.recorded).toMatchObject([{ branch: "prd/x", tip: TIP, check: "landCheck", result: "passed" }]);
+  });
+
+  it("isn't run where the project has none, on --force, after check-and-land's own, or on a tip it passed on", async () => {
+    const [none, force, ran, before] = [
+      await checked({ set: () => false }),
+      await checked({ force: true }),
+      await checked({ ran: true }),
+      await checked({ events: () => [event({ result: "failed" }), event()] }),
+    ];
+    expect([none, force, ran, before].map((r) => [r.answer.outcome, r.runs])).toEqual(
+      Array(4).fill(["go", 0]),
+    );
+    expect(line(none)).toBe("");
+    expect(line(force)).toContain("--force");
+  });
+
+  it.each([
+    ["another tip", event({ tip: "0123456" })],
+    ["another branch", event({ branch: "prd/y" })],
+    ["another check", event({ check: "code review" })],
+    ["a run that failed since", event({ result: "failed" })],
+  ])("runs again beside a pass that doesn't count: %s", async (_, last) => {
+    const old = last.result === "failed" ? [event()] : [];
+    expect((await checked({ events: () => [...old, last] })).runs).toBe(1);
+  });
+
+  it.each([
+    ["a failure", { status: 3, ok: false, out: "", err: "" }, "exit 3"],
+    ["its time run out", { status: 124, ok: false, out: "", err: "", timedOut: true }, "still running"],
+  ])("refuses on %s", async (_, result, why) => {
+    const r = await checked({ run: async () => result });
+    expect(r.answer).toMatchObject({ outcome: "refuse", cause: "ci", why: expect.stringContaining(why) });
+    expect(r.recorded).toMatchObject([{ result: "failed" }]);
+  });
+
+  it.each([
+    ["isn't there", { "rev-parse": null }],
+    ["is on another commit", { "rev-parse": "0123456789" }],
+    ["has changes", { status: " M a.ts" }],
+    ["git can't read", { status: null }],
+  ])("refuses, unrun, a worktree that %s", async (_, says) => {
+    const git = (word) => (word in says ? says[word] : word === "rev-parse" ? TIP : "");
+    const r = await checked({ git });
+    expect(r.answer).toMatchObject({ outcome: "refuse", cause: "precondition" });
+    expect([r.runs, r.recorded]).toEqual([0, []]);
+  });
+
+  it("refuses a hook that passed and changed the worktree", async () => {
+    let ran = false;
+    const r = await checked({
+      run: async () => ((ran = true), { status: 0, ok: true, out: "", err: "" }),
+      git: (word) => (word === "rev-parse" ? TIP : ran ? " M a.ts" : ""),
+    });
+    expect(r.answer).toMatchObject({ outcome: "refuse", why: expect.stringContaining("a.ts") });
+    expect(r.recorded).toMatchObject([{ result: "failed" }]);
   });
 });
 

@@ -136,6 +136,43 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
     expect(r.stdout).toEqual(lineWith(`--force: skeptic ${a} go`, "the failure is unrelated"));
   });
 
+  it("a plain land runs the project's landCheck on the tip and refuses on it; --force skips it, and the report says so (RISA-4968)", async (context) => {
+    const { expect } = context;
+    const c = forced(context);
+    const { root, repo, git, tip, seam, report } = c;
+    const tree = join(repo, ".loops", "throwaway-x");
+    git("worktree", "add", "-q", tree, BRANCH);
+    const own = JSON.parse(readFileSync(c.config, "utf8"));
+    const hook = join(root, "land-check.sh");
+    writeFileSync(hook, `echo "$1 $2" >> "${root}/ran"; echo the garden gate sticks; exit 3\n`);
+    writeFileSync(c.config, JSON.stringify({ ...own, hooks: { ...own.hooks, landCheck: `bash ${hook}` } }));
+
+    const refused = await seam([]);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toEqual(lineWith("hooks.landCheck", tip().slice(0, 7), "exit 3"));
+    expect(refused.stderr).toContain("the garden gate sticks");
+    expect(readFileSync(join(root, "ran"), "utf8")).toBe(`${tree} dev\n`);
+    const events = readFileSync(join(root, "run-log.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(events.filter((e) => e.kind === "land-check")).toMatchObject([{ tip: tip(), result: "failed" }]);
+    expect(events.at(-1)).toMatchObject({ kind: "land-end", landed: false, cause: "ci" });
+
+    // A change of code, so that the landing leaves a report.
+    writeFileSync(join(tree, "b.ts"), "2");
+    await c.run("git", ["-C", tree, "add", "b.ts"]);
+    await c.run("git", ["-C", tree, "commit", "-qm", "code"]);
+    const landed = await seam(
+      ["--force", "--no-review", "--by-user"],
+      {},
+      { ...unseamed, GH_MERGE_LOG: join(root, "merges") },
+    );
+    expect(landed.status, landed.stdout + landed.stderr).toBe(0);
+    expect(report()).toEqual(lineWith("hooks.landCheck", "wasn't run"));
+    expect(readFileSync(join(root, "ran"), "utf8").split("\n")).toHaveLength(2);
+  });
+
   it("a denied land call's branch skips every --skeptic id", ({ expect }) => {
     const transcript = (command) =>
       [
