@@ -232,8 +232,12 @@ exec '${process.execPath}' "$@"
   // RISA-3314: a falling load opened one trend window after another, up to RISA_LOAD_WAIT.
   it("a slice start on a falling load goes ahead after one trend window", async () => {
     // Under the ceiling of a machine of one core too (RISA-6117).
+    // Halfway to 4.5 at each step: the 1-minute load stays over the limit, 4, however slow the start (RISA-6168).
     let load = 5.9;
-    const fall = () => setLoad(`${load - 1} ${(load -= 0.01)} 9\n`);
+    const fall = () => {
+      load = 4.5 + (load - 4.5) * 0.99;
+      setLoad(`${load - 0.4} ${load} 9\n`);
+    };
     fall();
     const falling = setInterval(fall, 100);
     try {
