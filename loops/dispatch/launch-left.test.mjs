@@ -31,6 +31,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { writeRecord } from "../sessions/record.ts";
 import { processOf } from "../shared/processes.ts";
+import { groupAlive } from "../shared/run-group.ts";
 import { REMOVAL_RETRY_MS, adoptLaunched, readLeft, settleOne } from "./launch-left.ts";
 import { REMOVAL_LIMIT_MS } from "./start-removal.ts";
 
@@ -318,17 +319,29 @@ rm -f ".loops/.sessions/$1.json"
     expect(calls("new")).toEqual(["plan a", "plan b", "plan a"]);
   });
 
-  it("is killed past its limit", async () => {
-    slowRm();
+  it("is killed past its limit, and one cut off part way is tried again, its topic still held", async () => {
+    const mark = new Date(T0 * 1000).toISOString();
+    slowRm(`node -e 'const fs = require("fs"), f = process.argv[1];
+fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), removing: "${mark}" }))' ".loops/.sessions/$1.json"
+echo > "$STUB_STATE/marked"`);
     toWrite("a");
     ok(undefined, FAILS);
     const { pid } = dstate().removals["plan-a"];
+    await until(() => existsSync(join(state, "marked")));
     setClock(T0 + REMOVAL_LIMIT_MS / 1000 - 1);
     ok(undefined, MAKES);
     expect(processOf(pid)).not.toBeNull();
     setClock(T0 + REMOVAL_LIMIT_MS / 1000);
     ok(undefined, MAKES);
-    expect(processOf(pid)).toBeNull();
-    expect(dstate().removals).toBeUndefined();
+    await until(() => !groupAlive(pid));
+    expect(calls("rm")).toHaveLength(1);
+    // Known to be gone by the next tick, which starts it again.
+    ok(undefined, MAKES);
+    expect(dstate().removals["plan-a"].pid).not.toBe(pid);
+    expect(calls("new")).toEqual(["plan a"]);
+    go();
+    await removed();
+    expect(calls("rm")).toEqual(["plan-a --no-registry", "plan-a --no-registry"]);
+    expect(listed("plan-a")).toBe(false);
   });
 });

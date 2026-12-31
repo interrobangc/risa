@@ -21,7 +21,7 @@ import type { LaunchFound } from "../sessions/door.ts";
 import { launchBin } from "./launch-bin.ts";
 import { nowOf } from "./cadence.ts";
 import { resultOf, run, setOnRun } from "./run.ts";
-import { removalLimit, runLimit } from "./worktrees.ts";
+import { runLimit } from "./worktrees.ts";
 import { updateState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { pauseRuns } from "./step-memory.ts";
@@ -123,10 +123,11 @@ function leftDoor(p: Paths, env: NodeJS.ProcessEnv): LeftDoor {
     unlaunch: (session) => writeRecord(p.sessions, session, { launchingAt: undefined }),
     remove: (left) => removeStart(p, { ...left, resumed: true }, { bin: bin(), now: nowOf(env) }),
     clear({ session, name }) {
-      // rm releases what is left of it (services, slot, dev server), then says there is no worktree.
+      // rm releases what is left of it (services, slot, dev server), then says there is no
+      // worktree: seconds, so it stays in the tick.
       const r = run("bash", [releaseCommand(bin(), "rm.sh"), name, "--no-registry"], {
         cwd: p.main,
-        timeout: removalLimit(),
+        timeout: runLimit(),
       });
       if (r.code === null) return resultOf(r);
       // Git's entry for it, if left, reads as a worktree still.

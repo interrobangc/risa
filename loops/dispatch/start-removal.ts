@@ -6,7 +6,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { readRecord } from "../sessions/door.ts";
 import { lastLine } from "../shared/last-line.ts";
-import { START_ROUNDING_MS, processOf, processProbe, sleep } from "../shared/processes.ts";
+import { START_ROUNDING_MS, processProbe } from "../shared/processes.ts";
 import { groupAlive, killGroupNow } from "../shared/run-group.ts";
 import { detach } from "./run.ts";
 import { readState, updateState } from "./state.ts";
@@ -15,12 +15,10 @@ import type { Say } from "./step.ts";
 
 /** How long a removal may take beside the ticks: one killed part way leaves a half-deleted worktree, and it holds only its own topic. */
 export const REMOVAL_LIMIT_MS = 30 * 60_000;
-/** How long a killed one's processes are waited for. */
-const KILL_WAIT_MS = 2_000;
 
 type Paths = Pick<ReturnType<typeof pathsOf>, "main" | "loops" | "sessions" | "state">;
-/** A removal under way: its worktree's folder name, its process, and when it began by the tick's clock. */
-export type Removal = { name: string; pid: number; startedMs: number; at: number };
+/** A removal under way: its worktree's folder name, its process with a time just after it began, and AT, the tick's clock then. KILLED: past its limit. */
+export type Removal = { name: string; pid: number; startedMs: number; at: number; killed?: true };
 
 const logOf = (p: Paths, name: string) => join(p.loops, `.removal-${name}.log`);
 
@@ -36,18 +34,21 @@ export function startRemoval(
   const began = detach(script, args, { cwd: p.main, env: process.env, log });
   const { pid } = began;
   if (!pid) return `removing ${name} failed: ${began.err || `it didn't start: see ${log}`}`;
-  const startedMs = processOf(pid)?.startedMs ?? Date.now();
+  const startedMs = Date.now();
   updateState(p.state, (s) => {
     s.removals = { ...s.removals, [session]: { name, pid, startedMs, at: now } };
   });
   return `removing ${name}: ${began.out}`;
 }
 
-/** Whether R's very process runs; one that can't be told counts as running. */
+/**
+ * Whether R's very process runs; one that can't be told counts as running. Another's by now began later: on a loaded
+ * machine a slow ps makes a start read as earlier than it was, never as later.
+ */
 function runsStill({ pid, startedMs }: Removal): boolean {
   const is = processProbe(pid);
   if (is.state !== "running") return is.state === "unknown";
-  return Math.abs(is.proc.startedMs - startedMs) <= START_ROUNDING_MS;
+  return is.proc.startedMs - startedMs <= START_ROUNDING_MS;
 }
 
 /** How the ended removal R of SESSION's worktree went: by what is left, else its log's last line. */
@@ -64,20 +65,27 @@ function outcomeOf(p: Paths, session: string, { name }: Removal): string {
   }
 }
 
-/** Says how each removal that ended went, and kills one past its limit at NOW. Returns the sessions whose removal goes on. */
+/**
+ * Says how each removal that ended went, and kills one past its limit at NOW: the next tick settles that one, as only
+ * then is it known to be gone. Returns the sessions whose removal goes on.
+ */
 export function removalsGoingOn(p: Paths, now: number, say: Say): Set<string> {
   const going = new Set<string>();
   for (const [session, r] of Object.entries(readState(p.state).removals ?? {})) {
-    const runs = runsStill(r);
-    if (runs && now - r.at < REMOVAL_LIMIT_MS) {
-      going.add(session);
-      continue;
-    }
-    if (runs) {
+    const over = now - r.at >= REMOVAL_LIMIT_MS;
+    // One of a killed one's processes may be held by its disk, still deleting: as long again at most.
+    const goesOn = r.killed ? groupAlive(r.pid) && now - r.at < 2 * REMOVAL_LIMIT_MS : runsStill(r);
+    if (goesOn) going.add(session);
+    if (goesOn && over && !r.killed) {
       killGroupNow(r.pid);
-      for (const until = Date.now() + KILL_WAIT_MS; groupAlive(r.pid) && Date.now() < until;) sleep(20);
       say(`  ${session}: removing ${r.name} took over ${REMOVAL_LIMIT_MS / 60_000} minutes: killed`);
-    } else say(`  ${session}: ${outcomeOf(p, session, r)}`);
+      updateState(p.state, (s) => {
+        const it = s.removals?.[session];
+        if (it) it.killed = true;
+      });
+    }
+    if (goesOn) continue;
+    say(`  ${session}: ${outcomeOf(p, session, r)}`);
     updateState(p.state, (s) => {
       delete s.removals?.[session];
       if (s.removals && !Object.keys(s.removals).length) delete s.removals;
