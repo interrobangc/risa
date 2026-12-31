@@ -185,9 +185,12 @@ export const launchOf = (record: SessionRecord): string =>
 /** RECORD's very process, `<launch>.<pid>`: a launch resumed keeps its id under another pid. */
 export const processIdOf = (record: SessionRecord): string => `${launchOf(record)}.${record.pid ?? ""}`;
 
-/** The name of every record file in DIR, one that can't be read too, which readRecords leaves out; no folder: none. */
+/**
+ * The name of every record file in DIR, one that can't be read too, which readRecords leaves out; no folder: none. A
+ * folder that can't be looked at throws: read as none, it would free every lane in it (RISA-6189).
+ */
 export const recordNames = (dir: string): string[] =>
-  existsSync(dir)
+  isThere(dir)
     ? readdirSync(dir)
         .filter((f: string) => f.endsWith(".json"))
         .map((f: string) => f.slice(0, -".json".length))
@@ -205,10 +208,9 @@ export function readRecords(
   names?: string[],
   { strict = false }: { strict?: boolean } = {},
 ): { name: string; record: SessionRecord }[] {
-  if (!(strict ? isThere(dir) : existsSync(dir))) return [];
+  if (!isThere(dir)) return [];
   // In their files' order, as ever: `prd-oven-2.json` comes before `prd-oven.json`.
-  const files: string[] =
-    names?.map((n) => `${n}.json`) ?? readdirSync(dir).filter((f: string) => f.endsWith(".json"));
+  const files = (names ?? recordNames(dir)).map((n) => `${n}.json`);
   const found = files.toSorted().flatMap((f) => {
     const name = f.slice(0, -5);
     const record = strict ? readRecordStrict(dir, name) : readRecord(dir, name);
@@ -265,7 +267,7 @@ function readEndedIndex(dir: string): Record<string, string> {
  * KEEP false writes no index: for a reader that may change nothing.
  */
 export function readUnended(dir: string, { keep = true } = {}): { name: string; record: SessionRecord }[] {
-  if (!existsSync(dir)) return [];
+  if (!isThere(dir)) return [];
   const before = readEndedIndex(dir);
   const ended: Record<string, string> = {};
   let news = false;
