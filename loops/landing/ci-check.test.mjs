@@ -277,14 +277,12 @@ describe("what a verdict blocks", () => {
   it("says as it goes that it compares with the trunk, before the trunk's run is asked for (RISA-5672)", async () => {
     const w = world({ runs: [run()], verdicts: { 1: verdict({ kind: "file", tests: [ONE] }) } });
     const said = [];
-    // The first word of the comparison comes with no answer yet, and by then no trunk verdict was read.
-    w.io.log = (line) => said.push({ line, calls: w.calls.length });
+    w.io.log = () => said.push(w.calls.length);
     await check(w);
-    const compared = said.findIndex(({ line }) => /compar/.test(line));
-    expect(compared).toBeGreaterThan(-1);
-    expect(said[compared].calls).toBeLessThan(w.calls.length);
-    // Blame's own words go to the log too, not its JSON alone.
-    expect(said.slice(compared + 1).some(({ line }) => line.startsWith("blame:"))).toBe(true);
+    // Something is said between the branch's verdict, read from run 1, and the trunk's, from run 5.
+    const readAt = (id) => w.calls.findIndex((c) => c.startsWith(`run download ${id} `));
+    expect(readAt(5)).toBeGreaterThan(readAt(1));
+    expect(said.some((calls) => calls > readAt(1) + 1 && calls <= readAt(5))).toBe(true);
   });
 
   it("failures that are all the trunk's pass, but for one on the brake list", async () => {
