@@ -204,32 +204,55 @@ export function lastWord(file: string): string {
   return lines.findLast((l) => /^\w*Error\b.*: /.test(l)) ?? lines.at(-1) ?? "";
 }
 
+/** How long a landing's checks may take by default: with the steps before them, they end within the hour a prompt cache lives (RISA-4720). */
+export const WAIT_MIN = 45;
+
+/**
+ * The project's hook NAME on the worktree DIR, one of GROUPS while it runs, its words in the file LOG:
+ * "" when it passed, else why it didn't. What it left running is ended first: it could write or commit after it.
+ */
+export async function hookFault(
+  groups: Groups,
+  name: string,
+  o: {
+    dir: string;
+    trunk: string;
+    env: Env;
+    waitMin: number;
+    log: string;
+    onStart?: (pid: number) => void;
+  },
+): Promise<string> {
+  let group = 0;
+  const r: HookResult = await groups.follow((started) =>
+    startHook(name, [o.dir, o.trunk], {
+      env: o.env,
+      limitMs: o.waitMin * 60_000,
+      from: o.dir,
+      onStart: (pid) => {
+        group = pid;
+        started(pid);
+        o.onStart?.(pid);
+      },
+    }),
+  );
+  if (group && groupAlive(group)) await groups.end([group]);
+  writeFileSync(o.log, `${[r.out, r.err].filter(Boolean).join("\n")}\n`);
+  if (r.ok) return "";
+  return r.timedOut ? `still running after ${o.waitMin} min, so it was ended` : `exit ${r.status}`;
+}
+
 /** The project's hook NAME on A's worktree: null when it passed, else its result, its words in the log. */
 export async function runHook(
   a: Attempt,
   name: string,
   onStart?: (pid: number) => void,
 ): Promise<CheckAnswer | null> {
-  const limitMs = a.waitMin * 60_000;
-  const args = [a.dir, a.config.branches.trunk];
-  let group = 0;
-  const r: HookResult = await a.groups.follow((started) =>
-    startHook(name, args, {
-      env: a.env,
-      limitMs,
-      from: a.dir,
-      onStart: (pid) => {
-        group = pid;
-        started(pid);
-        onStart?.(pid);
-      },
-    }),
-  );
-  // What it left running could write or commit after it.
-  if (group && groupAlive(group)) await a.groups.end([group]);
   const log = a.file(`${name}.log`);
-  writeFileSync(log, `${[r.out, r.err].filter(Boolean).join("\n")}\n`);
-  if (r.ok) return null;
-  const why = r.timedOut ? `still running after ${a.waitMin} min, so it was ended` : `exit ${r.status}`;
-  return failed(`hooks.${name}: ${why}: the end of ${log}\n${tail(log)}`);
+  const { dir, env, waitMin } = a;
+  const why = await hookFault(a.groups, name, {
+    ...{ dir, env, waitMin, log, onStart },
+    trunk: a.config.branches.trunk,
+  });
+  return why ? failed(`hooks.${name}: ${why}: the end of ${log}\n${tail(log)}`) : null;
 }

@@ -4,7 +4,7 @@
 // The cases run concurrently (RISA-3869): each is a landing or two of land.sh end to end, all
 // of it node and git starts with no fixed wait to cut. Each has its own copy of the prepared
 // repo (useLandCases), its own `expect`, and its landings run async.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
 
@@ -13,6 +13,7 @@ import { declinesSince, markLanded } from "./land-skeptic.ts";
 import { recordVerdict } from "../review/door.ts";
 import { GH_CI, useLandCases } from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { spawnGroup } from "../test-support/test-temp.mjs";
 import { lineWith } from "../test-support/line-with.ts";
 
 const BRANCH = "prd/throwaway-x";
@@ -169,8 +170,33 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       { ...unseamed, GH_MERGE_LOG: join(root, "merges") },
     );
     expect(landed.status, landed.stdout + landed.stderr).toBe(0);
-    expect(report()).toEqual(lineWith("hooks.landCheck", "wasn't run"));
+    expect(report()).toEqual(lineWith("own check", "wasn't run"));
     expect(readFileSync(join(root, "ran"), "utf8").split("\n")).toHaveLength(2);
+  });
+
+  it("a landing stopped while landCheck runs ends the hook too (RISA-4968)", async (context) => {
+    const { expect } = context;
+    const { root, repo, git, env, config } = forced(context);
+    const tree = join(repo, ".loops", "throwaway-x");
+    git("worktree", "add", "-q", tree, BRANCH);
+    const own = JSON.parse(readFileSync(config, "utf8"));
+    const started = join(root, "hook.pid");
+    const hook = join(root, "land-check.sh");
+    writeFileSync(hook, `echo $$ > "${started}.new"; mv "${started}.new" "${started}"; sleep 60\n`);
+    writeFileSync(config, JSON.stringify({ ...own, hooks: { ...own.hooks, landCheck: `bash ${hook}` } }));
+    const args = ["--out", join(root, "phase"), "--branch", BRANCH, "--main", repo, "--loops", root];
+    const child = spawnGroup(
+      process.execPath,
+      ["loops/landing/land-check-acts.ts", ...args, "--worktree", tree, "--trunk", "dev"],
+      { cwd: repo, env: env(), stdio: "ignore", limit: 30, onFinished: context.onTestFinished },
+    );
+    const ended = new Promise((resolve) => child.on("close", resolve));
+    await expect.poll(() => existsSync(started), { timeout: scaledWait(10_000) }).toBe(true);
+    const pid = Number(readFileSync(started, "utf8"));
+    child.kill("SIGTERM");
+    expect(await ended).toBe(143);
+    expect(() => process.kill(pid, 0)).toThrow("ESRCH");
+    expect(existsSync(join(root, "phase"))).toBe(false);
   });
 
   it("a denied land call's branch skips every --skeptic id", ({ expect }) => {

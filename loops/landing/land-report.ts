@@ -57,12 +57,13 @@ export function uncheckedLines(e: Evidence): string[] {
   const noCheck = e.check.startsWith("none needed");
   const ran = [
     e.check && !noCheck && `The check that ran: ${e.check}.`,
+    e.landCheck && `The project's own check: ${e.landCheck}.`,
     e.tier && `The landing's ${e.tier}.`,
     e.forced && "the check was skipped (--force)",
     e.unreviewed && "merged without a clean Codex verdict (--no-review)",
     ...e.notes,
     noCheck && `no check ran: ${e.check}`,
-    e.landCheck || "browser checks: land can't see which ran; the landing report says",
+    !e.landCheck && "browser checks: land can't see which ran; the landing report says",
   ];
   return [...new Set(ran.filter((l): l is string => Boolean(l)))];
 }

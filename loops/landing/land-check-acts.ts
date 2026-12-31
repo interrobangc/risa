@@ -10,23 +10,23 @@
 // (--ran), or that --force skipped it; "" where the project sets none. Only a pass recorded for this very tip is not run again: any other answer
 // refuses. It runs in the topic's worktree, which must hold the tip and must hold it still once it ends.
 // Its result is a `land-check` event in the run log.
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { type HookResult, hasHook, startHook } from "../config/hooks.ts";
+import { hasHook } from "../config/hooks.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { runLogIn } from "../shared/run-log-path.ts";
-import { since, tail } from "./check-groups.ts";
+import { Groups, WAIT_MIN, hookFault, since, tail } from "./check-groups.ts";
 import { attemptsOf } from "./landing-report.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { type GitIn, gitIn } from "./phase-run.ts";
 import { appendEvent, readRunLog } from "./run-log.ts";
 
 const HOOK = "landCheck";
-/** How long the hook may take, as `check-and-land`'s checks may. */
-const LIMIT_MIN = 45;
+/** Between the TERM and the KILL of what the hook runs. */
+const GRACE_MS = 5000;
 
 /** What a run reads and runs. */
 export type Deps = {
@@ -42,9 +42,10 @@ export type Deps = {
   /** git in the worktree */
   git: GitIn;
   events: () => Record<string, any>[];
-  run: () => Promise<HookResult>;
-  /** the hook's words kept; the file they are in */
-  keep: (r: HookResult) => string;
+  /** the hook run, its words in the file LOG: "" when it passed, else why not */
+  run: (log: string) => Promise<string>;
+  /** the file for its words */
+  log: () => string;
   record: (fields: Record<string, unknown>) => void;
   say: (line: string) => void;
 };
@@ -60,7 +61,7 @@ const go = (land_check: string): PhaseResult => ({ outcome: "go", values: { land
 export async function landCheck(d: Deps): Promise<PhaseResult> {
   if (!d.set()) return go("");
   if (d.ran) return go(`hooks.${HOOK} passed in check-and-land`);
-  if (d.force) return go(`the project's hooks.${HOOK} wasn't run (--force)`);
+  if (d.force) return go(`hooks.${HOOK} wasn't run (--force)`);
   const tip = d.tip();
   if (!tip) return refuse("precondition", `${d.branch}'s tip can't be read: nothing landed`);
   const short = tip.slice(0, 7);
@@ -71,7 +72,7 @@ export async function landCheck(d: Deps): Promise<PhaseResult> {
     d.say(`hooks.${HOOK}: passed on ${short} already`);
     return go(`hooks.${HOOK} passed on ${short}`);
   }
-  /** Why the worktree doesn't hold the tip and nothing else, "" when it does. A git that fails is a reason too. */
+  /** Why the worktree doesn't hold the tip with no change to it, "" when it does. A git that fails is a reason too. */
   const astray = (): string => {
     const head = d.git("rev-parse", "HEAD");
     if (head === null) return "isn't there, or git can't read it";
@@ -81,22 +82,21 @@ export async function landCheck(d: Deps): Promise<PhaseResult> {
       ? "can't be read by git"
       : changed && `has changes: ${changed.split("\n").join(", ")}`;
   };
+  /** The files git doesn't know: some may lie there already, but the hook must leave no more. */
+  const strays = () => d.git("ls-files", "--others", "--exclude-standard");
   const before = astray();
   if (before)
     return refuse(
       "precondition",
       `hooks.${HOOK} needs ${d.branch}'s worktree on the tip, and ${d.worktree} ${before}`,
     );
-  d.say(`hooks.${HOOK} on ${short}, for up to ${LIMIT_MIN} min`);
+  d.say(`hooks.${HOOK} on ${short}, for up to ${WAIT_MIN} min`);
+  const known = strays();
   const at = Date.now();
-  const r = await d.run();
-  const log = d.keep(r);
-  const after = r.ok ? astray() : "";
-  const why = r.ok
-    ? after && `passed, but it left a worktree that ${after}`
-    : r.timedOut
-      ? `still running after ${LIMIT_MIN} min, so it was ended`
-      : `exit ${r.status}`;
+  const log = d.log();
+  const fault = await d.run(log);
+  const after = fault ? "" : astray() || (strays() === known ? "" : "has files that weren't there before");
+  const why = fault || (after && `passed, but it left a worktree that ${after}`);
   d.record({
     branch: d.branch,
     tip,
@@ -126,6 +126,10 @@ if (isMain(import.meta.url)) {
   });
   try {
     const { env } = process;
+    // A landing stopped while the hook runs ends the hook with it: it has a group of its own.
+    const groups = new Groups(GRACE_MS);
+    for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
+      process.on(signal, () => void groups.interrupt(signal, (code) => process.exit(code)));
     const log = runLogIn(env, v.loops);
     // With no worktree here the main checkout says whether there is a hook, and the landing is told what it lacks.
     const from = existsSync(v.worktree) ? v.worktree : v.main;
@@ -135,12 +139,11 @@ if (isMain(import.meta.url)) {
       tip: () => gitIn(v.main)("rev-parse", "--verify", `${v.branch}^{commit}`),
       git: gitIn(v.worktree),
       events: () => readRunLog(log),
-      run: () => startHook(HOOK, [v.worktree, v.trunk], { env, from, limitMs: LIMIT_MIN * 60_000 }),
-      keep(r) {
-        const file = join(mkdtempSync(join(tmpdir(), "risa-land-check-")), `${HOOK}.log`);
-        writeFileSync(file, `${[r.out, r.err].filter(Boolean).join("\n")}\n`);
-        return file;
-      },
+      run: (file) =>
+        hookFault(groups, HOOK, {
+          ...{ dir: v.worktree, trunk: v.trunk, env, waitMin: WAIT_MIN, log: file },
+        }),
+      log: () => join(mkdtempSync(join(tmpdir(), "risa-land-check-")), `${HOOK}.log`),
       record: (fields) => void appendEvent(log, "land-check", fields),
       say: (line) => console.error(line),
     });

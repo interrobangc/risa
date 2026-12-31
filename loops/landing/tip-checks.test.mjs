@@ -52,9 +52,9 @@ describe("the project's own check on a plain land (RISA-4968)", () => {
     const did = { runs: 0, recorded: [] };
     const answer = await landCheck({
       ...{ branch: "prd/x", worktree: "/w/x", force: false, ran: false },
-      ...{ set: () => true, tip: () => TIP, events: () => [], keep: () => "/logs/landCheck.log" },
+      ...{ set: () => true, tip: () => TIP, events: () => [], log: () => "/logs/landCheck.log" },
       git: (...a) => (a[0] === "rev-parse" ? TIP : ""),
-      run: async () => (did.runs++, { status: 0, ok: true, out: "", err: "" }),
+      run: async () => (did.runs++, ""),
       record: (fields) => void did.recorded.push(fields),
       say: () => {},
       ...over,
@@ -93,12 +93,13 @@ describe("the project's own check on a plain land (RISA-4968)", () => {
     expect((await checked({ events: () => [...old, last] })).runs).toBe(1);
   });
 
-  it.each([
-    ["a failure", { status: 3, ok: false, out: "", err: "" }, "exit 3"],
-    ["its time run out", { status: 124, ok: false, out: "", err: "", timedOut: true }, "still running"],
-  ])("refuses on %s", async (_, result, why) => {
-    const r = await checked({ run: async () => result });
-    expect(r.answer).toMatchObject({ outcome: "refuse", cause: "ci", why: expect.stringContaining(why) });
+  it("refuses on a hook that didn't pass, by its own word", async () => {
+    const r = await checked({ run: async () => "exit 3" });
+    expect(r.answer).toMatchObject({
+      outcome: "refuse",
+      cause: "ci",
+      why: expect.stringContaining("exit 3"),
+    });
     expect(r.recorded).toMatchObject([{ result: "failed" }]);
   });
 
@@ -114,13 +115,16 @@ describe("the project's own check on a plain land (RISA-4968)", () => {
     expect([r.runs, r.recorded]).toEqual([0, []]);
   });
 
-  it("refuses a hook that passed and changed the worktree", async () => {
+  it.each([
+    ["changed a file", "status", " M a.ts"],
+    ["left a new one", "ls-files", "shot.png"],
+  ])("refuses a hook that passed and %s", async (_, asked, says) => {
     let ran = false;
     const r = await checked({
-      run: async () => ((ran = true), { status: 0, ok: true, out: "", err: "" }),
-      git: (word) => (word === "rev-parse" ? TIP : ran ? " M a.ts" : ""),
+      run: async () => ((ran = true), ""),
+      git: (word) => (word === "rev-parse" ? TIP : ran && word === asked ? says : ""),
     });
-    expect(r.answer).toMatchObject({ outcome: "refuse", why: expect.stringContaining("a.ts") });
+    expect(r.answer).toMatchObject({ outcome: "refuse", why: expect.stringContaining("left a worktree") });
     expect(r.recorded).toMatchObject([{ result: "failed" }]);
   });
 });

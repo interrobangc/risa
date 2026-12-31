@@ -58,7 +58,7 @@ import { URGENT_TOPIC } from "../scheduling/door.ts";
 import { callerSession } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { isLedgerId } from "../shared/ledger-id.ts";
-import { type Attempt, Groups, tail } from "./check-groups.ts";
+import { type Attempt, Groups, WAIT_MIN, tail } from "./check-groups.ts";
 import { prepare } from "./check-prepare.ts";
 import { LAND_ORDER, onOrder, orderRefusedIn } from "./on-order.ts";
 import { type Place, TIMED_OUT, TRUNK_CHECK, runChecks } from "./check-side.ts";
@@ -85,8 +85,6 @@ import {
 const LOOPS = join(import.meta.dirname, "..");
 const USAGE =
   'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]] [--by-user | --order <p-id> (past round-3 blockers)]\n       check-and-land <topic>|<hotfix branch> --review-only [--wait <min>] [--fixed <id>[,<id>…]]';
-/** With the steps before them, the checks end within the hour a prompt cache lives (RISA-4720). */
-const WAIT_MIN = 45;
 
 type Env = NodeJS.ProcessEnv;
 type Config = ReturnType<typeof loadConfig>["config"];
