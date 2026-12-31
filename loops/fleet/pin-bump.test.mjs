@@ -122,7 +122,8 @@ describe("a dispatcher tick tells the coordinator of a new release", () => {
     "once, of the newest alone, its older messages set aside; the next release is another word",
     async () => {
       const box = ownMailbox(main, env);
-      const post = (/** @type {any} */ m) => createMessage(box, { from: m.from, to: "fixture", text: m.text });
+      const post = (/** @type {any} */ m) =>
+        createMessage(box, { from: m.from, to: "fixture", text: m.text });
       for (const v of ["0.2.0", "0.3.0"]) post(notice("", v));
       const peer = post(from("backlog", "", "risa v0.2.0 carries news, which you wait on or reported"));
       const marks = hub();

@@ -85,7 +85,10 @@ export function noticeOf(message: NoticeMessage): { version: string; carries: st
 
 /** The message that NEWEST is out, to a project pinned at PIN; NOTICES: the ship's of that release. */
 export function releaseWord(newest: string, pin: string, notices: NoticeMessage[] = []) {
-  const all = notices.map((m) => noticeOf(m)?.carries).filter(Boolean).join(", ");
+  const all = notices
+    .map((m) => noticeOf(m)?.carries)
+    .filter(Boolean)
+    .join(", ");
   const carries = all.length > CARRIED_MAX ? `${all.slice(0, CARRIED_MAX - 1)}…` : all;
   return fragmentText("new-release", wordsAt(new URL("./words.md", import.meta.url)), {
     values: new Map(Object.entries({ to: bare(newest), from: bare(pin), carries })),

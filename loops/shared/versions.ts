@@ -28,8 +28,7 @@ export function newestOf<R extends { project: string; version: string }>(
 ): R | null {
   let found: R | null = null;
   for (const r of releases)
-    if (r.project === project && (!found || compareVersions(found.version, r.version) < 0))
-      found = r;
+    if (r.project === project && (!found || compareVersions(found.version, r.version) < 0)) found = r;
   return found;
 }
 

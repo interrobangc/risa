@@ -44,7 +44,10 @@ describe("the word of a new release", () => {
         throw new Error("the hub is down");
       },
     });
-    expect([unmarked.sent, unmarked.lines.join()]).toEqual([true, expect.stringContaining("the hub is down")]);
+    expect([unmarked.sent, unmarked.lines.join()]).toEqual([
+      true,
+      expect.stringContaining("the hub is down"),
+    ]);
     const again = tell({ told: ["pin:0.2.0"], mark: () => void marked++ });
     expect([again.sent, again.calls, marked]).toEqual([false, [], 1]);
   });

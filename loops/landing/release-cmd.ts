@@ -39,7 +39,8 @@ export function releaseMain(
     return 0;
   }
   const [flag, project = "risa", ...more] = rest;
-  if (verb !== "list" || more.length || (rest.length && (flag !== "--project" || !rest[1]))) return usage(err);
+  if (verb !== "list" || more.length || (rest.length && (flag !== "--project" || !rest[1])))
+    return usage(err);
   try {
     const lines = listLines(project, listReleases(hub));
     for (const l of lines) out(l);

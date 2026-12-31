@@ -612,14 +612,7 @@ export const itemsBetween = (...args: Parameters<typeof workBetween>): string[] 
 export const releaseKey = (r: { project: string; version: string }) => `${r.project}@${r.version}`;
 
 /** Write RELEASE's hub record (kind `releases`, key <project>@<version>). Throws HubDown. */
-export function putRelease({
-  project,
-  version,
-  commit,
-  items,
-  at,
-  ...opts
-}: Release & HubKindOpts) {
+export function putRelease({ project, version, commit, items, at, ...opts }: Release & HubKindOpts) {
   const when = at ?? new Date(opts.now ?? Date.now()).toISOString();
   const record: Release = { project, version, commit, items: [...items], at: when };
   return putHubRecord({ kind: RELEASES_KIND, key: releaseKey(record), record, at: when, ...opts });

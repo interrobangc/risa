@@ -140,7 +140,8 @@ export const pinStep: Step<Earlier> = {
     };
     const text = releaseWord(due, pin, carried);
     if (!tellRelease({ version: due, text, told, now }, door, mark, say)) return false;
-    for (const { id } of carried) aside({ id, version: due, why: "its items are in the word to the coordinator" });
+    for (const { id } of carried)
+      aside({ id, version: due, why: "its items are in the word to the coordinator" });
     return true;
   },
 };
