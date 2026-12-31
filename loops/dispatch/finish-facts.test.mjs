@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { gatherFinish } from "../dispatch/finish-facts.ts";
+import { gatherFinish } from "./finish-facts.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-12-11T10:00:00Z");

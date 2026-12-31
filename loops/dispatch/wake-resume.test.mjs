@@ -2,6 +2,7 @@
 // limit with `--bg --resume`, not through open-session.sh. Against the shared stub claude (bg-claude-stub.ts) and a stub prompt.sh; the
 // row's pid is a real sleeping process of the test's.
 // All projects, accounts and sessions are fictional.
+// Tests ./wake.ts
 import {
   chmodSync,
   copyFileSync,
