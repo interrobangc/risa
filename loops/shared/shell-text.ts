@@ -48,8 +48,12 @@ export function closeTick(s: string, start: number): number {
   return s.length;
 }
 
-/** The heredoc after the `<<` ending before START in S: its delimiter, whether `<<-` strips tabs, and the index past its word. */
-export function heredocWord(s: string, start: number): { delim: string; dash: boolean; end: number } {
+/** The heredoc after the `<<` ending before START in S: its delimiter, whether `<<-` strips tabs, whether any of its word is quoted (its body is then
+ * plain text, no substitution in it runs), and the index past its word. */
+export function heredocWord(
+  s: string,
+  start: number,
+): { delim: string; dash: boolean; quoted: boolean; end: number } {
   let i = start;
   const dash = s[i] === "-";
   if (dash) i++;
@@ -65,7 +69,7 @@ export function heredocWord(s: string, start: number): { delim: string; dash: bo
       i = stop;
     } else delim += ch;
   }
-  return { delim, dash, end: i };
+  return { delim, dash, quoted: /[\\'"]/.test(s.slice(start, i)), end: i };
 }
 
 /** The index of the newline ending the line that closes a heredoc on DELIM, its body starting at START in S, or S's length. */
