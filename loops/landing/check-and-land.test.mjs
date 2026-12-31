@@ -23,6 +23,7 @@ import { alive, copyFixture, runGroup, runShort, spawnGroup, tempDir } from "../
 import { callerSession } from "../sessions/door.ts";
 import { checkAndLand, goalsIn } from "./check-and-land.ts";
 import { expectedOf, tookLine } from "./check-prepare.ts";
+import { ciListPaths } from "./ci-paths.ts";
 import { landingLive } from "./landing-tree.ts";
 import { plainDocs } from "./tip-checks.ts";
 import { tellClash } from "./trunk-watch.ts";
@@ -1185,6 +1186,23 @@ describe("past round-3 blockers (RISA-4727)", () => {
       await refused("no yes from the coordinator");
     });
 
+    it("a yes stands past the landing's own commit of the trunk's CI list, never past an edit of one (RISA-6126)", async () => {
+      spent();
+      const [list] = ciListPaths();
+      commit(main, list, "RISA-1 theirs\n");
+      all();
+      git(wt, "checkout", "-q", "dev", "--", list);
+      git(wt, "commit", "-qm", "take dev's CI lists");
+      const r = await land(["--order", "p9", "--stop-at-ready"]);
+      expect(r.code, r.text).toBe(0);
+      commit(wt, list, "RISA-2 ours\n");
+      await refused("no yes from the coordinator");
+      // An empty commit takes no list.
+      all();
+      git(wt, "commit", "-q", "--allow-empty", "-m", "nothing");
+      await refused("no yes from the coordinator");
+    });
+
     it("asks again before it merges: a no, or an order dropped, while the checks ran", async () => {
       blocked(2);
       spent();
@@ -1572,6 +1590,24 @@ describe("the small findings", () => {
     expect((await land(["--fixed", `${id}.1`])).code).toBe(0);
     expect(adds()).toHaveLength(1);
     expect(adds()[0]).toContain("a stray file --prd t");
+  });
+
+  it("of the urgent topic go to the project's bug topic, else to triage: none is urgent (RISA-5863)", async () => {
+    wt = join(main, ".loops/fixes-urgent");
+    git(main, "worktree", "add", "-q", "-b", "prd/fixes-urgent", wt, "dev");
+    commit(wt, "src/two.txt", "two\n");
+    recordVerdict(env.RISA_SKEPTIC_DIR, {
+      ...{ kind: "code", verdict: "go", why: "holds up", topic: "fixes-urgent", tip: tip(), round: 1 },
+      findings: [{ level: "follow-up", where: "src/two.txt:1", what: "a stray file" }],
+    });
+    const rows = JSON.stringify([{ topic: "fixes-bug", flags: ["standing"] }]);
+    on("backlog", `[[ $2 != prd ]] || echo '${rows}'`);
+    expect((await land([], {}, "fixes-urgent")).code).toBe(0);
+    on("backlog", `[[ $2 != prd ]] || echo '[]'`);
+    expect((await land([], {}, "fixes-urgent")).code).toBe(0);
+    expect(adds()).toHaveLength(2);
+    expect(adds()[0]).toContain("a stray file --prd fixes-bug");
+    expect(adds()[1]).not.toContain("--prd");
   });
 
   it("are filed too when land merged and then ended non-zero, with its exit code", async () => {

@@ -11,7 +11,10 @@ import { carryReport } from "./carry.ts";
 /** In `land`'s environment: the order its --by-user stands on, where that isn't the user's word on that very landing. */
 export const LAND_ORDER = "RISA_LAND_ORDER";
 
-/** No file: a yes stands past a plain merge of the trunk, never past a commit, its files docs or not. */
+/**
+ * No file: a yes stands past a plain merge of the trunk and past a commit that only takes the trunk's CI lists, as a
+ * landing's own sync makes them (RISA-6126), never past any other, its files docs or not.
+ */
 const NO_DOCS = "(?!)";
 
 export type OnOrder = {
@@ -55,8 +58,10 @@ export function onOrder(
   const stands = (from: string) => {
     if (from === tip) return true;
     const since = carryReport(repo, trunk, from, tip, NO_DOCS, { overlap: true });
-    // Merges alone: a carry on an unchanged tree, or on a commit of a CI list, counts none, or one that is no merge.
-    return !since.why && since.merges > 0 && since.docs === 0 && !since.renames.length;
+    if (since.why || since.renames.length) return false;
+    // With no docs, `docs` counts the commits whose every file is a CI list in a copy of the trunk's; an empty one
+    // names no list. A carry on an unchanged tree counts neither.
+    return since.docs > 0 ? since.lists.length > 0 : since.merges > 0;
   };
   try {
     const yes = pastRoundsYes(listRecords(records, { topic }), stands);

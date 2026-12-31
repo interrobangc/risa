@@ -89,6 +89,8 @@ export type PrFacts = {
   push(): boolean;
   /** review.sh waiting for Codex's review of the head, asked for again with AGAIN: its exit */
   review(again: boolean): number;
+  /** the head's findings below P1 filed as backlog items and their threads resolved (codex-late-acts.ts) */
+  fileLate(): void;
   /** the branch's code review (code-gate.ts codeGate) of TIP, as recorded by then (RISA-2247), Codex's own verdict beside it */
   codeGate(seen: Seen, tip: string): PhaseResult;
   /** the code review of TIP that stands in for Codex (code-gate.ts creditsGate) */
@@ -192,6 +194,18 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
         "stale-head",
         `PR #${p.number}'s head moved to ${short(seen.head)} while Codex reviewed ${p.branch}'s tip ${short(tip)}: nothing landed; find out why, then land again`,
       );
+    // Findings below P1 never hold a landing: filed, as check-and-land does on its own pass (RISA-6054). The
+    // verdict read again decides, so one that couldn't be filed still holds it.
+    if (code === 1 && seen.state !== "clean") {
+      f.fileLate();
+      const filed = read(true, `gh couldn't read PR #${p.number} after its small findings were filed`);
+      if (filed) return filed;
+      if (seen.head !== tip)
+        return refuse(
+          "stale-head",
+          `PR #${p.number}'s head moved to ${short(seen.head)} while Codex's small findings on ${short(tip)} were filed: nothing landed; find out why, then land again`,
+        );
+    }
     if (seen.state === "clean") return null;
     // No review is coming: the code review lands it, a fix topic's builder's too.
     if ((p.row === "topic" || p.row === "builder") && cannot(seen)) return null;
