@@ -52,11 +52,12 @@ export type AwayMode = {
 };
 /** What a read answers: the row (null: never set), and why the hub couldn't be read, when the row is the copy's. */
 export type AwayRead = { row: AwayMode | null; unread: string | null };
-/** HUB: a test's or a tick's call. DIR: the folder of the copy. */
+/** HUB: a test's or a tick's call. DIR: the folder of the copy. LOG: takes a write's line on the hub going down or coming back. */
 export type AwayOpts = {
   env?: NodeJS.ProcessEnv;
   hub?: ((op: string, args?: any) => any) | null;
   dir?: string;
+  log?: (line: string) => void;
 };
 
 const require = createRequire(import.meta.url);
@@ -167,8 +168,13 @@ export function awayNow(opts: AwayOpts = {}): AwayRead {
  */
 export function setAway(row: AwayMode, over: AwayMode | null, opts: AwayOpts = {}): boolean {
   checked(row, "this");
-  const { env = process.env, hub } = opts;
-  const to = { env, ...(hub ? { hub } : {}), ...(opts.dir ? { dir: opts.dir } : {}) };
+  const { env = process.env, hub, log } = opts;
+  const to = {
+    env,
+    ...(hub ? { hub } : {}),
+    ...(opts.dir ? { dir: opts.dir } : {}),
+    ...(log ? { log } : {}),
+  };
   const put = { kind: KIND, key: FLEET_KEY, record: row, at: row.at, ifAt: over?.at ?? null };
   if (!kinds().putHubRecord({ ...put, ...to }).written) return false;
   try {

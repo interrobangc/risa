@@ -342,6 +342,24 @@ describe("the user's tap in the console", () => {
     expect(w.row).toEqual(was);
   });
 
+  it("whose write the hub never answered is known by the row: in, it changed; not in, it may have", async () => {
+    for (const kept of [true, false]) {
+      const { w, tap } = bakery();
+      const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
+        if (op === "records.list") return w.row ? [{ key: "fleet", record: w.row }] : [];
+        if (op !== "records.put") return { rows: [] };
+        if (kept) w.row = a.record;
+        throw new HubDown("no answer");
+      };
+      const r = await tap(true, T0, { given: { hub } });
+      if (kept) expect([r.code, r.said.changed, r.said.state]).toEqual([0, true, w.row]);
+      else {
+        expect([r.code, r.out]).toEqual([1, ""]);
+        expect(r.err).toMatch(/may or may not have changed/);
+      }
+    }
+  });
+
   it("is refused with another key's signature, on one line, and takes no other argument", async () => {
     const { w, run, tap } = bakery();
     const r = await tap(true, T0, { key: Buffer.from("cd".repeat(32), "hex") });

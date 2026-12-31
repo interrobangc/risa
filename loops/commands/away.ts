@@ -41,17 +41,15 @@ import { isSessionName } from "../shared/session-name.ts";
 import { span } from "../shared/span.ts";
 import { byText } from "../shared/written-by.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
-import { defaultHub, unserved } from "../store/live-backend.ts";
+import { askHub, defaultHub, unserved } from "../store/live-backend.ts";
 import { projectOf } from "./away-answer.ts";
-import { tellFlip } from "./away-tell.ts";
+import { tellFlip, wordsOf } from "./away-tell.ts";
 import { mailCard, senderFrom } from "./card-mail.ts";
 import type { SendTo } from "./card-mail.ts";
 import { viewStore } from "./fleet-args.ts";
 
 type HubCall = (op: string, args?: any) => any;
 const USAGE = `usage: ${toolCmd.prd} away [--json] | away on [--why "<words>"] [--cards [<project>/]<session>] | away off | away --console (a signed request on stdin)`;
-/** E in one line. */
-const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s*\n\s*/g, "; ");
 
 /** A refusal: exit 1 with its reason. */
 class Refusal extends Error {}
@@ -245,6 +243,24 @@ async function afterOn(
 const stateOf = (row: AwayMode | null) =>
   row ?? { on: false, since: null, by: null, why: null, cards: null, at: null };
 
+/** Writes the tap's row NEXT over ROW; false: another came between. A write the hub never answered is looked for, as it may be in. */
+function setByTap(next: AwayMode, row: AwayMode | null, to: { env: NodeJS.ProcessEnv; hub: HubCall | null }) {
+  try {
+    // One line on stderr is this command's word: the hub's own state isn't said beside it.
+    return setAway(next, row, { ...to, log: () => {} });
+  } catch (e) {
+    if (!unserved(e)) throw e;
+    try {
+      if (refreshAway(to)?.at === next.at) return true;
+    } catch {
+      // fallback: the hub is still down, so whether it is in isn't known: said below
+    }
+    throw new Refusal(
+      `the hub didn't answer the change (${wordsOf(e)}): away mode may or may not have changed, so look at it before you tap again`,
+    );
+  }
+}
+
 /** The user's tap in the console: RAW is its signed request, what is printed the answer. NOW: a test's time. */
 async function fromConsole(
   raw: string,
@@ -263,13 +279,15 @@ async function fromConsole(
   const at = now ?? Date.now();
   const request = readAwayRequest(raw, readConsoleKey(env), at);
   const by = { machine: machineName(env), project: null, session: "console", role: null };
+  // Another call's failure a moment ago must not refuse the user's tap: the hub is asked now.
+  if (!hub) await askHub({ env });
   for (let i = 0; i < TRIES; i++) {
     const row = refreshAway({ env, hub });
     const does = consoleFlip(row, request);
     if (does !== "flip")
       return JSON.stringify({ changed: false, reason: does, state: stateOf(row), untold: [] });
     const next = nextAway(row, { on: request.on, by }, at);
-    if (!setAway(next, row, { env, hub })) continue;
+    if (!setByTap(next, row, { env, hub })) continue;
     const untold = await tellFlip(next, { hub: hub ?? defaultHub(env), sender });
     return JSON.stringify({ changed: true, reason: null, state: stateOf(next), untold });
   }

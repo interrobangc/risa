@@ -83,8 +83,8 @@ Older releases and risa-console read these.
   - The answer is any send's. Sent again after no answer, the request is the same one, pictures and all.
 - **Away mode, as risa-console turns it on and off:** `risa away --console`, with `{ "on": <true or false>, "sentAt": <time>, "sig": <hex> }` on stdin.
   - `sentAt` is the tap's time as `toISOString()` writes it. The signature is the hex HMAC-SHA256, under the console key, over the JSON array of `"away"`, 1, on and sentAt. One over 5 minutes old, or ahead of the machine's clock, is refused.
-  - The answer is one JSON object on stdout, exit 0: `changed`; `reason`, null, `"same"` (it was so already) or `"newer"` (it was written since the tap); `state`, the fields of `risa away --json` but `unread`; `untold`, a list of `{ to, why }`, `to` a `{ project, session }`, or null when nobody could be told.
-  - Refused, or with the hub down: exit 1, the reason on stderr, nothing on stdout, nothing changed.
+  - The answer is one JSON object on stdout, exit 0: `changed`; `reason`, null, `"same"` (it was so already) or `"newer"` (it was written since the tap, or by a machine whose clock is ahead: a new tap may do it); `state`, the fields of `risa away --json` but `unread`; `untold`, a list of `{ to, why }`, `to` a `{ project, session }`, or null when nobody could be told.
+  - Refused, or with the hub down: exit 1, the reason on stderr, nothing on stdout, nothing changed. Where the hub never answered the write, the reason says that it may have changed: read the view.
 - **The commands:** `risa courier` (`run`, `status`, `off`, `on`), `risa message` and `risa messages` with every flag (`--to`, `--reply`, `--thread`, `--sent --json`, `--console`, `--json`, `--held --json`, `--done`, `--wait`, `--stop`, `--move`); the watcher's `message-pickup.ts watch` and `drop-mailbox`.
 
 ## What keeps this page true

@@ -11,7 +11,9 @@ import type { SendTo } from "./card-mail.ts";
 /** A session that couldn't be told, and why; TO null: who is live couldn't be read, or nothing could be sent. */
 export type Untold = { to: ProjectSession | null; why: string };
 
-const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s*\n\s*/g, "; ");
+/** E in one line. */
+export const wordsOf = (e: unknown) =>
+  (e instanceof Error ? e.message : String(e)).replace(/\s*\n\s*/g, "; ");
 
 /** The message to NAME, a backlog session or a coordinator. */
 function flipText({ on, at }: Pick<AwayMode, "on" | "at">, name: string): string {
