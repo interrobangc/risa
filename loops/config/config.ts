@@ -262,6 +262,9 @@ export const SHAPE: [string, string][] = [
   // The project's own checks that are light, each as typed: with anything after it, one never waits for the
   // check queue, in a job or a session's shell (testing/heavy-command.ts).
   ["commands.light", "command[]?"],
+  // The project's own commands that are heavy though their words don't tell (a script that boots a simulator),
+  // each as typed: with anything after it, one waits for the check queue as a build does.
+  ["commands.heavy", "command[]?"],
   ["commands.log", "command?"],
   ["commands.docBudget", "command?"],
   // Formats the files named after it in place; the slice prompt has a slice run it on its

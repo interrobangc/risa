@@ -298,6 +298,18 @@ it("a job starts the project's own light check at once (RISA-6020)", () => {
   expect(checkWeight(["pnpm", "format:check"], { ...project, light: ["pnpm format:check"] })).toBe("light");
 });
 
+it("holds a script the project names heavy to the queue, whatever follows it, and no other (RISA-6150)", () => {
+  const named = { ...project, heavy: ["pnpm try:lamp"], light: ["pnpm try:lamp --list"] };
+  const refused = (/** @type {string} */ text) => heavyRefusal(text, named, "risa");
+  expect(checkWeight(["pnpm", "try:lamp", "--phone"], named)).toBe("heavy");
+  expect(refused("cd apps && pnpm try:lamp --phone")).toContain(
+    "\n  risa job start -- bash -c 'cd apps && pnpm try:lamp --phone'\n",
+  );
+  for (const text of ["pnpm try:lamp-shade", "pnpm try:lamp --list", "echo pnpm try:lamp"])
+    expect(refused(text), text).toBe("");
+  expect(heavyRefusal("pnpm try:lamp", project, "risa")).toBe("");
+});
+
 it("lets a project's whole check be named light (RISA-6020)", () => {
   const both = { ...project, whole: ["pnpm lint && pnpm typecheck", "pnpm lint"] };
   for (const text of both.whole) {

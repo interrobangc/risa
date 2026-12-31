@@ -17,6 +17,8 @@ export type Project = {
   whole: string[];
   /** The project's own light checks, as typed (its config's `commands.light`): never heavy, whatever follows them. */
   light?: string[];
+  /** The project's own heavy commands whose words don't tell, as typed (its config's `commands.heavy`): heavy, whatever follows them, but for a light one. */
+  heavy?: string[];
   /** Whether a run on what a variable or a substitution names passes for light: what it names can't be read here. */
   lenient?: boolean;
 };
@@ -317,16 +319,17 @@ function xcrunRuns(args: string[]): string[] | null {
   return i < args.length ? args.slice(i) : null;
 }
 
-/** Whether the command TEXT is one of the project's own light checks, whatever follows it. */
-const isLight = (text: string, project: Project) =>
-  Boolean(project.light?.some((w) => `${text} `.startsWith(`${w.trim()} `)));
+/** Whether the command TEXT is one of LIST, the project's own light checks or its heavy ones, whatever follows it. */
+const isOneOf = (text: string, list: string[] = []) =>
+  list.some((w) => `${text} `.startsWith(`${w.trim()} `));
 
 /** The weight of one command's WORDS on GROUND. */
 function weightOf(words: string[], ground: Ground, depth: number): Weight {
   if (depth > DEEPEST) return null;
   const { project } = ground;
   const text = words.join(" ");
-  if (isLight(text, project)) return "light";
+  if (isOneOf(text, project.light)) return "light";
+  if (isOneOf(text, project.heavy)) return "heavy";
   if (project.whole.some((w) => w.trim() === text)) return "heavy";
   const [first = "", ...args] = words;
   const again = (rest: string[]) => weightOf(rest, ground, depth + 1);
@@ -397,7 +400,7 @@ function weigh(text: string, ground: Ground, depth: number): Weight {
   const names = (list: string[]) => list.some((w) => w.trim() === text.trim());
   if (names(light)) return "light";
   const found = weighed(text, ground, depth);
-  if (names(whole) && !(found.length === 1 && isLight(text.trim(), ground.project))) return "heavy";
+  if (names(whole) && !(found.length === 1 && isOneOf(text.trim(), light))) return "heavy";
   return together(found.map(({ weight }) => weight));
 }
 
