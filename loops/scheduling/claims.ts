@@ -14,6 +14,7 @@ import {
   thisMachine,
   viaHub,
 } from "../store/live-backend.ts";
+import { CLAIMS_V } from "./claim-rules.ts";
 import type { Claim, Claims, HolderArgs, claimTopic, drop, renew } from "./claim-rules.ts";
 
 type HubOpts = {
@@ -73,6 +74,9 @@ export const dropIn = (
   args: Parameters<typeof drop>[1] & { by?: string },
   opts: HubOpts = {},
 ) => edited("drop", args, opts);
+
+/** The claims where not even this machine's own could be read: none is known, the others' least. */
+export const claimsUnread = (): Claims => ({ v: CLAIMS_V, claims: [], ownOnly: true });
 
 /**
  * The claims, as the hub lists them now (saved to the cache); with the hub down this machine's own cached

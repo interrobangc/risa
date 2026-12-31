@@ -3,7 +3,7 @@
 // here is what must be there for it to be taken at all. step-list.ts takes them; tick.ts reads the facts between
 // the two lists. With the hub down it is the same list: those that start, plan, reopen or ask don't run.
 import type { Release } from "../landing/door.ts";
-import { accountNameOf } from "../scheduling/door.ts";
+import { accountNameOf, claimsUnread } from "../scheduling/door.ts";
 import type { Claims, Pick as DispatchPick } from "../scheduling/door.ts";
 import type { SharedBacklog } from "../config/shared-backlog.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
@@ -159,7 +159,7 @@ function claimsHere(t: Taken) {
 /** claimsHere, a read of the claims that failed standing as one that knows none of them, the others' least. */
 function claimsKnown(t: Taken): { target: Target; claims: Claims } | null {
   const { claimsTarget: target, claimsRead } = need(t, "claims");
-  return target && { target, claims: claimsRead ?? { v: 1, claims: [], ownOnly: true } };
+  return target && { target, claims: claimsRead ?? claimsUnread() };
 }
 /** The pick's rows by the claims, in a hub outage too: none is applied for the pick then, and a resume still opens. */
 function rowsByClaims(t: Taken) {
