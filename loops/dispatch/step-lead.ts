@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { listAsks } from "../attention/door.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { WORK_VAR, workSwitch } from "../config/machine.ts";
+import { LEAD_RENEW_MS } from "../fleet/door.ts";
 import type { LeadAnswer } from "../fleet/door.ts";
 import { answerStep, tagHere, tagStep } from "../landing/door.ts";
 import { isLateCard } from "../planning/door.ts";
@@ -38,6 +39,8 @@ export type LeadNow = {
   vacant: boolean;
   /** The project on its store, as this step read it; null: none. */
   target: ReturnType<NonNullable<typeof homeModule>["targetOf"]>;
+  /** When the lease was last asked for, before its answer: what rests on it asks again once that is a while ago. */
+  askedAt: number;
   /** This machine's name. */
   me: string;
   /** Whether this repo is the machine's inbox keeper (the machine record's writer). */
@@ -96,6 +99,7 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       away: false,
       vacant: false,
       target: null,
+      askedAt: Date.now(),
       me,
       keepsInbox: false,
     };
@@ -168,6 +172,60 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       const why = `the lead couldn't be read (${wordsOf(e)})`;
       Object.assign(now, { notLead: why, inboxWhy: why, holds: false });
       say(`lead: ${why}: its release chores and standing sessions wait`);
+    }
+    return now;
+  },
+};
+
+/**
+ * The lease asked for again before an act of the lead's, once its answer is old enough to be renewed (RISA-5482): a tick
+ * that stood still past the lapse may have lost it to another machine. Renewed, the acts go on; lost, or not known,
+ * the rest of the tick does what a machine that doesn't lead does. A tick that never led takes none.
+ */
+export const leadAgainStep: Step<
+  { home: typeof homeModule; hub: HubCall | null; lead: LeadNow },
+  LeadNow | null
+> = {
+  name: "lead",
+  runs: ({ dryRun, hubDown }) => !dryRun && !hubDown,
+  fails: "throws",
+  step({ env }, { home, hub, lead }, say) {
+    const askedAt = Date.now();
+    const { target, me } = lead;
+    if (!home || !target || askedAt - lead.askedAt < LEAD_RENEW_MS) return null;
+    if (lead.holds !== true && lead.inboxWhy !== null) return null;
+    const { store, project: name } = target;
+    const ask = (project: string): LeadAnswer => {
+      try {
+        return home.leadTick({
+          project,
+          machine: me,
+          work: true,
+          store,
+          env,
+          log: say,
+          ...(hub ? { hub } : {}),
+        });
+      } catch (e) {
+        // fallback: an answer that can't be had is a lead that isn't known, said below
+        return { unknown: wordsOf(e) };
+      }
+    };
+    const now = { ...lead, askedAt };
+    if (lead.holds === true) {
+      const answer = ask(name);
+      const lost = notHolding(answer, name, me);
+      now.holds = lost === null;
+      now.since = "since" in answer ? answer.since : null;
+      now.away = "machine" in answer && answer.machine !== null;
+      now.vacant = "machine" in answer && answer.machine === null;
+      now.notLead = lost ?? lead.workOff;
+      if (lost) say(`lead: ${lost}: read again in a long tick, so the rest of its chores aren't done here`);
+    }
+    if (lead.inboxWhy === null) {
+      now.inboxWhy = notHolding(ask(home.INBOX_LEAD), home.INBOX_LEAD, me);
+      if (now.inboxWhy)
+        say(`lead: ${now.inboxWhy}: read again in a long tick, so the inbox session isn't kept here`);
     }
     return now;
   },

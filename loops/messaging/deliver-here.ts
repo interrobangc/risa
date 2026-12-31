@@ -22,6 +22,9 @@
 /** How long a session-addressed row no machine has taken is kept. */
 export const SESSION_KEEP_MS = 24 * 60 * 60_000;
 
+/** How long mail for a standing session waits on the hub, taken by no machine, before it is told of. */
+export const UNTAKEN_TELL_MS = 30 * 60_000;
+
 /** The sessions every project has: their mail waits on the hub for the machine where one is live. */
 export const STANDING = new Set(["backlog", "coordinator"]);
 
@@ -112,6 +115,31 @@ export function dropDue({
   const sent = Date.parse(row.sentAt ?? "");
   if (Number.isNaN(sent) || now - sent <= SESSION_KEEP_MS) return false;
   return !row.session || leadOpen(row.session) === false;
+}
+
+/** Mail no machine takes: the standing session it is for, since when, and its messages' ids, the oldest first. */
+export type Untaken = { session: string; since: string; ids: string[] };
+
+/**
+ * The standing sessions whose mail, of ROWS (a project's untaken), has waited past UNTAKEN_TELL_MS at NOW: none is
+ * live where it could be taken, and nothing drops it (RISA-5461). SHARED as in Where; not known, a `backlog` row is
+ * counted as addressed: it waits whoever's it is.
+ */
+export function untakenLong(
+  rows: (Row & { id?: string })[],
+  { shared, now }: Pick<Where, "shared"> & { now: number },
+): Untaken[] {
+  const sentAt = (r: Row) => Date.parse(r.sentAt ?? "");
+  const waiting = rows
+    .map((r) => forReader(r, { shared }))
+    .filter((r) => r.id && r.keep !== true && !Number.isNaN(sentAt(r)))
+    .sort((a, b) => sentAt(a) - sentAt(b));
+  return [...STANDING].flatMap((session) => {
+    const its = waiting.filter((r) => r.session === session);
+    const since = its[0]?.sentAt;
+    if (!since || now - Date.parse(since) <= UNTAKEN_TELL_MS) return [];
+    return [{ session, since, ids: its.flatMap((r) => (r.id ? [r.id] : [])) }];
+  });
 }
 
 /** Whether ROW was for a lead of an area that is closed, another one being open; null: that can't be told now. */

@@ -7,7 +7,13 @@ import { dirname, join } from "node:path";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { leadsNow, leadsUnready, repoPeers } from "../fleet/door.ts";
-import { ownMailbox, sessionMailbox, topicInName } from "../messaging/door.ts";
+import {
+  STANDING,
+  readerOf as rowReaderOf,
+  ownMailbox,
+  sessionMailbox,
+  topicInName,
+} from "../messaging/door.ts";
 import type {
   AddressFacts,
   Caller,
@@ -40,12 +46,13 @@ import {
 } from "../sessions/door.ts";
 import type { HoldersWatch, SessionRecord } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
+import { projectEnv } from "./report-once.ts";
 import { sharedOf } from "./shared-facts.ts";
 import { hubConfigured } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
-import { sessionsOnHub } from "./main-chat-live.ts";
+import { presentIn, sessionsOnHub } from "./main-chat-live.ts";
 import { heldHere, leadsOpen } from "./pickup-facts.ts";
 
 // What only a send or a wait asks for loads on its call: a listing of the mail (`messages`, `messages
@@ -278,13 +285,25 @@ function backlogOwned(sessions: string, env: Env): boolean {
   return record?.kind === "backlog" && record?.role === "task";
 }
 
+/** Whether the session NAMED is among those LISTED live; a name or a list that can't be read knows of none. */
+function isPresent(named: () => string, listed: () => { session: string }[]): boolean {
+  try {
+    const name = named();
+    return listed().some((s) => s.session === name);
+  } catch {
+    // fallback: the send's line says it waits for one, as where none is known
+    return false;
+  }
+}
+
 /**
  * A send's reader asked of CALL, the send's own hub call in this process (no child: RISA-4461): TOPIC's holder
- * by the claims, else PROJECT's lead by the leases. A failure is the lead not known, and why.
+ * by the claims, else PROJECT's lead by the leases, with whether the session STANDING names is up (null: the row is for no such one). A failure is the lead not known, and why.
  */
 async function readerHere(
   project: string,
   topic: string | null,
+  standing: (() => string) | null,
   here: () => Here,
   call: (op: string, args?: any) => any,
   given: Pick<ClaimOpts, "env" | "hub">,
@@ -301,7 +320,11 @@ async function readerHere(
     const listed = await call("leads.list", { project });
     const unready = leadsUnready(listed);
     if (unready !== null) throw new Error(unready);
-    return { lead: listed.leads[0]?.machine ?? null };
+    const lead: string | null = listed.leads[0]?.machine ?? null;
+    if (!standing) return { lead };
+    // Its own failure leaves the lead known.
+    const present = await (async () => call("facts.list", { kind: "presence" }))().catch(() => null);
+    return { lead, up: isPresent(standing, () => presentIn(project, present)) };
   } catch (e) {
     // fallback: the send goes on, its line saying the reader isn't known
     return unreadBy(e);
@@ -317,6 +340,15 @@ export function sendFacts(
   const here = () => (known ??= hereOf(env));
   let copy: RouteFacts | null = null;
   const routes = () => (copy ??= routesOf(here(), main, env));
+  /** The standing session that reads a row for SESSION of PROJECT: a shared project's coordinator reads its backlog's, by the checkout here if there is one. */
+  const takenBy = (project: string, session: string): string => {
+    const own = project === here().self;
+    const there = own ? main : routes().peers.find((p) => p.name === project)?.main;
+    // Another project is asked under its own folders, never this session's.
+    const its = () => (own || there === undefined ? env : projectEnv(there, env as NodeJS.ProcessEnv));
+    const shared = session === "backlog" && there !== undefined && sharedOf(there, its()).on;
+    return rowReaderOf({ session }, { shared }) ?? session;
+  };
   return {
     ...naming,
     routes,
@@ -366,7 +398,8 @@ export function sendFacts(
     },
     reader: (project, session, inProcess) => {
       const topic = session ? (topicOfName(session, "prd") ?? topicOfName(session, "plan")) : null;
-      if (inProcess) return readerHere(project, topic, here, inProcess, { env, hub });
+      const asks = session !== null && STANDING.has(session) ? () => takenBy(project, session) : null;
+      if (inProcess) return readerHere(project, topic, asks, here, inProcess, { env, hub });
       try {
         const asked = topic && leased(here(), { env, hub });
         const holder = asked ? holderOf(topic, project, here(), { env, hub, log, live: true }) : null;
@@ -375,7 +408,11 @@ export function sendFacts(
         // fallback: no holder is known, so who reads it isn't, whoever leads
         return unreadBy(e);
       }
-      return leadFor(project, here(), { env, hub, log });
+      const leader = leadFor(project, here(), { env, hub, log });
+      // With no lease in use there is no hub to ask, and an unread lead says so itself.
+      if (!asks || leader.unread !== undefined || !leased(here(), { env, hub })) return leader;
+      const listed = () => sessionsOnHub(project, { env: env as NodeJS.ProcessEnv, hub });
+      return { ...leader, up: isPresent(asks, listed) };
     },
   };
 }

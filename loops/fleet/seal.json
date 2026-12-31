@@ -29,6 +29,7 @@
     "INBOX_LEAD",
     "INTERVAL_SECS",
     "LEAD_LAPSE_MS",
+    "LEAD_RENEW_MS",
     "MACHINE_STALE_MS",
     "MACHINE_SUFFIX",
     "MachineRecordError",

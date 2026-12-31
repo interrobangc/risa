@@ -79,7 +79,7 @@ export type SendFacts = Naming & {
    * Who reads a row for SESSION (null: none named) of PROJECT, for the send's line: the machine whose claim
    * holds its topic, else the project's lead. Never throws. HERE: the
    * send's hub call when it runs in this process (sendResultHere), so naming the reader starts no child
-   * (RISA-4461); the answer may then be a promise.
+   * (RISA-4461); the answer may then be a promise. A standing session listed live anywhere is said (`up`).
    */
   reader: (project: string, session: string | null, here?: HubCall) => Reader | Promise<Reader>;
 };
@@ -87,8 +87,8 @@ export type SendFacts = Naming & {
 /** Who leads a project: null: nobody yet; UNREAD: why that can't be told, in one line. */
 export type Leader = { lead: string | null; unread?: string };
 
-/** Who reads a sent row: its topic's holder, else the project's lead. */
-export type Reader = { holder: string } | Leader;
+/** Who reads a sent row: its topic's holder, else the project's lead. UP: the standing session it is for is listed live on some machine. */
+export type Reader = { holder: string } | (Leader & { up?: boolean });
 
 /** READER in a send's line. */
 export const readerWords = (r: Reader): string =>
@@ -99,10 +99,11 @@ export const readerWords = (r: Reader): string =>
 /** Who reads a message, in words for its line: once it is on the hub, and while it waits in the outbox. */
 type Where = { sent: string; queued: string };
 
-/** WHERE for a row for SESSION: on the hub, a standing session's waits for a machine where one is live. */
+/** WHERE for a row for SESSION: on the hub, a standing session's waits for a machine where one is live, said unless READER knows of one. */
 const whereRead = (session: string | null, reader: Reader): Where => {
   const queued = readerWords(reader);
-  if (session === null || !STANDING.has(session)) return { sent: queued, queued };
+  if (session === null || !STANDING.has(session) || ("up" in reader && reader.up))
+    return { sent: queued, queued };
   return { sent: `it waits there until a machine where the ${session} session is live takes it`, queued };
 };
 

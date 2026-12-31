@@ -27,8 +27,10 @@ export type ReviewerLaunch = Pick<OneShot, "permissionMode" | "hook" | "hookLink
   env: NodeJS.ProcessEnv;
   /** told of a PROGRAM found out, WHY and the model that runs instead, on every such run; it tells beside that model's run, never throwing, and holds this process up no longer once STOP is aborted */
   onOutage?: (program: string, why: string, model: string, stop: AbortSignal) => Promise<void>;
-  /** told of a program that answered */
-  onAnswer?: (program: string) => void;
+  /** told of a MODEL's run on PROGRAM that failed for WHY, which no adapter knows as an outage, on every such run; it tells as onOutage does */
+  onFailure?: (program: string, model: string, why: string, stop: AbortSignal) => Promise<void>;
+  /** told of a program that answered, and the model that did */
+  onAnswer?: (program: string, model: string) => void;
 };
 
 /** A reviewer's answer, the model that gave it, and NOTE: why that isn't the model first chosen, or null. */
@@ -136,6 +138,15 @@ async function within(until: number | null, done: Promise<unknown>): Promise<voi
 /** A run whose program is out, for WHY: another reviewer may still give the answer. */
 class ProgramOut extends Error {}
 
+/** A run that failed for a reason its adapter doesn't know, SAID in the program's last line. */
+class RunFailed extends SkepticError {
+  readonly said: string;
+  constructor(message: string, said: string) {
+    super(message);
+    this.said = said;
+  }
+}
+
 /**
  * Run the BRIEF file's text as the skeptic in CWD and return its answer, writing it to OUT
  * when given. A failed run or an empty answer is a SkepticError; a program that is out is passed over.
@@ -174,7 +185,7 @@ export async function runSkeptic({
   say?: (line: string) => void;
   question?: string;
 }): Promise<SkepticAnswer> {
-  const { authors, machine, env, onOutage, onAnswer, ...how } = launch();
+  const { authors, machine, env, onOutage, onFailure, onAnswer, ...how } = launch();
   const own = agent != null || timeLimit != null;
   let text: string;
   try {
@@ -217,10 +228,11 @@ export async function runSkeptic({
       say?.(`skeptic: ${model}${effort ? ` at ${effort}` : ""} on ${program.label}: ${why}`);
       try {
         const answer = await runOn(on, { program, model, effort });
-        onAnswer?.(cli);
+        onAnswer?.(cli, model);
         if (out) writeFileSync(out, answer);
         return { answer, model, note: notes.length ? `${notes.join("; ")}: ran on ${model} instead` : null };
       } catch (e) {
+        if (e instanceof RunFailed) telling.push(onFailure?.(cli, model, e.said, stop.signal));
         if (!(e instanceof ProgramOut)) throw e;
         passed.push(cli);
         notes.push(e.message);
@@ -262,9 +274,10 @@ export async function runSkeptic({
         if (why) throw new ProgramOut(why);
         const ended = r.error?.message ?? (r.signal ? `killed (${r.signal})` : `exit ${r.status}`);
         const said = (r.stderr || r.stdout || "").trim().split("\n").slice(-5).join("\n");
-        throw new SkepticError(
-          `the ${on} run failed: ${ended}${said ? `\n${said}` : ""}\nNo other program was tried: only a program that is logged out, has used up its allowance or isn't installed is passed over.`,
-        );
+        const text = `the ${on} run failed: ${ended}${said ? `\n${said}` : ""}\nNo other program was tried: only a program that is logged out, has used up its allowance or isn't installed is passed over.`;
+        // One ended by a signal, or that never started, says nothing of its model.
+        if (r.error || r.signal) throw new SkepticError(text);
+        throw new RunFailed(text, said.split("\n").at(-1) || ended);
       }
       let answer = r.stdout;
       if (program.can.lastMessage) {

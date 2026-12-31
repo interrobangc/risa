@@ -354,6 +354,47 @@ describe("a console's facts", () => {
   });
 });
 
+describe("whether a standing session is up, for a send's line (RISA-5461)", () => {
+  const presence = { fact: { store: "bakery", session: "backlog" }, machine: "beta" };
+  /** A hub whose presence list is LISTED. */
+  const hubOf = (/** @type {any} */ listed) => (/** @type {string} */ op) => {
+    if (op !== "facts.list")
+      return { ready: true, claims: [], leads: [{ project: "bakery", machine: "alpha" }] };
+    if (listed instanceof Error) throw listed;
+    return listed;
+  };
+  const up = async (/** @type {string} */ session, /** @type {any} */ listed) => {
+    const hub = hubOf(listed);
+    const facts = sendFacts(main, { env, hub, log: () => {} });
+    const readers = [
+      facts.reader("bakery", session),
+      await facts.reader("bakery", session, async (op) => hub(op)),
+    ];
+    expect(readers[1]).toEqual(readers[0]);
+    return readers[0];
+  };
+
+  it("is told by the machines' list, and one that can't be read leaves the lead known", async () => {
+    const listed = { ready: true, rows: [presence] };
+    expect(await up("backlog", listed)).toEqual({ lead: "alpha", up: true });
+    expect(await up("coordinator", listed)).toEqual({ lead: "alpha", up: false });
+    for (const none of [{ ready: false }, new Error("the hub is slow")])
+      expect(await up("backlog", none)).toEqual({ lead: "alpha", up: false });
+    expect(await up("prd-oats", listed)).toEqual({ lead: "alpha" });
+  });
+
+  it("is its coordinator for the backlog's mail of a project that shares the main chat", async () => {
+    vi.mocked(sharedOf).mockReturnValue({ on: true, main: "mill" });
+    onTestFinished(() => void vi.mocked(sharedOf).mockReset());
+    const coordinator = {
+      ready: true,
+      rows: [{ ...presence, fact: { ...presence.fact, session: "coordinator" } }],
+    };
+    expect(await up("backlog", coordinator)).toEqual({ lead: "alpha", up: true });
+    expect(await up("backlog", { ready: true, rows: [presence] })).toEqual({ lead: "alpha", up: false });
+  });
+});
+
 describe("a caller", () => {
   it("reads the project's mailbox as its role holder or with no session, its own folder else", () => {
     const own = (/** @type {string} */ name) => join(main, ".loops", ".messages-to", name);

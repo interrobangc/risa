@@ -183,6 +183,29 @@ describe("ask --evidence", () => {
     expect(of("report")).toHaveLength(2);
   });
 
+  it("tells the user and the coordinator once of a model that keeps failing for a reason nobody knows (RISA-5459)", async () => {
+    const plain = { RISA_MACHINE_CONFIG: join(root, "machine-plain.json") };
+    const refused = { ...plain, FAKE_CODEX_SAYS: "ERROR: unexpected status 403 Forbidden: no such model" };
+    const reports = () =>
+      readdirSync(asks)
+        .filter((f) => /^a\d+\.json$/.test(f))
+        .map((f) => JSON.parse(readFileSync(join(asks, f), "utf8")))
+        .filter((a) => a.kind === "report");
+    const mail = () => listMessages(ownMailbox(repo, env)).filter((m) => m.text.includes("status 403"));
+    const before = mail().length;
+    const { model } = roleGets("skeptic", { when: "job" }).reviewers[0];
+    for (const told of [0, 0, 1, 1]) {
+      await expect(withEvidence("ask\nIt costs money.\n", undefined, refused)).rejects.toThrow("status 403");
+      expect(reports()).toHaveLength(told);
+      expect(mail()).toHaveLength(before + told);
+    }
+    expect(reports()[0].text).toContain(model);
+    // Once it answered, its failures are counted anew.
+    expect((await withEvidence("ask\nIt costs money.\n", undefined, plain)).status).toBe(0);
+    await expect(withEvidence("ask\nIt costs money.\n", undefined, refused)).rejects.toThrow("status 403");
+    expect(reports()).toHaveLength(1);
+  });
+
   it("tells the user of an outage whose teller died before it told", async () => {
     const out = {
       RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),

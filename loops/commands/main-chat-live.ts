@@ -19,7 +19,12 @@ export function sessionsOnHub(
   { env = process.env, hub }: Asking = {},
 ): { machine: string; session: string }[] {
   const call = hub ?? ((op, args) => hubCall(op, args, { env: hubEnv(env), timeoutMs: LIVE_CALL_MS }));
-  const { ready, rows } = call("facts.list", { kind: "presence" });
+  return presentIn(store, call("facts.list", { kind: "presence" }));
+}
+
+/** The sessions of STORE in LISTED, the hub's answer to a listing of the `presence` facts; throws where it keeps none. */
+export function presentIn(store: string, listed: any): { machine: string; session: string }[] {
+  const { ready, rows } = listed ?? {};
   if (ready === false || !rows) throw new Error("the hub keeps no session list yet");
   return rows
     .filter(({ fact }: any) => fact?.store === store)

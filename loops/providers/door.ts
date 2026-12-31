@@ -104,6 +104,9 @@ export const noteOutage: Outages["noteOutage"] = (...a) => outages().noteOutage(
 export const outageKey: Outages["outageKey"] = (...a) => outages().outageKey(...a);
 export const outageTold: Outages["outageTold"] = (...a) => outages().outageTold(...a);
 export const clearOutage: Outages["clearOutage"] = (...a) => outages().clearOutage(...a);
+export const noteFailure: Outages["noteFailure"] = (...a) => outages().noteFailure(...a);
+export const failureTold: Outages["failureTold"] = (...a) => outages().failureTold(...a);
+export const clearFailures: Outages["clearFailures"] = (...a) => outages().clearFailures(...a);
 /** The fleet's account mode, one row on the hub: read, set, and the account a lock names. */
 export const fleetModeNow: Mode["fleetModeNow"] = (...a) => mode().fleetModeNow(...a);
 export const fleetLock: Mode["fleetLock"] = (...a) => mode().fleetLock(...a);
