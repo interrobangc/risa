@@ -1,4 +1,5 @@
-// What `risa check-and-land` (check-and-land.ts) does before its checks, in order: sync,
+// What `risa check-and-land` (check-and-land.ts) does before its checks, in order: GitHub's copy of the branch
+// looked at (one with commits the landing lacks refuses the push, RISA-6210), sync,
 // `hooks.landPrepare`, the doc budget (on the merge with the trunk, as `pr` and `land` read it, so that a doc
 // a few bytes over costs no static check: RISA-4740), the migration clash, the project's static check (where GitHub's run doesn't make it: static-by.ts). The first that
 // fails ends the attempt. The PR, which asks Codex, is a step of its own (openPr): the checks open it once the code
@@ -70,6 +71,42 @@ function docsSince(a: Attempt, from: string | undefined): string[] | null {
     );
     return null;
   }
+}
+
+/** How many of the commits only GitHub's copy has are named. */
+const NAMED_COMMITS = 10;
+
+/**
+ * The commits GitHub's copy of attempt A's branch has and the landing doesn't, as a failure: `pr` never forces its
+ * push, so it would be refused there, after every other step. Null: none, no copy yet, or it can't be read, which is said.
+ */
+function pushedAhead(a: Attempt): CheckAnswer | null {
+  const unread = () => {
+    a.out(
+      `check-and-land: GitHub's copy of ${a.branch} can't be read: the push will say if it has other commits`,
+    );
+    return null;
+  };
+  const listed = gitOut(a.dir, "ls-remote", "origin", `refs/heads/${a.branch}`);
+  if (listed === null) return unread();
+  const pushed = listed.split(/\s/)[0];
+  if (!pushed) return null;
+  const here = () => gitOut(a.dir, "cat-file", "-e", `${pushed}^{commit}`) !== null;
+  if (!here() && gitOut(a.dir, "fetch", "--quiet", "--no-tags", "origin", `refs/heads/${a.branch}`) === null)
+    return unread();
+  const extra = here() ? gitOut(a.dir, "log", "--format=%h %s", `HEAD..${pushed}`) : null;
+  if (extra === null) return unread();
+  const commits = extra.split("\n").filter(Boolean);
+  if (!commits.length) return null;
+  const more = commits.length - NAMED_COMMITS;
+  return failed(
+    [
+      `GitHub's copy of ${a.branch} has ${commits.length} commit(s) yours lacks, and the push is never forced:`,
+      ...commits.slice(0, NAMED_COMMITS).map((c) => `  ${c}`),
+      ...(more > 0 ? [`  and ${more} more`] : []),
+      `Merge them in ${a.home}: \`git merge ${pushed}\`, or \`git merge -s ours ${pushed}\` once you have seen that yours holds all of their work`,
+    ].join("\n"),
+  );
 }
 
 /** Whose the static check of attempt A's tip is, by FILE (static-by.ts); this machine's when it can't say. */
@@ -201,6 +238,7 @@ export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun 
         return failed(e.message);
       }
     };
+    await step("pushed copy", () => pushedAhead(a));
     await step("sync", async () => {
       const answer = await risa("sync");
       if (!answer) return moved();

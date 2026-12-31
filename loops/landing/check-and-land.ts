@@ -16,7 +16,7 @@
 //      at (landing-tree.ts holdLanding); then it says it has begun, which is what `risa job start` returns on.
 //      From there the builder goes on editing and committing, and none of it is in this landing, which gets a
 //      worktree of its own at that commit, where all that follows runs;
-//   2. prepare (check-prepare.ts), returning at once on a failure: `sync`, `hooks.landPrepare` (what it changed
+//   2. prepare (check-prepare.ts), returning at once on a failure: GitHub's copy of the branch has no commit the landing lacks, `sync`, `hooks.landPrepare` (what it changed
 //      is committed), the migration clash, the project's static check (skipped when this tip already
 //      passed it: a `land-static` event);
 //   3. on that tip (check-side.ts): the code review (commands/code-review-front.ts) first, which ends the call, exit 1,

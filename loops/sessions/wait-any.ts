@@ -321,7 +321,9 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   const canWait = (c: Child): boolean => {
     const [id] = c.thing.ids;
     if (c.thing.kind !== "job" || !id || Date.now() - c.thing.at >= SEEN_MS) return false;
-    const others = working.filter((w) => !children.some((o) => o.done && o.thing.ids.includes(w)));
+    const others = working.filter(
+      (w) => w !== id && !children.some((o) => o.done && o.thing.ids.includes(w)),
+    );
     return others.some((w) => !watched(file, w)) && id in (readHeard(file)?.seen ?? {});
   };
   const jobDir: Jobs = { env, cwd: process.cwd() };

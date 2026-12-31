@@ -480,6 +480,32 @@ describe("a job waited on in the foreground", () => {
     },
   );
 
+  it("a listed job that ended between two looks isn't the other job its own end waits for: the way out tells it (RISA-6197)", async () => {
+    job("demo-1");
+    // One look, then none; and its child on the job is held still, so that it never sees the end.
+    const w = start("prd-demo", [], { RISA_WAIT_ANY_POLL_MS: "600000" });
+    const child = await vi.waitFor(
+      () => {
+        const table = String(runShort("ps", ["-axwwo", "pid=,ppid=,args="], { encoding: "utf8" }).stdout);
+        const found = new RegExp(`^ *(\\d+) +${w.child.pid} .*job-front\\.ts wait demo-1 *$`, "m").exec(
+          table,
+        );
+        expect(found).not.toBeNull();
+        return Number(found?.[1]);
+      },
+      { timeout: scaledWait(15_000), interval: 50 },
+    );
+    process.kill(child, "SIGSTOP");
+    job("demo-1", ended());
+    expect(list()).toContain("demo-1");
+    w.child.kill("SIGTERM");
+    // Let go once the wait has sent it its own TERM.
+    await new Promise((r) => setTimeout(r, scaledWait(500)));
+    process.kill(child, "SIGCONT");
+    await w.exit;
+    expect(w.out).toMatch(/demo-1.*exit 0/);
+  });
+
   it.each([
     [
       "beside a declared wait alone, which may last for days",
