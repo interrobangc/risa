@@ -137,11 +137,15 @@ describe("risa lease run", SLOW, () => {
       encoding: "utf8",
     });
     expect(borrowed.stdout, borrowed.stderr).toBe("at once\n");
-    const child = spawnGroup("bash", [RUN_SH, "run", "--", "bash", "-c", `touch "${ran}"; echo ran`], {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-      limit: 90,
-    });
+    const child = spawnGroup(
+      "bash",
+      [RUN_SH, "run", "--", "bash", "-c", `touch "${ran}"; echo ran $RISA_FREE_CORES`],
+      {
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+        limit: 90,
+      },
+    );
     let out = "";
     let err = "";
     child.stdout.on("data", (d) => (out += d));
@@ -152,9 +156,10 @@ describe("risa lease run", SLOW, () => {
     expect(existsSync(ran)).toBe(false);
     // Its slot is taken meanwhile, so no other check starts on it.
     expect(checkLeases(root)).toHaveLength(1);
-    writeFileSync(load, "1 1 1\n");
+    writeFileSync(load, "0.5 1 1\n");
     expect(await exit, err).toBe(0);
-    expect(out).toBe("ran\n");
+    // The free cores are those of the load it started at.
+    expect(out).toBe(`ran ${Math.max(1, cores - 1)}\n`);
     expect(checkLeases(root)).toEqual([]);
   });
 

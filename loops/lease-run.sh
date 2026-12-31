@@ -114,7 +114,7 @@ lease_run_stop() {
 
 lease_run_main() {
   set -euo pipefail
-  local cmd=${1:-help} wait="" label="" expect="" borrow="" rc died="" arg
+  local cmd=${1:-help} wait="" label="" expect="" borrow="" rc died="" arg reading all load_one="" load_five=""
   local -a noted=()
   (($#)) && shift
   case $cmd in
@@ -151,8 +151,18 @@ lease_run_main() {
   [[ -n $borrow ]] || lease_take check "$label" "$wait" || exit
   # Said on stderr: stdout is the command's.
   if [[ -z $borrow && -z $lease_quiet && ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]]; then
-    load_ceiling_wait "the command" "${RISA_LOAD_WAIT:-600}" "$(load_gate)" >&2
+    reading=$(load_gate)
+    load_ceiling_wait "the command" "${RISA_LOAD_WAIT:-600}" "$reading" >&2
     [[ -z $load_gave_up ]] || start_over_told "queued command" "$label: $load_gave_up"
+    # The free cores are the take's, read while the load was high: read again, as lease-admit.ts's freeCores.
+    if ((load_waited > 0)); then
+      load_read
+      read -r _ _ _ all _ <<< "$reading"
+      if [[ -n $load_one ]]; then
+        lease_cores=$((all - $(awk -v l="$load_one" 'BEGIN { n = int(l); print (l > n ? n + 1 : n) }')))
+        ((lease_cores >= 1)) || lease_cores=1
+      fi
+    fi
   fi
   unset RISA_LEASE_PRIORITY RISA_LEASE_EXPECT # the command's own leases take no priority, nor its time
   if [[ -n $lease_quiet ]]; then
