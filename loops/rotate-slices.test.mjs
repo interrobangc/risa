@@ -188,7 +188,8 @@ describe("rotate.sh and the topic's slice worktrees", () => {
     orchestrator();
     const r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toEqual(lineWith(/\bslices\b.*\b3\b/));
+    const held = /\bslices\b[^(]*\(([^)]*)\)/.exec(r.stderr)?.[1];
+    expect(held?.match(/\d+/g), r.stderr).toEqual(["3"]);
   });
 
   it("finds a slice merged at the top of a long log merged under pipefail (RISA-1382)", () => {
