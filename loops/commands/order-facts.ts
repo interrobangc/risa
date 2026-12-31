@@ -13,6 +13,7 @@ import { aboutRisa, ordersIn, prefsText, unmarked } from "../roles/door.ts";
 import type { Known } from "../roles/door.ts";
 import { openingIn } from "../sessions/door.ts";
 import { mainOrHere } from "../shared/checkout.ts";
+import { StoreError } from "../store/private-store-read.ts";
 
 type Config = Record<string, any>;
 type Env = Record<string, string | undefined>;
@@ -42,14 +43,25 @@ function projects(env: Env): Project[] {
 
 const NO_DOC = "it has no preferences doc";
 
-/** The text of P's preferences, or why it can't be read. */
-function preferencesOf(p: Project, env: Env): { text: string } | { why: string } {
+/**
+ * The text of P's preferences as they are now, or why they can't be read; with an older copy of them, LAST gives
+ * that, for a caller that says it is one.
+ */
+function preferencesOf(p: Project, env: Env): { text: string } | { why: string; last?: string } {
   if ("why" in p) return p;
   try {
-    const text = prefsText(p.config, p.main, { env });
+    const text = prefsText(p.config, p.main, { env, current: true });
     return text === null ? { why: NO_DOC } : { text };
   } catch (e) {
-    return { why: messageOf(e) };
+    const why = messageOf(e);
+    if (!(e instanceof StoreError) || e.noCopy) return { why };
+    try {
+      const last = prefsText(p.config, p.main, { env, fetch: false });
+      return last === null ? { why } : { why, last };
+    } catch {
+      // fallback: the first read's words say why
+      return { why };
+    }
   }
 }
 
@@ -139,7 +151,8 @@ export const orderItems: OrderItems = ({ config, env }) => {
 
 /**
  * For a review in Risa's own project, every other project's orders about how Risa works, less those OWN,
- * Risa's own preferences, has word for word; in any other project, none.
+ * Risa's own preferences, has word for word; in any other project, none. Orders of an older copy, where the newest
+ * can't be fetched, are given and their project is named among the unread.
  */
 export function otherOrders(config: Config, own: string, env: Env = process.env): OtherOrders {
   const out: OtherOrders = { projects: [], unread: [] };
@@ -149,10 +162,16 @@ export function otherOrders(config: Config, own: string, env: Env = process.env)
     if ("config" in p && isRisa(p.config)) continue;
     const read = preferencesOf(p, env);
     if ("why" in read) {
-      out.unread.push({ project: p.name, why: read.why });
-      continue;
+      const { last, why } = read;
+      out.unread.push({
+        project: p.name,
+        why: last === undefined ? why : `only an older copy, which may lack newer orders: ${why}`,
+      });
+      if (last === undefined) continue;
     }
-    const orders = ordersIn(read.text).filter((o) => aboutRisa(o) && !had.has(unmarked(o)));
+    const orders = ordersIn("text" in read ? read.text : read.last!).filter(
+      (o) => aboutRisa(o) && !had.has(unmarked(o)),
+    );
     if (orders.length) out.projects.push({ project: p.name, orders: orders.map((o) => o.text) });
   }
   return out;

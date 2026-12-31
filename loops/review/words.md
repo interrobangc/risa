@@ -70,7 +70,7 @@ Work that breaks one, or builds what one rules out, is a finding: name the order
 
 ### Not read
 
-These projects' orders couldn't be read, so say in your why line that they weren't judged by:
+These projects' orders couldn't be read, or only an older copy of them, so say in your why line that they weren't judged by, or by an older copy:
 
 {{unread}}
 {{/unread}}

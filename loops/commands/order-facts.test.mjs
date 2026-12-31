@@ -1,12 +1,13 @@
 // What the commands tell of the user's orders (order-facts.ts), read from the preferences of the projects
 // on this machine: here, three on files, Risa's own (`tool`) among them. What a mark may name is
 // loops/roles/prefs-copy.test.mjs's, through the save.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
+import { writePrefs } from "../roles/prefs-home.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { orderItems, otherOrders } from "./order-facts.ts";
 
 const { inbox: _inbox, ...OWN } = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
@@ -16,9 +17,9 @@ const configOf = (/** @type {string} */ name) =>
   loadConfig({ path: join(root, name, "risa.json"), env }).config;
 
 /** The project NAME, its preferences ORDERS (null: it has none). */
-function project(/** @type {string} */ name, /** @type {string[] | null} */ orders, tool = {}) {
+function project(/** @type {string} */ name, /** @type {string[] | null} */ orders, tool = {}, inbox = {}) {
   mkdirSync(join(root, name, "docs"), { recursive: true });
-  const config = { ...OWN, name, tool: { ...OWN.tool, ...tool } };
+  const config = { ...OWN, name, tool: { ...OWN.tool, ...tool }, ...("repo" in inbox ? { inbox } : {}) };
   config.backlog = { ...OWN.backlog, ...("self" in tool ? { idPrefix: "RISA", formerIdPrefix: "B" } : {}) };
   writeFileSync(join(root, name, "risa.json"), JSON.stringify(config));
   if (orders)
@@ -76,6 +77,40 @@ describe("the items that carry an order", () => {
   it("are none in a project that isn't Risa's own, and no other project's preferences are read", () => {
     const none = { ...env, RISA_MACHINE_CONFIG: join(root, "no-such-folder", "\0") };
     expect(orderItems({ config: configOf("pond"), env: none })).toEqual({ items: new Map(), unread: [] });
+  });
+});
+
+describe("a project whose preferences are in a store that can't be fetched (RISA-5888)", () => {
+  const order = "- **One pass:** anywhere [risa: RISA-31]";
+  /** @type {typeof env} */ let at;
+
+  beforeAll(() => {
+    const store = join(root, "store.git");
+    expect(runShort("git", ["init", "-q", "--bare", store]).status).toBe(0);
+    project("lake", null, {}, { repo: store, planning: true });
+    writeFileSync(
+      join(root, "stored.json"),
+      JSON.stringify({ repos: ["tool", "lake"].map((n) => ({ path: join(root, n) })) }),
+    );
+    const names = { GIT_AUTHOR_NAME: "T", GIT_COMMITTER_NAME: "T" };
+    const mails = { GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_EMAIL: "t@example.com" };
+    at = { ...env, ...names, ...mails, RISA_INBOX_STORE: join(root, "clones") };
+    at.RISA_MACHINE_CONFIG = join(root, "stored.json");
+    writePrefs(configOf("lake"), `# Preferences\n\n${order}\n`, "prefs", { env: at, log: () => {} });
+    expect(orderItems({ config: configOf("tool"), env: at }).unread).toEqual([]);
+    renameSync(store, `${store}.away`);
+  });
+
+  it("is not read, for a hold: its older copy may lack a new order", () => {
+    const { items, unread } = orderItems({ config: configOf("tool"), env: at });
+    expect(items.has("RISA-31")).toBe(false);
+    expect(unread).toEqual([expect.stringContaining("lake's")]);
+  });
+
+  it("is read from its older copy for a review, which is told so", () => {
+    const { projects, unread } = otherOrders(configOf("tool"), "", at);
+    expect(projects).toEqual([{ project: "lake", orders: [order] }]);
+    expect(unread).toEqual([{ project: "lake", why: expect.stringContaining("older copy") }]);
   });
 });
 
