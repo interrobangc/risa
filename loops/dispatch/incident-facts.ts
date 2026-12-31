@@ -36,12 +36,12 @@ export const HUB = "the hub";
 const MACHINE_TAG = "machine:";
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-type Dispatcher = Pick<Watched, "since" | "detail" | "lasting"> & { state: "running" | "stopped" | "down" };
+type Dispatcher = Pick<Watched, "detail" | "lasting"> & { state: "running" | "stopped" | "down" };
 
 /**
- * REPO's dispatcher, from its files: running (its lock's pid alive), down (a lock whose pid is gone, a kept intent to
- * reopen, or its restarts capped with the cap's question open), else stopped: a clean stop, never started, or left
- * down by the user's answer to that question.
+ * REPO's dispatcher, from its files: stopped (a clean stop, never started, or left down by the user's answer to the
+ * cap's question), running (its lock's pid alive), else down: a lock whose pid is gone, or a kept intent to reopen.
+ * No time it went down: the watchdog's failed spell may have begun with a crashed session.
  */
 export function dispatcherAt(repo: string, now: number): Dispatcher {
   let lockPid: number | null = null;
@@ -51,18 +51,17 @@ export function dispatcherAt(repo: string, now: number): Dispatcher {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
   if (lockPid !== null && pidAlive(lockPid)) return { state: "running" };
+  if (lockPid === null && !readIntent(repo)) return { state: "stopped" };
   const w: WatchdogState = readWatchdogState<WatchdogState>(repo) ?? {};
-  const since = typeof w.incident?.since === "number" ? w.incident.since : null;
   const failed = Array.isArray(w.lastFailed) ? w.lastFailed.map(String).join("; ") : "";
   if (restartsIn(w.restarts, now).length >= CAP_RESTARTS) {
     if (w.capLeft) return { state: "stopped" };
     const asked = w.capAsk
       ? `question ${w.capAsk} asks you whether to start it again`
       : "you will be asked whether to start it again";
-    return { state: "down", since, lasting: true, detail: `it kept failing, so ${asked}` };
+    return { state: "down", lasting: true, detail: `it kept failing, so ${asked}` };
   }
-  if (lockPid === null && !readIntent(repo)) return { state: "stopped" };
-  return { state: "down", since, ...(failed ? { detail: `its last recover's failures: ${failed}` } : {}) };
+  return { state: "down", ...(failed ? { detail: `its last recover's failures: ${failed}` } : {}) };
 }
 
 /** Whether REPO's own backlog session runs. */
@@ -135,7 +134,8 @@ function projectThings(repo: string, { env, now, leads, out }: Asked): Watched[]
   // Stopped by the user: its backlog session is nobody's to keep.
   if (state === "stopped" || !sessionsKept(env)) return [dispatcher];
   const lead = leads?.find((l) => l.project === project)?.machine;
-  if (leads && lead !== here) return [dispatcher];
+  // No lead, as with no store: it is this machine's.
+  if (lead && lead !== here) return [dispatcher];
   const chat = tried(`${project}'s backlog session`, out, () =>
     readShared({ p: { asks: asksDirOf(repo, {}), main: repo }, env, path }).on ? null : chatAt(repo),
   );

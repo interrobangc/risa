@@ -187,3 +187,14 @@ it("lists for another sender only alarms and overs left unsent, that nobody hold
   await back(held, "claimed_at", CLAIM_SECONDS + 1);
   expect(await unsent()).toEqual([waits, held]);
 });
+
+it("lets a new outage ring where an alarm of its tag was never ended, its time past", async () => {
+  const lost = await alarm("machine:cellar");
+  await sent(lost.id);
+  expect(await alarm("machine:cellar", {}, other)).toMatchObject({ filed: false });
+  await back(lost.id, "expires_at", 24 * 3600 + 1);
+  // Another tag's filing leaves it: its machine may still end it.
+  await alarm("machine:attic");
+  expect(await alarm("machine:cellar", { id: "again" })).toEqual({ id: "again", filed: true });
+  expect(await over({ id: lost.id })).toEqual({ ended: null, over: null });
+});

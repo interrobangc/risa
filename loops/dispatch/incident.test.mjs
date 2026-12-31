@@ -137,6 +137,11 @@ describe("step: the alarm", () => {
     }
   });
 
+  it("still rings at the third tick when the first came late, after a recover", () => {
+    const { rang } = ticks([[hub()], [hub()], [hub()]], { more: [{ now: NOW + MIN }] });
+    expect(rang).toEqual([null, null, ["the hub"]]);
+  });
+
   it("counts from when the thing went down, and names all that are down as it rings", () => {
     const { steps } = ticks([
       [dispatcher({ since: NOW - 6 * MIN, detail: "test Postgres: no answer" })],
@@ -380,12 +385,15 @@ describe("tick", () => {
       files: true,
       out: /** @type {string[]} */ ([]),
     };
-    const set = (/** @type {string} */ name, { dispatch = "running", chat = true, capLeft = false } = {}) => {
+    const set = (
+      /** @type {string} */ name,
+      { dispatch = "running", chat = true, capLeft = false, clean = false } = {},
+    ) => {
       const loops = join(root, name, ".loops");
       mkdirSync(join(loops, ".sessions"), { recursive: true });
       writeFileSync(join(root, name, "risa.json"), JSON.stringify({ ...config, name }));
       rmSync(join(loops, ".dispatch.lock"), { force: true });
-      if (dispatch !== "stopped")
+      if (dispatch !== "stopped" && !clean)
         writeFileSync(join(loops, ".dispatch.lock"), `${dispatch === "running" ? process.pid : DEAD_PID}\n`);
       const restarts = dispatch === "capped" ? [1, 2, 3].map((n) => iso(NOW - n * MIN)) : [];
       writeFileSync(join(loops, ".watchdog.json"), JSON.stringify({ restarts, capAsk: "a12", capLeft }));
@@ -408,7 +416,7 @@ describe("tick", () => {
       if (op === "leads.list")
         return {
           ready: true,
-          leads: Object.entries(w.leads).map(([project, m]) => ({ project, machine: m })),
+          leads: Object.entries(w.leads).flatMap(([project, m]) => (m ? [{ project, machine: m }] : [])),
         };
       if (op === "facts.list") return { ready: true, rows: w.machines.map((m) => ({ machine: m })) };
       if (op === "phone.file") {
@@ -458,6 +466,8 @@ describe("tick", () => {
     expect(await capped.over15()).toEqual(["dispatcher:alpha:galley"]);
     expect(capped.w.alarms[0].text).toContain("a12");
     expect(await galley({ beta: { chat: false } }).over15()).toEqual(["backlog:beta"]);
+    // A project no machine leads, as with no store, is this one's.
+    expect(await galley({ beta: { chat: false }, leads: { beta: "" } }).over15()).toEqual(["backlog:beta"]);
     const silent = galley({ leads: { beta: "pantry" }, machines: ["galley"], beta: { chat: false } });
     expect(await silent.over15()).toEqual(["machine:pantry"]);
   });
@@ -466,6 +476,8 @@ describe("tick", () => {
     const stopped = { dispatch: "stopped", chat: false };
     const left = { dispatch: "capped", capLeft: true, chat: false };
     expect(await galley({ alpha: stopped, beta: left }).over15()).toEqual([]);
+    // Stopped cleanly soon after it had kept failing.
+    expect(await galley({ alpha: { dispatch: "capped", clean: true } }).over15()).toEqual([]);
     expect(await galley({ beta: { chat: false }, leads: { beta: "pantry" } }).over15()).toEqual([]);
   });
 

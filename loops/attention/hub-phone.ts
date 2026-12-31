@@ -7,7 +7,8 @@
 //   one that rang while the hub was down. An alarm needs a TAG, one an outage: { id, filed: true }; or, one with its
 //   tag being open, { id, filed: false, open } with that one, which is marked sent when SENTAT says this one rang.
 //   One that rang so while another machine's of its tag was open, over since, is filed as over too: { id, filed: true }.
-//   Deletes what is over KEEP_DAYS old, and ends the agents' alarms past their time.
+//   Deletes what is over KEEP_DAYS old, and ends the agents' alarms, and one of its tag, past
+//   their time: a machine that never came back ends none of its own.
 // - phone.over({ id } or { tag }, with { text, title?, project?, session?, machine }): ends the open alarm:
 //   { ended, over }, its id and its `over` notice's, which is filed only when a phone took the alarm; both null when
 //   none is open. One whose sender says only later that a phone took it gets its `over` then.
@@ -114,7 +115,8 @@ async function file(db: Db, a: any) {
   if (a.kind === "alarm" && !a.tag) throw new Error("phone.file: an alarm needs a tag");
   return db.tx(async (t) => {
     await t.query(
-      `update phone_notices set over_at = now() where ${OPEN} and ${AGENTS} and expires_at <= now()`,
+      `update phone_notices set over_at = now() where ${OPEN} and (${AGENTS} or tag = $1) and expires_at <= now()`,
+      [a.tag ?? null],
     );
     await t.query(
       `delete from phone_notices where created_at < now() - make_interval(days => ${KEEP_DAYS}) and not (${OPEN})`,

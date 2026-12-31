@@ -126,7 +126,7 @@ async function tellUnranked(repos: string[], watch: Watch) {
       const path = configIn(repo);
       if (!path) continue;
       const project = storeNameOf(loadConfig({ path, env, peer: true }).config);
-      const leader = leads.find((l: { project: string }) => l.project === project)?.machine;
+      const leader = leads.find((l: { project: string }) => l.project === project)?.machine ?? here;
       if (leader !== here || ranked.has(project)) continue;
       const { ticks: had = 0, told: was = false } = before[project] ?? {};
       const ticks = (await hasQuestion(repo, project, watch)) ? had + 1 : 0;
