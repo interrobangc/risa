@@ -40,7 +40,7 @@ export {
 } from "./liveness.ts";
 export type { LiveState } from "./liveness.ts";
 export { pendingPid, readPending, readPendings, startHolder, startingNames } from "./start-claim.ts";
-export { holdFolder, lookIn, openedMs, recordEnds } from "./removal-hold.ts";
+export { holdFolder, launchRuns, lookIn, openedMs, recordEnds } from "./removal-hold.ts";
 export type { Judged, Look } from "./removal-hold.ts";
 export { LEAD_ROLE, areaOf, isLead } from "./lead-name.ts";
 export { sessionFacts } from "./session-facts.ts";
@@ -88,7 +88,7 @@ export type { LaunchedJob } from "./ended-jobs.ts";
 export { downIdle, idleBack, idleDownTopics, idleEndOf, namesNothing } from "./idle-end.ts";
 export type { IdleEnd } from "./idle-end.ts";
 export { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
-export { launchOut, runningLanes } from "./running-lanes.ts";
+export { launchOut, launchUnanswered, runningLanes } from "./running-lanes.ts";
 export { modelByWords, releaseAsk, releaseCommand, releaseScript, scriptLoops } from "./release-script.ts";
 export { sweepMain } from "./tabs.ts";
 export { byHere } from "./written-by.ts";

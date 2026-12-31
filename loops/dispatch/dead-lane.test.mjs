@@ -240,6 +240,10 @@ describe("the parked topics kept for the next tick (RISA-6014)", () => {
     writeFileSync(join(sessions, "prd-a.pending"), JSON.stringify(starting));
     expect(marked({}, { facts: { parkedLanes: ["a"] } })).toBe(true);
     rmSync(join(sessions, "prd-a.pending"));
+    // Its wrapper gone, the launcher may still run.
+    writeFileSync(join(sessions, "prd-a.launching"), JSON.stringify(starting));
+    expect(marked({}, { facts: { parkedLanes: ["a"] } })).toBe(true);
+    rmSync(join(sessions, "prd-a.launching"));
     expect(marked({}, { facts: { parkedLanes: ["a"] } })).toBe(false);
   });
 });

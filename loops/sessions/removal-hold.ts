@@ -149,6 +149,15 @@ export function whileLaunching<T>(sessions: string, name: string, dir: string, r
 
 const launchFile = (sessions: string, name: string) => join(sessions, `${name}${LAUNCHING}`);
 
+/**
+ * Whether a launch of NAME still runs, its start's wrapper gone or not (whileLaunching): its session may come up yet.
+ * One whose claim can't be read counts as running.
+ */
+export function launchRuns(sessions: string, name: string): boolean {
+  const { claim, unread } = claimFile(launchFile(sessions, name));
+  return claim ? claimRuns(claim) : unread !== undefined;
+}
+
 /** NAME's record is written: its launch's claim goes. */
 export const launchRecorded = (sessions: string, name: string) =>
   rmSync(launchFile(sessions, name), { force: true });

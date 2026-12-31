@@ -8,8 +8,11 @@ import { join } from "node:path";
 import {
   dropRecord,
   findLaunched,
+  launchRuns,
+  launchUnanswered,
   pendingPid,
   readRecords,
+  recordLive,
   releaseCommand,
   writeRecord,
 } from "../sessions/door.ts";
@@ -142,16 +145,21 @@ function leftDoor(p: Paths, env: NodeJS.ProcessEnv): LeftDoor {
 export const removalDue = (removing: string | undefined, now: number) =>
   !!removing && !(now - Date.parse(removing) < REMOVAL_RETRY_MS);
 
-/** The starts left in SESSIONS: the dispatcher's own, with no pid, no end and no launch still pending. */
-function* readLeft(sessions: string): Generator<Left> {
+/**
+ * The starts left in SESSIONS: the dispatcher's own, with no pid, no end and no launch still pending; and a dead
+ * session's return whose launch came to no session its record knows of. That record keeps the earlier session's pid and
+ * end, and a second launch would open over the first's (RISA-6156). Its mark stays for the retry, which has its lane by it.
+ */
+export function* readLeft(sessions: string): Generator<Left> {
   for (const { name: session, record } of readRecords(sessions)) {
     const { kind, topic, removing, launchingAt } = record;
-    if ((kind !== "prd" && kind !== "plan") || !topic || !record.managed || record.pid || record.ended)
-      continue;
+    if ((kind !== "prd" && kind !== "plan") || !topic || !record.managed) continue;
+    const again = Boolean(record.pid || record.ended);
+    if (again && (removing || !launchUnanswered(record) || recordLive(record))) continue;
     // Asked as its turn comes: settling another may take minutes.
     if (pendingPid(sessions, session) !== null) continue;
     const name = kind === "plan" ? session : topic;
-    yield { session, kind, topic, name, removing, launching: Boolean(launchingAt) };
+    yield { session, kind, topic, name, removing, launching: Boolean(launchingAt) && !again };
   }
 }
 
@@ -203,7 +211,9 @@ export const settleLeftStep: Step<object, Set<string>, EarlyFacts> = {
     try {
       for (const left of readLeft(p.sessions))
         try {
-          if (settleOne(left, now, door, say)) unsettled.add(left.session);
+          // The launcher outlives its wrapper: till it ends, nothing says what it leaves.
+          if (launchRuns(p.sessions, left.session) || settleOne(left, now, door, say))
+            unsettled.add(left.session);
         } catch (e) {
           say(
             `  ${left.session}: settling its cut-off start failed: ${e instanceof Error ? e.message : String(e)}`,
