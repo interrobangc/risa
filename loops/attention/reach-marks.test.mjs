@@ -10,12 +10,8 @@ import {
   createAsk,
   getAsk,
   handToCoordinator,
-  handToDispatcher,
   handToUser,
-  markAskerPush,
-  markPushed,
   markRelayed,
-  queuePush,
   setVerdict,
 } from "./door.ts";
 
@@ -41,19 +37,6 @@ describe("the marks", () => {
   const notice = () => file({ kind: "report", notice: true, options: [], text: "Loaves out" });
   const defaulting = { recommended: "rye", defaults: true, waitMin: 30 };
 
-  it("pushed: its time, the needs-you mark and the default moved; a notice is done with it", () => {
-    const id = file(defaulting);
-    expect(markPushed(dir, id, T + 5 * MIN)).toMatchObject({
-      pushedAt: iso(T + 5 * MIN),
-      needsUser: true,
-      needsUserAt: iso(T + 5 * MIN),
-      defaultAt: iso(T + 35 * MIN),
-    });
-    const told = markPushed(dir, notice(), T + MIN);
-    expect(told).toMatchObject({ pushedAt: iso(T + MIN), doneAt: iso(T + MIN) });
-    expect(told.needsUser).toBeUndefined();
-  });
-
   it("relayed, and pushed with it: the first time of each stands, and the default moves once", () => {
     const id = file(defaulting);
     const first = {
@@ -75,58 +58,23 @@ describe("the marks", () => {
     expect(() => markRelayed(dir, report)).toThrow(AskError);
   });
 
-  it("the asker's own push: once, only while overdue, and never past a relay in between", () => {
-    const id = file({ ...defaulting, blocks: "soon" });
-    expect(markAskerPush(dir, id, { now: T + 9 * MIN }).pushed).toBe(false);
-    expect(markAskerPush(dir, id, { now: T + 10 * MIN })).toMatchObject({
-      pushed: true,
-      ask: { push: "asker", pushedAt: iso(T + 10 * MIN), needsUser: true, defaultAt: iso(T + 40 * MIN) },
-    });
-    expect(markAskerPush(dir, id, { now: T + 20 * MIN }).pushed).toBe(false);
-    const other = file();
-    markRelayed(dir, other, { now: T + 10 * MIN });
-    expect(markAskerPush(dir, other, { now: T + 10 * MIN })).toMatchObject({
-      pushed: false,
-      ask: { push: "go-between" },
-    });
-    expect(markAskerPush(dir, file(), { now: T + 2 * MIN, relayMin: 2 }).pushed).toBe(true);
-  });
-
-  it("the asker pushes none judged able to wait; judged now again, it does; an answered one can't be judged", () => {
+  it("judged: the newest verdict counts, one said again keeps its time, an answered one can't be judged", () => {
     const id = file();
     setVerdict(dir, id, "later", { now: T + MIN });
-    expect(markAskerPush(dir, id, { now: T + 60 * MIN }).pushed).toBe(false);
     expect(setVerdict(dir, id, "later", { now: T + 2 * MIN }).verdictAt).toBe(iso(T + MIN));
     expect(setVerdict(dir, id, "now", { now: T + 61 * MIN })).toMatchObject({
       verdict: "now",
       verdictAt: iso(T + 61 * MIN),
     });
-    expect(markAskerPush(dir, id, { now: T + 61 * MIN }).pushed).toBe(true);
     answerAsk(dir, id, "rye");
     expect(() => setVerdict(dir, id, "later")).toThrow(AskError);
   });
 
-  it("handed on, a question's time to be judged is counted anew; with nobody left to judge it, it ends", () => {
+  it("handed on, a question's time to be judged is counted anew", () => {
     const now = T + MIN;
-    const back = file({ blocks: "soon" });
-    expect(handToDispatcher(dir, back, { now }).ask.showAt).toBe(iso(now));
     const held = () => file({ session: TENDER_ASKER, for: "tender" });
     expect(handToCoordinator(dir, held(), { now }).ask.showAt).toBe(iso(now + (COORDINATOR_MIN + 2) * MIN));
     expect(handToUser(dir, held(), { now }).ask.showAt).toBe(iso(now + 2 * MIN));
-  });
-
-  it("handed to the dispatcher: while left with the go-between; queued for it: while nobody's to push", () => {
-    const id = file();
-    expect(handToDispatcher(dir, id)).toMatchObject({ handed: true, ask: { push: "dispatcher" } });
-    expect(handToDispatcher(dir, id).handed).toBe(false);
-    const relayedOne = file();
-    markRelayed(dir, relayedOne, { now: T });
-    expect(handToDispatcher(dir, relayedOne)).toMatchObject({ handed: false, ask: { push: "go-between" } });
-    const nobodys = file({ push: null });
-    queuePush(dir, nobodys);
-    expect(getAsk(dir, nobodys)?.push).toBe("dispatcher");
-    queuePush(dir, relayedOne);
-    expect(getAsk(dir, relayedOne)?.push).toBe("go-between");
   });
 
   it("handed on: the tender's to the coordinator, either's to the user; no other, and none once answered", () => {

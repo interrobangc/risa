@@ -15,18 +15,14 @@
 // naming none, it is over STALE_MS old and its topic's row is done or idle. `asks --relay`'s
 // text gives the reports as a count line (formatRelay) unless asked for them (`--reports`).
 //
-// A notice (chore-automation, RISA-1503: the watchdog's usage notice) is a report filed with
-// `notice: true` and `push: "go-between"`: the one report that is pushed. It awaits no answer;
-// until it is told (openNotice) it goes the way of a question's push: relayPlan lists it
-// with the questions (its push line whenever the user isn't there, whatever its urgency),
-// fallbackPushes and handToDispatcher hand it to the dispatcher, and toPush sends it. Once
-// pushed (markPushed) or relayed (markRelayed) it is dismissed (`doneAt`): told, done.
+// A notice (`notice: true`) is an older release's report: it awaits no answer, and until it is told
+// (openNotice) relayPlan lists it with the questions; relayed (markRelayed) it is dismissed (`doneAt`). What
+// rings the phone beside a question is a phone notice, which is no ask (hub-phone.ts).
 //
 // One queue per project across machines (fleet-state-3): an ask read from a folder on the
 // hub carries the `machine` that filed it. One from another machine (fromHere false) is never
-// judged by this machine's session records: rankAsks (so relayPlan) and fallbackPushes treat
-// its asker as a live, attended one, and toPush leaves it to the filing machine's dispatcher,
-// so two dispatchers on one queue never push it twice. Everything else covers it alike.
+// judged by this machine's session records: rankAsks (so relayPlan) treats
+// its asker as a live, attended one. Everything else covers it alike.
 import {
   ARCHIVE_DAYS,
   AskError,

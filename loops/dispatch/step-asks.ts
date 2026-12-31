@@ -1,21 +1,17 @@
-// The asks as steps of the tick (RISA-5075), before the pick: the defaults that are due, the tidy, the questions
-// no go-between relayed, and the answers to the dispatcher's own, each kept question's too.
+// The asks as steps of the tick (RISA-5075), before the pick: the defaults that are due, the tidy, and the answers to the dispatcher's own, each kept question's too.
 import {
   ARCHIVE_DAYS,
   RELAY_MIN,
   REPORT_DAYS,
-  fallbackPushes,
   getAsk,
-  handToDispatcher,
   listAsks,
   settleDue,
   tidyAsks,
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
-import type { SharedBacklog } from "../config/shared-backlog.ts";
 import { isLateCard } from "../planning/door.ts";
 import { topicOfName } from "../roles/door.ts";
-import { fromOrchestrator, isHeadless, whoIsLive } from "../sessions/door.ts";
+import { fromOrchestrator } from "../sessions/door.ts";
 import { doneTopicsFor } from "./facts.ts";
 import { keepAnswerAction } from "./keep-alive.ts";
 import { answerAction } from "./reopen-answer.ts";
@@ -35,8 +31,6 @@ const knob = (v: string | undefined, dflt: number) => {
   const n = Number(v);
   return v && n >= 0 ? n : dflt;
 };
-/** The relay's clock, the tidy's and the fallback's alike (RISA-3086). */
-const relayMinOf = (env: NodeJS.ProcessEnv) => knob(env.RISA_ASK_RELAY_MIN, RELAY_MIN);
 
 /** The due defaults first, so a question whose session died still settles and its reopened session finds the answer. */
 export const dueDefaultsStep: Step<object, void> = {
@@ -74,46 +68,13 @@ export const tidyAsksStep: Step<object, void> = {
         doneTopics: doneTopicsFor(p.main, g.facts.rows, env),
         reportDays: knob(env.RISA_ASK_REPORT_DAYS, REPORT_DAYS),
         archiveDays: knob(env.RISA_ASK_ARCHIVE_DAYS, ARCHIVE_DAYS),
-        relayMin: relayMinOf(env),
+        relayMin: knob(env.RISA_ASK_RELAY_MIN, RELAY_MIN),
       });
       if (!expired.length && !archived.length) return;
       say(`asks: ${expired.length} reports expired, ${archived.length} archived`);
       g.facts.asks = openAsks(facts);
     } catch (e) {
       say(`couldn't tidy the asks (${wordsOf(e)})`);
-    }
-  },
-};
-
-/**
- * The go-between's fallback (asks-relay): a question it didn't relay in time, or whose go-between has gone,
- * from an asker that can't push it, goes back to the dispatcher; the push step sends it. In a project that shares
- * the main backlog chat (SHARED) that chat is the go-between: the hub is asked of it only when a question waits on it.
- */
-export const fallbackStep: Step<{ shared: SharedBacklog | null }, void> = {
-  name: "push",
-  runs: onRealTick,
-  fails: "said",
-  step(facts, { shared }, say) {
-    const { p, g, env, handed } = facts;
-    const { records } = g;
-    try {
-      const sessions = records.map(({ name, record: r, live }) => {
-        return { name, kind: r.kind, topic: r.topic, live, headless: isHeadless(r) };
-      });
-      const live = whoIsLive(records.map((r) => ({ name: r.name, kind: r.record.kind, live: r.live })));
-      const relayMin = relayMinOf(env);
-      const asks = openAsks(facts);
-      const due = (goBetween: boolean) =>
-        fallbackPushes(asks, { sessions, live: { ...live, goBetween } }, g.facts.now, { relayMin });
-      let pushes = due(shared?.on ? false : live.goBetween);
-      // Those of a chat that is gone; with it live, only the overdue ones.
-      if (shared?.on && pushes.length && handed.mainChatLive(shared.main, { env })) pushes = due(true);
-      for (const a of pushes)
-        if (handToDispatcher(p.asks, a.id, { now: g.facts.now, lockWaitMs: 500 }).handed)
-          say(`push: ${a.id} (${a.topic}) handed to the dispatcher: the backlog session didn't relay it`);
-    } catch (e) {
-      say(`push: couldn't hand over the unrelayed questions (${wordsOf(e)})`);
     }
   },
 };

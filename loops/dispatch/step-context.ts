@@ -8,7 +8,7 @@ import { toolCmd } from "../config/config.ts";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
 import type { ContextAction, ContextEntry, RotationGates } from "./dispatch-context.ts";
 import { positive, readState } from "./state.ts";
-import { briefFileOf, sayAsked, stepDoor } from "./step-door.ts";
+import { briefFileOf, stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
@@ -80,7 +80,7 @@ function readContext({ p, g, env, handed }: StepFacts, gates: RotationGates, say
 
 type Facts = Pick<ContextFacts, "entries" | "now"> & { dryRun: boolean };
 
-/** Files A's question, then notes it and pushes it. */
+/** Files A's question, then notes it. */
 function askOne(a: Extract<ContextAction, { type: "ask" }>, door: StepDoor, say: Say) {
   const asked = door.ask({
     topic: a.topic,
@@ -94,7 +94,6 @@ function askOne(a: Extract<ContextAction, { type: "ask" }>, door: StepDoor, say:
     s.context = { ...s.context, [a.session]: { pid: a.pid, askId: asked.id } };
   });
   say(`context: ${a.session} asked (${asked.id})`);
-  sayAsked(asked, door, say);
 }
 
 type Rotation = Extract<ContextAction, { type: "rotate" | "rotate-backlog" | "rotate-inbox" }>;

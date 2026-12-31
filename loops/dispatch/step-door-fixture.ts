@@ -8,7 +8,6 @@ type Answers = {
   /** Why each of these goes wrong; unset: it goes well. */
   report?: string;
   rotate?: string;
-  push?: string;
   notice?: string;
   /** What marking a session as stalled fails with. */
   unmarked?: string;
@@ -45,7 +44,6 @@ type Answers = {
   /** Whether the session a launch supersedes is mid-call. */
   midCall?: boolean;
 };
-const failure = (failed: string) => ({ failed, exit: 1, said: `failed (exit 1): ${failed}` });
 
 /** The fake, its CALLS in order (each the name, then what it was handed) and its STATE. */
 export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
@@ -55,14 +53,10 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
   const door: StepDoor = {
     ask(q) {
       noted("ask", q);
-      return answers.asked ?? { id: "a7", push: "the line to push", noPush: "" };
+      return answers.asked ?? { id: "a7" };
     },
     report: (r) => (noted("report", r), answers.report ?? null),
     settle: (id) => noted("settle", id),
-    push: (line) => (noted("push", line), answers.push === undefined ? null : failure(answers.push)),
-    helper: (line) => (noted("helper", line), outcome),
-    queuePush: (id) => noted("queuePush", id),
-    markPushed: (id) => noted("markPushed", id),
     rotate: (r) => (noted("rotate", r), answers.rotate ?? null),
     rotateIdle: (topic) => (noted("rotateIdle", topic), outcome),
     end: (s) => (noted("end", s), answers.ended ?? "sent"),

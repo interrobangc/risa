@@ -252,7 +252,7 @@ describe("what else a role gets", () => {
 
   it("drops the unused load for every managed kind, less what the project keeps under the role's own name", () => {
     const whole = namesOf("kinds").filter((k) => !gets(k).drops.length);
-    expect(whole.sort()).toEqual(["helper", "hotfix", "recovery"]);
+    expect(whole.sort()).toEqual(["hotfix", "recovery"]);
     const roles = { planner: { session: { keep: ["skills"] } } };
     expect(gets("plan", { roles }).drops).toEqual(["connectors", "plugins"]);
     expect(gets("prd", { roles }).drops).toHaveLength(3);
@@ -309,7 +309,7 @@ describe("what else a role gets", () => {
 describe("a session's name", () => {
   it("gives its kind and topic, and back, for every kind that has names", () => {
     const topics = { prd: "a-b", plan: "a-b", hotfix: "a-b", side: "main-x", slice: "a-b" };
-    for (const kind of namesOf("kinds").filter((k) => k !== "helper")) {
+    for (const kind of namesOf("kinds")) {
       const topic = topics[/** @type {keyof typeof topics} */ (kind)] ?? null;
       const n = kind === "slice" ? 3 : null;
       expect(readName(nameOf(kind, topic, n ?? undefined)), kind).toEqual({ kind, topic, n });
@@ -387,7 +387,7 @@ describe("role.ts, for shell callers", () => {
     // Only a role a session may have beside its kind goes with one.
     for (const not of ["orchestrator", "inbox", "nobody"])
       expect(named("prd-x", "--role", not).role_kind, not).toBe("");
-    for (const none of [["zed"], ["zed", "--kind", "helper"], ["zed", "--kind", "researcher"]])
+    for (const none of [["zed"], ["zed", "--kind", "researcher"]])
       expect(role("--name", ...none, "--when", "open").status, none.join(" ")).toBe(3);
   });
 });

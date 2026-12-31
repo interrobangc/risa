@@ -88,7 +88,6 @@ export {
   RELAY_MIN,
   TENDER_ASKER,
   TENDER_MIN,
-  fallbackPushes,
   filedReach,
   heldFor,
   joinPlans,
@@ -96,21 +95,10 @@ export {
   relayFrom,
   relayOverdue,
   relayPlan,
-  toPush,
-  verdictPushes,
 } from "./reach.ts";
 export type { Live, RankedQuestion, RelayFacts, RelayPlan, Windows } from "./reach.ts";
-export {
-  handToCoordinator,
-  handToDispatcher,
-  handToUser,
-  markAskerPush,
-  markPushed,
-  markRelayed,
-  queuePush,
-  setVerdict,
-} from "./reach-marks.ts";
-export { COORDINATOR_LINE, RELAY_LINE, TENDER_LINE, formatRelay, pushLine, pushText } from "./reach-text.ts";
+export { handToCoordinator, handToUser, markRelayed, setVerdict } from "./reach-marks.ts";
+export { COORDINATOR_LINE, RELAY_LINE, TENDER_LINE, UNRELAYED_LINE, formatRelay } from "./reach-text.ts";
 export { asksOps } from "./hub-asks.ts";
 export { AGENT_TAG, PHONE_DEVICES, phoneOps } from "./hub-phone.ts";
 export type { PhoneKind, PhoneNotice } from "./hub-phone.ts";

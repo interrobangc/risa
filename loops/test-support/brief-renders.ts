@@ -15,7 +15,6 @@ import { releaseWord } from "../fleet/pin-bump.ts";
 import { headlessPrompt } from "../build/door.ts";
 import { carryOnPrompt } from "../sessions/open-choice.ts";
 import { agentPrompt } from "../sessions/agent-job-prompt.ts";
-import { helperPrompt } from "../dispatch/session-line.ts";
 import { shipBrief } from "../landing/ship-request.ts";
 import { draftPrompt } from "../../release/ship.ts";
 
@@ -131,7 +130,6 @@ export async function briefRenders(): Promise<Record<string, string>> {
     headlessPrompt: await headlessPrompt({ prompt: "Fictional slice prompt." }),
     ...carryOnRenders(),
     agentPrompt: agentPrompt("Fictional job prompt.", "j1"),
-    helperPrompt: helperPrompt("Fictional notice."),
     shipBrief: shipBrief("0.0.2", ["BAKE-1"], "2026-01-02T00:00:00Z"),
     draftPrompt: draftPrompt([{ subject: "feat(bakery): a fictional shelf (BAKE-1)" }], "v0.0.1"),
   };

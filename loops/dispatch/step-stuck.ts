@@ -15,7 +15,7 @@ import { backgroundSessions, busyUnder, liveJobs } from "./live-work.ts";
 import { STUCK_SESSION } from "./names.ts";
 import { readState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
-import { sayAsked, stepDoor } from "./step-door.ts";
+import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 import { claimedItemsOf, topicItemsNow } from "./topic-items.ts";
@@ -185,7 +185,7 @@ type Stuck = NonNullable<DispatchState["stuck"]> & { sessions: Record<string, St
 /** Changes the stuck check's part of the state. */
 type Note = (change: (stuck: Stuck) => void) => void;
 
-/** Files A's question, then notes it and pushes it. It waits, like the reopen question: a rotation burns usage. */
+/** Files A's question, then notes it. It waits, like the reopen question: a rotation burns usage. */
 function askOne(a: Extract<StuckAction, { type: "ask" }>, door: StepDoor, say: Say, note: Note) {
   const asked = door.ask({ topic: a.topic, text: a.text, session: STUCK_SESSION, options: a.options });
   if ("failed" in asked) return say(`stuck: filing the question for ${a.session} failed: ${asked.failed}`);
@@ -198,7 +198,6 @@ function askOne(a: Extract<StuckAction, { type: "ask" }>, door: StepDoor, say: S
     };
   });
   say(`stuck: ${a.session} asked (${asked.id})`);
-  sayAsked(asked, door, say);
 }
 
 type Facts = Pick<StuckFacts, "entries" | "now" | "paused" | "clockFrom">;

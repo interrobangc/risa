@@ -1,26 +1,15 @@
 // The facts attention is handed for its asks (loops/attention/PAGE.md): the sessions and who waits on
 // what, who takes an ask before the user, the registry's rows, and what the tidy retires a report on. Each is optional: a missing folder,
 // backlog or ps gives none.
-import { COORDINATOR_MIN, DISPATCHER_SESSIONS, IDLE_MIN, RELAY_MIN, TENDER_MIN } from "../attention/door.ts";
+import { COORDINATOR_MIN, IDLE_MIN, RELAY_MIN, TENDER_MIN } from "../attention/door.ts";
 import type { Ask, AskFacts, Live, RelayFacts, Windows } from "../attention/door.ts";
 import { loadConfig } from "../config/config.ts";
-import {
-  CAPTAIN_SESSION,
-  HOLDERS,
-  defaultDir,
-  factsPaths,
-  isHeadless,
-  machineFlavor,
-  readRecord,
-  sessionFacts,
-  sessionLabel,
-  whoIsLive,
-} from "../sessions/door.ts";
+import { CAPTAIN_SESSION, HOLDERS, factsPaths, sessionFacts, whoIsLive } from "../sessions/door.ts";
 import type { Seat, SessionFacts } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { minutesIn } from "../shared/minutes.ts";
-import { kindOfName } from "../roles/door.ts";
-import { sharedChatLive } from "./main-chat-live.ts";
+import { hubCallFor, sharedChatLive, typedAt } from "./main-chat-live.ts";
+import { sharedOf } from "./shared-facts.ts";
 
 /** The sessions beside the asks folder DIR (factsPaths), only NAMES when given; none when they can't be read. */
 export const sessionsBeside = (dir: string, names?: string[]): SessionFacts =>
@@ -110,25 +99,48 @@ export function relayFactsOf(
   };
 }
 
+/**
+ * When the user last typed to the main chat that the project of MAIN shares, by CALL to the hub, as that chat may run
+ * on another machine; undefined for a project with a chat of its own, whose records say it (relayFactsOf). Null: that
+ * chat isn't live, or its release tells no time, so the user counts as not typing. Throws when it can't be read.
+ */
+export async function sharedPromptAt(
+  main: string,
+  { env, call }: { env?: Env; call: (op: string, args?: any) => any },
+): Promise<string | null | undefined> {
+  const shared = sharedOf(main, env);
+  return shared.on ? typedAt(shared.main, await call("facts.list", { kind: "presence" })) : undefined;
+}
+
 /** relayFactsOf every session beside DIR, with the registry's rows. */
 export async function relayFacts(dir: string): Promise<RelayFacts> {
   const facts = sessionsBeside(dir);
   const live = whoIsLive(facts.seats);
   const { rows } = await gatherFacts(dir, facts);
+  let promptAt: string | null | undefined;
+  try {
+    promptAt = await sharedPromptAt(factsPaths(dir).main, { call: hubCallFor() });
+  } catch (e) {
+    // The list is worth more than this mark: a console claims each push, and rings none the hub can't give it.
+    console.error(
+      `when the user last wrote to the shared backlog chat can't be read, so they count as away: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    promptAt = null;
+  }
   // The prompt last: the user may type while the rows are read.
-  return { ...relayFactsOf(facts, live), rows };
+  return { ...relayFactsOf(facts, live), ...(promptAt === undefined ? {} : { promptAt }), rows };
 }
 
 /**
  * Whether a go-between takes the asks: live by its record, its wait on them running or between two (the next one tells
- * it of each filed meanwhile; one it never judges is pushed once its time ends). In a project that shares the main
+ * it of each filed meanwhile). In a project that shares the main
  * backlog chat it is that chat, by its presence on the hub.
  */
 export function goBetweenAttending(dir: string, facts?: SessionFacts): boolean {
   return sharedChatLive(dir) ?? attendingHere(facts ?? sessionsBeside(dir, [CAPTAIN_SESSION]));
 }
 
-/** `asks --go-between`'s word: `away` is a shared chat that isn't live, where an asker files its question and pushes it. */
+/** `asks --go-between`'s word: `away` is a shared chat that isn't live, where an asker files its question. */
 export function goBetweenWord(dir: string): "live" | "none" | "away" {
   const shared = sharedChatLive(dir);
   if (shared !== null) return shared ? "live" : "away";
@@ -139,44 +151,3 @@ export function goBetweenWord(dir: string): "live" | "none" | "away" {
 function attendingHere(facts: SessionFacts): boolean {
   return whoIsLive(facts.seats.filter((s) => s.name === CAPTAIN_SESSION)).goBetween;
 }
-
-/** NAME's record in the sessions folder DIR gives; null for no session's name or no such folder. */
-function recordOf(dir: () => string, name: string): any {
-  try {
-    return readRecord(dir(), name);
-  } catch {
-    // fallback: not a session name, or no records folder: nothing known of it
-    return null;
-  }
-}
-
-/** Whether the asking session is headless: the record of RISA_SESSION_NAME, else SESSION, beside the asks folder DIR. */
-export function askerHeadless(dir: string, session: string | null): boolean {
-  const name = process.env.RISA_SESSION_NAME || session;
-  return !!name && isHeadless(recordOf(() => factsPaths(dir).sessionsDir, name));
-}
-
-/** The label of session NAME, its record read in the sessions folder DIR gives, under the machine's flavor: "" under none. */
-function labelOf(name: string, dir: () => string): string {
-  const record = recordOf(dir, name);
-  const kind = record?.kind || kindOfName(name);
-  if (!kind) return "";
-  const label = sessionLabel({ ...record, name, kind }, machineFlavor());
-  return label ? `${label} · ` : "";
-}
-
-/**
- * The label the asking session (RISA_SESSION_NAME) puts before its push (`Captain Sisko · `): "" without
- * a session, or for the dispatcher's own asks.
- */
-export function pushLabel(session: string | null): string {
-  const name = process.env.RISA_SESSION_NAME;
-  if (!name || DISPATCHER_SESSIONS.includes(session ?? "") || DISPATCHER_SESSIONS.includes(name)) return "";
-  return labelOf(name, defaultDir);
-}
-
-/** The label of an ask's SESSION, for whoever pushes in its place, read beside the asks folder DIR. */
-export const askerLabel = (dir: string, session: string | null): string =>
-  !session || DISPATCHER_SESSIONS.includes(session)
-    ? ""
-    : labelOf(session, () => factsPaths(dir).sessionsDir);

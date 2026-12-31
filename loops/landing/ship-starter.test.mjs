@@ -253,7 +253,7 @@ describe("prd ship --by", () => {
     expect(calls()).toEqual([]);
   });
 
-  it("runs the coordinator's urgent patch: the record keeps by and for, the report names them and is pushed", () => {
+  it("runs the coordinator's urgent patch: the record keeps by and for, the report names them and is no notice", () => {
     const r = ship(["0.4.2", "--by", "coordinator", "--for", "b-7"]);
     expect(r.status, r.stderr).toBe(0);
     expect(calls()).toEqual(["shipCheck", "ship", "shipSmoke", "shipNotify"]);
@@ -262,7 +262,8 @@ describe("prd ship --by", () => {
     const [report] = reports();
     expect(report.text).toContain("coordinator");
     expect(report.text).toContain("B-7");
-    expect(report).toMatchObject({ push: "dispatcher", notice: true });
+    expect(report).not.toHaveProperty("notice");
+    expect(report).not.toHaveProperty("push");
     // Its rerun from a phase passes as its own ship.
     expect(ship(["0.4.2", "--by", "coordinator", "--for", "B-7", "--from", "notify"]).status).toBe(0);
   });

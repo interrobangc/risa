@@ -5,17 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  createAsk,
-  getAsk,
-  listAsks,
-  fallbackPushes,
-  handToDispatcher,
-  markPushed,
-  markRelayed,
-  relayPlan,
-  toPush,
-} from "../attention/door.ts";
+import { createAsk, listAsks, markRelayed, relayPlan } from "../attention/door.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { machineProblems, noticeLinesOf } from "../config/machine.ts";
 import { accountReadings, noticeDue, noticeKey, noticeText, tellUsage } from "./usage-notice.ts";
@@ -196,32 +186,16 @@ describe("the pushed notice in the asks store", () => {
     ).toThrow(/only a report is a notice/);
   });
 
-  it("the go-between pushes it; relayed, it is dismissed", () => {
+  it("the go-between is given it; relayed, it is dismissed", () => {
     const dir = testTempDir("usage-notice-asks-");
     const a = file(dir);
     const plan = relayPlan(listAsks(dir, { owed: isLateCard }), withLive({}), T + 60_000);
-    expect(plan.questions.map((q) => [q.id, q.push])).toEqual([[a.id, true]]);
-    expect(plan.questions[0].pushLine).toMatch(/^Now send a PushNotification: usage: Usage: galley/);
+    expect(plan.questions.map((q) => [q.id, q.push])).toEqual([[a.id, false]]);
     expect(plan.reports).toEqual([]);
     const done = markRelayed(dir, a.id, { pushed: true, now: T + 120_000 });
     expect(done.doneAt).toBeTruthy();
     expect(done.pushedAt).toBeTruthy();
     expect(listAsks(dir, { owed: isLateCard })).toEqual([]);
-  });
-
-  it("with no go-between the dispatcher takes it, pushes it once and dismisses it", () => {
-    const dir = testTempDir("usage-notice-asks-");
-    const a = file(dir);
-    expect(
-      fallbackPushes(listAsks(dir, { owed: isLateCard }), withLive({ sessions: [] }), T).map((x) => x.id),
-    ).toEqual([a.id]);
-    expect(handToDispatcher(dir, a.id).handed).toBe(true);
-    expect(toPush(listAsks(dir, { owed: isLateCard })).map((x) => x.id)).toEqual([a.id]);
-    markPushed(dir, a.id, T + 60_000);
-    const after = getAsk(dir, a.id);
-    expect(after.pushedAt).toBeTruthy();
-    expect(after.doneAt).toBeTruthy();
-    expect(toPush(listAsks(dir, { all: true }))).toEqual([]);
   });
 });
 

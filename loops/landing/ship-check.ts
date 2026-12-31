@@ -87,27 +87,3 @@ export async function starterCheck(
   const item = id ? (items.find((i) => ids.normalize(i.id) === id) ?? null) : null;
   return starterProblem({ by, version, last, for: id, item, inRange, breaking, record, urgentTopic });
 }
-
-/**
- * A coordinator's report's `push`, as `risa ask` sets it for a headless asker: "go-between"
- * while one is live (by the session facts beside the asks folder), else "dispatcher". SHARED: whether the main
- * backlog chat is live, in a project that shares it; null: the project has its own. LIVE (the facts' probe and
- * daemon) is for tests.
- */
-export async function headlessPush(
-  asks: string,
-  live: Pick<
-    NonNullable<Parameters<typeof import("../sessions/door.ts").recordLive>[1]>,
-    "probe" | "daemon"
-  > = {},
-  shared: boolean | null = null,
-): Promise<"go-between" | "dispatcher"> {
-  if (shared !== null) return shared ? "go-between" : "dispatcher";
-  const { CAPTAIN_SESSION, factsPaths, sessionFacts, whoIsLive } = await import("../sessions/door.ts");
-  const { seats } = sessionFacts(factsPaths(asks).sessionsDir, {
-    ...live,
-    names: [CAPTAIN_SESSION],
-    orNone: true,
-  });
-  return whoIsLive(seats).goBetween ? "go-between" : "dispatcher";
-}

@@ -10,9 +10,8 @@
 //                         its commit came onto `main`: a slice commit can be days
 //                         older than its landing), then one question (attention's createAsk:
 //                         topic `risa-tag`, session ASKER, options "Tag v<x>" and "Not
-//                         yet", never defaulting, `blocks: "no"`, `push` as `risa ask` sets
-//                         it for a headless asker: "go-between" while one is live, else
-//                         "dispatcher"), kept in the state as `tagProposal: { ask, version,
+//                         yet", never defaulting, `blocks: "no"`, `push` "go-between" while
+//                         one is live, else null), kept in the state as `tagProposal: { ask, version,
 //                         ids, at }` (a "Not yet"'s `notYet` kept beside it). It waits, one
 //                         line, while a ship holds the ship lock (shipHeld: one the dispatcher
 //                         didn't route) or origin holds a `v*` tag above `main`'s newest (a ship's
@@ -143,7 +142,7 @@ export function tagStep(
       recommended: null,
       defaults: false,
       blocks: "no",
-      push: whoIsLive(sessions).goBetween ? "go-between" : "dispatcher",
+      push: whoIsLive(sessions).goBetween ? "go-between" : null,
       now,
     });
     const record = { ask: ask.id, version: due.version, ids: due.ids, at: new Date(now).toISOString() };

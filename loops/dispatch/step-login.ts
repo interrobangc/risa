@@ -1,5 +1,5 @@
 // The logins as a step of the tick (RISA-4269, RISA-5075), before the pick: which starts and reopens a
-// logged-out account holds, and one pushed question per account and incident, never defaulting, with the line
+// logged-out account holds, and one question per account and incident, never defaulting, with the line
 // that logs it in, told to the coordinator's mailbox too. It closes the question itself once the account is
 // logged in. login-check.ts reads the logins.
 //
@@ -11,7 +11,6 @@ import { dirname } from "node:path";
 import { dismissAsk, getAsk } from "../attention/door.ts";
 import { accountsProgram, noteLogin, onOwnAccount } from "../providers/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { HELPER_SESSION } from "./names.ts";
 import { askMarker, forgetLogins, outWords, startHeld } from "./login-check.ts";
 import { ownProgram } from "../scheduling/door.ts";
 import type { Login, Logins } from "./login-check.ts";
@@ -193,22 +192,14 @@ export const sessionsOn = (l: Login, records: Gathered["records"], logins: Login
     .map((r) => r.name);
 
 /**
- * Files a login question that waits for its answer; its ask id, or null. With no go-between to relay it, it
- * is the push step's, which tries each tick until it goes out.
+ * Files a login question that waits for its answer; its ask id, or null.
  */
-export function fileLoginAsk(
-  text: string,
-  options: string[],
-  door: Pick<StepDoor, "ask" | "queuePush">,
-  say: Say,
-) {
+export function fileLoginAsk(text: string, options: string[], door: Pick<StepDoor, "ask">, say: Say) {
   const asked = door.ask({ topic: "login", text, session: LOGIN_SESSION, options, pinned: true });
   if ("failed" in asked) {
     say(`login: filing the question failed: ${asked.said}`);
     return null;
   }
-  if (asked.push === null) say(`  ${HELPER_SESSION}: ${asked.noPush}`);
-  else door.queuePush(asked.id);
   return asked.id;
 }
 

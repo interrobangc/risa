@@ -11,6 +11,7 @@
 //   consoleFlip(row, …)  what the user's tap in the console does to it
 //   dialogRefusal(…)     why a question dialog doesn't open: none ever does, away or not (RISA-6062)
 //   denyDialog(…)        the same for a hook: its deny decision
+//   denyPush()           a hook's deny decision for Claude's own push to the phone
 //   cardAnswer(…)        whose answer a card's is, while it is on
 //
 // Every hook loads this, so the store's modules load on a call. The guard is the one hook that asks the hub,
@@ -225,7 +226,7 @@ export const mayFlip = (session: Talker | null): boolean =>
 
 /** What to do in place of a dialog, for a session. */
 const INSTEAD = () =>
-  `File the question instead (the skill risa:asking, \`${toolCmd.prd} ask\`), send a PushNotification only if that prints one, and go on with other work.`;
+  `File the question instead (the skill risa:asking, \`${toolCmd.prd} ask\`), and go on with other work.`;
 const SUBAGENT = () =>
   `Put the question in what you hand back to the session that started you, which files it (\`${toolCmd.prd} ask\`), and go on with what doesn't depend on it.`;
 
@@ -293,6 +294,12 @@ export function denyDialog(
   }
   return denyCall(why);
 }
+
+/** A hook's deny decision for Claude's own push (PushNotification), in any session and any subagent of one. */
+export const denyPush = (): string =>
+  denyCall(
+    `No session sends its own push. For one the user asked for, run \`${toolCmd.prd} ping "<text>"\`. For an outage of the project's product that only they can end, run \`${toolCmd.prd} alarm "<text>"\`. A question goes through \`${toolCmd.prd} ask\`: their phone rings once the backlog session judges it (the skill risa:asking).`,
+  );
 
 /** A hook's deny decision for the call about to run, for WHY. */
 export const denyCall = (why: string): string =>

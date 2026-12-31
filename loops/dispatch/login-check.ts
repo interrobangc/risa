@@ -16,7 +16,6 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import {
-  CONFIG_DIR_VAR,
   accountChoice,
   accountKey,
   accountStatePath,
@@ -60,7 +59,7 @@ export type Logins = {
   of: (kind: string) => Opens;
 };
 /** The kinds the dispatcher opens, each checked on its own role's account. */
-const KINDS = ["prd", "plan", "hotfix", "backlog", "inbox", "tender", "coordinator", "helper"];
+const KINDS = ["prd", "plan", "hotfix", "backlog", "inbox", "tender", "coordinator"];
 // The answers, kept for the dispatcher's life.
 const caches = new Map<string, LoginCache>();
 /** PROGRAM's answers. */
@@ -164,14 +163,6 @@ export function startHeld(
   if (!logins.loggedOut.has(name) || (follows && other())) return null;
   const l = logins.all.find((x) => x.name === name);
   return `the ${accountsProgram().label} account ${name} ${l ? outWords(l) : "is logged out"} (${l?.line})`;
-}
-
-/** ENV for the push helper: on a logged-in account when its own isn't; never under the fleet's lock, where nothing opens on another account. */
-export function loggedInEnv(env: NodeJS.ProcessEnv, logins: Logins | null | undefined): NodeJS.ProcessEnv {
-  const helper = logins?.of("helper");
-  if (!logins || !helper?.out || env[CONFIG_DIR_VAR] || (helper.record && !helper.follows)) return env;
-  const other = logins.all.find((l) => !l.own && l.loggedIn === true);
-  return other ? { ...env, [CONFIG_DIR_VAR]: other.dir ?? "~/.claude" } : env;
 }
 
 /** How L is out, in words: its status reads so, or its login or billing was refused. */

@@ -2,15 +2,7 @@
 // the finish of a topic, the coordinator's mailbox, the session requests and the dispatcher's own state. The
 // real one is built here alone (stepDoor); a test hands a step's act a fake.
 import { dirname, join } from "node:path";
-import {
-  asksProjectOf,
-  createAsk,
-  createNotice,
-  dismissAsk,
-  getAsk,
-  markPushed,
-  queuePush,
-} from "../attention/door.ts";
+import { asksProjectOf, createAsk, createNotice, dismissAsk, getAsk } from "../attention/door.ts";
 import {
   applyWatch,
   CAPTAIN_SESSION,
@@ -39,14 +31,12 @@ import { sh } from "../shared/shell-word.ts";
 import { updateRecord } from "../shared/update-record.ts";
 import { defaultHub, thisMachine } from "../store/live-backend.ts";
 import { clearStalled, markStalled } from "../usage/door.ts";
-import { HELPER_SESSION } from "./names.ts";
 import { HERE } from "./code-stamp.ts";
 import { launchBin } from "./launch-bin.ts";
 import { leadDoor, leadFields } from "./lead-door.ts";
 import type { LeadDoor } from "./lead-door.ts";
-import { launchHelper } from "./session-line.ts";
 import { accountStateAt } from "./drain-reading.ts";
-import { endSuperseded, noPushWhy, pushLineOf } from "./facts.ts";
+import { endSuperseded } from "./facts.ts";
 import { applyFinish } from "./finish-act.ts";
 import type { FinishDecision } from "./finish.ts";
 import { endSession } from "./end-session.ts";
@@ -68,8 +58,8 @@ export type DoorFacts = Pick<StepFacts, "p" | "g" | "env" | "handed" | "tell">;
 export type WatchDue = ReturnType<typeof watchDecision>[number];
 type Request = WatchDue["request"];
 
-/** A question filed: its id, and the line to push, or why none is (`noPush`). */
-export type Asked = { id: string; push: string | null; noPush: string };
+/** A question filed: its id. */
+export type Asked = { id: string };
 
 /** A command that went wrong: its last line, its exit (null: past its limit), and the two in words. */
 export type Failed = { failed: string; exit: number | null; said: string };
@@ -93,14 +83,6 @@ export interface StepDoor extends LeadDoor {
   report(r: { topic: string; text: string; session: string }): string | null;
   /** Dismisses question ID. */
   settle(id: string, now: number): void;
-  /** Starts the helper that pushes LINE to the user's phone. */
-  push(line: string): Failed | null;
-  /** Starts that helper too, saying how it went either way. */
-  helper(line: string): Outcome;
-  /** Leaves question ID to the push step, which tries each tick until it goes out. */
-  queuePush(id: string): void;
-  /** Marks question ID pushed. */
-  markPushed(id: string, now: number): void;
   /** Rotates TOPIC's orchestrator, its script waited for; not MIDWAVE: at its end, which closes an idle standing topic. */
   rotate(r: { topic: string; midWave: boolean; reason: string }): string | null;
   /** Rotates TOPIC's idle orchestrator, its script's own close and guards deciding: its first line. */
@@ -180,27 +162,15 @@ export interface StepDoor extends LeadDoor {
 export const briefFileOf = (sessions: string, name: string) =>
   join(dirname(sessions), ".briefs", `${name}.md`);
 
-/** Pushes a question just filed, or says why nothing is pushed. */
-export function sayAsked(
-  asked: Asked,
-  door: Pick<StepDoor, "push">,
-  say: Say,
-  words = (f: Failed) => f.failed,
-) {
-  if (asked.push === null) return say(`  ${HELPER_SESSION}: ${asked.noPush}`);
-  const failed = door.push(asked.push);
-  if (failed !== null) say(`  ${HELPER_SESSION} didn't start (ignored): ${words(failed)}`);
-}
-
 type Ran = { ok: boolean; code: number | null; out: string; err: string };
 const lastLine = (r: Ran) => (r.err || r.out).split("\n").pop() ?? "";
 const whyNot = (r: Ran) => (r.ok ? null : lastLine(r));
 const failedOf = (r: Ran): Failed => ({ failed: lastLine(r), exit: r.code, said: resultOf(r) });
 const outcomeOf = (r: Ran): Outcome => ({ ok: r.ok, said: resultOf(r) });
 
-type Asks = "ask" | "report" | "settle" | "push" | "helper" | "queuePush" | "markPushed";
+type Asks = "ask" | "report" | "settle";
 
-/** The questions, the reports and the pushes. */
+/** The questions and the reports. */
 function askDoor({ p, env }: DoorFacts): Pick<StepDoor, Asks> {
   const askTool = (args: string[], pinned = false) => {
     const tool = pinned
@@ -211,7 +181,6 @@ function askDoor({ p, env }: DoorFacts): Pick<StepDoor, Asks> {
       env: { ...env, RISA_ASKS_DIR: p.asks },
     });
   };
-  const helper = (line: string) => launchHelper({ main: p.main, sessions: p.sessions, line, env, run });
   return {
     ask({ topic, text, session, options, recommend, pinned }) {
       const silence = recommend === undefined ? ["--waits"] : ["--recommend", recommend, "--defaults"];
@@ -220,18 +189,11 @@ function askDoor({ p, env }: DoorFacts): Pick<StepDoor, Asks> {
       const r = askTool(words, pinned);
       const id = r.ok ? r.out.split("\n")[0].trim() : "";
       if (!/^a\d+$/.test(id)) return failedOf(r);
-      return { id, push: pushLineOf(r.out), noPush: noPushWhy(r.out) };
+      return { id };
     },
     report: ({ topic, text, session }) =>
       whyNot(askTool(["--topic", topic, "--report", text, "--session", session])),
     settle: (id, now) => void dismissAsk(p.asks, id, { now }),
-    push(line) {
-      const r = helper(line);
-      return r.ok ? null : failedOf(r);
-    },
-    helper: (line) => outcomeOf(helper(line)),
-    queuePush: (id) => void queuePush(p.asks, id),
-    markPushed: (id, now) => void markPushed(p.asks, id, now),
   };
 }
 

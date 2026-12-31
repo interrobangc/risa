@@ -314,13 +314,7 @@ describe("a session's launch", () => {
     expect(refused("plan-cove", { ...listed, PATH: bin, ...real })).toMatch(/stand-in/);
   });
 
-  it("one of the machine's errands gets no skills, tools or trust of a session's, and no start gets agent definitions", () => {
-    expect(gather("helper", { background: true })).toMatchObject({
-      agents: undefined,
-      plugin: undefined,
-      tools: { allowed: undefined },
-      trusted: false,
-    });
+  it("trusts a session's folder, and hands it no agent definitions", () => {
     const session = gather("plan", { background: true });
     expect(session).toMatchObject({ trusted: true });
     // A skeptic is a run of its own (review's), so a session is handed no definitions of one.

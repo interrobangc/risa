@@ -287,10 +287,6 @@ export async function file(
     out(`${who}: filing failed (exit ${r.status ?? "none"}): ${(r.out ?? "").split("\n").pop()}`);
     return null;
   }
-  if (/Now send a PushNotification/.test(r.out)) {
-    const { queuePush } = await import("../attention/door.ts");
-    queuePush(asks, id);
-  }
   return id;
 }
 

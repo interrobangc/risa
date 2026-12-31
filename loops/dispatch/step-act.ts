@@ -4,7 +4,6 @@ import { MAX_REOPENS } from "../scheduling/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
 import { topicOfName } from "../roles/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
-import { HELPER_SESSION } from "./names.ts";
 import { clearFailed, countFailed, countOpened } from "./start-count.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
@@ -76,19 +75,16 @@ export const reopenDeadStep: Step<Choice & { maybeLive: Set<string> }, void> = {
 /** Files CHOICE's question. It waits for its answer: a reopen burns usage (money), so it never defaults. */
 export function actOnAsk(
   { session = "", topic = "", text = "", options = [] }: DispatchPick,
-  door: Pick<StepDoor, "ask" | "update" | "helper">,
+  door: Pick<StepDoor, "ask" | "update">,
   say: Say,
 ) {
   const asked = door.ask({ topic, text, session: DISPATCH_SESSION, options, pinned: true });
   if ("failed" in asked) return say(`  filing the ask failed: ${asked.said}`);
-  const { id, push } = asked;
+  const { id } = asked;
   door.update((s) => {
     s.asked = { ...s.asked, [session]: { id, topic } };
   });
   say(`  filed ask ${id}`);
-  if (push === null) return say(`  ${HELPER_SESSION}: ${asked.noPush}`);
-  const r = door.helper(push);
-  say(r.ok ? `  ${HELPER_SESSION}: ${r.said}` : `  ${HELPER_SESSION} didn't start (ignored): ${r.said}`);
 }
 
 export const askStep: Step<Choice, void> = {

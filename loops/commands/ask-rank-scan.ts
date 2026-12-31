@@ -17,7 +17,7 @@ import type { Scanners } from "../fleet/door.ts";
 import { HOLDERS, sessionFacts, sessionsDirOf } from "../sessions/door.ts";
 import { processTable } from "../shared/processes.ts";
 import type { ProcTable } from "../shared/processes.ts";
-import { askersOf, relayFactsOf, relayTimes } from "./ask-facts.ts";
+import { askersOf, relayFactsOf, relayTimes, sharedPromptAt } from "./ask-facts.ts";
 
 /** A project's fact: PROJECT is the asks' own name for it on the hub, the store's. */
 export type RankedFact = { project: string; questions: RankedQuestion[] };
@@ -39,7 +39,14 @@ const onStandardTimes = (env: Scan["env"]): boolean => {
 type Asked =
   | RankedFact
   | null
-  | { project: string; main: string; open: Ask[]; rows: Parameters<typeof rankedQuestions>[1]["rows"] };
+  | {
+      project: string;
+      main: string;
+      open: Ask[];
+      rows: Parameters<typeof rankedQuestions>[1]["rows"];
+      /** When the user last typed to the main chat, in a project that shares it (sharedPromptAt). */
+      typed: string | null | undefined;
+    };
 
 /** A project's open questions, and the topics where there is one. */
 async function askedOf(
@@ -64,18 +71,20 @@ async function askedOf(
     log(
       `not ranked, left out: its backlog's copy here wasn't fetched in the last ${CLONE_FRESH_MS / 60_000} minutes`,
     );
-  return rows && { project, main, open, rows };
+  if (!rows) return null;
+  return { project, main, open, rows, typed: await sharedPromptAt(main, { env, call: hub }) };
 }
 
 /** ASKED's questions, ranked. TABLE: the process table, read after every project's questions were. */
 function rankedOf(
-  { project, main, open, rows }: Exclude<Asked, RankedFact | null>,
+  { project, main, open, rows, typed }: Exclude<Asked, RankedFact | null>,
   { machine, now, table }: Pick<Scan, "machine" | "now"> & { table: () => ProcTable },
 ): RankedFact {
   const names = [...new Set([...askersOf(open), ...HOLDERS])];
   // On its own clock, not the round's NOW: a process's start is told from its age, and the hub was waited for since.
   const facts = sessionFacts(sessionsDirOf(main), { names, strict: true, table });
-  return { project, questions: rankedQuestions(open, { ...relayFactsOf(facts), rows }, now, { machine }) };
+  const there = { ...relayFactsOf(facts), ...(typed === undefined ? {} : { promptAt: typed }), rows };
+  return { project, questions: rankedQuestions(open, there, now, { machine }) };
 }
 
 /** One `asks-ranked` fact, keyed by the project's name in the machine's facts, for each of CHECKOUTS it can vouch for. */

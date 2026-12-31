@@ -14,7 +14,6 @@ import {
   createAsk,
   dismissAsk,
   endReport,
-  fallbackPushes,
   getAsk,
   handToCoordinator,
   listAsks,
@@ -22,7 +21,6 @@ import {
   reportsOf,
   settleDue,
   tidyAsks,
-  toPush,
 } from "./door.ts";
 import { storeFor } from "./asks-store.ts";
 import { fromOrchestrator } from "../sessions/session-names.ts";
@@ -219,7 +217,7 @@ describe("two machines share one project's queue", () => {
   const second = () => checkout("orchard-larder", { name: "orchard-site", file: "orchard.md" });
 
   it(
-    "lists, answers and relays another machine's ask, and pushes only its own",
+    "lists, answers and relays another machine's ask",
     () => {
       const a = first();
       const b = second();
@@ -233,31 +231,22 @@ describe("two machines share one project's queue", () => {
         push: "go-between",
         now: T0,
       });
-      const headless = createAsk(a, {
+      const other = createAsk(a, {
         kind: "question",
         topic: "orchard",
         session: "prd-orchard-2",
         text: "Graft which row?",
         options: ["east", "west"],
-        push: "dispatcher",
         now: T0 + 1,
       });
       // The project is the inbox file's stem, wherever the config's name differs.
       expect(call("asks.get", { project: "orchard", id: q.id })?.machine).toBe("galley");
-      expect(toPush(listAsks(a, { owed: isLateCard })).map((x) => x.id)).toEqual([headless.id]);
-      // As this machine's own, an ask with no live session record here is an ended asker's.
-      expect(
-        fallbackPushes(listAsks(a, { owed: isLateCard }), withLive({ sessions: [] }), T0 + MIN).map(
-          (x) => x.id,
-        ),
-      ).toEqual([q.id]);
-
       vi.stubEnv("RISA_MACHINE_NAME", "larder");
       try {
         const seen = listAsks(b, { owed: isLateCard });
         expect(seen.map((x) => [x.id, x.machine])).toEqual([
           [q.id, "galley"],
-          [headless.id, "galley"],
+          [other.id, "galley"],
         ]);
         // No session records for it here: its asker reads as live and attended.
         for (const facts of [
@@ -268,9 +257,7 @@ describe("two machines share one project's queue", () => {
           const relayed = plan.questions.find((x) => x.id === q.id);
           expect(relayed).toBeDefined();
           expect(relayed.reasons).not.toContain("its session has ended");
-          expect(fallbackPushes(seen, withLive(facts), T0 + MIN)).toEqual([]);
         }
-        expect(toPush(seen)).toEqual([]);
         expect(answerAsk(b, q.id, "1", { now: T0 + 2 * MIN })).toMatchObject({
           answer: "yes",
           machine: "galley",

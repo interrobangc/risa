@@ -33,7 +33,6 @@ import {
   calls,
   setClock as setClockSecs,
   openCalls,
-  helperStarts,
   ok,
   dstate,
   setRows,
@@ -154,7 +153,7 @@ describe("the keep-alive tick", () => {
   });
 
   // The start grace and the count's arithmetic are keepAliveDecision's (keep-alive.test.mjs).
-  it("counts a quick death and reopens, and asks at the third, pushed, with no open", () => {
+  it("counts a quick death and reopens, and asks at the third, with no open", () => {
     openedAtT0();
     dieAndTick(T0 + 180);
     expect(keptOpens()).toHaveLength(1);
@@ -169,7 +168,6 @@ describe("the keep-alive tick", () => {
     expect(keptOpens()).toHaveLength(1);
     const { id } = dstate().keepAlive.backlog.asked;
     expect(askFile(id)).toMatchObject({ session: "dispatch-keep", defaults: false });
-    expect(helperStarts()).toHaveLength(1);
   });
 
   // Where the test above leaves it (three quick deaths, its question open), written directly:

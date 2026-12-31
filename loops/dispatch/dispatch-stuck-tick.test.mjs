@@ -16,7 +16,6 @@ import {
   state,
   scripts,
   calls,
-  helperStarts,
   ok,
   dstate,
   setClock,
@@ -101,14 +100,13 @@ describe("the stuck tick", () => {
     procs = [];
   });
 
-  it("files one waiting question under its own session, pushes it, and asks once per stall", () => {
+  it("files one waiting question under its own session, and asks once per stall", () => {
     const pid = liveOrchestrator();
     beat(pid, T0 - 40 * 60);
     expect(ok()).toContain("stuck: prd-x asked (");
     const [a] = stuckAsks();
     expect(a).toMatchObject({ kind: "question", topic: "x", options: STUCK_OPTIONS, defaults: false });
     expect(a.text).toContain("prd-x looks stuck");
-    expect(helperStarts()).toHaveLength(1);
     expect(dstate().stuck.sessions["prd-x"]).toMatchObject({ pid, askId: a.id });
     // Never defaults, however long it waits, and isn't asked again.
     setClock(T0 + 24 * 3600);

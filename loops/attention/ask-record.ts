@@ -10,7 +10,7 @@
 //   time plus the same wait (toldAt); one nobody is told of keeps its filed time.
 // - `skeptic: { id, verdict, why }`, plus `kind: "hard"` and its `trigger` when Fable made the call:
 //   the verdict it went past. One the skeptic decided is filed settled: its answer is the option,
-//   `defaulted` is true, so it lists and dismisses with the ones decided for the user, and it is never pushed.
+//   `defaulted` is true, so it lists and dismisses with the ones decided for the user, and it never rings.
 // - `blocks` (`now`, `soon` or `no`): how blocking a question is; an older ask with none reads `now`
 //   (blocksOf). `relayedAt`: null until a go-between relays it. A report has neither.
 // - `push`, `pushedAt`, `for`, `handedAt`, `notice`: how it reaches the user (reach.ts).
@@ -249,7 +249,7 @@ export const markNeedsUser = (ask: Ask | null, at: number): { needsUser: true; n
 });
 
 /**
- * Whether this machine judges ASK by its own session records and pushes it: an ask with no
+ * Whether this machine judges ASK by its own session records: an ask with no
  * `machine` (the files form) or this machine's.
  */
 export const fromHere = (ask: { machine?: string | null }, machine: string = thisMachine()) =>
@@ -314,7 +314,7 @@ export const isDue = (ask: Ask, now: number = Date.now()): boolean =>
  * ASK as it stands once the user is told of it at AT: an awaiting question that may default,
  * told for the first time, has its `defaultAt` moved to AT plus its own wait (`defaultAt` less
  * `askedAt`), never earlier. Any other comes back as it is: one already relayed or pushed, or
- * one with no `push`, whose asker told the user at filing. Pure; call it before setting
+ * one with no `push`, which the console showed at once. Pure; call it before setting
  * `relayedAt` or `pushedAt`.
  */
 export function toldAt(ask: Ask, at: number): Ask {

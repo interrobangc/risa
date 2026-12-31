@@ -22,25 +22,19 @@ const on = { session: "prd-x", pid: 100, topic: "x" };
 const ask = /** @type {const} */ ({ type: "ask", ...on, text: "too big", recommend: CONTEXT_OPTIONS[0] });
 
 describe("the context follow-up's act", () => {
-  it("files the question, notes its id, then pushes it", () => {
+  it("files the question, notes its id", () => {
     const { acted, calls, context } = act([ask]);
     expect(acted).toBe(true);
     const q = { topic: "x", text: "too big", session: CONTEXT_SESSION, options: CONTEXT_OPTIONS };
-    expect(calls).toEqual([
-      ["ask", { ...q, recommend: CONTEXT_OPTIONS[0] }],
-      ["push", "the line to push"],
-    ]);
+    expect(calls).toEqual([["ask", { ...q, recommend: CONTEXT_OPTIONS[0] }]]);
     expect(context).toEqual({ "prd-x": { pid: 100, askId: "a7" } });
   });
 
-  it("notes nothing when the filing failed, and pushes nothing with no line to push", () => {
+  it("notes nothing when the filing failed", () => {
     const failed = act([ask], { answers: { asked: { failed: "the hub is down" } } });
     expect(failed.context).toEqual({});
     expect(failed.calls.map(([name]) => name)).toEqual(["ask"]);
     expect(failed.lines.join()).toContain("the hub is down");
-    const held = act([ask], { answers: { asked: { id: "a7", push: null, noPush: "held for the tender" } } });
-    expect(held.calls.map(([name]) => name)).toEqual(["ask"]);
-    expect(held.lines.join()).toContain("held for the tender");
   });
 
   it("rotates each kind its own way: a wave, a brief or none said, the inbox with no word of one", () => {

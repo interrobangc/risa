@@ -69,8 +69,8 @@ describe("tagStep", () => {
       options: ["Tag v0.1.1", "Not yet"],
       defaults: false,
       blocks: "no",
-      push: "dispatcher",
     });
+    expect(ask).not.toHaveProperty("push");
     expect(ask.text).toContain("ACME-1");
     expect(ask.text).toContain("ACME-2");
     // A feature is named by its title, and is no fix the proposal is due for (RISA-5673).

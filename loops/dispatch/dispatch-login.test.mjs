@@ -7,7 +7,6 @@ import {
   asks,
   askFile,
   calls,
-  claudeCalls,
   deadRecord,
   env as fixtureEnv,
   main,
@@ -64,7 +63,7 @@ exec "${fixtureEnv.RISA_CLAUDE_BIN}" "$@"
       .map((f) => askFile(f.slice(0, -5)))
       .filter((a) => a.topic === "login");
 
-  it("starts on the other account, asks once and pushes from the logged-in one", async () => {
+  it("starts on the other account, asks once", async () => {
     setRows([{ topic: "t", state: "planned" }]);
     const r = await tickOnce(["/acct/harbor"]);
     expect(r.lines.filter((l) => l.startsWith("login: ") && !l.includes("asked"))).toEqual([]);
@@ -73,8 +72,6 @@ exec "${fixtureEnv.RISA_CLAUDE_BIN}" "$@"
     expect(loginAsks()).toHaveLength(1);
     expect(loginAsks()[0].defaults).not.toBe(true);
     expect(r.told).toHaveLength(1);
-    const pushes = claudeCalls().filter((c) => c.args.includes("dispatch-push") && c.args[0] === "--bg");
-    expect(pushes.map((c) => c.configDir)).toEqual(["/acct/lantern"]);
   });
 
   it("starts nothing with every account logged out, and asks for each", async () => {
@@ -84,14 +81,6 @@ exec "${fixtureEnv.RISA_CLAUDE_BIN}" "$@"
     expect(calls("new")).toEqual([]);
     expect(r.lines.join("\n")).toContain("harbor is logged out");
     expect(loginAsks()).toHaveLength(2);
-    // No account could push them: they wait for one.
-    expect(loginAsks().map((a) => [a.push, Boolean(a.pushedAt)])).toEqual([
-      ["dispatcher", false],
-      ["dispatcher", false],
-    ]);
-    setRows([]);
-    await tickOnce(["/acct/harbor"]);
-    expect(loginAsks().find((a) => a.text.includes("harbor"))?.pushedAt).toBeTruthy();
   });
 
   it("machine-locked, reopens a session on its own logged-in account and no other", async () => {

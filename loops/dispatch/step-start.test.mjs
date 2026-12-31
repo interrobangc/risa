@@ -274,13 +274,7 @@ it("files the question about a session, keeps its id and starts its push, saying
     return [lines, fake.state.asked];
   };
   const asked = { "prd-ebb": { id: "a7", topic: "ebb" } };
-  expect(ask({})).toEqual([["  filed ask a7", "  dispatch-push: ok"], asked]);
-  expect(ask({ outcome: said(false, "failed (exit 1)") })[0]).toEqual(
-    lineWith("dispatch-push", "failed (exit 1)"),
-  );
-  expect(ask({ asked: { id: "a7", push: null, noPush: "nobody to push to" } })[0]).toEqual(
-    lineWith("dispatch-push", "nobody to push to"),
-  );
+  expect(ask({})).toEqual([["  filed ask a7"], asked]);
   expect(ask({ asked: { failed: "x", exit: 1, said: "failed (exit 1): x" } })).toEqual([
     [lineWith("failed (exit 1): x")],
     undefined,

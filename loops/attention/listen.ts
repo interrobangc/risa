@@ -12,19 +12,17 @@
 //   meanwhile next only ever gives "timeout", and never throws. close() ends the connection,
 //   any retry, and a pending next ("timeout").
 // - waitAsk(dir, id, opts) and watchAsks(dir, opts): `ask --wait` and `asks --watch`
-//   (whose command passes its own fail, print, headless, label, waitLine and live). Each pass
+//   (whose command passes its own fail, print and live). Each pass
 //   looks at the store's form (asks-store.ts storeFor): on files it sleeps the
 //   RISA_ASK_POLL poll as before; on the hub it sleeps on next(SAFETY_SEC), or the poll
 //   while a deadline (the --timeout, a default, a relay turning overdue, a held question's
 //   window) is within a minute, so each is still met on time. The waiter opens on the first
 //   hub pass and closes on every way out. A read the hub can't answer (HubDown) is nothing
-//   new: the loop goes on waiting. Both return the exit code (0, or 76 for the asker's own
-//   push); fail ends them (75 at the timeout).
+//   new: the loop goes on waiting. Both return the exit code, 0; fail ends them (75 at the timeout).
 // - A wait on a queued id (q<n>, asks-queue.ts, fleet-state-3-2): each look drains the queue
 //   first; while the ask is still queued it is neither due nor overdue (the user can't see
 //   it) and the loop sleeps the poll. Once filed it prints "<q id> is filed as <a id>" once
-//   and waits on the hub id; an unanswered question with no push field (an attended asker's)
-//   prints the push and --wait lines for the hub id and returns 76.
+//   and waits on the hub id.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connect as connectHub, HubDown } from "../store/hub-db.ts";
@@ -35,9 +33,7 @@ import { awaitingAsks, getAsk, settleAsk } from "./asks.ts";
 import { AskError, isDue } from "./ask-record.ts";
 import { clock } from "./ask-text.ts";
 import { askNamed, asksProjectOf, drainQueue, storeFor } from "./asks-store.ts";
-import { ALL_THERE, askerPushDue, heldFor, relayOverdue } from "./reach.ts";
-import { markAskerPush } from "./reach-marks.ts";
-import { pushLine } from "./reach-text.ts";
+import { ALL_THERE, heldFor, relayOverdue } from "./reach.ts";
 import type { Ask } from "./ask-record.ts";
 import type { Live, Windows } from "./reach.ts";
 
@@ -50,7 +46,6 @@ const RETRY_MS = 2000;
 /** A deadline within this many ms makes a hub loop poll. */
 const SOON_MS = 60_000;
 const TIMED_OUT = 75;
-const PUSH_YOURSELF = 76;
 
 /** Nobody there to hold a question. */
 const NOBODY: Live = { goBetween: false, tender: false, coordinator: false };
@@ -222,7 +217,7 @@ const QUEUED_ID = /^q\d+$/;
 /**
  * `ask --wait <id>`: print the answer once there is one (0); a due default applied, then said;
  * a triager's settle (answer --settled) said the same way (RISA-3096);
- * 76 after the asker's own push; fail at the timeout (75) or for no ask, a report or a dismissal.
+ * fail at the timeout (75) or for no ask, a report or a dismissal.
  */
 export async function waitAsk(
   dir: string,
@@ -231,10 +226,6 @@ export async function waitAsk(
     timeout = null,
     fail,
     print = console.log,
-    headless: isHeadless,
-    label,
-    waitLine,
-    windows = {},
     env = process.env,
     poll = (Number(env.RISA_ASK_POLL) || 2) * 1000,
     waiter,
@@ -244,11 +235,6 @@ export async function waitAsk(
     timeout?: string | number | null;
     fail: (msg: string, code?: number) => never;
     print?: (line: string) => void;
-    headless: (dir: string, session: string | null) => boolean;
-    label: (session: string | null) => string;
-    /** The command that waits on for the asker of an ask. */
-    waitLine: (ask: Ask) => string;
-    windows?: Windows;
     poll?: number;
     env?: Env;
     waiter?: Waiter;
@@ -259,8 +245,6 @@ export async function waitAsk(
   const limit = timeout == null ? Infinity : Number(timeout);
   if (!(limit >= 0)) fail("--timeout takes a number of seconds");
   const end = now() + limit * 1000;
-  /** Whether the asker's record is headless (read once, on the first overdue look). */
-  let headless: boolean | null = null;
   const nap = sleeper(dir, { env, poll, waiter, store });
   try {
     for (;;) {
@@ -271,7 +255,7 @@ export async function waitAsk(
         a ??= fail(`no ask ${id}`);
         if (a.kind !== "question") fail(`${id} is a report: there's no answer to wait for`);
         if (a.queued) {
-          // Unseen by the user until filed: no default, no push; look again after the poll.
+          // Unseen by the user until filed: no default; look again after the poll.
           const t = now();
           if (t >= end) fail(`no answer to ${id} after ${limit}s`, TIMED_OUT);
           await new Promise((r) => setTimeout(r, Math.max(0, Math.min(poll, end - t))));
@@ -280,13 +264,6 @@ export async function waitAsk(
         if (a.id !== id) {
           print(`${id} is filed as ${a.id}`);
           id = a.id;
-          // An attended asker's question (no push field): nobody else tells the user it is
-          // there now, so the asker pushes it, as its own push does (RISA-1868).
-          if (!a.push && !a.answeredAt && !a.doneAt) {
-            print(pushLine(a, label(a.session)));
-            print(`Then start your wait again: ${waitLine(a)}`);
-            return PUSH_YOURSELF;
-          }
         }
         if (isDue(a, now())) {
           // A waiting session applies its own default once due (a user's answer that got there first stands).
@@ -315,27 +292,11 @@ export async function waitAsk(
           return 0;
         }
         if (a.doneAt) fail(`${id} was dismissed without an answer`);
-        if (askerPushDue(a, now(), windows) && !(headless ??= isHeadless(dir, a.session))) {
-          let mine: any = null;
-          try {
-            mine = orDown(() => markAskerPush(dir, id, { now: now(), ...windows }), DOWN);
-          } catch (e) {
-            if (!(e instanceof AskError)) throw e; // busy: the next poll looks again
-          }
-          if (mine?.pushed) {
-            print(pushLine(mine.ask, label(mine.ask.session)));
-            print(`Then start your wait again: ${waitLine(mine.ask)}`);
-            return PUSH_YOURSELF;
-          }
-          if (mine !== DOWN) continue;
-        }
       }
       const t = now();
       if (t >= end) fail(`no answer to ${id} after ${limit}s`, TIMED_OUT);
       const ahead = t + SOON_MS;
-      const soon =
-        end <= ahead ||
-        (a !== DOWN && (isDue(a, ahead) || (headless !== true && askerPushDue(a, ahead, windows))));
+      const soon = end <= ahead || (a !== DOWN && isDue(a, ahead));
       await nap.sleep(end - t, soon);
     }
   } finally {

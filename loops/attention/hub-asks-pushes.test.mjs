@@ -33,12 +33,21 @@ afterAll(async () => {
   removeTemp(folder);
 });
 
+/** A question judged now, unless FIELDS says otherwise. */
 const ask = async (/** @type {string} */ project, fields = {}) =>
   (
     await OPS["asks.create"](db, {
       project,
       machine: "galley",
-      ask: { kind: "question", askedAt: T0, topic: "ovens", text: "t", options: [], ...fields },
+      ask: {
+        kind: "question",
+        askedAt: T0,
+        topic: "ovens",
+        text: "t",
+        options: [],
+        verdict: "now",
+        ...fields,
+      },
     })
   ).id;
 const claim = (/** @type {string} */ project, /** @type {string} */ id, machine = "galley", on = db) =>
@@ -188,18 +197,16 @@ it("refuses a claim that names no machine, and a hub below its migration", async
   }
 });
 
-it("gives no claim on a question judged able to wait, nor on an unjudged one before its time (RISA-6249)", async () => {
+it("gives no claim on a question judged able to wait, nor on an unjudged one, past its time too (RISA-6249, RISA-6310)", async () => {
   const soon = new Date(Date.now() + 600_000).toISOString();
-  const [later, unjudged, now, past] = [
+  const [later, unjudged, past, now] = [
     await ask("deli", { verdict: "later", showAt: T0 }),
+    await ask("deli", { verdict: undefined, showAt: soon }),
+    await ask("deli", { verdict: undefined, showAt: T0, blocks: "now" }),
     await ask("deli", { showAt: soon }),
-    await ask("deli", { verdict: "now", showAt: soon }),
-    await ask("deli", { showAt: T0 }),
   ];
-  expect(await claim("deli", later)).toEqual(no("waits"));
-  expect(await claim("deli", unjudged)).toEqual(no("waits"));
+  for (const id of [later, unjudged, past]) expect(await claim("deli", id)).toEqual(no("waits"));
   expect(await claim("deli", now)).toEqual(GIVEN);
-  expect(await claim("deli", past)).toEqual(GIVEN);
 });
 
 it("the hub shows the same questions now as this machine does, by each rule's own words (RISA-6249)", async () => {
@@ -214,7 +221,7 @@ it("the hub shows the same questions now as this machine does, by each rule's ow
     { verdict: "maybe", showAt: past },
     { verdict: "maybe", showAt: soon },
   ];
-  for (const fields of cases) await ask("rules", fields);
+  for (const fields of cases) await ask("rules", { verdict: undefined, ...fields });
   const rows = await db.query(
     "select a.ask, public.ask_shows(a) as shows from asks a where a.project = 'rules' order by a.id",
   );

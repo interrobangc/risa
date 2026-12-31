@@ -1,8 +1,8 @@
-// The dispatcher's facts (moved from loops/dispatch.mjs): superseded sessions, the push
-// lines, the worktrees and the facts builder every tick reads (gather).
+// The dispatcher's facts (moved from loops/dispatch.mjs): superseded sessions, the
+// worktrees and the facts builder every tick reads (gather).
 import { realpathSync } from "node:fs";
 import { hostname } from "node:os";
-import { COORDINATOR_LINE, doneTopicsOf, listAsks, TENDER_LINE } from "../attention/door.ts";
+import { doneTopicsOf, listAsks } from "../attention/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { jobState, readRecords as readJobRecords, liveWait } from "../jobs/door.ts";
 import {
@@ -211,27 +211,6 @@ export function endSuperseded(
   if (end.length) staleProcesses(processes);
   return true;
 }
-
-const PUSH_PREFIX = "Now send a PushNotification: ";
-/**
- * The push line `risa ask` printed for the dispatcher's own question, or null when it
- * printed none: a live go-between relays it (asks.ts RELAY_LINE), so no helper starts.
- */
-export const pushLineOf = (printed: string) =>
-  printed
-    .split("\n")
-    .find((l) => l.startsWith(PUSH_PREFIX))
-    ?.slice(PUSH_PREFIX.length) ?? null;
-/**
- * Why no helper starts for a filed question that printed no push line: one `risa ask`
- * addressed to a live coordinator or tender (COORDINATOR_LINE, TENDER_LINE) is held for it; any
- * other the backlog session relays.
- */
-export const noPushWhy = (printed: string) => {
-  const lines = printed.split("\n");
-  if (lines.includes(COORDINATOR_LINE)) return "none started: held for the coordinator";
-  return `none started: ${lines.includes(TENDER_LINE) ? "held for the tender" : "the backlog session relays it"}`;
-};
 
 /**
  * The done topics the tidy retires reports on (attention/tidy.ts doneTopicsOf): ROWS (the tick's

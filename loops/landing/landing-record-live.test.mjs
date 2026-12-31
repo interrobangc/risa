@@ -1,10 +1,9 @@
-// RISA-3372: finish's session list and ship's headlessPush read a headless session that
+// RISA-3372: finish's session list reads a headless session that
 // moved to another pid (Claude Code's daemon resumed it) as live, by liveness.ts recordLive.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { gatherFinish } from "../dispatch/finish-facts.ts";
-import { headlessPush } from "./ship-check.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-12-11T10:00:00Z");
@@ -47,24 +46,5 @@ describe("a headless session moved to another pid", () => {
       live: { probe, daemon: daemon(moved) },
     });
     expect(facts.sessions?.length).toBe(count);
-  });
-
-  it.each([
-    [true, "go-between"],
-    [false, "dispatcher"],
-  ])("ship's headlessPush reads the go-between live (moved: %s)", async (moved, push) => {
-    const { main } = mainWith("backlog", "backlog");
-    const prior = process.env.RISA_SESSIONS_DIR;
-    delete process.env.RISA_SESSIONS_DIR;
-    try {
-      const asks = join(main, ".loops", ".asks");
-      const here = { probe, daemon: daemon(moved) };
-      expect(await headlessPush(asks, here)).toBe(push);
-      // In a project that shares the main backlog chat, that chat's presence decides (RISA-1426).
-      expect(await headlessPush(asks, here, false)).toBe("dispatcher");
-      expect(await headlessPush(asks, here, true)).toBe("go-between");
-    } finally {
-      if (prior !== undefined) process.env.RISA_SESSIONS_DIR = prior;
-    }
   });
 });

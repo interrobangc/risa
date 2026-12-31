@@ -170,8 +170,6 @@ function keptOf(env: NodeJS.ProcessEnv): Record<string, string> {
 /** ASK's launch. Throws on a machine config that doesn't load, or a role agent roles don't know. */
 export function launchOf(ask: LaunchAsk): Launch {
   const { name, kind, background, words, display, launchId, sessions, main, cwd } = ask;
-  // The push helper is an errand of the machine's own: no skills, agents, tools or trust of a session's.
-  const errand = kind === "helper";
   const program = adapterFor(ask.cli);
   const gets = describe(kind, { when: "open", roles: projectRoles(ask.env) });
   const tools = describe(roleOfSession(kind, ask.role), { when: "open" }).tools[program.id];
@@ -218,10 +216,10 @@ export function launchOf(ask: LaunchAsk): Launch {
       machine,
     }).effort,
     permissionMode: words.permissionMode,
-    tools: { allowed: errand ? undefined : (tools?.allowed ?? []), only: words.only },
+    tools: { allowed: tools?.allowed ?? [], only: words.only },
     agents: words.agents,
     // Risa's own skills (RISA-4683), so a session lists and opens them with no file in the project's repo.
-    plugin: errand ? undefined : join(LOOPS, "plugin"),
+    plugin: join(LOOPS, "plugin"),
     drops: gets.drops,
     hooks: {
       file: settings
@@ -239,7 +237,7 @@ export function launchOf(ask: LaunchAsk): Launch {
     conversation: words.conversation,
     words: words.others,
     project: main,
-    trusted: !errand,
+    trusted: true,
     turnLine: LONG_RUN_TURN_LINE,
     interactive: userFacing({
       ...{ name, kind, role: ask.role, interactive: ask.interactive === true },

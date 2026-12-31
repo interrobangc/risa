@@ -176,11 +176,6 @@ export const copyHub = () => {
 export const openCalls = () => calls("open").map((l) => l.split("\x1f").filter(Boolean));
 /** The stub claude's calls this test (bg-claude-stub.ts bgCalls): its background launches and agents reads. */
 export const claudeCalls = () => bgCalls(stubBin);
-/** The push helper's background starts this test: each one's claude args (its prompt the last). */
-export const helperStarts = () =>
-  claudeCalls()
-    .filter((c) => c.args[0] === "--bg" && c.args[c.args.indexOf("--name") + 1] === "dispatch-push")
-    .map((c) => c.args);
 /** A dispatch run's hard limit, scaled for the load: one that never exits (a dropped --once) fails its test, not the whole run. */
 const dispatchLimit = () => scaledWait(60_000);
 export const dispatch = (args = ["--once"], extra = {}, timeout = dispatchLimit()) =>

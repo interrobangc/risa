@@ -41,7 +41,7 @@
 # the caller's own) is never signalled: `headless.ts stop <name>` stops it
 # through Claude Code (`claude stop <bgId>` under its config folder) and records
 # its end. A dead one isn't running. So is a background session with no record
-# (end-own.sh own_job: the dispatcher's push helper): its job's own stop, since a TERM to it took
+# (end-own.sh own_job): its job's own stop, since a TERM to it took
 # the daemon and every background session down (RISA-4249).
 # Claude Code's daemon is never taken for a session (the providers' oursAbove).
 #
@@ -235,7 +235,7 @@ else
   else
     # The ancestor may be a headless session whose record names its pid.
     [[ -z $end_headless ]] || stop_headless "$end_name"
-    # A background session with no record (claude --bg: the dispatcher's push helper) is never
+    # A background session with no record (claude --bg) is never
     # signalled either: Claude Code stops it by its job's id, whatever the ancestor walk found. A
     # TERM to its claude, or to the daemon above a restarted one, took the background daemon down,
     # and every background session on the machine with it (RISA-4249).

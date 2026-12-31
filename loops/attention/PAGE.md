@@ -11,8 +11,8 @@ The only thing other code may use. The code moves in by parts (RISA-4986); `seal
 - **An ask:** file one (a question with its options, recommendation and default; a report; a card), read, list, rank, answer, settle a due default, dismiss, and what stands of it as a value (awaiting, answered, decided for you, dismissed, its `blocks` mark). An answer a session gave while away mode was on names it: `acceptedBy` on a card, `awayBy` on any other question, which is no go of the user's (RISA-5788); who may give one is sessions' rule, asked by the commands.
 - **The user's word** (RISA-5747): a question that is the user's (`isUsers`: marked, a card, or one that won't default) takes a session's answer only on what they said or a standing order of theirs, which the ask keeps (`said`, `onOrder`). One on an order is decided for them, and never approves a card or a tag proposal. Judged under the ask's lock, an answer from elsewhere included; who answers, and whether an order holds, is handed in. Exempt: a triager's settle, by its own rule, a card's `acceptedBy`, and the tender's close-out of an idle lane.
 - **A report its filer keeps true:** every report of one asker, the archive's too (`reportsOf`), and its end once what it tells of is over (`endReport`): marked `ended`, where the tidy's end is marked `expired` and the user's dismissal is neither. Those on standing sessions have a topic of their own (`KEPT_TOPIC`), retired by age only; one the user dismissed is archived only once its filer ended it.
-- **Reaching the user:** from handed-in facts of who is live and who waits, who tells the user of an ask as it is filed, which asks are pushed, which are relayed and by whom, which are held for the tender or the coordinator, what is overdue; the marks of each; the push's words. For a console, which pushes by itself: the claim that lets one alone push a question, and its mark once sent (`asks.claimPush`, `asks.pushSent`); it touches none of the marks above.
-- **The verdict:** the backlog session's word on whether a question needs the user now or can wait, and when one it didn't judge is shown anyway (`shownNow`; the hub's `ask_shows` is the same rule, for a console's claim). It holds every push; it never says whose a question is (`needsUser`).
+- **Reaching the user:** from handed-in facts of who is live and who waits, who tells the user of an ask as it is filed, which questions ring the phone (judged `now`, held for nobody, the user not typing), which asks are relayed and by whom, which are held for the tender or the coordinator, what is overdue; the marks of each. Only a console rings: the claim that lets one alone push a question, and its mark once sent (`asks.claimPush`, `asks.pushSent`); it touches none of the marks above.
+- **The verdict:** the backlog session's word on whether a question needs the user now or can wait, and when one it didn't judge is shown anyway (`shownNow`; the hub's `ask_shows` is the same rule). Only `now` rings; it never says whose a question is (`needsUser`).
 - **The wait:** wait for one ask's answer, watch for new ones.
 - **Answers from elsewhere:** an answer given on another machine or in the console, applied here. One a session filed in away mode is judged again by the ask itself: a card takes only its `acceptedBy`, and an older release's dispatcher refuses every such entry (its `askedAt` is null, the ask's time in `sessionAskedAt`). The named session's `answer` in its own project is filed so too, so the user's earlier answer stands.
 - **Reports:** send a report, file one (the backlog is called to file it, messaging to tell of it), the hold of a report for the tender, the signal. Handed in, as ports: the send, the run log, the backlog's notices, whether a commit is in a release.
@@ -59,11 +59,11 @@ Filing a report and telling of it is one act, and attention's: it calls backlog 
 Each stays where it is, imports only the door, and waits:
 
 - The `ask`, `asks` and `answer` commands: fronts in `loops/commands/` (`ask-front.ts`, `ask-filing.ts`, `asks-front.ts`), with `ask-facts.ts`, which joins what sessions says of who is live with the backlog's rows.
-- Dispatch's push and relay steps, sessions' tend, watch and wait-any: they take the door.
+- Dispatch's ask steps, sessions' tend, watch and wait-any: they take the door.
 - Whether an ask holds its topic (`holdsTopic`): scheduling's round.
 - `asks-import.ts`, the one-time move of a folder's asks to the hub: carried as it is, taken by its path, never through the door. It keeps imports from above (fleet, sessions and a store write).
 
-Held, not built here: the restore drill and the pruning of archived asks (RISA-1540, RISA-1591), retiring the git fallback (RISA-1827), retiring the backlog session's relaying and pushing (RISA-3041), retracting an answer recorded in error (RISA-3955), an item waiting on a report (RISA-3215). The door must not block them.
+Held, not built here: the restore drill and the pruning of archived asks (RISA-1540, RISA-1591), retiring the git fallback (RISA-1827), retiring the backlog session's relaying (RISA-3041), retracting an answer recorded in error (RISA-3955), an item waiting on a report (RISA-3215). The door must not block them.
 
 ## Imports
 
@@ -78,7 +78,7 @@ Older releases and risa-console read these.
 - **The run log:** the `report` and `signal` events in `.run-log.jsonl`.
 - **The hub:** the tables `asks`, `answers`, `ask_pushes` and `phone_notices`, the views `fleet_read.answers`, `fleet_read.asks_needs_user`, `fleet_read.asks_open`, `fleet_read.asks_ranked`, `fleet_read.phone_notices` and `fleet_read.reports_held`, the channel `asks`, and every operation's name.
 - **The private store:** nothing now; an older release's `<project>.answers.json`, its name ending on the door (`ANSWERS_SUFFIX`), is only cleared (`risa db clear answers`).
-- **The commands:** `risa fleet push` and its JSON; `risa ask`, `asks`, `answer`, `report`, `notice`, `notices` and `card` with every flag, and the PushNotification lines a session is told.
+- **The commands:** `risa fleet push` and its JSON; `risa ask`, `asks`, `answer`, `report`, `notice`, `notices` and `card` with every flag.
 
 ## What keeps this page true
 

@@ -1,4 +1,4 @@
-// The keep-alive's acts (step-keep-alive.ts, tender-wait-step.ts) and the push's (step-push.ts) on a fake
+// The keep-alive's acts (step-keep-alive.ts, tender-wait-step.ts) on a fake
 // door: no folder, no process. The decision is keep-alive.test.mjs's, whole ticks of it
 // dispatch-keep-alive.test.mjs's.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -21,7 +21,6 @@ import {
 } from "./step-keep-alive.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { leadAgainStep, leadStep } from "./step-lead.ts";
-import { pushOne } from "./step-push.ts";
 import { takeStep } from "./step.ts";
 import { LIST } from "./tick-list.ts";
 import { actOnWait, tenderWait } from "./tender-wait-step.ts";
@@ -58,12 +57,11 @@ describe("the keep-alive's act", () => {
     }
   });
 
-  it("asks about one that keeps dying, notes the question and pushes it", () => {
+  it("asks about one that keeps dying, and notes the question", () => {
     const ask = { kind: "inbox", action: "ask", why: "dies", deaths: 3, text: "open it?", options: ["yes"] };
     const { calls, keepAlive } = keep([ask]);
     expect(calls).toEqual([
       ["ask", { topic: "inbox", text: "open it?", session: KEEP_SESSION, options: ["yes"], pinned: true }],
-      ["push", "the line to push"],
     ]);
     expect(keepAlive.inbox).toEqual({ deaths: 3, asked: { id: "a7" } });
     const unfiled = { failed: "down", exit: 1, said: "failed (exit 1): down" };
@@ -248,21 +246,6 @@ describe("the tender's own wait", () => {
     const failed = fakeDoor({ report: "the hub is down" });
     expect(actOnWait({ report: since }, failed.door, () => {})).toBe(false);
     expect(failed.state.tenderWaitReported).toBeUndefined();
-  });
-});
-
-describe("the push of a headless session's question", () => {
-  const ask = /** @type {any} */ ({ id: "a9", topic: "x", session: "prd-x" });
-
-  it("marks the question once the helper started, never one that didn't", () => {
-    const started = fakeDoor();
-    expect(pushOne(ask, "line", NOW, started.door, () => {})).toBe(true);
-    expect(names(started.calls)).toEqual(["push", "markPushed"]);
-    const failed = fakeDoor({ push: "no daemon" });
-    /** @type {string[]} */ const lines = [];
-    expect(pushOne(ask, "line", NOW, failed.door, (l) => lines.push(l))).toBe(false);
-    expect(names(failed.calls)).toEqual(["push"]);
-    expect(lines.join()).toContain("no daemon");
   });
 });
 

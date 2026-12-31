@@ -106,7 +106,7 @@ describe("the loader", () => {
   it("keeps a headless list, and headlessKinds answers every kind whatever it lists, or with no config", () => {
     const m = loadMachineConfig({ path: machineFile({ repos: [], headless: ["plan"] }) });
     expect(m?.headless).toEqual(["plan"]);
-    expect(headlessKinds(m)).toEqual(expect.arrayContaining(["prd", "backlog", "helper"]));
+    expect(headlessKinds(m)).toEqual(expect.arrayContaining(["prd", "backlog"]));
     expect(headlessKinds(null)).toEqual(headlessKinds(m));
   });
 

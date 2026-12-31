@@ -6,7 +6,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { HELPER_SESSION } from "../dispatch.mjs";
 import { STUCK_SESSION } from "./names.ts";
 import { keepAliveDecision } from "./keep-alive.ts";
 import { KEEP_SESSION, KEPT_KINDS, keptKinds } from "../shared/dispatch-names.ts";
@@ -152,8 +151,6 @@ describe("a stall question while a tender is live", () => {
     );
     const out = ok();
     expect(out).toContain("stuck: prd-x asked (");
-    expect(out).toContain(`${HELPER_SESSION}: none started: held for the tender`);
-    expect(openCalls().filter((c) => c.includes(HELPER_SESSION))).toEqual([]);
     const [a] = readdirSync(asks)
       .map((f) => askFile(f.replace(/\.json$/, "")))
       .filter((x) => x.session === STUCK_SESSION);

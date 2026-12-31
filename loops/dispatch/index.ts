@@ -1,7 +1,7 @@
 // The dispatcher's entry module: by name, exactly the names loops/dispatch.mjs (the door)
 // exports, from the file of the folder each lives in, and the types its importers name.
 // The other files' exports are for their neighbours only.
-export { HELPER_SESSION, HOLD_SESSION } from "./names.ts";
+export { HOLD_SESSION } from "./names.ts";
 export {
   PICKUP_EVERY_S,
   PICKUP_TIMEOUT_MS,
@@ -15,7 +15,7 @@ export {
   unblockDue,
 } from "./cadence.ts";
 export { answerAction } from "./reopen-answer.ts";
-export { helperPrompt, sessionLine } from "./session-line.ts";
+export { sessionLine } from "./session-line.ts";
 export { launchBin } from "./launch-bin.ts";
 export { sh } from "../shared/shell-word.ts";
 export { RUN_TIMEOUT_MS } from "./worktrees.ts";
