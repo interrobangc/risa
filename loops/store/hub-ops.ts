@@ -200,12 +200,18 @@ async function edit(db: Db, a: any) {
 }
 
 /**
- * For a claim with a budget: the running claims on its account in the other projects, read under the
+ * For a claim, or a renewal onto an account, with a budget: the running claims on its account in the other projects, read under the
  * account's lock (taken after the project's, always in that order), which the transaction holds to its end.
  */
 async function budgetFacts(t: Tx, kind: string, project: string, args: any) {
   const { account, budget } = args ?? {};
-  if (kind !== "claim" || typeof budget !== "number" || typeof account !== "string" || !account) return {};
+  if (
+    (kind !== "claim" && kind !== "renew") ||
+    typeof budget !== "number" ||
+    typeof account !== "string" ||
+    !account
+  )
+    return {};
   await t.query("select pg_advisory_xact_lock($1, hashtext($2))", [ACCOUNT_LOCK, account]);
   const [r] = await t.query(
     "select count(*) as n from claims where account = $1 and state = 'running' and project <> $2",

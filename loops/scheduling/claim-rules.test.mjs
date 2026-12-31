@@ -81,6 +81,22 @@ describe("the edits", () => {
     expect(claimTopic(claimA.claims, { ...one, machine: "mac-b", account: "personal", budget: 1 }).holder).toBe(claimA.holder); // prettier-ignore
   });
 
+  it("refuses a renewal onto an account at its budget, the claim left where it is (RISA-5357)", () => {
+    const mine = { ...one, machine: "mac-a" };
+    const onto = { ...mine, account: "work", budget: 1 };
+    expect(renew(claimA.claims, { ...onto, elsewhere: 1 })).toEqual({
+      claims: claimA.claims,
+      holder: claimA.holder,
+      over: "work",
+    });
+    expect(renew(claimA.claims, onto).holder).toMatchObject({ account: "work" });
+    // On that account already, or with no budget named: as any renewal.
+    const full = { budget: 0, elsewhere: 5 };
+    expect(renew(claimA.claims, { ...mine, account: "personal", ...full }).over).toBeUndefined();
+    expect(renew(claimA.claims, { ...mine, account: "work", elsewhere: 5 }).holder?.account).toBe("work");
+    expect(renew(claimA.claims, { ...mine, account: null, ...full }).holder?.account).toBe(null);
+  });
+
   it("replaces a landed claim", () => {
     const landed = land(claimA.claims, { ...one, machine: "mac-a", at: "2026-11-29T13:00:00.000Z" }).claims;
     const before = frozen(landed);

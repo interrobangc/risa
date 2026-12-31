@@ -10,7 +10,7 @@ import { claimStep, claimsFirst, mayStartHere, needsOf } from "../scheduling/doo
 import type { Claims, OtherWith, Pick as DispatchPick, PickFacts } from "../scheduling/door.ts";
 import { writeRecord } from "../sessions/door.ts";
 import { withLock } from "../shared/lock.ts";
-import { givePlace, lanesTaken, takePlace, underAccounts } from "./lane-places.ts";
+import { behindBeside, givePlace, lanesTaken, takePlace, underAccounts } from "./lane-places.ts";
 import type { FleetDigest } from "./project-load.ts";
 import { readState } from "./state.ts";
 import type { Target } from "./step-claims.ts";
@@ -324,7 +324,11 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
                 const got = underAccounts(env, () => {
                   const budget = budgetLanes(fleet, target.store, ours.account, env);
                   // One lane too few is counted there: no place is taken till that lane's claim is through (RISA-6204).
-                  if (budget !== null && ours.account && unclaimed?.includes(ours.account))
+                  // Null: this project's lanes couldn't be gone through. The machine's other projects mark their own (RISA-6261).
+                  const behind = () =>
+                    unclaimed === null ||
+                    [...(unclaimed ?? []), ...behindBeside(env, p.sessions)].includes(ours.account ?? "");
+                  if (budget !== null && ours.account && behind())
                     return { holder: null, behind: ours.account };
                   return claimIn(target.store, { ...ours, budget });
                 });

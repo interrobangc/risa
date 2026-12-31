@@ -61,7 +61,7 @@ function edited(
 export const claimIn = (_store: unknown, args: Parameters<typeof claimTopic>[1], opts: HubOpts = {}) =>
   edited("claim", args, opts);
 
-/** renew on the hub; with `account`, the claim follows its lane onto it. */
+/** renew on the hub; with `account`, the claim follows its lane onto it, or `over` names it when its `budget` refused that. */
 export const renewIn = (_store: unknown, args: Parameters<typeof renew>[1], opts: HubOpts = {}) =>
   edited("renew", args, opts);
 

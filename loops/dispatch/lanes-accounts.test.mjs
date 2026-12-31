@@ -15,6 +15,7 @@ import { accountsNow } from "./drain-reading.ts";
 import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import { pathsOf } from "./state.ts";
 import { machineTick } from "./step-calls-fixture.ts";
+import { markBehind } from "./lane-places.ts";
 import { laneAccountsStep } from "./step-lanes.ts";
 import { limitsOf, modelHoldStep, programsInUse, startAccountStep } from "./step-limits.ts";
 import { inboxTrustStep } from "./step-keep-alive.ts";
@@ -566,6 +567,14 @@ describe("the tick's start account (startAccountStep)", () => {
     const held = claimWith({ unclaimed: ["work"], pickWithout: () => none });
     expect(held?.start).toBe(false);
     expect(held?.choice.why).toContain("work");
+    expect(claimed).toEqual([]);
+    // Nor where this project's lanes couldn't be gone through, or another's on this machine is so (RISA-6261).
+    const none2 = { pickWithout: () => none };
+    expect(claimWith({ unclaimed: null, ...none2 })?.start).toBe(false);
+    const beside = join(w.p.main, "..", "lantern", ".loops", ".sessions");
+    markBehind(w.env, beside, ["work"]);
+    expect(claimWith(none2)?.start).toBe(false);
+    markBehind(w.env, beside, []);
     expect(claimed).toEqual([]);
     // Another account's is no matter here, nor is one with no budget to overrun.
     expect(claimWith({ unclaimed: ["personal"] })?.start).toBe(true);

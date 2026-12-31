@@ -84,6 +84,22 @@ describe.skipIf(!SERVER)("the hub on real Postgres", () => {
     expect((await more({ topic: "bread", account: "crew" })).written).toBe(1);
   });
 
+  it(`moves only an account's budget of ${N} lanes onto it at once, across projects (RISA-5357)`, async () => {
+    const dbs = await connections(await hub(), N);
+    const edit = (i, kind, args) =>
+      OPS["claims.edit"](dbs[i], {
+        project: `orchard-${i}`,
+        edit: kind,
+        args: { topic: "plum-jam", machine: `galley-${i}`, at: T0, ...args },
+      });
+    await Promise.all(dbs.map((_, i) => edit(i, "claim", { account: "dry" })));
+    const results = await Promise.all(dbs.map((_, i) => edit(i, "renew", { account: "fresh", budget: 1 })));
+    expect(results.filter((r) => r.over === "fresh")).toHaveLength(N - 1);
+    const { claims } = await OPS["claims.list"](dbs[0]);
+    expect(claims.filter((c) => c.account === "fresh")).toHaveLength(1);
+    expect(claims.filter((c) => c.account === "dry")).toHaveLength(N - 1);
+  });
+
   it("a renewal with an account is what the list then reads (RISA-1782)", async () => {
     const [db] = await connections(await hub(), 1);
     const edit = (kind, args) =>
