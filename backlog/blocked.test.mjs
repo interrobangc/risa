@@ -229,6 +229,10 @@ describe("the blocked status", () => {
     cli(main, "set", "B-2", "waits=RC-12");
     expect(blockedLine()).toEqual(lineWith("B-1 on RC-11", "B-2 on RC-12", "not started"));
     expect(JSON.parse(cli(main, "prd", "show", "alpha", "--json"))).toMatchObject({ waiting: 0, blocked: 2 });
+    // Held, it is the hold that keeps it from starting.
+    cli(main, "prd", "set", "alpha", "flags+=hold");
+    expect(blockedLine()).not.toContain("not started");
+    cli(main, "prd", "set", "alpha", "flags-=hold");
     cli(main, "set", "B-2", "waits=");
   });
 

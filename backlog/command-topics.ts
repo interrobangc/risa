@@ -1,4 +1,5 @@
 // `risa backlog prd`: the topics' own words, each printing what it did or found.
+import { parkedRow } from "../loops/shared/parked-row.ts";
 import * as fmt from "./items.ts";
 import * as reg from "./topics.ts";
 import * as checks from "./topic-checks.ts";
@@ -143,8 +144,14 @@ function show(run: BacklogRun, { topic, opts }: Words): void {
   console.log(`  after: ${r.after.join(", ") || "—"}`);
   console.log(`  waiting: ${out.waiting}`);
   if (blocked.length) {
-    // The pick's parkedRow: with nothing else open, the topic isn't started (RISA-1268, RISA-6279).
-    const only = !mine.some((i) => i.status === "triaged" || i.status === "in-progress");
+    // Said of a topic to plan or start alone: what keeps any other from starting isn't its items (RISA-1268, RISA-6279).
+    const count = (...of: string[]) => mine.filter((i) => of.includes(i.status)).length;
+    const counts = {
+      open: count("triaged", "in-progress"),
+      waiting: count("triaged"),
+      blocked: blocked.length,
+    };
+    const only = live && ["planned", "to-write"].includes(out.state) && parkedRow(counts);
     const which = blocked.map((i) => `${i.id} on ${i.waits}`).join(", ");
     console.log(
       `  blocked: ${which}${only ? " (nothing else is open: not started until one unblocks)" : ""}`,
