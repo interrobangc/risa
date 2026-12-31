@@ -1,5 +1,5 @@
 // Tidy's findings about the machine: tickets, test databases, the stack's leftovers, logs, loose files, releases,
-// messages' pictures, simulators.
+// messages' pictures, previews, simulators.
 import {
   HANG_LOG_DAYS,
   LOOSE_FILE_DAYS,
@@ -117,6 +117,24 @@ export function pictures(facts: TidyFacts): Lists {
     });
   for (const { what, why } of unread)
     kept.push({ kind: "picture", target: what, why: `not checked: ${why}` });
+  return lists;
+}
+
+/** The previews agents made to show the user something: those past their days, and copies cut short. */
+export function previews(facts: TidyFacts): Lists {
+  const lists = none();
+  const { stale = [], unread } = facts.previews ?? {};
+  for (const { path, kind, ageSecs } of stale) {
+    const what = kind === "half" ? "a half-copied preview" : "a preview";
+    const why = `${what}, made ${Math.floor(ageSecs / 86400)} days ago`;
+    lists.safe.push({ kind: "preview", target: path, why, how: "delete it" });
+  }
+  if (unread !== undefined)
+    lists.kept.push({
+      kind: "preview",
+      target: "the previews on this machine",
+      why: `not checked: ${unread}`,
+    });
   return lists;
 }
 

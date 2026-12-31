@@ -24,6 +24,8 @@ const HEAD = `
     RISA_RECOVER_BIN: "/usr/bin/false",
     RISA_STATE_TENDER: "off",
     RISA_COURIER: "off",
+    // No program there: never a preview unit on this machine's own launchd.
+    RISA_TAILSCALE: join(base, "no-tailscale"),
   });
   const fresh = () => {
     fs.rmSync(base, { recursive: true, force: true });

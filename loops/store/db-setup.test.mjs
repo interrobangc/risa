@@ -81,7 +81,13 @@ function machine(over = {}) {
   };
   /** @type {string[]} */
   const lines = [];
-  const env = childEnv({ PATH: "/nowhere", RISA_MACHINE_NAME: "galley", PGPASSWORD: "leak-me-not" });
+  const env = childEnv({
+    PATH: "/nowhere",
+    RISA_MACHINE_NAME: "galley",
+    PGPASSWORD: "leak-me-not",
+    // Setup reads an address in it, else asks RUN.
+    RISA_TAILSCALE: "",
+  });
   const opts = {
     run,
     env,

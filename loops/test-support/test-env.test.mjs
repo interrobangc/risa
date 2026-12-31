@@ -347,6 +347,13 @@ describe("childEnv", () => {
     expect(() => childEnv({ PATH: "" }, { PATH: "/usr/bin" })).toThrow(/GIT_CONFIG_GLOBAL/);
   });
 
+  it("gives a child no real tailscale unless the test names one (RISA-6280)", () => {
+    const from = { ...process.env, RISA_TAILSCALE: "/usr/local/bin/tailscale" };
+    expect(childEnv({}, from).RISA_TAILSCALE).toBe(NO_TAILSCALE);
+    expect(toolChildEnv({}, from).RISA_TAILSCALE).toBe(NO_TAILSCALE);
+    expect(childEnv({ RISA_TAILSCALE: "/stub/tailscale" }, from).RISA_TAILSCALE).toBe("/stub/tailscale");
+  });
+
   it("carries the tests' shared compile cache, if any, into an env built from scratch (RISA-3997)", () => {
     const from = { ...process.env, RISA_TEST_COMPILE_CACHE: "/runner/temp/node-compile-cache" };
     expect(childEnv({ PATH: "" }, from).NODE_COMPILE_CACHE).toBe("/runner/temp/node-compile-cache");

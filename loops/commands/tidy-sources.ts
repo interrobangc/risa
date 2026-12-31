@@ -26,6 +26,7 @@ import {
 } from "./tidy-sources-rows.ts";
 import {
   collectPictures,
+  collectPreviews,
   collectReleases,
   collectLooseFiles,
   ticketFacts,
@@ -168,6 +169,7 @@ export function collectTidyFacts({
     sessionTmp: collectSessionTmp({ main, env, now, probe, pass }),
     ...(releases ? { releases } : {}),
     pictures: collectPictures({ env, now }),
+    previews: collectPreviews({ env, now }),
     simulators: simulatorsUp(procs, read, { env, now }),
   };
 }

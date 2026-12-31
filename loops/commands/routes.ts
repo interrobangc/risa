@@ -138,6 +138,7 @@ export const routes: Route[] = [
   front("service", "jobs", "loops/jobs/service-cli.ts"),
   front("machine", "fleet", "loops/fleet/machine-show.ts", { gone: true }),
   front("courier", "commands", "loops/commands/courier.ts", { help: "lines", gone: true }),
+  front("preview", "commands", "loops/commands/preview.ts", { help: "lines", gone: true }),
   front("report", "commands", "loops/commands/report.ts", { help: "lines" }),
   front("workspace", "landing", "loops/landing/workspace.ts", { help: "lines" }),
   front("rules", "checks", "loops/checks/rule-checks.ts", { words: ["--project"], help: "lines" }),

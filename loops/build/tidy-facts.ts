@@ -160,6 +160,14 @@ export interface TidyPictures {
   unread: { what: string; why: string }[];
 }
 
+/** The previews on this machine that may go. */
+export interface TidyPreviews {
+  /** a preview past its days, or a copy cut short (preview's stalePreviews) */
+  stale: { path: string; kind: "preview" | "half"; ageSecs: number }[];
+  /** why the folder couldn't be read */
+  unread?: string;
+}
+
 /** An iOS simulator up on this machine. */
 export interface TidySimulator {
   /** its id, as simctl names it */
@@ -222,6 +230,7 @@ export interface TidyFacts {
     skipped?: string;
   };
   pictures?: TidyPictures;
+  previews?: TidyPreviews;
   /** the simulators up, and what of them couldn't be read, each with why */
   simulators?: { up: TidySimulator[]; unread: { what: string; why: string }[] };
   /** the release folders and what uses them (commands/tidy-sources-machine.ts collectReleases) */

@@ -107,6 +107,12 @@ export const courierState = onCall(couriers, "courierState");
 export const turnCourierOff = onCall(couriers, "turnCourierOff");
 export const turnCourierOn = onCall(couriers, "turnCourierOn");
 
+const previews = (): typeof import("./preview-unit.ts") => require("./preview-unit.ts");
+export const ensurePreview = onCall(previews, "ensurePreview");
+export const previewState = onCall(previews, "previewState");
+export const turnPreviewOff = onCall(previews, "turnPreviewOff");
+export const turnPreviewOn = onCall(previews, "turnPreviewOn");
+
 const wakes = (): typeof import("./tender-wake.ts") => require("./tender-wake.ts");
 export const wakeTender = onCall(wakes, "wakeTender");
 

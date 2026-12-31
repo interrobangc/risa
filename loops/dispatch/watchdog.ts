@@ -64,8 +64,8 @@
 // one line and tells nothing that tick. After deciding, it runs the hub outage check
 // (store/hub-outage.ts check, RISA-1460): a raise or a clear is one line, an error one line.
 // Before deciding, unless --dry-run, it makes sure of the state tender
-// (fleet's ensureTender) and of the courier's unit (ensureCourier), and prints a line when it starts,
-// replaces or fails to start one. Then it brings the machine's copy of the project's pause in
+// (fleet's ensureTender), of the courier's unit (ensureCourier) and of the preview server's
+// (ensurePreview), and prints a line when it starts, replaces or fails to start one. Then it brings the machine's copy of the project's pause in
 // line with the hub's (syncHubPause), so `decide` reads a resume or a pause given on another
 // machine; a failure is one line, and the copy stands.
 //
@@ -146,6 +146,14 @@ async function keepCourier({ main, env, log }: Run) {
   else if (c.did === "failed") log(`courier failed: ${c.message}`);
   const { followCourier } = await import("./courier-fault.ts");
   await followCourier({ main, env, log, now: nowOf(env), did: c.did, message: c.message });
+}
+
+/** The machine's preview server, whatever this run decides; its failure never fails the watchdog. */
+async function keepPreview({ main, env, log }: Run) {
+  const { ensurePreview } = await import("../fleet/door.ts");
+  const { did, message } = ensurePreview({ main, env });
+  if (did === "started" || did === "replaced") log(`preview server ${did}`);
+  else if (did === "failed") log(`preview server failed: ${message}`);
 }
 
 /** The hub's pause, before the decision reads this machine's copy of it. */
@@ -272,6 +280,7 @@ async function main() {
   if (!o.dry) {
     await keepTender(run);
     await keepCourier(run);
+    await keepPreview(run);
     await followPause(run);
   }
   // Of the very read that tells whether it is stuck: one that starts again meanwhile isn't that one (RISA-5585).

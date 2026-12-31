@@ -346,6 +346,12 @@ export function usage(n: Names): string {
     courier project <name> on|off|status   whether one project's phone chat goes by the couriers, on every
                               machine: its messages come into the session's own conversation and its replies
                               are read there; off ends the messages nobody picked up as not delivered
+    preview <file or folder>  a link that shows the user a picture, a video or a folder of mock pages on their phone
+                              (Tailscale): a temporary copy, deleted after 14 days, so keep anything lasting
+                              elsewhere; hidden files and symlinks are left out; a file named off, on, status or
+                              serve is given as ./off
+    preview status|off|on     this machine's preview server: whether it runs and where; off removes it until on;
+                              serve is what its unit runs
 
   Jobs (a long command that outlives its session, in the main checkout's .loops/.jobs; from any folder)
     job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start it under a runner of
@@ -754,6 +760,7 @@ export function summaries(n: Names): Record<string, string> {
     machine: "the machine config, every URL's password masked",
     courier:
       "this machine's courier for phone chat: status, off, on; a project's phone chat: on, off, status",
+    preview: "a picture or a mock shown to the user by a link, for 14 days; status, off, on",
     report: "send a tooling fault or an inefficiency to this project's backlog session",
     workspace: "the fleet folder: migrate the projects into it, add one",
     status: "every worktree, session, the dispatcher, leases, the load and the waits",

@@ -47,6 +47,8 @@ export const SKILLS = [
   ...["wave", "takeover", "waits", "lanes", "desk", "planning"],
   // RISA-1427: how an area's lead works.
   "leading",
+  // RISA-6280: a picture or a mock shown by a link.
+  "preview",
 ];
 
 /**

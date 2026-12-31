@@ -6,6 +6,7 @@ import type { collectFacts } from "./inventory-facts.ts";
 import {
   type TidyLoose,
   type TidyPictures,
+  type TidyPreviews,
   type TidyRelease,
   type TidyReleases,
   newestReleases,
@@ -19,6 +20,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../config/project-pin.ts";
 import { isTree } from "../landing/door.ts";
 import { stalePictures } from "../messaging/door.ts";
+import { stalePreviews } from "../preview/store.ts";
 import { defaultHub, hubConfigured } from "../store/live-backend.ts";
 import { git, lines, ageSecs, messageOf, lexists, mtimeOf, type Probe } from "./tidy-read.ts";
 
@@ -333,6 +335,24 @@ export function collectPictures({
     found.unread.push({ what: "the messages' pictures on the hub", why: messageOf(e) });
   }
   return found;
+}
+
+/** The previews on this machine that may go. */
+export function collectPreviews({
+  env = process.env,
+  now = Date.now(),
+}: {
+  env?: NodeJS.ProcessEnv;
+  now?: number;
+}): TidyPreviews {
+  try {
+    const stale = stalePreviews(env, now);
+    return {
+      stale: stale.map(({ path, kind, ageMs }) => ({ path, kind, ageSecs: Math.round(ageMs / 1000) })),
+    };
+  } catch (e) {
+    return { stale: [], unread: messageOf(e) };
+  }
 }
 
 /** A directory entry as `readdirSync` gives it `withFileTypes`. */
