@@ -186,3 +186,17 @@ it("refuses a claim that names no machine, and a hub below its migration", async
     await hub.drop();
   }
 });
+
+it("gives no claim on a question judged able to wait, nor on an unjudged one before its time (RISA-6249)", async () => {
+  const soon = new Date(Date.now() + 600_000).toISOString();
+  const [later, unjudged, now, past] = [
+    await ask("deli", { verdict: "later", showAt: T0 }),
+    await ask("deli", { showAt: soon }),
+    await ask("deli", { verdict: "now", showAt: soon }),
+    await ask("deli", { showAt: T0 }),
+  ];
+  expect(await claim("deli", later)).toEqual(no("waits"));
+  expect(await claim("deli", unjudged)).toEqual(no("waits"));
+  expect(await claim("deli", now)).toEqual(GIVEN);
+  expect(await claim("deli", past)).toEqual(GIVEN);
+});

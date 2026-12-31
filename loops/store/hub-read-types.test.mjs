@@ -356,6 +356,9 @@ const EXPECTED = {
       asked_at: T0,
       default_at: T1,
       machine: "galley",
+      verdict: null,
+      verdict_at: null,
+      show_at: T0,
     },
   ],
   asks_ranked: [
@@ -576,6 +579,7 @@ const TIMES = [
   "taken_at",
   "asked_at",
   "default_at",
+  "show_at",
   "needs_user_at",
   "hand_over_at",
   "console_sent_at",

@@ -18,6 +18,7 @@ import {
   noOrderOn,
   nowIso,
   sameStandingReport,
+  showAtOf,
   validateAsk,
   wordAsked,
 } from "./ask-record.ts";
@@ -109,6 +110,7 @@ export function createAsk(
     ...(card ? { card: true } : {}),
     ...(unwaited ? { unwaited: true } : {}),
     ...(kind === "question" ? { blocks: blocks ?? "now", relayedAt: null } : {}),
+    ...(kind === "question" && valid.chose == null ? { showAt: showAtOf(at, blocks ?? "now", push) } : {}),
     ...(kind === "question" &&
     valid.chose == null &&
     (card || (!forWhom && (!defaults || push !== "go-between")))

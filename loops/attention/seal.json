@@ -136,6 +136,7 @@
     "runReport",
     "runReportFile",
     "sameStandingReport",
+    "setVerdict",
     "settleAsk",
     "settleDue",
     "shorten",

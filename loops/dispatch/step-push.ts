@@ -49,7 +49,7 @@ export const pushStep: Step<{ logins: Logins | null | undefined }> = {
   step(facts, { logins }, say) {
     const { p, g, mode } = facts;
     const env = loggedInEnv(facts.env, logins);
-    const [ask] = toPush(listAsks(p.asks, { owed: isLateCard }));
+    const [ask] = toPush(listAsks(p.asks, { owed: isLateCard }), { now: g.facts.now });
     if (!ask) return false;
     const line = lineOf(ask, g);
     if (!mode.dryRun) return pushOne(ask, line, g.facts.now, stepDoor({ ...facts, env }), say);

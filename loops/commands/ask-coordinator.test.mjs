@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { COORDINATOR_LINE, handToCoordinator, answerAsk, createAsk } from "../attention/door.ts";
+import { COORDINATOR_LINE, handToCoordinator, answerAsk, createAsk, setVerdict } from "../attention/door.ts";
 import { STUCK_SESSION } from "../dispatch/names.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { hubMailbox, listHere, mailboxHub, pickupHere } from "../test-support/hub-mailbox-fixture.ts";
@@ -185,7 +185,8 @@ describe("asks --to-coordinator", () => {
         ...extra,
       });
     expect(wait().status).toBe(75);
-    // Past the window (none), the relay is overdue at once: the asker pushes it.
+    // Past the window (none), the relay is overdue at once: the asker pushes it, once judged.
+    setVerdict(dir, "a1", "now");
     expect(wait({ RISA_COORDINATOR_MIN: "0" }).status).toBe(76);
   });
 });

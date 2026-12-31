@@ -12,6 +12,7 @@ import {
   RELAY_MIN,
   TENDER_ASKER,
   TENDER_MIN,
+  createAsk,
   fallbackPushes,
   filedReach,
   formatRelay,
@@ -374,6 +375,53 @@ describe("held for the tender or the coordinator first", () => {
   });
 });
 
+describe("judged by the backlog session (RISA-6249)", () => {
+  const live = facts({ goBetween: true });
+  const pushes = (/** @type {any} */ fields, now = T + 5 * MIN) =>
+    relayPlan([ask(fields)], live, now, { machine: "galley" }).questions.map((a) => a.push);
+  const waits = { showAt: iso(T + 10 * MIN) };
+
+  it("is pushed once judged now, whatever it blocks; never while it can wait; unjudged, not before its time", () => {
+    expect(pushes({ ...waits, verdict: "now", blocks: "no" })).toEqual([true]);
+    expect(pushes({ verdict: "later" }, T + DAY)).toEqual([false]);
+    expect(pushes(waits)).toEqual([false]);
+    expect(pushes(waits, T + 10 * MIN)).toEqual([true]);
+    expect(pushes({ ...waits, blocks: "soon" }, T + 10 * MIN)).toEqual([false]);
+  });
+
+  it("holds the dispatcher's pushes by the same rule, one handed back to it too", () => {
+    const mine = (/** @type {any} */ fields, /** @type {number} */ now) =>
+      ids(toPush([ask({ push: "dispatcher", ...fields })], { machine: "galley", now }));
+    expect(mine({ verdict: "later" }, T + DAY)).toEqual([]);
+    expect(mine(waits, T + MIN)).toEqual([]);
+    expect(mine(waits, T + 10 * MIN)).toEqual(["a1"]);
+    expect(mine({ ...waits, verdict: "now" }, T + MIN)).toEqual(["a1"]);
+    // Handed back at once, with nobody left to judge it: it waits there.
+    expect(handedBack([ask({ session: null, ...waits })], facts(), T + MIN)).toEqual(["a1"]);
+  });
+
+  it("is filed with the time it is shown unjudged: later for one a backlog session takes, sooner when it blocks now", () => {
+    const dir = testTempDir("reach-verdict-");
+    const shown = (/** @type {any} */ fields) =>
+      createAsk(dir, { kind: "question", topic: "oven", text: "Rye?", now: T, ...fields }).showAt;
+    expect(shown({ push: "go-between", blocks: "soon" })).toBe(iso(T + 10 * MIN));
+    expect(shown({ push: "go-between" })).toBe(iso(T + 2 * MIN));
+    expect(shown({ push: "dispatcher", blocks: "soon" })).toBe(iso(T));
+    expect(shown({})).toBe(iso(T));
+    expect(createAsk(dir, { kind: "report", topic: "oven", text: "Baked", now: T }).showAt).toBeUndefined();
+  });
+
+  it("the list says the verdict, and offers an order's answer for any but a card", () => {
+    const text = (/** @type {any} */ fields) =>
+      formatRelay(relayPlan([ask(fields)], live, T, { machine: "galley" }), T);
+    expect(text({ verdict: "later" })).toContain("can wait");
+    expect(text({ verdict: "now" })).toContain("needs the user now");
+    expect(text(waits)).toContain("not judged");
+    expect(text({ defaults: false })).toContain("--order");
+    expect(text({ card: true })).not.toContain("--order");
+  });
+});
+
 describe("overdue", () => {
   it("is one left with the go-between the relay minutes, neither relayed nor pushed nor settled", () => {
     expect(relayOverdue(ask(), T + RELAY_MIN * MIN - 1)).toBe(false);
@@ -452,10 +500,11 @@ describe("the words", () => {
     const plan = relayPlan(list, facts({}, { rows: [{ topic: "shop", after: ["oven"] }] }), T);
     const count = `reports: 2 (1 stale): ${toolCmd.prd} asks --relay --reports to read them`;
     expect(formatRelay(plan, T).split("\n")).toEqual([
-      "a1  oven  0s ago, prd-oven, blocks now (shop waits on it), push yes, needs you",
+      "a1  oven  0s ago, prd-oven, blocks now (shop waits on it), push yes, needs you, not judged",
       "    Rye or spelt?",
       "    1. rye  (recommended)",
       "    2. spelt",
+      `    If an order of the user's plainly covers it: ${toolCmd.prd} answer a1 "<option>" --order <p-id>`,
       "    Now send a PushNotification: oven: Rye or spelt?",
       "",
       count,

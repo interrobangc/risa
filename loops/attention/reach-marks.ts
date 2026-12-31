@@ -1,11 +1,11 @@
 // The marks an ask carries of how it reached the user (reach.ts), each written under the ask's lock and
 // only while it still holds, so a relay, a push and an answer racing for one ask leave one word of it.
 import { AskError, awaitsAnswer, markNeedsUser, nowIso, toldAt } from "./ask-record.ts";
-import type { Ask } from "./ask-record.ts";
+import type { Ask, Verdict } from "./ask-record.ts";
 import { changeAsk } from "./asks.ts";
 import { askNamed } from "./asks-store.ts";
 import type { AsksAt } from "./asks-store.ts";
-import { awaitsUser, coordinatorsOwn, relayOverdue } from "./reach.ts";
+import { askerPushDue, awaitsUser, coordinatorsOwn } from "./reach.ts";
 import type { Windows } from "./reach.ts";
 
 /** A mark's options: when (ms), and how long to wait for the ask's lock. */
@@ -58,7 +58,29 @@ export function markRelayed(
   ).ask;
 }
 
-/** The asker's own push of an ask while its relay is overdue; not `pushed` when someone was first. */
+/**
+ * Records the backlog session's VERDICT on an open question, a card too; the newest counts, and one given again keeps
+ * its time. It changes neither whose the question is nor whether it was relayed.
+ */
+export function setVerdict(
+  at: AsksAt,
+  id: string,
+  verdict: Verdict,
+  { now = Date.now(), lockWaitMs }: MarkOpts = {},
+): Ask {
+  return changeAsk(
+    at,
+    id,
+    (a) => {
+      if (!awaitsAnswer(a))
+        throw new AskError(`${askNamed(at, id)} awaits no answer: there's nothing to judge`);
+      return a.verdict === verdict ? null : { ...a, verdict, verdictAt: nowIso(now) };
+    },
+    lockWaitMs,
+  ).ask;
+}
+
+/** The asker's own push of an ask while its relay is overdue and it is one to show; not `pushed` when someone was first. */
 export function markAskerPush(
   at: AsksAt,
   id: string,
@@ -68,7 +90,7 @@ export function markAskerPush(
     at,
     id,
     (a) =>
-      relayOverdue(a, now, windows)
+      askerPushDue(a, now, windows)
         ? { ...toldAt(a, now), push: "asker", pushedAt: nowIso(now), ...markNeedsUser(a, now) }
         : null,
     lockWaitMs,

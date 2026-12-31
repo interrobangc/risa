@@ -77,6 +77,9 @@ const GOLDEN = {
     ["asked_at", TIME],
     ["default_at", TIME],
     ["machine", TEXT],
+    ["verdict", TEXT],
+    ["verdict_at", TIME],
+    ["show_at", TIME],
   ],
   asks_ranked: [
     ["project", TEXT],
@@ -777,6 +780,31 @@ describe("the read views", () => {
     const byId = Object.fromEntries(got.map((r) => [r.id, [r.card, iso(r.default_at)]]));
     expect(byId).toEqual(
       Object.fromEntries(cases.map(({ card, time }, n) => [`a${n + 1}`, [card === true, time]])),
+    );
+  });
+
+  it("asks_open says what the backlog session judged, or when a question it didn't judge is shown (RISA-6249)", async () => {
+    const cases = [
+      [{ verdict: "now", verdictAt: T1, showAt: T1 }, ["now", T1, null]],
+      [{ card: true, verdict: "later", verdictAt: T1 }, ["later", T1, null]],
+      [{ showAt: T1 }, [null, null, T1]],
+      // An older release's, and one whose fields aren't Risa's: shown from its filing.
+      [{}, [null, null, T0]],
+      [{ verdict: "maybe", verdictAt: T1, showAt: "soon" }, [null, null, T0]],
+      [{ kind: "report", verdict: "now", showAt: T1 }, [null, null, null]],
+    ];
+    for (const [fields] of cases)
+      await OPS["asks.create"](db, {
+        project: "judged-asks",
+        machine: "galley",
+        ask: { kind: "question", askedAt: T0, topic: "ovens", text: "t", options: [], ...fields },
+      });
+    const { createReader } = await import("../../types/hub-read.mjs");
+    const got = await createReader((text) => db.query(text)).asks_open({ project: "judged-asks" });
+    const byId = Object.fromEntries(got.map((r) => [r.id, [r.verdict, iso(r.verdict_at), iso(r.show_at)]]));
+    const at = (/** @type {any} */ t) => (t ? iso(t) : null);
+    expect(byId).toEqual(
+      Object.fromEntries(cases.map(([, [v, ...times]], n) => [`a${n + 1}`, [v, ...times.map(at)]])),
     );
   });
 

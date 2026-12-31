@@ -19,7 +19,14 @@ import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { entries as queueEntries, put as queuePut } from "../attention/asks-queue.ts";
 import { ON_HUB } from "../attention/asks-store.ts";
-import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer, createAsk, listAsks } from "../attention/door.ts";
+import {
+  DISPATCHER_SESSIONS,
+  answerAsk,
+  awaitsAnswer,
+  createAsk,
+  listAsks,
+  setVerdict,
+} from "../attention/door.ts";
 import { loadConfig } from "../config/config.ts";
 import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.ts";
 import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
@@ -1175,6 +1182,9 @@ describe("the go-between (asks-relay)", () => {
     tab();
     goBetween();
     await fileAs("prd-demo");
+    // Unjudged, it isn't pushed before its time.
+    expect(await start(["ask", "--wait", "a1", "--timeout", "0.5"]).exit).toBe(75);
+    setVerdict(dir, "a1", "now");
     const w = raw(["ask", "--wait", "a1", "--timeout", secs(10)], { RISA_ASK_RELAY_MIN: "0" });
     expect(w.status, w.stderr).toBe(76);
     expect(lines(w)[0]).toMatch(PUSH);
@@ -1231,6 +1241,9 @@ describe("the go-between (asks-relay)", () => {
     await fileAs("prd-demo", ["--blocks", "soon"]); // a3: soon
     await prd(["ask", "--topic", "demo", "--report", "Wave 1 landed.", "--session", "prd-demo"]); // a4
     const relay = async () => JSON.parse((await here(["asks", "--relay", "--json"])).stdout);
+    const unjudged = await relay();
+    expect(unjudged.questions.map((q) => q.push)).toEqual([false, false, false]);
+    setVerdict(dir, "a2", "now");
     const away = await relay();
     const of = (plan, id) => plan.questions.find((q) => q.id === id);
     expect(away.questions.map((q) => q.id)).toEqual(["a1", "a2", "a3"]);

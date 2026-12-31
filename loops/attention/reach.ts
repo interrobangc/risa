@@ -9,6 +9,9 @@
 //   other's is handed back to the dispatcher (fallbackPushes, handToDispatcher).
 // - "dispatcher": its asker can't push, so the dispatcher's tick does (toPush, markPushed).
 //
+// Whatever its `push`, a question is pushed only once it is one to show the user (shownNow): the backlog session judged
+// it `now`, or nobody judged it in time. One judged `later` is pushed by nobody.
+//
 // An ask's `for` names who gets it before the user: "coordinator" (filed so for the dispatcher's stuck and
 // context questions while a coordinator is live, or handed on by the tender) for coordinatorMin minutes from
 // its filing or its hand-over, "tender" (filed so for a stall question while only a tender is live) for
@@ -24,7 +27,9 @@ import {
   fromHere,
   needsUser,
   openNotice,
+  shownNow,
   toldAt,
+  verdictOf,
 } from "./ask-record.ts";
 import type { Ask } from "./ask-record.ts";
 import { pushLine } from "./reach-text.ts";
@@ -140,13 +145,26 @@ const withGoBetween = (ask: Ask): boolean =>
 export const relayOverdue = (ask: Ask, now: number = Date.now(), windows: Windows = {}): boolean =>
   withGoBetween(ask) && now - relayFrom(ask, windows) >= (windows.relayMin ?? RELAY_MIN) * MIN;
 
+/** Whether an ask may be pushed at NOW: a notice at once, a question once it is one to show. */
+const mayPush = (ask: Ask, now: number): boolean => ask.kind !== "question" || shownNow(ask, now);
+
+/** Whether a live asker pushes its own question now: nobody relayed it in time, and it may be pushed. */
+export const askerPushDue = (ask: Ask, now: number = Date.now(), windows: Windows = {}): boolean =>
+  relayOverdue(ask, now, windows) && mayPush(ask, now);
+
 /** Whether a report is over a day old. */
 export const isStale = (ask: Ask, now: number): boolean => now - Date.parse(ask.askedAt) > STALE_MS;
 
 /** The dispatcher's to push now: this machine's (the filing machine pushes its own), oldest first. */
-export const toPush = (asks: Ask[], { machine = thisMachine() }: { machine?: string } = {}): Ask[] =>
+export const toPush = (
+  asks: Ask[],
+  { machine = thisMachine(), now = Date.now() }: { machine?: string; now?: number } = {},
+): Ask[] =>
   asks
-    .filter((a) => a.push === "dispatcher" && !a.pushedAt && awaitsUser(a) && fromHere(a, machine))
+    .filter(
+      (a) =>
+        a.push === "dispatcher" && !a.pushedAt && awaitsUser(a) && fromHere(a, machine) && mayPush(a, now),
+    )
     .sort(
       (x, y) =>
         Date.parse(x.askedAt) - Date.parse(y.askedAt) || Number(x.id.slice(1)) - Number(y.id.slice(1)),
@@ -155,8 +173,8 @@ export const toPush = (asks: Ask[], { machine = thisMachine() }: { machine?: str
 /**
  * The go-between's list: the questions not relayed and not held, ranked (another machine's as a live,
  * attended asker's), then the standing reports, oldest first. Each question has `needsUser` (its
- * needs-you mark), `push` (whether to push it as well: its urgency is now, or it is a notice, nobody
- * pushed it, and the user hasn't typed for idleMin minutes), `pushLine` when so (LABEL its asker's), and
+ * needs-you mark), `push` (whether to push it as well: judged `now`, or unjudged past its time with its urgency
+ * now, or it is a notice, nobody pushed it, and the user hasn't typed for idleMin minutes), `pushLine` when so (LABEL its asker's), and
  * its default's time as if told now, which is what relaying it stores.
  */
 export function relayPlan(
@@ -177,7 +195,8 @@ export function relayPlan(
     .filter((a) => awaitsUser(a) && !a.relayedAt && !heldFor(a, facts, now, windows))
     .map((filed) => {
       const a = toldAt(filed, now);
-      const push = withGoBetween(a) && (a.urgency === "now" || openNotice(a)) && !userThere;
+      const presses = openNotice(a) || verdictOf(a) === "now" || (a.urgency === "now" && shownNow(a, now));
+      const push = withGoBetween(a) && presses && !userThere;
       return { ...a, needsUser: needsUser(a), push, pushLine: push ? pushLine(a, label(a)) : null };
     });
   const reports = ranked

@@ -106,6 +106,7 @@ export {
   markPushed,
   markRelayed,
   queuePush,
+  setVerdict,
 } from "./reach-marks.ts";
 export { COORDINATOR_LINE, RELAY_LINE, TENDER_LINE, formatRelay, pushLine, pushText } from "./reach-text.ts";
 export { asksOps } from "./hub-asks.ts";

@@ -96,7 +96,8 @@
 //                                     in the tab
 //   asks --relay [--reports] [--json] the go-between's list (attention's relayPlan): the awaiting
 //                                     questions not yet relayed, ranked, each in full with its
-//                                     urgency, reasons and push yes or no (yes: blocks now, a
+//                                     urgency, reasons, verdict and push yes or no (yes: judged
+//                                     `now`, or unjudged past its time and blocking now, a
 //                                     go-between took it, nobody pushed it, and the go-between's
 //                                     user typed nothing in RISA_ASK_IDLE_MIN (10) minutes; with
 //                                     its push line); then one line counting the reports (and the
@@ -105,6 +106,11 @@
 //                                     `push` a boolean and `pushLine` the line to send (null when
 //                                     not pushed)
 //   asks --relayed <id> [--pushed]    mark a question relayed (and pushed), under its lock
+//   asks --now <ids> | --later <ids>  the main backlog session's verdict on open questions, cards too (attention's
+//                                     setVerdict): the user is shown and pushed one judged `now`, and finds one
+//                                     judged `later` in the full list. The newest counts. One nobody judged is shown
+//                                     10 minutes after its filing, 2 when it blocks now, at once when no backlog
+//                                     session was live to take it (`showAt`). Any other session is refused
 //   asks --to-user <id>               the tender (or the coordinator) hands a question held for it
 //                                     to the user: drops its `for` under the lock (attention's
 //                                     handToUser), so the next relay or fallback takes it at once

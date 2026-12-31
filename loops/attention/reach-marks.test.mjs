@@ -15,6 +15,7 @@ import {
   markPushed,
   markRelayed,
   queuePush,
+  setVerdict,
 } from "./door.ts";
 
 const MIN = 60_000;
@@ -88,6 +89,20 @@ describe("the marks", () => {
       ask: { push: "go-between" },
     });
     expect(markAskerPush(dir, file(), { now: T + 2 * MIN, relayMin: 2 }).pushed).toBe(true);
+  });
+
+  it("the asker pushes none judged able to wait; judged now again, it does; an answered one can't be judged", () => {
+    const id = file();
+    setVerdict(dir, id, "later", { now: T + MIN });
+    expect(markAskerPush(dir, id, { now: T + 60 * MIN }).pushed).toBe(false);
+    expect(setVerdict(dir, id, "later", { now: T + 2 * MIN }).verdictAt).toBe(iso(T + MIN));
+    expect(setVerdict(dir, id, "now", { now: T + 61 * MIN })).toMatchObject({
+      verdict: "now",
+      verdictAt: iso(T + 61 * MIN),
+    });
+    expect(markAskerPush(dir, id, { now: T + 61 * MIN }).pushed).toBe(true);
+    answerAsk(dir, id, "rye");
+    expect(() => setVerdict(dir, id, "later")).toThrow(AskError);
   });
 
   it("handed to the dispatcher: while left with the go-between; queued for it: while nobody's to push", () => {

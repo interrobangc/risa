@@ -49,7 +49,8 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 for a console, before it pushes a question to the phone: claim it on the
                                 hub, so that one console alone pushes it (--sent: a phone took it); prints
                                 one JSON object, {"claimed":true,"seconds":<n>}, how long the claim holds
-                                unsent, or {"claimed":false,"reason":"sent"|"held"|"closed"|"unsettled"};
+                                unsent, or {"claimed":false,"reason":"sent"|"held"|"closed"|"waits"|"unsettled"}
+                                (waits: the backlog session judged it can wait, or still may);
                                 exit 1 when the hub can't serve; run it as risa --no-pin fleet push
   fleet rank <project>[/<topic>] [--order <n>] [--hold | --no-hold] [--lanes <n>] --why "<text>"
              --source user|opus|fable [--hard <id>] [--cites <pref id>]

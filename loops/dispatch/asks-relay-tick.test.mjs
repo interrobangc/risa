@@ -56,11 +56,14 @@ describe("the tick hands an unrelayed question to the dispatcher", () => {
   it("a dead plan-x's question with no backlog session: handed over, one helper with its text, then pushed", () => {
     record("plan-x", { kind: "plan", topic: "x", pid: 999_999, ended: "2026-01-01T01:00:00Z" });
     file("plan-x", 1);
+    expect(ok(["--once"])).toContain("push: a1 (x) handed to the dispatcher");
+    // Unjudged, it is pushed once it is two minutes old, as it blocks now (RISA-6249).
+    expect(helperStarts()).toEqual([]);
+    setClock(T0 + 60);
     const out = ok(["--once"]);
-    expect(out).toContain("push: a1 (x) handed to the dispatcher");
     expect(out).toContain("push: pushed a1 (x) for plan-x");
     expect(askFile("a1").push).toBe("dispatcher");
-    expect(askFile("a1").pushedAt).toBe(new Date(T0 * 1000).toISOString());
+    expect(askFile("a1").pushedAt).toBe(new Date((T0 + 60) * 1000).toISOString());
     const opened = helperStarts();
     expect(opened).toHaveLength(1);
     // Its prompt, the start's last argument, carries the question's line.
