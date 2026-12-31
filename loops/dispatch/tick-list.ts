@@ -325,7 +325,7 @@ const PICK: Line<Taken, Results>[] = [
     takes(t) {
       const read = claimsHere(t);
       const claimed = read && { ...read, machine: need(t, "lead").me, read: readOf(t) };
-      return { fleet: t.given.fleet, acct: need(t, "limits").acct, claimed };
+      return { fleet: t.given.fleet, acct: need(t, "limits").acct, claimed, backOn: backOnFor(t) };
     },
   },
   {

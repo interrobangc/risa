@@ -411,6 +411,42 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
     expect(renewed).toHaveLength(1);
     // No answer from the hub is said: the lanes' step tries again.
     expect(tick(() => ({ written: false })).join()).toContain("fixture/dawn");
+    // A lane back by hand has a claim on no account yet: it goes on its own too.
+    renewed.length = 0;
+    claims[0].account = null;
+    tick((/** @type {unknown} */ _store, /** @type {any} */ c) => (renewed.push(c), { written: 1 }));
+    expect(renewed).toMatchObject([{ topic: "dawn", account: "lantern" }]);
+  });
+
+  it("moves no lane into a place this machine has just claimed there, its session not up yet (RISA-6165)", async () => {
+    const { laneAccountsTick } = await import("./step-calls-fixture.ts");
+    const { account } = recordOf("prd-dusk");
+    const put = (/** @type {string} */ on) =>
+      writeFileSync(
+        join(p.sessions, "prd-dawn.json"),
+        JSON.stringify({ ...recordOf("prd-dawn"), account: on }),
+      );
+    const claim = { machine: "mac-a", account: "lantern", state: "running", at: "2027-01-15T02:00:00Z" };
+    const dusk = { ...claim, project: "fixture", topic: "dusk" };
+    const moved = (/** @type {any[]} */ claims) => {
+      put("harbor");
+      laneAccountsTick(/** @type {any} */ (p), {
+        fleet: /** @type {any} */ ({
+          targetOf: () => ({ project: "fixture", store: {} }),
+          claimsNow: () => ({ v: 1, claims }),
+          budgetsNow: () => ({ budgets: [{ account: "lantern", lanes: 2 }] }),
+          renewIn: () => ({ written: 1 }),
+        }),
+        env: { ...env, RISA_CONFIG: FIXTURE_CONFIG, RISA_MACHINE_NAME: "mac-a" },
+        now: Date.now(),
+        acct: /** @type {any} */ ({ account: "/acct/harbor" }),
+        dryRun: false,
+      });
+      return recordOf("prd-dawn").account;
+    };
+    expect(account).toBe("lantern");
+    expect(moved([dusk])).toBe("lantern");
+    expect(moved([dusk, { ...claim, project: "cellar", topic: "wine-rack" }])).toBe("harbor");
   });
 });
 

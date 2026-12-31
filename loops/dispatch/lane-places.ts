@@ -8,8 +8,9 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { machineConfigPath } from "../config/machine.ts";
-import { launchOut, readRecord, recordLive } from "../sessions/door.ts";
+import { launchOut, readRecord, recordLive, runningLanes } from "../sessions/door.ts";
 import { processOf, processProbe } from "../shared/processes.ts";
+import { withLock } from "../shared/lock.ts";
 import { SETUP_TIMEOUT_MS } from "./cadence.ts";
 
 /** What a start holds: its session's name and records' folder, the dispatcher's process and its start, and when it was taken. */
@@ -59,18 +60,24 @@ export function givePlace(env: NodeJS.ProcessEnv, sessions: string) {
   }
 }
 
-/** Whether PLACE is held at NOW: its dispatcher runs (one that can't be read does), and its session isn't counted by its own record. */
-function held({ dir, name, pid, started, at }: Place, now: number): boolean {
-  if (now - at >= PLACE_MOST_MS) return false;
-  const p = processProbe(pid, now);
+/**
+ * Whether PLACE is held: its dispatcher runs (one that can't be read does), and its session isn't counted by its own
+ * record. By the clock as it is asked: a process's start is reckoned from it, and an older one makes it another's.
+ */
+function held({ dir, name, pid, started, at }: Place): boolean {
+  if (Date.now() - at >= PLACE_MOST_MS) return false;
+  const p = processProbe(pid);
   if (p.state === "gone") return false;
   if (p.state === "running" && Math.abs(p.proc.startedMs - started) > SAME_START_MS) return false;
   const record = readRecord(dir, name);
-  return !(record && (launchOut(record, now) || recordLive(record, { now })));
+  return !(record && (launchOut(record, Date.now()) || recordLive(record)));
 }
 
-/** How many starts of the machine's other projects, SESSIONS being this one's records, hold a place at NOW. Throws when it can't be told. */
-export function placesOut(env: NodeJS.ProcessEnv, sessions: string, now: number): number {
+/**
+ * How many starts of the machine's other projects, SESSIONS being this one's records, hold a place. Throws when it
+ * can't be told.
+ */
+function placesOut(env: NodeJS.ProcessEnv, sessions: string): number {
   const folder = folderOf(env);
   if (!folder) return 0;
   const own = fileOf(folder, sessions);
@@ -87,6 +94,30 @@ export function placesOut(env: NodeJS.ProcessEnv, sessions: string, now: number)
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
       throw e;
     }
-    return held(JSON.parse(text) as Place, now);
+    return held(JSON.parse(text) as Place);
   }).length;
+}
+
+/**
+ * The lanes taken on MACHINE as session NAME of the project whose records are in SESSIONS asks for one: those the
+ * records show, by COUNT, and the starts that have none yet. The starts first: each writes its record and then gives
+ * its place back, so the other way round one could be seen in neither.
+ */
+export function lanesTaken(
+  env: NodeJS.ProcessEnv,
+  machine: Parameters<typeof runningLanes>[0],
+  { sessions, name }: { sessions: string; name: string },
+  count = runningLanes,
+): number {
+  const places = placesOut(env, sessions);
+  return places + count(machine, { but: { dir: sessions, name } });
+}
+
+/**
+ * ACT under the lock this machine's projects share for their accounts' lanes: a lane's move to another account, its
+ * claim with it, and a claim's own write are one at a time, so neither counts without the other (RISA-6165).
+ */
+export function underAccounts<T>(env: NodeJS.ProcessEnv, act: () => T): T {
+  const folder = folderOf(env);
+  return folder ? withLock(join(folder, ".lane-account.lock"), act, { what: "the accounts' lanes" }) : act();
 }

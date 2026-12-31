@@ -8,9 +8,9 @@ import { checkoutFit } from "../fleet/door.ts";
 import { PlanUnread, publishedPlan as publishedText } from "../planning/door.ts";
 import { claimStep, claimsFirst, mayStartHere, needsOf } from "../scheduling/door.ts";
 import type { Claims, OtherWith, Pick as DispatchPick, PickFacts } from "../scheduling/door.ts";
-import { runningLanes, writeRecord } from "../sessions/door.ts";
+import { writeRecord } from "../sessions/door.ts";
 import { withLock } from "../shared/lock.ts";
-import { givePlace, placesOut, takePlace } from "./lane-places.ts";
+import { givePlace, lanesTaken, takePlace, underAccounts } from "./lane-places.ts";
 import type { FleetDigest } from "./project-load.ts";
 import { readState } from "./state.ts";
 import type { Target } from "./step-claims.ts";
@@ -306,19 +306,17 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
                 };
                 if (dryRun) return { holder: { ...ours, renewedAt: at, state: "running" as const } };
                 // The account's budget goes with the claim: its write refuses one lane too many (RISA-1782).
-                const budget = budgetLanes(fleet, target.store, ours.account, env);
-                const got = claimIn(target.store, { ...ours, budget });
+                const got = underAccounts(env, () => {
+                  const budget = budgetLanes(fleet, target.store, ours.account, env);
+                  return claimIn(target.store, { ...ours, budget });
+                });
                 written = got.holder?.machine === machine ? got.holder : null;
                 return got;
               }
             : null;
         const cap = laneCapOf(m);
-        const running = () => {
-          // The clock now, not the tick's: a slow tick would misjudge which processes are the records' own.
-          const now = Date.now();
-          const at = { now, but: { dir: p.sessions, name: session } };
-          return cap === null ? 0 : runningLanes(m, at) + placesOut(env, p.sessions, now);
-        };
+        const running = () =>
+          cap === null ? 0 : lanesTaken(env, m, { sessions: p.sessions, name: session });
         const fits = (action: string, topic: string) =>
           mayStartHere({
             cap,
