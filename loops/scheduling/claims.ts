@@ -10,7 +10,6 @@ import {
   cachedOwnClaims,
   defaultHub,
   defaultLog,
-  hubConfigured,
   saveClaims,
   thisMachine,
   viaHub,
@@ -77,7 +76,7 @@ export const dropIn = (
 
 /**
  * The claims, as the hub lists them now (saved to the cache); with the hub down this machine's own cached
- * claims (`ownOnly`, but with no hub set there are no others). LIVE: it throws then, for a caller whose act rests on the other machines' claims as they are now.
+ * claims (`ownOnly`; with no hub set too: that is no proof that no other machine runs the project, RISA-6190). LIVE: it throws then, for a caller whose act rests on the other machines' claims as they are now.
  */
 export function claimsNow({
   live = false,
@@ -89,7 +88,7 @@ export function claimsNow({
   if (r.down && live) throw new Error("the hub can't be reached, so the other machines' claims are unknown");
   if (r.down) {
     const own = cachedOwnClaims(opts.machine ?? thisMachine(opts.env), { dir: o.dir }) as Claims;
-    return opts.hub || hubConfigured(opts.env) ? { ...own, ownOnly: true } : own;
+    return { ...own, ownOnly: true };
   }
   saveClaims(r.result, { dir: o.dir });
   return r.result;
