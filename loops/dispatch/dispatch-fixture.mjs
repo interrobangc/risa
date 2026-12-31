@@ -345,6 +345,10 @@ export const until = async (what, ms = 10_000) => {
   }
 };
 
+/** Waits for the removal of a failed start's worktree, SESSION's: it goes on beside the ticks (RISA-4785). */
+export const removed = (session) =>
+  until(() => calls("rm").length > 0 && !existsSync(join(sessions, `${session}.json`)));
+
 /** The file's throwaway repo: call once at the top of a test file. */
 export function useDispatchRepo() {
   const compileCache = useCompileCache();

@@ -26,8 +26,9 @@ import { updateState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { pauseRuns } from "./step-memory.ts";
 import type { EarlyFacts, Say, Step } from "./step.ts";
+import { removalsGoingOn, startRemoval } from "./start-removal.ts";
 
-/** How long after a removal began a cut-off one is tried again: past any try still running. */
+/** How long after a removal began a cut-off one is tried again. */
 export const REMOVAL_RETRY_MS = 5 * 60_000;
 type Paths = ReturnType<typeof pathsOf>;
 type Find = typeof findLaunched;
@@ -57,17 +58,12 @@ export function adoptLaunched(
   return found.state;
 }
 
-const runRm = (p: Paths, bin: string, name: string, force = false) =>
-  run("bash", [releaseCommand(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])], {
-    cwd: p.main,
-    timeout: removalLimit(),
-  });
-
 /**
- * Removes worktree NAME of a start that came to nothing (commands/rm.sh, the registry row left
- * alone), its record naming no pid. rm marks it `removing` once past its refusals: cut off part way,
- * that is what a later tick finishes it by. Only a forced removal (which may have no record yet) and
- * a RESUMED one are marked here: an unforced first try's refusals must not read as rm's own deletions.
+ * Starts the removal of worktree NAME of a start that came to nothing (commands/rm.sh, the registry row left
+ * alone), its record naming no pid; it goes on beside the ticks (start-removal.ts). rm marks it `removing`
+ * once past its refusals: cut off part way, that is what a later tick finishes it by. Only a forced removal
+ * (which may have no record yet) and a RESUMED one are marked here: an unforced first try's refusals must not
+ * read as rm's own deletions.
  */
 export function removeStart(
   p: Paths,
@@ -80,7 +76,8 @@ export function removeStart(
   }: { kind: "prd" | "plan"; topic: string; name: string; force?: boolean; resumed?: boolean },
   { bin, now }: { bin: string; now: number },
 ): string {
-  writeRecord(p.sessions, `${kind}-${topic}`, {
+  const session = `${kind}-${topic}`;
+  writeRecord(p.sessions, session, {
     kind,
     topic,
     managed: true,
@@ -91,8 +88,8 @@ export function removeStart(
     exit: undefined,
     removing: force || resumed ? new Date(now).toISOString() : undefined,
   });
-  const gone = runRm(p, bin, name, force);
-  return gone.ok ? `${name} removed` : `removing ${name} ${resultOf(gone)}`;
+  const args = [name, "--no-registry", ...(force ? ["--force"] : [])];
+  return startRemoval(p, { session, name }, { script: releaseCommand(bin, "rm.sh"), args, now });
 }
 
 /** What the settling reads and does, one start at a time; a test hands the act a fake. */
@@ -101,7 +98,7 @@ export interface LeftDoor {
   adopt(session: string, name: string, say: Say): LaunchFound["state"];
   /** Takes the mark of a launch still out off SESSION's record: nothing came of it. */
   unlaunch(session: string): void;
-  /** Tries a cut-off removal again; how it went. */
+  /** Starts a cut-off removal again; how that went. */
   remove(left: Left): string;
   /** Clears what a removal cut off past the folder left, its record with it; or how that was cut off again. */
   clear(left: Left): string | null;
@@ -127,7 +124,10 @@ function leftDoor(p: Paths, env: NodeJS.ProcessEnv): LeftDoor {
     remove: (left) => removeStart(p, { ...left, resumed: true }, { bin: bin(), now: nowOf(env) }),
     clear({ session, name }) {
       // rm releases what is left of it (services, slot, dev server), then says there is no worktree.
-      const r = runRm(p, bin(), name);
+      const r = run("bash", [releaseCommand(bin(), "rm.sh"), name, "--no-registry"], {
+        cwd: p.main,
+        timeout: removalLimit(),
+      });
       if (r.code === null) return resultOf(r);
       // Git's entry for it, if left, reads as a worktree still.
       const dir = join(p.loops, name);
@@ -201,8 +201,8 @@ export function settleOne(left: Left, now: number, door: LeftDoor, say: Say): bo
 
 /**
  * Settles every start left with a record that names no pid. Returns the sessions that may be live
- * unrecorded: none of them is reopened this tick. A removal is never forced here: files that are
- * not its own deletions are somebody's, and rm refuses them.
+ * unrecorded, and those whose worktree is being removed: none of them is reopened this tick. A removal is
+ * never forced here: files that are not its own deletions are somebody's, and rm refuses them.
  */
 export const settleLeftStep: Step<object, Set<string>, EarlyFacts> = {
   name: "cut-off starts",
@@ -211,11 +211,13 @@ export const settleLeftStep: Step<object, Set<string>, EarlyFacts> = {
   step({ p, env }, _earlier, say) {
     const now = nowOf(env);
     const door = leftDoor(p, env);
-    const unsettled = new Set<string>();
-    // A removal may take minutes, and this runs before the tick's own heartbeat is set (RISA-4750).
+    // One of these removed beside the ticks is left alone till that ends.
+    const unsettled = removalsGoingOn(p, now, say);
+    // Settling may take minutes, and this runs before the tick's own heartbeat is set (RISA-4750).
     pauseRuns({ p, env });
     try {
-      for (const left of readLeft(p.sessions))
+      for (const left of readLeft(p.sessions)) {
+        if (unsettled.has(left.session)) continue;
         try {
           // The launcher outlives its wrapper: till it ends, nothing says what it leaves.
           if (launchRuns(p.sessions, left.session)) {
@@ -229,6 +231,7 @@ export const settleLeftStep: Step<object, Set<string>, EarlyFacts> = {
             `  ${left.session}: settling its cut-off start failed: ${e instanceof Error ? e.message : String(e)}`,
           );
         }
+      }
     } finally {
       setOnRun(null);
     }

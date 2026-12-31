@@ -71,7 +71,7 @@
 // An opener that fails (the tab never opened) counts as a death (RISA-4117): a reopen's
 // toward MAX_REOPENS, a kept session's as a quick death, so one that keeps failing ends in
 // its ask. A start's or plan's failed launch or commands/new.sh counts the same (RISA-4035,
-// RISA-4460), and its worktree made on that tick is removed (commands/rm.sh); one line is
+// RISA-4460), and its worktree made on that tick is removed beside the ticks (start-removal.ts); one line is
 // logged and a later tick tries again, up to the ask. A failed launch whose session came up all
 // the same is adopted, its worktree never removed, and a removal cut off part way is finished by
 // a later tick, counting as no planner meanwhile (RISA-4610, launch-left.ts).

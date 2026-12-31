@@ -28,6 +28,7 @@ import {
   calls,
   openCalls,
   ok,
+  removed,
   okRun,
   dstate,
   logText,
@@ -200,9 +201,10 @@ describe("one tick per action", () => {
     expect(calls("rm")).toEqual([]);
   });
 
-  it("a start whose launch fails leaves no record and no worktree, and counts once (B-468, RISA-4112)", () => {
+  it("a start whose launch fails leaves no record and no worktree, and counts once (B-468, RISA-4112)", async () => {
     setRows([{ topic: "a", state: "planned" }]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_SESSION_FAIL: "1" });
+    await removed("prd-a");
     expect(calls("rm")).toEqual(["a --no-registry"]);
     expect(existsSync(join(loops, "a"))).toBe(false);
     expect(existsSync(join(sessions, "prd-a.json"))).toBe(false);
@@ -215,12 +217,13 @@ describe("one tick per action", () => {
     ).toHaveLength(1);
   });
 
-  it("a planner whose launch fails doesn't hold the planner slot", () => {
+  it("a planner whose launch fails doesn't hold the planner slot", async () => {
     setRows([
       { topic: "p", state: "to-write", waiting: 2 },
       { topic: "q", state: "to-write", waiting: 2 },
     ]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_SESSION_FAIL: "1" });
+    await removed("plan-p");
     expect(calls("rm")).toEqual(["plan-p --no-registry"]);
     expect(existsSync(join(loops, "plan-p"))).toBe(false);
     expect(existsSync(join(sessions, "plan-p.json"))).toBe(false);
@@ -358,10 +361,11 @@ describe("one tick per action", () => {
     expect(reasons.find((x) => x.topic === "k")).not.toHaveProperty("held");
   });
 
-  it("a commands/new.sh that fails after making the worktree removes it: no slot held at the next tick (B-452)", () => {
+  it("a commands/new.sh that fails after making the worktree removes it: no slot held at the next tick (B-452)", async () => {
     setRows([{ topic: "a", state: "planned" }]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_NEW_FAIL_AFTER: "1" });
     // Forced (a half setup holds no work) and with the registry row left alone.
+    await removed("prd-a");
     expect(calls("rm")).toEqual(["a --no-registry --force"]);
     expect(existsSync(join(loops, "a"))).toBe(false);
     expect(existsSync(join(sessions, "prd-a.json"))).toBe(false);
@@ -376,9 +380,10 @@ describe("one tick per action", () => {
     expect(dstate()).toMatchObject({ reopens: { "prd-a": 1 }, codexFailed: { "prd-a": expect.any(String) } });
   });
 
-  it("a planner whose commands/new.sh fails after making its worktree doesn't hold the planner slot (B-452)", () => {
+  it("a planner whose commands/new.sh fails after making its worktree doesn't hold the planner slot (B-452)", async () => {
     setRows([{ topic: "p", state: "to-write", waiting: 2 }]);
     ok(["--once"], { STUB_NEW_MAKE: "1", STUB_NEW_FAIL_AFTER: "1" });
+    await removed("plan-p");
     expect(calls("rm")).toEqual(["plan-p --no-registry --force"]);
     expect(existsSync(join(loops, "plan-p"))).toBe(false);
     expect(existsSync(join(sessions, "plan-p.json"))).toBe(false);

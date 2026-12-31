@@ -30,6 +30,7 @@ import {
   dstate,
   main,
   ok,
+  removed,
   openCalls,
   root,
   scripts,
@@ -137,7 +138,7 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
     expect(openCalls()).toEqual([]);
   });
 
-  it("a failing background line opens no tab: nothing started, counted as a restart, its worktree gone", () => {
+  it("a failing background line opens no tab: nothing started, counted as a restart, its worktree gone", async () => {
     setRows([{ topic: "p", state: "to-write", waiting: 2 }]);
     // An earlier headless run's record: its fields go before the launch writes its own.
     mkdirSync(sessions, { recursive: true });
@@ -147,6 +148,7 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
     expect(out).toContain("  plan-p: its launch failed");
     expect(calls("session")).toHaveLength(1);
     expect(openCalls()).toEqual([]);
+    await removed("plan-p");
     expect(calls("rm")).toEqual(["plan-p --no-registry"]);
     expect(dstate().planRestarts?.p).toBe(1);
   });

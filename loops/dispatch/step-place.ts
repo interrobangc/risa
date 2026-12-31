@@ -19,6 +19,7 @@ import type { HubCall } from "./step-early.ts";
 import type { StartAccount } from "./step-limits.ts";
 import { tellHeldStarts } from "./start-held.ts";
 import type { Tried } from "./start-held.ts";
+import { removalHolds } from "./start-removal.ts";
 import { tellCheckout } from "./step-notice.ts";
 import type { Next } from "./step-pick.ts";
 import type { Step } from "./step.ts";
@@ -290,6 +291,12 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       let written: Claim | null = null;
       const returns = candidate.action === "reopen";
       const session = `prd-${candidate.topic}`;
+      // Its last start's worktree is still going: rm's last steps would take the new one's slot and record.
+      const going = removalHolds(
+        p.state,
+        returns ? session : `${candidate.action === "plan" ? "plan" : "prd"}-${candidate.topic}`,
+      );
+      if (going) return { start: false, why: going };
       // Before any place or claim: the mark of that launch stands, neither renewed nor taken off.
       if (returns && maybeLive?.has(session))
         return {

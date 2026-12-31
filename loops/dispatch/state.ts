@@ -15,6 +15,7 @@ import type { LandIdleState } from "./land-idle.ts";
 import type { LaneIdleState } from "./lane-idle.ts";
 import { pathsOf as lockPaths, readStateFile, storedCap, updateStateFile } from "./lock-holder.ts";
 import type { Claim } from "./resume-decision.ts";
+import type { Removal } from "./start-removal.ts";
 
 export { MAX_CAP, alive, lockHolder, stopHolder, storedCap } from "./lock-holder.ts";
 
@@ -67,6 +68,8 @@ export type DispatchState = PauseState & {
   lastTidy?: number;
   /** the `tidy --yes` that runs, or whose result no tick has said yet (step-tidy.ts) */
   tidy?: { pid: number; at: number };
+  /** The removals of starts that came to nothing, by session, each until a tick finds it ended (start-removal.ts). */
+  removals?: Record<string, Removal>;
   lastUnblock?: number;
   lastPickup?: number;
   /** Since when this checkout takes no new work (fleet's checkoutFit), and whether that was reported (step-notice.ts). */

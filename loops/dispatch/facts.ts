@@ -448,7 +448,7 @@ export function gather(
       unlanded: unlandedOf(p.main, rows, worktrees, landedUnread),
       landed: readBacklog ? landedNow(p.main, { rows, worktrees, items: narrow, bounds }) : {},
       landedUnread,
-      sessions: sessionFacts(p.sessions, records, psFailed, p.main),
+      sessions: sessionFacts(p.sessions, records, psFailed, p.main, state.removals),
       asks: asks ? listAsks(p.asks, { owed: isLateCard }) : [],
       machine: thisMachine(env),
       reopens: state.reopens ?? {},

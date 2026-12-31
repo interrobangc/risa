@@ -22,13 +22,16 @@ import {
   setRows,
   state,
   stubBin,
+  until,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
 import { createRequest } from "../sessions/request-store.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { writeRecord } from "../sessions/record.ts";
+import { processOf } from "../shared/processes.ts";
 import { REMOVAL_RETRY_MS, adoptLaunched, readLeft, settleOne } from "./launch-left.ts";
+import { REMOVAL_LIMIT_MS } from "./start-removal.ts";
 
 useDispatchRepo();
 
@@ -43,6 +46,11 @@ const listed = (/** @type {string} */ name) =>
   git(main, "worktree", "list", "--porcelain")
     .split("\n")
     .includes(`worktree ${join(loops, name)}`);
+/** Waits for the end of the removal of SESSION's worktree, which goes on beside the ticks. */
+const removalEnds = (/** @type {string} */ session) => {
+  const { pid } = dstate().removals[session];
+  return until(() => processOf(pid) === null);
+};
 const pidFile = () => join(root, "left.pid");
 
 /** @type {Record<string, string>} */
@@ -209,21 +217,23 @@ exit 1
     );
   };
 
-  it("an unforced first try isn't marked before rm has made its own checks", () => {
+  it("an unforced first try isn't marked before rm has made its own checks", async () => {
     writeFileSync(
       scripts("commands/rm.sh"),
       `#!/usr/bin/env bash\ncp ".loops/.sessions/$1.json" "$STUB_STATE/seen.json"\necho dirty >&2\nexit 1\n`,
     );
     toWrite("a");
     ok(undefined, FAILS);
+    await removalEnds("plan-a");
     expect(JSON.parse(readFileSync(join(state, "seen.json"), "utf8")).removing).toBeUndefined();
     expect(record("plan-a").removing).toBeUndefined();
   });
 
-  it("holds no other topic's plan, and a later tick finishes it unforced", () => {
+  it("holds no other topic's plan, and a later tick finishes it unforced", async () => {
     cutOff();
     toWrite("a", "b");
     ok(undefined, FAILS);
+    await removalEnds("plan-a");
     expect(calls("rm")).toEqual(["plan-a --no-registry"]);
     expect(listed("plan-a")).toBe(true);
 
@@ -236,30 +246,16 @@ exit 1
     writeFileSync(scripts("commands/rm.sh"), stubs["commands/rm.sh"]);
     setClock(T0 + REMOVAL_RETRY_MS / 1000);
     ok(undefined, MAKES);
+    await removalEnds("plan-a");
     expect(calls("rm")).toEqual(["plan-a --no-registry", "plan-a --no-registry"]);
     expect(listed("plan-a")).toBe(false);
     expect(existsSync(join(sessions, "plan-a.json"))).toBe(false);
   });
 
-  it("is waited on as busy while a later tick finishes it, before that tick's facts are read (RISA-4750)", () => {
-    cutOff();
-    toWrite("a");
-    ok(undefined, FAILS);
-    writeFileSync(
-      scripts("commands/rm.sh"),
-      `#!/usr/bin/env bash\ncp ".loops/.dispatch.json" "$STUB_STATE/during.json"\nexit 1\n`,
-    );
-    setClock(T0 + REMOVAL_RETRY_MS / 1000);
-    ok(undefined, MAKES);
-    const during = JSON.parse(readFileSync(join(state, "during.json"), "utf8"));
-    expect(during.busy).toMatchObject({ what: "rm.sh" });
-    expect(dstate().busy).toBeUndefined();
-  });
-
   it("past the folder, has rm release what is left, then clears git's entry and the record", () => {
     writeFileSync(
       scripts("commands/rm.sh"),
-      `#!/usr/bin/env bash\necho "$*" >> "$STUB_STATE/rm.calls"\necho "no worktree" >&2\nexit 1\n`,
+      `#!/usr/bin/env bash\necho "$*" >> "$STUB_STATE/rm.calls"\ncp ".loops/.dispatch.json" "$STUB_STATE/during.json"\necho "no worktree" >&2\nexit 1\n`,
     );
     git(main, "worktree", "add", "-q", "-b", "plan/a", join(loops, "plan-a"), "dev");
     rmSync(join(loops, "plan-a"), { recursive: true });
@@ -278,5 +274,65 @@ exit 1
     expect(listed("plan-a")).toBe(false);
     expect(existsSync(join(sessions, "plan-a.json"))).toBe(false);
     expect(calls("rm")).toEqual(["plan-a --no-registry"]);
+    // Waited on as busy, before that tick's facts are read (RISA-4750).
+    const during = JSON.parse(readFileSync(join(state, "during.json"), "utf8"));
+    expect(during.busy).toMatchObject({ what: "rm.sh" });
+    expect(dstate().busy).toBeUndefined();
+  });
+});
+
+describe("a failed start's removal that takes long (RISA-4785)", () => {
+  /** rm.sh doing FIRST, then waiting for the file `go`, then ending as the fixture's does. */
+  const slowRm = (first = "") => {
+    writeFileSync(
+      scripts("commands/rm.sh"),
+      `#!/usr/bin/env bash
+echo "$*" >> "$STUB_STATE/rm.calls"
+${first}
+until [[ -e "$STUB_STATE/go" || ! -d "$STUB_STATE" ]]; do sleep 0.05; done
+git worktree remove --force ".loops/$1" 2>/dev/null
+git branch -qD "plan/\${1#plan-}"
+rm -f ".loops/.sessions/$1.json"
+`,
+    );
+  };
+  const go = () => writeFileSync(join(state, "go"), "");
+
+  it.each([
+    ["its checks", ""],
+    ["its last steps, the folder and the record gone", 'git worktree remove --force ".loops/$1"; rm -f ".loops/.sessions/$1.json"; echo > "$STUB_STATE/late"'], // prettier-ignore
+  ])("holds up no other topic while it is in %s, nor is its own planned again", async (_, first) => {
+    slowRm(first);
+    toWrite("a", "b");
+    ok(undefined, FAILS);
+    await until(() => (first ? existsSync(join(state, "late")) : calls("rm").length > 0));
+    ok(undefined, MAKES);
+    ok(undefined, MAKES);
+    expect(calls("new")).toEqual(["plan a", "plan b"]);
+    expect(calls("rm")).toHaveLength(1);
+    const ends = removalEnds("plan-a");
+    go();
+    await ends;
+    // b's planner gives its slot back.
+    git(main, "worktree", "remove", "--force", join(loops, "plan-b"));
+    rmSync(join(sessions, "plan-b.json"));
+    toWrite("a");
+    ok(undefined, MAKES);
+    expect(dstate().removals).toBeUndefined();
+    expect(calls("new")).toEqual(["plan a", "plan b", "plan a"]);
+  });
+
+  it("is killed past its limit", async () => {
+    slowRm();
+    toWrite("a");
+    ok(undefined, FAILS);
+    const { pid } = dstate().removals["plan-a"];
+    setClock(T0 + REMOVAL_LIMIT_MS / 1000 - 1);
+    ok(undefined, MAKES);
+    expect(processOf(pid)).not.toBeNull();
+    setClock(T0 + REMOVAL_LIMIT_MS / 1000);
+    ok(undefined, MAKES);
+    expect(processOf(pid)).toBeNull();
+    expect(dstate().removals).toBeUndefined();
   });
 });

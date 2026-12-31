@@ -17,6 +17,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A failed start no longer holds up everything else while its worktree is removed:** the dispatcher waited up to 10 minutes for that, and longer where it was cut off and tried again, so other starts and session requests stood still. The removal now goes on by itself, and only its own topic waits for it. A project does nothing (RISA-4785)
 - **A hotfix or a recovery in the background shows its state and size:** it ran without the context watch, so the console showed it as unknown for as long as it lived. It still isn't told to hand off at a size. A project does nothing (RISA-6061)
 - **`risa check-and-land` says where its checks' logs are, and the GitHub tests' log says what it is doing after a failure:** telling whether a failure is the trunk's may wait minutes for a run there, and nothing was written meanwhile, so it looked stuck. A project does nothing (RISA-5672)
 - **A flake filed at a landing says when it may be the branch's own:** its note and the landing report name the changed files the flaky test imports, through other packages too. It is still filed and still lands. A project does nothing (RISA-4133)
