@@ -37,7 +37,7 @@ Send it as one `{{prd}} ask --card --waits` by the `risa:asking` skill (`{{prd}}
 
 Own words are _Steer_ unless they approve it (with the parts they number): attach with `--go "<all their words>"`.
 
-Answered, `{{prd}} card <topic>` attaches it to the PRD before saving (`--ask <id>`: one answered before this release, or a checkpoint's answer), and files its later parts in the held row (added if missing; a cited item moved in, any other part a new item); a part it couldn't file exits 1: file it, then run it again. Answered cards stay readable: `{{prd}} asks --archived --cards`, `asks --show <id>`. A `no-card-wait` row: `--card --no-wait`, attach, don't wait.
+Answered, `{{prd}} card <topic>` attaches it to the PRD before saving (`--ask <id>`: one answered before this release, or a checkpoint's answer; `<project>/<id>`: one asked in another project), and files its later parts in the held row (added if missing; a cited item moved in, any other part a new item); a part it couldn't file exits 1: file it, then run it again. Answered cards stay readable: `{{prd}} asks --archived --cards`, `asks --show <id>`. A `no-card-wait` row: `--card --no-wait`, attach, don't wait.
 
 ## The Decisions table
 
