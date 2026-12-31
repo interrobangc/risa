@@ -6,8 +6,9 @@ import { failureLabel, logFailure, trunkBranch } from "./ci-blame.mjs";
 import { EXIT } from "./ci-io.mjs";
 import { findVerdict, readVerdict, unknown } from "./ci-runs.mjs";
 import { checkLines } from "./filing.mjs";
-import { devFindings, sortFlakes } from "./findings.mjs";
+import { devFindings, reachedNote, sortFlakes } from "./findings.mjs";
 import { zoneFindings } from "./release.mjs";
+import { testReach } from "./test-reach.mjs";
 
 /**
  * @typedef {import("./backlog-calls.mjs").FilingIo} FilingIo
@@ -81,12 +82,18 @@ function fileRunFlakes({ branch, sha, trunk, base = null, runId = null, noPush =
   const url =
     found.run?.url ?? (runId && flaky.some((t) => !touched.includes(t.file)) ? runUrl(io, runId) : null);
   const topic = io.flakeTopic?.();
-  const sorted = sortFlakes(flaky, touched, { branch, ...(url ? { url } : {}), ...(topic ? { topic } : {}) });
+  const reached = reachedBy(io, sha, touched);
+  const from = { branch, ...(url ? { url } : {}), ...(topic ? { topic } : {}), reached };
+  const sorted = sortFlakes(flaky, touched, from);
   for (const t of sorted.branch) logFailure(io, `  the branch's flake: ${failureLabel(t)}`, t);
   if (sorted.findings.length) {
     const push = !noPush && sorted.findings.some((f) => f.quarantine);
     const out = io.fileFindings?.(sorted.findings, push) ?? null;
     if (!out) return unknown(io, "could not file the flakes");
+    for (const t of flaky) {
+      const note = touched.includes(t.file) ? "" : reachedNote(reached(t.file));
+      if (note) io.log(`${MAYBE_OWN}${failureLabel(t)}:${note}`);
+    }
     for (const f of out.filed) io.log(`  ${f.created ? "filed" : "noted on"} ${f.id}`);
     for (const line of out.removed) io.log(`  left the quarantine: ${line.replaceAll("\t", " ")}`);
     for (const line of checkLines(out)) io.log(line);
@@ -94,6 +101,34 @@ function fileRunFlakes({ branch, sha, trunk, base = null, runId = null, noPush =
       return unknown(io, `the quarantine commit is on ${trunk} but wasn't pushed`);
   }
   return sorted.branch.length ? EXIT.file : EXIT.green;
+}
+
+/** What begins a line on a flake that may be the branch's: a landing's report takes these (land-after-acts.ts). */
+export const MAYBE_OWN = "  flaky, filed: ";
+
+/**
+ * The files of TOUCHED a test reaches by import at SHA, each test read once. A read that fails is a
+ * warning, and the flakes are filed without it.
+ * @param {FilingIo} io
+ * @param {string} sha
+ * @param {string[]} touched
+ */
+function reachedBy(io, sha, touched) {
+  const reach = testReach(io, sha, touched);
+  /** @type {Map<string, string[]>} */ const read = new Map();
+  let warned = false;
+  return (/** @type {string} */ file) => {
+    let files = read.get(file);
+    if (files) return files;
+    const found = touched.length ? reach.reached(file) : [];
+    if (!found && !warned) {
+      warned = true;
+      io.log(`warning: can't tell whether the flaky tests import what the branch changed: ${reach.err()}`);
+    }
+    files = found ?? [];
+    read.set(file, files);
+    return files;
+  };
 }
 
 /**

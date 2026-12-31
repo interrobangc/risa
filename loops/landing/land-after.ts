@@ -44,7 +44,7 @@ export type Acts = {
   /** the closed items' quarantine lines leave the trunk */
   dropQuarantine(): void;
   /** the gate's flakes filed; false when some weren't */
-  fileFlakes(): boolean;
+  fileFlakes(): boolean | Promise<boolean>;
   /** the command that files them by hand, or "" with none to file */
   flakeRetry(): string;
   fileSplits(): void;
@@ -129,7 +129,7 @@ export async function landAfter(l: Landed, from: string, acts: Acts, queued = fa
         };
       if (!l.quarantined) acts.dropQuarantine();
     } else if (step === "flakes") {
-      if (l.flakes) filed = acts.fileFlakes();
+      if (l.flakes) filed = await acts.fileFlakes();
     } else if (step === "splits") {
       if (l.splitsFiled) acts.say("splits: its step ran before the cut-off");
       else if (!idle) {

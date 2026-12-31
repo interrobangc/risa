@@ -22,6 +22,7 @@ import { markLanded } from "../review/door.ts";
 import { isAncestor, isMain } from "../shared/is-main.mjs";
 import { runLogIn } from "../shared/run-log-path.ts";
 import { withLock } from "../shared/lock.ts";
+import { ciFiling } from "../testing/door.ts";
 import {
   type Acts,
   type Landed,
@@ -538,11 +539,17 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
         warn(`the quarantine's lines for ${f.closing} stay (ignored)`);
       }
     },
-    fileFlakes() {
+    async fileFlakes() {
       const r = spawnSync("node", [join(HERE, "../../ci/ci.mjs"), ...flakeWords], {
         cwd: o.main,
-        stdio: "inherit",
+        encoding: "utf8",
+        stdio: ["inherit", "pipe", "inherit"],
       });
+      process.stdout.write(r.stdout ?? "");
+      // A flake that may be this branch's: its test imports what the branch changed (RISA-4133).
+      const { MAYBE_OWN } = await ciFiling();
+      for (const line of (r.stdout ?? "").split("\n"))
+        if (line.startsWith(MAYBE_OWN)) addToReport(`- ${line.trim()}`);
       if (r.status === 0) return true;
       console.error(`landed, but the flakes weren't all filed. Retry: ${flakeRetry()}`);
       addToReport(`- The flakes weren't all filed. Retry: \`${flakeRetry()}\``);

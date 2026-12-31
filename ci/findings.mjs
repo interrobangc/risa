@@ -75,6 +75,16 @@ export const devFindings = (failures, { branch, url, topic, trunk }) => {
   }));
 };
 
+/** How many files a note names before it counts the rest. */
+const NAMED = 5;
+
+/** What a note says of FILES, the branch's changed ones a flaky test reaches, or "" with none. */
+export const reachedNote = (/** @type {string[]} */ files) => {
+  if (!files.length) return "";
+  const more = files.length > NAMED ? ` and ${files.length - NAMED} more` : "";
+  return ` It may be the branch's: the test imports files the branch changed (${files.slice(0, NAMED).join(", ")}${more}).`;
+};
+
 /** The flake topic with no config key and neither fallback in the registry. */
 export const DEFAULT_FLAKE_TOPIC = "fixes-tooling";
 
@@ -93,9 +103,11 @@ export const flakeTopicFor = (key, topics) =>
  * the rest are filed and quarantined, each finding in `topic` (flakeTopicFor's).
  * @param {{ job?: string, file: string, name: string | null, brake?: boolean, message?: string, diff?: string }[]} flaky
  * @param {string[]} touched
- * @param {{ branch: string, url?: string, topic?: string }} from
+ * @param {{ branch: string, url?: string, topic?: string, reached?: (file: string) => string[] }} from
+ *   REACHED: the files the branch changed that a test imports (test-reach.mjs): its note names them,
+ *   as the flake may then be the branch's
  */
-export function sortFlakes(flaky, touched, { branch, url, topic = DEFAULT_FLAKE_TOPIC }) {
+export function sortFlakes(flaky, touched, { branch, url, topic = DEFAULT_FLAKE_TOPIC, reached = () => [] }) {
   /** @type {typeof flaky} */ const branchFlakes = [];
   const findings = new Map();
   for (const t of flaky) {
@@ -118,7 +130,7 @@ export function sortFlakes(flaky, touched, { branch, url, topic = DEFAULT_FLAKE_
             : t.name
               ? ""
               : "; a whole-file flake can't be quarantined by name"
-        }; found by ${branch}${url ? ` in ${url}` : ""}.`,
+        }; found by ${branch}${url ? ` in ${url}` : ""}.${reachedNote(reached(t.file))}`,
         url,
       ),
       quarantine: listed ? { file: t.file, name: /** @type {string} */ (t.name) } : null,
