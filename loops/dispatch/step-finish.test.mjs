@@ -5,7 +5,6 @@ import { mkdirSync, readdirSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { applyFinish } from "./finish-act.ts";
-import { unfiledStep } from "./finish-unfiled.ts";
 import { failedKey, finishPick } from "./finish.ts";
 import { GitUnread } from "./finish-facts.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
@@ -16,6 +15,7 @@ import {
   fromAnywhere,
   leftTopics,
   readOrWait,
+  unfiledStep,
 } from "./step-finish.ts";
 
 /** The time each part of the finish's read was given (ms), and what it takes of it. */

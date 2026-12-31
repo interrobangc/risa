@@ -18,7 +18,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { asksDirOf } from "../attention/door.ts";
 import { run } from "./run.ts";
-import type { Step } from "./step.ts";
 
 const ASK = join(dirname(fileURLToPath(import.meta.url)), "..", "commands", "ask-front.ts");
 /** One that couldn't be filed is left alone this long. */
@@ -54,7 +53,7 @@ export function keepUnfiled(loops: string, report: FinishReport) {
 }
 
 /** The files kept under LOOPS that are due at NOW, the one left alone longest first. */
-function dueUnfiled(loops: string, now: number): string[] {
+export function dueUnfiled(loops: string, now: number): string[] {
   let names: string[];
   try {
     names = readdirSync(folderOf(loops));
@@ -71,21 +70,14 @@ function dueUnfiled(loops: string, now: number): string[] {
     .map(({ file }) => file);
 }
 
-/** Files one report an earlier finish couldn't; one that fails again waits its turn behind the others. */
-export const unfiledStep: Step<object, void> = {
-  name: "finish",
-  runs: (mode) => !mode.hubDown,
-  fails: "said",
-  step({ p, env, mode }, _, say) {
-    const [file] = dueUnfiled(p.loops, Date.now());
-    if (!file) return;
-    if (mode.dryRun) return say(`finish: would file a report kept in ${file}`);
-    // First, so that whatever fails below, reading it included, it goes behind the others.
-    utimesSync(file, new Date(), new Date());
-    const report = JSON.parse(readFileSync(file, "utf8")) as FinishReport;
-    const r = fileReport(report, { main: p.main, env, asks: p.asks });
-    if (!r.ok) return say(`finish: ${report.topic}'s report still can't be filed, kept in ${file}: ${r.err}`);
-    rmSync(file, { force: true });
-    say(`finish: filed ${report.topic}'s report, kept since it couldn't be`);
-  },
-};
+/** Files the one of LOOPS's kept reports left alone longest, as HOW says; null: none is due. One that fails again waits its turn behind the others. */
+export function fileKept(loops: string, how: Parameters<typeof fileReport>[1]) {
+  const [file] = dueUnfiled(loops, Date.now());
+  if (!file) return null;
+  // First, so that whatever fails below, reading it included, it goes behind the others.
+  utimesSync(file, new Date(), new Date());
+  const report = JSON.parse(readFileSync(file, "utf8")) as FinishReport;
+  const r = fileReport(report, how);
+  if (r.ok) rmSync(file, { force: true });
+  return { file, topic: report.topic, failed: r.ok ? null : r.err };
+}
