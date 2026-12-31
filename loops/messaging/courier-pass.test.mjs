@@ -122,6 +122,13 @@ describe("the flag and a refusal", () => {
     expect(beatRun(scout({ owner: { project: "bakery", name: "cook" } })).otherOwner).toBe("bakery/cook");
     expect(beatRun(scout())).not.toHaveProperty("otherOwner");
   });
+
+  it("tells the hub why a session may take no mail, and nothing of one that may (RISA-6112)", () => {
+    expect(beatRun(scout({ closed: "its chat file can't be read" })).closed).toBe(
+      "its chat file can't be read",
+    );
+    expect(beatRun(scout())).not.toHaveProperty("closed");
+  });
 });
 
 describe("the publisher told to stop", () => {
