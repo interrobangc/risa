@@ -16,7 +16,7 @@ import { heldText } from "./questions.ts";
 import { newRun } from "./run.ts";
 import { backlogTexts, current } from "./storage/homes.ts";
 import { ON_HUB } from "./storage/store-home.ts";
-import { markRefused, markTold } from "./storage/queue.ts";
+import { markRefused, markTold, unfiled } from "./storage/queue.ts";
 import { changeOf } from "./storage/write.ts";
 import { closeOut, heldTopics, sliceRead, tickRead, topicItems } from "./tick-read.ts";
 import {
@@ -279,6 +279,23 @@ it("a write refuses a copy that holds only some items", () => {
   for (const wanted of ["open", "none", { prd: "garden" }])
     expect(() => on(wanted)).toThrow(/never written from/);
   expect([on("all"), on(undefined)]).toEqual(["changed", "changed"]);
+});
+
+it("a queued move a command can't judge is left, with what follows it, for one that can (RISA-5891)", async () => {
+  expect((await backlog(["prd", "set", "garden", "flags+=hold"])).status).toBe(0);
+  const env = envOf();
+  const config = loadConfig({ path: side.config, env });
+  const n = put(side.queue, entry(["set", "B-1", "prd=garden"]));
+  const after = put(side.queue, entry(["set", "B-2", "status=in-progress"]));
+  const now = () => Object.fromEntries(hubItems().map((/** @type {any} */ i) => [i.id, i]));
+  const before = now();
+  const untold = () => ({ items: new Map(), unread: ["the orders"], elsewhere: true });
+  expect(topicItems(config, side.dir, "garden", { env, orderItems: untold }).notices).toEqual([]);
+  expect(now()).toEqual(before);
+  expect(unfiled(side.queue).map((e) => e.n)).toEqual([n, after]);
+  expect(topicItems(config, side.dir, "garden", { env, orderItems }).notices).toEqual([]);
+  expect([now()["B-1"].prd, now()["B-2"].status]).toEqual(["garden", "in-progress"]);
+  expect(unfiled(side.queue)).toEqual([]);
 });
 
 it("a queued move of an item that carries an order into a held topic is refused by the read that files it", async () => {

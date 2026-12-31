@@ -44,6 +44,8 @@ export type OrderItem = { project: string; lead: string };
 export type OrderItems = (at: { config: Config; env: BacklogRun["env"] }) => {
   items: ReadonlyMap<string, OrderItem[]>;
   unread: string[];
+  /** Its caller can never tell, where another command can: what it queued before is left for that one. */
+  elsewhere?: boolean;
 };
 
 /** What a read or the command is handed of other areas: which topics have a plan, and the repo's areas. */

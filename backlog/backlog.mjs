@@ -216,6 +216,7 @@ const ran = await runBacklog({
   orderItems: ({ config }) => ({
     items: new Map(),
     unread: config.tool?.self ? ["the orders (run `risa backlog`, not this file)"] : [],
+    elsewhere: true,
   }),
 });
 // It tells nobody (notices.ts): a later run through the front does.

@@ -9,6 +9,7 @@ import { parseArgs } from "../arguments.ts";
 import { planOf } from "../changes.ts";
 import type { LandedNames } from "../changes.ts";
 import type { BacklogRun } from "../run.ts";
+import { OrdersElsewhere } from "../topic-facts.ts";
 import { SwitchFound, onHubNow } from "./homes.ts";
 import { checkHub, hubConfigured } from "./hub-home.ts";
 import * as q from "./queue.ts";
@@ -116,7 +117,7 @@ function leaveRefused(run: BacklogRun, e: QueueEntry, err: Error, waits: boolean
  * no backlog lock. Stored, or answered `already`: removed. The hub down: marked down (queue.ts
  * downMark), the drain stops, the entries stay. The backlog's rules refusing an entry: OWN's
  * removed, its error returned; another's marked, and the drain goes on. Any other failure (a
- * StoreError, HubOld, a hub child with no result) or an entry it can't read stops it, the entry
+ * StoreError, HubOld, a hub child with no result), another's this command can't judge (OrdersElsewhere) or an entry it can't read stops it, the entry
  * kept: a later number stored first would put it out of reach. It stops after BUDGETMS too. While
  * the hub was just found down (before the lock and again once held) it tries nothing.
  */
@@ -164,7 +165,7 @@ export function drainQueue(
         else
           filed.push(`f${e.n}${done.already === true ? " earlier" : done.added ? ` as ${done.added}` : ""}`);
       } catch (err) {
-        if (isRefusal(err)) {
+        if (isRefusal(err) && (mine || !(err instanceof OrdersElsewhere))) {
           if (mine) {
             q.remove(QUEUE_DIR, e.n);
             result.own = { error: err };
@@ -267,6 +268,10 @@ export function queueCommand(run: BacklogRun, argv: string[], loaded: QueueLoade
     q.remove(QUEUE_DIR, n);
     throw stop;
   }
-  const why = down ? "filed when the hub is back" : "another filing is running; filed with the next";
+  const why = down
+    ? "filed when the hub is back"
+    : stop instanceof OrdersElsewhere
+      ? `one before it waits for ${run.form.tool.backlog}; filed after it`
+      : "another filing is running; filed with the next";
   return [`queued f${n}: ${argv.join(" ")} (${why})`];
 }
