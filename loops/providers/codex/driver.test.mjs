@@ -22,7 +22,7 @@ import {
   wait,
   withCompanion,
 } from "../../test-support/codex-driver-fixture.ts";
-import { fakeRecord } from "../../test-support/fake-codex-app-server.ts";
+import { fakeRecord, userItem } from "../../test-support/fake-codex-app-server.ts";
 import { driverRequest } from "./control.ts";
 import { sandboxDenial } from "./driver.ts";
 import { turnsOf } from "./turns.ts";
@@ -596,6 +596,45 @@ describe("codex-driver companion", CASE, () => {
         .filter((l) => l.event === "turn completed")
         .map((l) => l.error ?? null),
     ).toEqual([refused, busy, null]);
+  });
+
+  it("gives what a turn refused for its login was given to the next one, whole only where it never reached the thread (RISA-6265)", async () => {
+    const cut = (turnId) => {
+      const said = completed(turnId, "failed");
+      const error = { message: "sign in", codexErrorInfo: "unauthorized" };
+      return { ...said, params: { ...said.params, turn: { ...said.params.turn, error } } };
+    };
+    const d = withCompanion([], { env: { RISA_CODEX_WAKE_MS: "300" } });
+    await d.running();
+    // The prompt's item came; that of the text after it never does.
+    d.cue([{ on: "turn/steer", send: [userItem(null, "turn-1"), cut("turn-1")] }]);
+    await d.ask({ op: "input", text: "the harbor's news" });
+    await wait(() => d.told("idle").some((t) => t.due), "the thread due");
+    // Refused again: what the turn was told of is still owed, and is in the thread by now.
+    d.cue([]);
+    d.say({ say: "wake" });
+    await wait(() => d.sent("turn/start").length === 2, "a second turn");
+    const second = texts(d.sent("turn/start"))[1];
+    expect(second).toContain("the harbor's news");
+    expect(second).not.toContain("build the slice");
+    expect(second).not.toContain(CARRY_ON_TEXT);
+    d.cue([
+      { on: "turn/steer", send: [cut("turn-2")] },
+      { on: "turn/start", send: [completed("turn-3")] },
+    ]);
+    await wait(() => d.state().turnId === "turn-2" && d.state().status === "running");
+    await d.ask({ op: "input", text: "a later word" });
+    await wait(() => d.state().status === "idle");
+    await d.ask({ op: "input", text: "the last word" });
+    const third = texts(d.sent("turn/start"))[2];
+    expect(third).toContain("a later word");
+    expect(third).toContain("the last word");
+    expect(third).not.toContain("the harbor's news");
+    // That turn ended well: nothing is owed any more.
+    await wait(() => d.state().turnId === "turn-3" && d.state().status === "idle");
+    d.cue([]);
+    await d.ask({ op: "input", text: "a new day" });
+    expect(texts(d.sent("turn/start"))[3]).toBe("a new day");
   });
 
   it("takes a text into the running turn, says one it couldn't take, and starts a turn with one when idle", async () => {

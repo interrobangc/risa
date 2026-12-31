@@ -25,7 +25,8 @@
 // once the text is in the thread. One marked ONCE starts a turn after a failed steer only where app-server itself
 // refused it: after any other failure Codex may have it (turn-facts.ts keeps what became of each, by turn). An idle thread due a carry-on
 // turn (wake.ts) starts one once the companion says so, on a thread still idle with no stop asked; with the
-// companion given up, it tries that once more, and wakes by itself if it dies again. Told that the session is over, it ends itself, closing app-server (an idle
+// companion given up, it tries that once more, and wakes by itself if it dies again. What a turn was given before its
+// login was refused opens the next turn, a carry-on one if no text comes first (owed-texts.ts). Told that the session is over, it ends itself, closing app-server (an idle
 // thread only; a running one is left its turn). With no companion nothing wakes.
 import { randomUUID } from "node:crypto";
 import {
@@ -45,6 +46,7 @@ import { answers, serveControl, type Answer, type DriverRequest } from "./contro
 import { SOCKET_PATH_MAX, readDriverState, type DriverSpec, type DriverState } from "./files.ts";
 import { snapshotLimits } from "./log.ts";
 import { loginRefused } from "./outage.ts";
+import { owedTexts } from "./owed-texts.ts";
 import { NoAnswer, RpcRefusal } from "./rpc.ts";
 import type {
   AccountRateLimitsUpdatedNotification,
@@ -84,6 +86,7 @@ const TURN_ENDED = /no active turn/i;
 
 /** A text's id, given back by Codex as its item's `clientId`; ONCE: it is never sent where Codex may have it. */
 type TextId = { id: string; once: boolean };
+type OwnId = TextId & { once: false; own: true };
 
 type Log = (event: string, data?: Record<string, unknown>) => void;
 
@@ -200,7 +203,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
       if (finishing || stopping || state.status !== "idle" || !wake.due()) return;
       log("wake", { why: "timer" });
       try {
-        await startTurn(CARRY_ON_TEXT, { id: randomUUID(), once: false });
+        await startTurn(null, { id: randomUUID(), once: false });
       } catch (e) {
         failed("wake", e);
         wake.set();
@@ -298,6 +301,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
     networkAccess: true,
   };
   const completed = new Set<string>();
+  const owed = owedTexts();
   let idleWaiters: (() => void)[] = [];
   const toIdle = () => {
     save({ status: "idle" });
@@ -308,21 +312,30 @@ export async function drive(spec: DriverSpec): Promise<void> {
   };
 
   /** TEXT as a request's input, sent under the id OF gives. */
-  const inputOf = (text: string, of?: TextId) => ({
+  const inputOf = (text: string, of: TextId | OwnId) => ({
     threadId: state.threadId ?? "",
     input: [{ type: "text" as const, text, text_elements: [] }],
-    ...(of ? { clientUserMessageId: of.id } : {}),
+    ...("own" in of ? {} : { clientUserMessageId: of.id }),
   });
 
-  /** Starts a turn of TEXT on the thread; its id. */
-  const startTurn = async (text: string, of?: TextId): Promise<string> => {
-    const params: TurnStartParams = { ...inputOf(text, of), approvalPolicy: "never", sandboxPolicy };
-    if (of?.once) facts.start(of.id);
+  /** The id of a text nobody gave one: the driver's own, which Codex isn't told. */
+  const newId = (): OwnId => ({ id: randomUUID(), once: false, own: true });
+
+  /** Starts a turn of TEXT on the thread, after what an earlier one still owes (null: that, or the carry-on text); its id. */
+  const startTurn = async (text: string | null, of: TextId | OwnId = newId()): Promise<string> => {
+    // A once text goes as it is: what is owed waits for the next turn.
+    const opening = of.once ? null : owed.opening();
+    const words = [opening, text].filter((t) => t !== null).join("\n\n") || CARRY_ON_TEXT;
+    const params: TurnStartParams = { ...inputOf(words, of), approvalPolicy: "never", sandboxPolicy };
+    if (of.once) facts.start(of.id);
+    else owed.give(of.id, { own: text, opens: true, named: !("own" in of) });
     let id: string | null = null;
     try {
       id = (await req<{ turn: { id: string } }>("turn/start", params)).turn.id;
     } finally {
-      if (of?.once) facts.started(of.id, id);
+      if (of.once) facts.started(of.id, id);
+      else if (id) owed.inTurn(of.id, id);
+      else owed.untaken(of.id);
     }
     save({ turnId: id, status: "running" });
     wake.clear();
@@ -332,26 +345,33 @@ export async function drive(spec: DriverSpec): Promise<void> {
     return id;
   };
 
-  const input = async (text: string, of?: TextId): Promise<{ via: "steer" | "start"; turnId: string }> => {
+  const input = async (
+    text: string,
+    of: TextId | OwnId = newId(),
+  ): Promise<{ via: "steer" | "start"; turnId: string }> => {
     if (state.status === "running" && state.turnId) {
       const turnId = state.turnId;
       const params: TurnSteerParams = { ...inputOf(text, of), expectedTurnId: turnId };
-      if (of?.once) facts.steer(of.id, turnId);
+      if (of.once) facts.steer(of.id, turnId);
+      else owed.give(of.id, { own: text, opens: false, named: !("own" in of) });
       try {
         await req("turn/steer", params);
-        if (of?.once) facts.steered(of.id, turnId, false);
+        if (of.once) facts.steered(of.id, turnId, false);
+        else owed.inTurn(of.id, turnId);
         log("steered", { turnId });
         return { via: "steer", turnId };
       } catch (e) {
         const error = (e as Error).message;
         // For any text but a once one, a reply that says nothing counts as taken: never given a second time for it.
-        if (!of?.once && e instanceof NoAnswer) {
+        if (!of.once && e instanceof NoAnswer) {
+          owed.inTurn(of.id, turnId);
           log("steered", { turnId, reply: error });
           return { via: "steer", turnId };
         }
         const refused = e instanceof RpcRefusal;
-        if (of?.once) facts.steered(of.id, turnId, refused);
-        const known = of?.once ? refused : !(e instanceof Deadline);
+        if (of.once) facts.steered(of.id, turnId, refused);
+        else owed.untaken(of.id);
+        const known = of.once ? refused : !(e instanceof Deadline);
         const ended = known && (completed.has(turnId) || TURN_ENDED.test(error));
         if (finishing || !ended) {
           // The turn may still be live: a turn started now would run over it.
@@ -414,12 +434,14 @@ export async function drive(spec: DriverSpec): Promise<void> {
       const refused = !!error && loginRefused(error);
       if (refused || status === "completed") companion?.tell({ tell: "login", refused, at: Date.now() });
       facts.completed(p.turn.id, p.turn.status, state.turnId);
+      owed.ended(p.turn.id, refused ? "refused" : status === "failed" ? "failed" : "done");
       if (p.turn.id === state.turnId) toIdle();
     });
     rpc.on<ItemCompletedNotification>("item/completed", (p) => {
       turns.completed(p);
       facts.item(p);
       const { clientId } = p.item as { clientId?: string | null };
+      if (p.item.type === "userMessage") owed.item(clientId ?? null, p.turnId);
       if (chatFile) chatFile.completed(p);
       else if (clientId) facts.saved(clientId, true);
       if (clientId && facts.isSaving(clientId)) companion?.confirmed(clientId);
