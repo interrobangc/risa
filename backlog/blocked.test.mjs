@@ -9,6 +9,7 @@ import * as fmt from "./items.ts";
 import { tickRead } from "./tick-read.ts";
 import { configPath, loadConfig } from "../loops/config/config.ts";
 import { FORM } from "./test-form.mjs";
+import { lineWith } from "../loops/test-support/line-with.ts";
 
 const CLI = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
@@ -215,6 +216,20 @@ describe("the blocked status", () => {
 
   it("prd list --json counts the topic's blocked items, and waiting leaves them out", () => {
     expect(prdRow("alpha")).toMatchObject({ blocked: 1, waiting: 1, waitingIds: ["B-2"], open: 1 });
+  });
+
+  it("prd show and prd list name a topic's blocked items, show saying it isn't started while only they are left (RISA-6279)", () => {
+    const blockedLine = () =>
+      cli(main, "prd", "show", "alpha")
+        .split("\n")
+        .find((l) => l.startsWith("  blocked: "));
+    expect(blockedLine()).toContain("B-1 on RC-11");
+    expect(blockedLine()).not.toContain("not started");
+    expect(cli(main, "prd", "list")).toMatch(/^alpha .* 1 \(1 blocked\) /m);
+    cli(main, "set", "B-2", "waits=RC-12");
+    expect(blockedLine()).toEqual(lineWith("B-1 on RC-11", "B-2 on RC-12", "not started"));
+    expect(JSON.parse(cli(main, "prd", "show", "alpha", "--json"))).toMatchObject({ waiting: 0, blocked: 2 });
+    cli(main, "set", "B-2", "waits=");
   });
 
   it("doctor flags a blocked item whose topic has no row", () => {

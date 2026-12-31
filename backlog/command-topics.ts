@@ -47,7 +47,7 @@ function list(run: BacklogRun, { opts }: Words): void {
     state: r.state,
     flags: r.flags.join(",") || "—",
     after: r.after.join(",") || "—",
-    waiting: String(r.waiting),
+    waiting: `${r.waiting}${r.blocked ? ` (${r.blocked} blocked)` : ""}`,
     hot: hotText(r.hot),
   }));
   const head = {
@@ -127,10 +127,13 @@ function show(run: BacklogRun, { topic, opts }: Words): void {
   const r = live ?? archivedRows(run, copy).find((a) => a.topic === topic);
   if (!r) throw new fmt.BacklogError(`no PRD row "${topic}" (${run.form.tool.backlog} prd list --all)`);
   const facts = registryFacts(run, b.items, !copy.storeRead);
+  const mine = b.items.filter((i) => i.prd === r.topic);
+  const blocked = mine.filter((i) => i.status === "blocked");
   const out = {
     ...r,
     state: reg.stateOf(r, facts),
     waiting: facts.waiting.get(r.topic) ?? 0,
+    blocked: blocked.length,
     archived: !live,
   };
   if (opts.json) return console.log(JSON.stringify(out));
@@ -139,6 +142,14 @@ function show(run: BacklogRun, { topic, opts }: Words): void {
   if (r.held) console.log(`  on hold since ${reg.heldText(r)}`);
   console.log(`  after: ${r.after.join(", ") || "—"}`);
   console.log(`  waiting: ${out.waiting}`);
+  if (blocked.length) {
+    // The pick's parkedRow: with nothing else open, the topic isn't started (RISA-1268, RISA-6279).
+    const only = !mine.some((i) => i.status === "triaged" || i.status === "in-progress");
+    const which = blocked.map((i) => `${i.id} on ${i.waits}`).join(", ");
+    console.log(
+      `  blocked: ${which}${only ? " (nothing else is open: not started until one unblocks)" : ""}`,
+    );
+  }
   console.log(`  hot files: ${r.hot.join(", ") || "—"}`);
   console.log(`  notes: ${r.notes || "—"}`);
   if (r.review) console.log(`  design review: go ${reg.reviewText(r)}`);
