@@ -118,10 +118,11 @@ function configsOf(json: any): any[] {
 
 /**
  * What tailscale serves, as serve lines with their ports, from JSON (`tailscale serve
- * status --json`): `https:443 -> http://127.0.0.1:5175`, `tcp:5432 -> tcp://127.0.0.1:5432`.
+ * status --json`): `https:443 -> http://127.0.0.1:5175`, `tcp:5432 -> tcp://127.0.0.1:5432`. HOST: the machine's name
+ * a web line is under, which stays the old one when the machine is renamed.
  */
-export function servedLines(json: any): { line: string; port: number }[] {
-  const found: { line: string; port: number }[] = [];
+export function servedLines(json: any): { line: string; port: number; host?: string }[] {
+  const found: { line: string; port: number; host?: string }[] = [];
   for (const cfg of configsOf(json)) {
     const tcp = isObject(cfg.TCP) ? cfg.TCP : {};
     for (const [port, t] of Object.entries(tcp)) {
@@ -140,7 +141,11 @@ export function servedLines(json: any): { line: string; port: number }[] {
           h.Proxy ?? h.Path ?? (typeof h.Text === "string" ? `text:${JSON.stringify(h.Text)}` : null);
         if (typeof target !== "string") continue;
         const at = path && path !== "/" ? path : "";
-        found.push({ line: `${proto}:${port}${at} -> ${target}`, port });
+        found.push({
+          line: `${proto}:${port}${at} -> ${target}`,
+          port,
+          host: hostPort.slice(0, hostPort.lastIndexOf(":")),
+        });
       }
     }
   }

@@ -43,9 +43,11 @@ function ownPort(env: NodeJS.ProcessEnv): number | null {
 
 const targetOf = (local: number) => `http://127.0.0.1:${local}`;
 
-/** Whether CONFIG has the line from PORT to the server on LOCAL. Pure. */
-const hasLine = (config: unknown, port: number, local: number) =>
-  servedLines(config).some(({ line }) => line === `https:${port} -> ${targetOf(local)}`);
+/** Whether CONFIG has the line from PORT to the server on LOCAL, under the machine's NAME where one is given. Pure. */
+const hasLine = (config: unknown, port: number, local: number, name?: string) =>
+  servedLines(config).some(
+    ({ line, host }) => line === `https:${port} -> ${targetOf(local)}` && (!name || host === name),
+  );
 
 /** Whether nothing answers at ADDRESS:PORT: a serve line would take the port from a program that does. */
 const isFree = (address: string, port: number) =>
@@ -74,8 +76,10 @@ export async function httpsPlace(local: number, env: NodeJS.ProcessEnv = process
   const [name, config] = await Promise.all([tailnetHttpsName(env), serveConfig(env)]);
   if (!name) return { why: NO_NAME };
   if (!config) return { why: UNREAD };
-  if (!hasLine(config, port, local))
-    return { why: `its https line on port ${port} is gone: the server sets it again when it next starts` };
+  if (!hasLine(config, port, local, name))
+    return {
+      why: `its https line on port ${port} is gone or under an old name: the server sets it again within the hour`,
+    };
   return placeOf(config, name, port);
 }
 
@@ -91,7 +95,7 @@ export async function ensureHttps(
   const before = await serveConfig(env);
   if (!before) return { why: UNREAD };
   const own = ownPort(env);
-  if (own !== null && hasLine(before, own, local)) return placeOf(before, name, own);
+  if (own !== null && hasLine(before, own, local, name)) return placeOf(before, name, own);
   const taken = portsNamed(before);
   let port: number | null = null;
   // The port it had comes first, so that links given before open again.
@@ -108,7 +112,7 @@ export async function ensureHttps(
   const set = await setServeLine(port, targetOf(local), env, signal);
   const after = await serveConfig(env);
   // What is served decides, not the exit: a command cut short may have set it.
-  if (after && hasLine(after, port, local)) return placeOf(after, name, port);
+  if (after && hasLine(after, port, local, name)) return placeOf(after, name, port);
   if (after) rmSync(fileOf(env), { force: true });
   return { why: `Tailscale didn't set the https line: ${set.err || UNREAD}` };
 }

@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TAILNET_NAME, servedAt, tailscaleStub } from "../test-support/tailscale-stub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { HTTPS_PORTS, dropHttps, ensureHttps, httpsPlace } from "./https.ts";
 import { answers, plainBase, previewLink, previewServer, runPreviewServer } from "./server.ts";
@@ -258,7 +259,7 @@ describe("the https line", () => {
   };
   beforeEach(() => {
     tailscale = tailscaleStub(join(root, "bin"));
-    env = { HOME: root, PATH: "/usr/bin:/bin", RISA_TAILSCALE: tailscale.bin };
+    env = childEnv({ HOME: root, PATH: "/usr/bin:/bin", RISA_TAILSCALE: tailscale.bin });
   });
 
   it("is set once, found by the command, and taken away alone", async () => {
@@ -316,6 +317,16 @@ describe("the https line", () => {
     expect(found).not.toEqual(at(free));
     tailscale.set({ serve: {} });
     expect(await ensure()).toEqual(found);
+  });
+
+  it("under the machine's old name is no line: one is set under the new name", async () => {
+    await ensure();
+    const old = JSON.stringify(tailscale.read().serve).replaceAll(TAILNET_NAME, "stove.bakery-net.ts.net");
+    tailscale.set({ serve: JSON.parse(old) });
+    expect(await place()).toHaveProperty("why");
+    const found = await ensure();
+    expect(found).toHaveProperty("base", expect.stringContaining(TAILNET_NAME));
+    expect(await place()).toEqual(found);
   });
 
   it("leaves another path on its port when it goes", async () => {

@@ -42,8 +42,8 @@ const NAME = "risa-preview";
 const RETRY_MS = 30_000;
 const CHECK_MS = 60_000;
 const ANSWER_MS = 2_000;
-/** How long until it asks Tailscale again for the https line it refused. */
-const HTTPS_RETRY_MS = 3_600_000;
+/** How long until it makes sure of the https line again: refused, or removed since. */
+const HTTPS_CHECK_MS = 3_600_000;
 /** How long the first answer over https may take: Tailscale fetches the name's certificate then. */
 const FIRST_MS = 60_000;
 const LOOPBACK = "127.0.0.1";
@@ -257,8 +257,8 @@ const close = (server: Server) =>
 
 /**
  * Serves on this machine's Tailscale address until SIGNAL: waits while there is none or the port is taken, and moves
- * when it changes. On the loopback address too, for the https line, which it makes sure of once each time it starts or
- * moves, and again each hour while Tailscale refuses: with none, the plain links still open. ADDRESS: how the address is
+ * when it changes. On the loopback address too, for the https line, which it makes sure of as it starts or moves and
+ * each hour: with none, the plain links still open. ADDRESS: how the address is
  * read; HTTPS: what makes sure of the line, null for none. Logs what changed, never a request.
  */
 export async function runPreviewServer({
@@ -282,15 +282,19 @@ export async function runPreviewServer({
 }): Promise<void> {
   let up = null as { server: Server; address: string } | null;
   let local = null as Server | null;
-  /** When the https line is next made sure of; Infinity: it is set. */
+  /** When the https line is next made sure of. */
   let httpsAt = 0;
   let last = "";
+  let lastHttps = "";
   const tell = (line: string) => {
     if (line !== last) log((last = line));
   };
+  const tellHttps = (line: string) => {
+    if (line !== lastHttps) log((lastHttps = line));
+  };
   /** The loopback server up, and the https line set to it. */
   const overHttps = async (at: string, ensure: NonNullable<typeof https>) => {
-    httpsAt = Date.now() + HTTPS_RETRY_MS;
+    httpsAt = Date.now() + HTTPS_CHECK_MS;
     try {
       if (!local) {
         const server = previewServer({ env, release, log });
@@ -299,12 +303,12 @@ export async function runPreviewServer({
       }
       const found = await ensure(local.address().port, at, signal);
       if (signal.aborted) return;
-      if ("why" in found) return log(`links go by the address, not https: ${found.why}`);
-      httpsAt = Infinity;
+      if ("why" in found) return tellHttps(`links go by the address, not https: ${found.why}`);
       const ready = await answers(found.base, { timeoutMs: FIRST_MS, signal });
-      if (!signal.aborted) log(`${ready ? "serving on" : "set, but doesn't answer yet:"} ${found.base}`);
+      if (!signal.aborted)
+        tellHttps(`${ready ? "serving on" : "set, but doesn't answer yet:"} ${found.base}`);
     } catch (e) {
-      log(`links go by the address, not https: ${e instanceof Error ? e.message : e}`);
+      tellHttps(`links go by the address, not https: ${e instanceof Error ? e.message : e}`);
     }
   };
   while (!signal.aborted) {
