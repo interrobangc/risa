@@ -12,8 +12,8 @@ import { branchKinds } from "../config/config.ts";
 import { MAYBE_ELSEWHERE } from "./caps.ts";
 import type { PickFacts } from "./pick-facts.ts";
 import { worktreeOf } from "./pick-holds.ts";
-import { claimName } from "./claim-rules.ts";
-import type { Claim, Claims } from "./claim-rules.ts";
+import { claimName, kindMoves } from "./claim-rules.ts";
+import type { Claim, ClaimKind, Claims } from "./claim-rules.ts";
 import type { StartHere } from "./start-here.ts";
 
 /**
@@ -39,7 +39,8 @@ function ownedOnly(rows: PickFacts["rows"], worktrees: PickFacts["worktrees"], o
  * FACTS with PROJECT's claims from other machines applied. Pure: FACTS is never changed,
  * and only `rows` is ever replaced (a copy). Another machine's running claim makes its
  * topic a running row (added when the table has none), so this machine neither starts it nor
- * counts it out of the lane cap, though a worktree of it here is parked (`elsewhere`, RISA-6160); its landed claim
+ * counts it out of the lane cap, though a worktree of it here is parked (`elsewhere`, RISA-6160), but one for a planner
+ * or a topic at rest holds no lane (`noLane`, RISA-5449); its landed claim
  * makes a non-standing row done. A
  * standing row ignores a landed claim; a done row stays done; MACHINE's own claims are
  * left alone. Of claims that are `ownOnly`, the topics here they don't cover may be another machine's (ownedOnly).
@@ -65,7 +66,8 @@ export function applyClaims<F extends PickFacts>(
     const row = i >= 0 ? rows[i] : null;
     if (row?.state === "done") continue;
     if (c.state === "running") {
-      const running = { state: "running", elsewhere: c.machine };
+      const noLane = c.kind === "plan" || c.kind === "rest";
+      const running = { state: "running", elsewhere: c.machine, ...(noLane ? { noLane } : {}) };
       if (row?.state !== "running") notes.push(`claim ${claimName(c)} by ${c.machine} reads as running`);
       if (row) rows[i] = { ...row, ...running };
       else rows = [...rows, { topic: c.topic, flags: [], ...running }];
@@ -205,7 +207,9 @@ export function runningHere({
  * (the account the topic's lane runs on now, null: not known) names another account than the claim's, and
  * RENEW is handed that account (RISA-1782: the fleet's count follows the lane), undefined where it isn't known. The
  * claim of a topic in DOWN (it holds no lane: lanesNow's parked) is renewed with null, at once and then as any: it stays
- * this machine's and counts in no account's budget, so the topic it waits on can start (RISA-5570). One whose
+ * this machine's and counts in no account's budget, so the topic it waits on can start (RISA-5570). KINDOF, what a
+ * topic is run for now (undefined: not known), goes with each renewal, and a claim that says another is renewed at once,
+ * as the other machines count their lanes by it (RISA-5449). One whose
  * topic isn't in LANES (the worktree went) is landed when MERGED says its prd/ branch is in
  * origin's trunk, else dropped. A landed claim (any machine's) on a topic in DONE (the
  * lead's own rows that read done; pass none on a machine that isn't the lead) is dropped. Each topic in
@@ -228,13 +232,14 @@ export function laneStep({
   unclaimed = [],
   claim,
   accountOf,
+  kindOf,
   down = [],
 }: {
   project: string;
   machine: string;
   lanes: string[];
   claims: Claims | null | undefined;
-  renew: (c: Claim, account: string | null | undefined) => unknown;
+  renew: (c: Claim, account: string | null | undefined, kind: ClaimKind | undefined) => unknown;
   land: (c: Claim) => unknown;
   drop: (c: Claim) => unknown;
   merged: (topic: string) => boolean;
@@ -243,6 +248,7 @@ export function laneStep({
   unclaimed?: string[];
   claim?: (topic: string) => true | { holder: Claim | null };
   accountOf?: (topic: string) => string | null;
+  kindOf?: (topic: string) => ClaimKind | undefined;
   down?: string[];
 }): { lines: string[] } {
   const lines: string[] = [];
@@ -263,12 +269,15 @@ export function laneStep({
       if (lanes.includes(c.topic)) {
         const last = Date.parse(c.renewedAt ?? c.at ?? "");
         const account = down.includes(c.topic) ? null : (accountOf?.(c.topic) ?? undefined);
+        const kind = kindOf?.(c.topic);
         if (account === null && c.account)
-          act(`renewed ${name}: it is parked, and counts on no account`, () => renew(c, null));
+          act(`renewed ${name}: it is parked, and counts on no account`, () => renew(c, null, kind));
         else if (account && account !== c.account)
-          act(`renewed ${name}: its lane is on ${account} now`, () => renew(c, account));
+          act(`renewed ${name}: its lane is on ${account} now`, () => renew(c, account, kind));
+        else if (kindMoves(c, kind))
+          act(`renewed ${name}: it is ${KIND_WORDS[kind]} now`, () => renew(c, account, kind));
         else if (!Number.isFinite(last) || now - last >= RENEW_MS)
-          act(`renewed ${name}`, () => renew(c, account));
+          act(`renewed ${name}`, () => renew(c, account, kind));
       } else if (merged(c.topic))
         act(`landed ${name}: its lane is gone and its branch merged`, () => land(c));
       else act(`dropped ${name}: its lane is gone and its branch isn't merged`, () => drop(c));
@@ -293,6 +302,9 @@ export function laneStep({
     }
   return { lines };
 }
+
+/** What a claim is for, in a line. */
+const KIND_WORDS: Record<ClaimKind, string> = { lane: "a lane", plan: "a planner's", rest: "at rest" };
 
 /** A line's past verb as the verb a failure line names. */
 const VERB: Record<string, string> = { renewed: "renew", landed: "land", dropped: "drop" };

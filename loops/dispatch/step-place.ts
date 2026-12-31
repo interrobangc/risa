@@ -318,6 +318,7 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
                     ? backOn(topic)
                     : account(topic, candidate.action === "plan" ? "plan" : "prd"),
                   at,
+                  kind: candidate.action === "plan" ? ("plan" as const) : ("lane" as const),
                 };
                 if (dryRun) return { holder: { ...ours, renewedAt: at, state: "running" as const } };
                 // The account's budget goes with the claim: its write refuses one lane too many (RISA-1782).
@@ -393,7 +394,12 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
             const held = { project, topic: ours.topic, machine };
             const got =
               returns && fleet.renewIn
-                ? fleet.renewIn(target.store, { ...held, at: new Date(now).toISOString(), account: null })
+                ? fleet.renewIn(target.store, {
+                    ...held,
+                    at: new Date(now).toISOString(),
+                    account: null,
+                    kind: "rest",
+                  })
                 : fleet.dropIn(target.store, { ...held, by: machine });
             // `false`: the hub gave no answer, and the claim may stand.
             if (got.written === false) throw new Error("the hub gave no answer");

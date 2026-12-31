@@ -308,7 +308,9 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
 
     it("is claimed as a start is, on the account its session launches on, and a crash's reopen isn't", () => {
       const r = tick({ ok: false, why: "another account's" }, { next });
-      expect(r.claimed).toMatchObject([{ topic: "oven-timer", machine: "galley", account: "backup" }]);
+      expect(r.claimed).toMatchObject([
+        { topic: "oven-timer", machine: "galley", account: "backup", kind: "lane" },
+      ]);
       expect(r.started).toMatchObject({ start: true, choice: back });
       const { returns: _, ...crash } = next.choice;
       expect(tick(ROOM, { next: { ...next, choice: crash } })).toMatchObject({
@@ -922,6 +924,41 @@ describe("a checkout that takes no new work", () => {
       (l) => said.push(l),
     );
     expect(renewed).toMatchObject([{ project: "bakery", topic: "dough-log", machine: "galley" }]);
+  });
+
+  it("tells the hub what each of its claims is for: a lane, a planner, a topic at rest (RISA-5449)", () => {
+    const { fleet, renewed } = recording();
+    for (const dir of ["plan-crust-gauge", "rye-starter"]) mkdirSync(join(main, ".loops", dir));
+    const topics = ["dough-log", "crust-gauge", "rye-starter"];
+    const session = (/** @type {string} */ topic, /** @type {boolean} */ live) => ({ name: `prd-${topic}`, live, managed: true }); // prettier-ignore
+    laneClaimsStep.step(
+      /** @type {any} */ (stepOn(main, { fleet }).facts),
+      /** @type {any} */ ({
+        fleet,
+        target: { project: "bakery", store: {} },
+        claims: { v: 1, claims: topics.map((topic) => ({ ...mine, topic, kind: null })) },
+        machine: "galley",
+        lead: true,
+        rows: topics.map((topic) => ({ topic, state: "running" })),
+        read: {
+          now: NOW,
+          rows: topics.map((topic) => ({ topic, state: topic === "crust-gauge" ? "to-write" : "running" })),
+          worktrees: [
+            { name: "dough-log", branch: "prd/dough-log" },
+            { name: "rye-starter", branch: "prd/rye-starter" },
+            { name: "plan-crust-gauge", branch: "plan/crust-gauge" },
+          ],
+          sessions: [session("dough-log", true), { ...session("rye-starter", false), bye: NOW }],
+        },
+        claimed: null,
+      }),
+      () => {},
+    );
+    expect(Object.fromEntries(renewed.map((c) => [c.topic, c.kind]))).toEqual({
+      "dough-log": "lane",
+      "crust-gauge": "plan",
+      "rye-starter": "rest",
+    });
   });
 
   it("leaves the resume of its lanes to lines that wait on no claim", () => {

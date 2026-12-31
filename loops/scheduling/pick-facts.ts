@@ -27,7 +27,8 @@ export const SHARE_WHY = "fixes topics hold";
  * blocked ones (waiting on another item; in neither count); hotPaths: its hot list as paths, a
  * context:<name> claim expanded (RISA-1908), which the overlap rule and the park read (none, from
  * an older list: hot); redirect: the topic the project files this one's waiting items in
- * (backlog.redirects, RISA-4233); elsewhere: the other machine whose running claim this is (applyClaims, RISA-6160)
+ * (backlog.redirects, RISA-4233); elsewhere: the other machine whose running claim this is (applyClaims, RISA-6160);
+ * noLane: that claim is a planner's or a topic's at rest, which holds no lane there (RISA-5449)
  */
 export type PickRow = {
   topic: string;
@@ -43,6 +44,7 @@ export type PickRow = {
   blocked?: number;
   redirect?: string;
   elsewhere?: string;
+  noLane?: true;
   review?: { hash: string };
 };
 
