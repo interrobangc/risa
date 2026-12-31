@@ -278,7 +278,11 @@ describe("check-plan.mjs CLI, on the sample project", () => {
       env,
     });
     expect(r.status).toBe(2);
-    expect(r.stderr).toEqual(lineWith(/\bfull\b/, "none, lint, test, e2e"));
+    const { tiers } = JSON.parse(
+      readFileSync(new URL("sample-project/tools/tiers.json", import.meta.url), "utf8"),
+    );
+    expect(tiers).toContain("test");
+    expect(r.stderr).toEqual(lineWith(/\bfull\b/, ...tiers.map((t) => new RegExp(`\\b${t}\\b`))));
   });
 
   it("--propose with a base git can't resolve exits 1", () => {

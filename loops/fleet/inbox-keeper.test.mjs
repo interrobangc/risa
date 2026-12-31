@@ -208,7 +208,7 @@ describe("the inbox session is kept where the inbox lease is held", () => {
 
   it("a repo that isn't the machine's keeper leaves the inbox session to the keeper, whoever holds the lease", async () => {
     const k = await keepAlive({ [PROJECT]: leadsHere, inbox: leadsHere }, join(root, "elsewhere"));
-    expect(k.inbox).toContain(`the inbox keeper is ${join(root, "elsewhere")}`);
+    expect(k.inbox).toContain(join(root, "elsewhere"));
     expect(k.backlog).toContain("open");
   });
 

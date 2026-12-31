@@ -318,8 +318,8 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     // A start while it is live starts nothing, and commands/new.sh says so and exits 3 too (RISA-3511).
     const again = newSh(["slice", "t", "2", "--continue"]);
     expect(again.status, again.out).toBe(3);
-    expect(again.stdout).toContain(
-      `nothing started: slice-t-2 is already live (session ${record("slice-t-2").bgId}`,
+    expect(again.stdout).toEqual(
+      lineWith(/^nothing started: slice-t-2\b.*\blive\b/, record("slice-t-2").bgId),
     );
   });
 

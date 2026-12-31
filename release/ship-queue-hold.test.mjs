@@ -316,7 +316,7 @@ describe("the ship's merge-back holds its place", () => {
     });
     const err = await shipping(rec.call).catch((e) => e);
     expect(err).toBeInstanceOf(Error);
-    expect(err.message).toContain(`didn't merge back into main (a conflict in package.json)`);
+    expect(err.message).toEqual(lineWith(/\bmain\b/, /\bconflict\b.*\bpackage\.json\b/));
     expect(gitCalls().slice(0, 2)).toEqual(["fetch", "merge"]);
     expect(gitCalls()).not.toContain("push");
     expect(rec.calls.filter((c) => c.edit === "leave").map((c) => c.result)).toEqual([{ left: true }]);

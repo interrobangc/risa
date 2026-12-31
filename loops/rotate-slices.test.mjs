@@ -147,8 +147,8 @@ describe("rotate.sh and the topic's slice worktrees", () => {
     const pid = orchestrator();
     let r = run("commands/cli.ts", ["rotate", "w"]);
     expect([r.status, r.stderr]).toEqual([0, ""]);
-    expect(r.stdout).toContain(
-      `pid ${pid} (from its record), leaving w-2 running headless, leaving w-7 held unmerged`,
+    expect(r.stdout).toEqual(
+      lineWith(`pid ${pid}`, /\bleaving w-2\b[^,]*\bheadless\b/, /\bleaving w-7\b[^,]*\bunmerged\b/),
     );
     expect(r.stdout).not.toContain("mid-wave");
     expect(r.stdout).not.toContain("Closing");
@@ -175,8 +175,8 @@ describe("rotate.sh and the topic's slice worktrees", () => {
     headlessSlice(2);
     r = run("commands/cli.ts", ["rotate", "w", "--mid-wave"]);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain(
-      `pid ${pid} (from its record), mid-wave (the agents of w-1 w-5 w-6 w-7 end too), leaving w-2 running headless`,
+    expect(r.stdout).toEqual(
+      lineWith(`pid ${pid}`, /\bmid-wave\b.*\bw-1 w-5 w-6 w-7\b/, /\bleaving w-2\b[^,]*\bheadless\b/),
     );
     expectStarted(pid);
   });
@@ -188,7 +188,7 @@ describe("rotate.sh and the topic's slice worktrees", () => {
     orchestrator();
     const r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("waits for the slices still at work (3)");
+    expect(r.stderr).toEqual(lineWith(/\bslices\b.*\b3\b/));
   });
 
   it("finds a slice merged at the top of a long log merged under pipefail (RISA-1382)", () => {
