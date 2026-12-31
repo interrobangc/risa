@@ -103,7 +103,7 @@ const noTurns = async () => ({ sent: 0, failed: 0 });
 it("tells the hub of the accounts' limits, an asking still running", async () => {
   const ask = vi.fn(() => new Promise(() => {}));
   const { reader } = await tender(noTurns, {
-    over: { usage: providerUsageScan({ ask: /** @type {any} */ (ask) }) },
+    over: { usage: providerUsageScan({ askOf: () => /** @type {any} */ (ask) }) },
     reading: {
       session: "oven",
       account: null,

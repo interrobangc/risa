@@ -2,12 +2,9 @@
 // session open. It calls no model and cost nothing when tried (Claude Code 2.1.358), and takes 14 to 25 seconds. Its
 // format is called experimental, so whatever isn't as expected is a limit's problem in words, never a 0.
 import { spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { MACHINE_DIR } from "../../config/machine.ts";
 import { finite } from "../../shared/finite.ts";
 import { timeOf } from "../../shared/time-of.ts";
+import { allFailed as failedOf, askFolder, killAtExit } from "../ask-run.ts";
 import type { LimitName, LimitsAnswer } from "../login.ts";
 import { modelFamily } from "../hook-input.ts";
 import { accountKey, claudeBin, claudeEnv } from "./home.ts";
@@ -36,11 +33,7 @@ function nameOf(row: any): LimitName | null {
 }
 
 /** Every limit under the one PROBLEM. */
-const allFailed = (problem: string, cost: number | null = null): LimitsAnswer => ({
-  windows: {},
-  problems: Object.fromEntries(NAMES.map((name) => [name, problem])),
-  cost,
-});
+const allFailed = (problem: string, cost?: number | null) => failedOf(NAMES, problem, cost);
 
 /** OUT's lines as objects, and how many that began as one couldn't be read. */
 function messagesOf(out: string): { messages: any[]; torn: number } {
@@ -89,9 +82,6 @@ function answerOf(messages: any[]): LimitsAnswer {
   return answer;
 }
 
-const running = new Set<() => void>();
-const killAll = () => running.forEach((kill) => kill());
-
 /**
  * The limits of the account at DIR (null: the default one), asked of Claude under ENV; never rejects. The run is
  * killed after LIMIT_MS, and when this process exits.
@@ -104,20 +94,16 @@ export function askLimits(
     const failed = (e: unknown) =>
       resolve(allFailed(`Claude's usage command couldn't be started (${(e as NodeJS.ErrnoException).code ?? "unknown"})`)); // prettier-ignore
     try {
-      const cwd = join(env.HOME || homedir(), MACHINE_DIR);
-      mkdirSync(cwd, { recursive: true });
       const child = spawn(claudeBin(env as NodeJS.ProcessEnv), ARGS, {
-        cwd,
+        cwd: askFolder(env),
         env: claudeEnv(env, { dir: accountKey(dir, env), from: "" }) as NodeJS.ProcessEnv,
         stdio: ["ignore", "pipe", "ignore"],
       });
       const kill = () => void child.kill("SIGKILL");
-      if (!running.size) process.on("exit", killAll);
-      running.add(kill);
+      const ended = killAtExit(kill);
       const over = () => {
         clearTimeout(timer);
-        running.delete(kill);
-        if (!running.size) process.off("exit", killAll);
+        ended();
       };
       let out = "";
       const timer = setTimeout(() => {

@@ -6,11 +6,11 @@
 // with no current figure has a problem that says why, never a 0. It is put when anything but a time of reading has
 // changed, else once in PUT_MS.
 //
-// A program that can be asked with no session open (`account.limits`, Claude's) is asked beside that, one account at
+// A program that can be asked with no session open (`account.limits`) is asked beside that, one account at
 // a time, and never awaited: at the tender's start, then ASK_MS after its last asking began (LIMITED_MS while the
 // account is at its limit), and RESET_MS after a known reset, once for each. An answer's figures are dated when the
-// asking began, so a session's that changed since wins. An asking that cost something is the last until the tender
-// restarts.
+// asking began, so a session's that changed since wins. An asking that cost something is that program's last until
+// the tender restarts.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +24,7 @@ import {
   accountEnv,
   accountKey,
   accountsProgram,
+  adapterFor,
   adapters,
   isOwnAccount,
   withoutSession,
@@ -175,15 +176,15 @@ function resetsAfter(known: number[], figures: Figures, askedAt: number | null):
   return out;
 }
 
-/** The recorder. ASK: a program's own answer on the account at a folder, by default Claude's. */
+/** The recorder. ASKOF: how the program PROVIDER is asked of the account at a folder; undefined: it can't be. */
 export function providerUsageScan({
-  ask = accountsProgram().account.limits,
-}: { ask?: Ask } = {}): Scanners["usage"] {
+  askOf = (provider) => adapterFor(provider).account.limits,
+}: { askOf?: (provider: string) => Ask | undefined } = {}): Scanners["usage"] {
   const kept = new Map<string | null, Kept>();
   let gatheredAt = -Infinity;
   let asking = false;
-  // Whether an asking cost something: none is asked then.
-  let costly = false;
+  // The programs an asking of which cost something: none of their accounts is asked then.
+  const costly = new Set<string>();
   // What the askings have to tell, until the next gathering does.
   let untold: string[] = [];
   let last = { text: "", at: -Infinity };
@@ -208,22 +209,22 @@ export function providerUsageScan({
     return k;
   };
 
-  const askable = (p: Place) => ask !== undefined && !p.own;
+  const askable = (p: Place) => askOf(p.provider) !== undefined;
   const missing = (p: Place) => p.dir !== null && !existsSync(p.dir);
 
   /** Asks of the account at PLACE, its answer kept in K: not awaited. */
-  const start = (place: Place, k: Kept, now: number, env: Env) => {
+  const start = (place: Place, ask: Ask, k: Kept, now: number, env: Env) => {
     asking = true;
     k.askedAt = now;
-    void (ask as Ask)(place.dir, { env: withoutSession(env as NodeJS.ProcessEnv) })
+    void ask(place.dir, { env: withoutSession(env as NodeJS.ProcessEnv) })
       .then(({ windows, problems, cost, fault }) => {
         if (fault) untold.push(`asking ${place.label} for ${place.account}'s limits: ${fault}`);
         k.asked = nextAsked(k.asked, windows, { account: place.key, now });
         k.failed = { at: now, problems };
-        if (cost === null || cost <= 0 || costly) return;
-        costly = true;
+        if (cost === null || cost <= 0 || costly.has(place.provider)) return;
+        costly.add(place.provider);
         untold.push(
-          `asking ${place.label} for ${place.account}'s limits cost $${cost}: no account is asked again until the state tender restarts`,
+          `asking ${place.label} for ${place.account}'s limits cost $${cost}: no ${place.label} account is asked again until the state tender restarts`,
         );
       })
       .catch((e) => {
@@ -241,11 +242,11 @@ export function providerUsageScan({
     if (f && holds(f, name, now) && (failed === undefined || f.at >= k.failed.at)) return null;
     if (place.loggedIn === false) return "the account is logged out";
     if (askable(place) && missing(place)) return "the account's folder isn't on this machine";
-    if (askable(place) && costly)
+    if (askable(place) && costly.has(place.provider))
       return `${place.label} is no longer asked for it, as an asking cost something`;
     if (failed) return failed;
     if (f) return "not read since its reset";
-    return place.own ? `no ${place.label} session has reported it on this machine` : "not read yet";
+    return askable(place) ? "not read yet" : `no ${place.label} session has reported it on this machine`;
   };
 
   return async (o) => {
@@ -279,22 +280,20 @@ export function providerUsageScan({
     const due = all.filter(({ place, k }) => {
       const mine = figures.get(place.key) ?? {};
       k.resets = resetsAfter(k.resets, mine, k.askedAt);
-      if (!askable(place) || costly || place.loggedIn === false || missing(place)) return false;
+      if (!askable(place) || costly.has(place.provider) || place.loggedIn === false || missing(place))
+        return false;
       if (k.askedAt === null || k.resets.some((r) => now >= r + RESET_MS)) return true;
       const limited = (stalls.get(place.key)?.stalledUntil ?? 0) > now || spent(mine, now);
       return now - k.askedAt >= (limited ? LIMITED_MS : ASK_MS);
     });
     // The one that has waited longest first, so none is passed over.
     const [next] = due.sort((a, b) => (a.k.askedAt ?? 0) - (b.k.askedAt ?? 0));
-    if (next && !asking) start(next.place, next.k, now, env);
+    const ask = next && askOf(next.place.provider);
+    if (next && ask && !asking) start(next.place, ask, next.k, now, env);
 
     const accounts = all.map(({ place, k }): AccountLimits => {
       const mine = figures.get(place.key) ?? {};
-      const names: LimitName[] = [
-        "five_hour",
-        "weekly",
-        ...(askable(place) ? ["weekly:fable" as const] : []),
-      ];
+      const names: LimitName[] = ["five_hour", "weekly", ...(place.own ? [] : ["weekly:fable" as const])];
       return {
         provider: place.provider,
         account: place.account,
