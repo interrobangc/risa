@@ -10,7 +10,8 @@ import { hubConfigured, hubReading } from "../store/hub-outage.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { pathsOf } from "./lock-holder.ts";
 import { pidAlive, readIntent, readWatchdogState } from "./marks.ts";
-import { readShared } from "./step-shared.ts";
+import { readShared } from "./shared-read.ts";
+import { readState } from "./state.ts";
 import { CAP_RESTARTS, restartsIn } from "./watchdog-rules.ts";
 import type { WatchdogState } from "./watchdog-rules.ts";
 
@@ -36,11 +37,16 @@ export const HUB = "the hub";
 const MACHINE_TAG = "machine:";
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** Whether REPO's dispatcher last ended by an error of its own: it freed its lock and kept no intent, as a clean stop does. */
+const crashedAt = (repo: string) =>
+  /^uncaught |^unhandled /.test(readState(pathsOf(repo).state).stopped?.why ?? "");
+
 type Dispatcher = Pick<Watched, "detail" | "lasting"> & { state: "running" | "stopped" | "down" };
 
 /**
  * REPO's dispatcher, from its files: stopped (a clean stop, never started, or left down by the user's answer to the
- * cap's question), running (its lock's pid alive), else down: a lock whose pid is gone, or a kept intent to reopen.
+ * cap's question), running (its lock's pid alive), else down: a lock whose pid is gone, a kept intent to reopen, or a
+ * crash.
  * No time it went down: the watchdog's failed spell may have begun with a crashed session.
  */
 export function dispatcherAt(repo: string, now: number): Dispatcher {
@@ -51,7 +57,7 @@ export function dispatcherAt(repo: string, now: number): Dispatcher {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
   if (lockPid !== null && pidAlive(lockPid)) return { state: "running" };
-  if (lockPid === null && !readIntent(repo)) return { state: "stopped" };
+  if (lockPid === null && !readIntent(repo) && !crashedAt(repo)) return { state: "stopped" };
   const w: WatchdogState = readWatchdogState<WatchdogState>(repo) ?? {};
   const failed = Array.isArray(w.lastFailed) ? w.lastFailed.map(String).join("; ") : "";
   if (restartsIn(w.restarts, now).length >= CAP_RESTARTS) {

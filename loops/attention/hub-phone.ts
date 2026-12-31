@@ -116,7 +116,8 @@ async function file(db: Db, a: any) {
   return db.tx(async (t) => {
     await t.query(
       `update phone_notices set over_at = now() where ${OPEN} and (${AGENTS} or tag = $1) and expires_at <= now()`,
-      [a.tag ?? null],
+      // One that rang with the hub down may be of the same outage: that alarm is left to its own end.
+      [a.sentAt ? null : (a.tag ?? null)],
     );
     await t.query(
       `delete from phone_notices where created_at < now() - make_interval(days => ${KEEP_DAYS}) and not (${OPEN})`,

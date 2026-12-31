@@ -118,7 +118,7 @@ function downThing(w: Watched, t: Thing | undefined, now: number, elapsed: numbe
   return { down: iso(since), back: null, ...more, for: elapsed === null ? 0 : now - since };
 }
 
-/** A tick that first runs a recover sees the outage late: the third still rings, though it falls short by this much. */
+/** Of a thing first seen down by a tick, which may come late after a recover: the third still rings, short by this much. */
 const SLACK_MIN = 2;
 
 const waitsForHub = (inc: Incident) => (inc.alarms ?? []).some((a) => a.waits.includes(HUB));
@@ -135,7 +135,9 @@ function dueAlarm(inc: Incident, watched: Watched[], now: number, stillDownMin: 
   const down = watched
     .filter((w) => w.state === "down" && !waited.has(w.name))
     .toSorted((x, y) => rankOf(x) - rankOf(y));
-  if (!down.some((w) => (inc.things[w.name].for ?? 0) >= (stillDownMin - SLACK_MIN) * MIN_MS)) return null;
+  const isLong = (w: Watched) =>
+    (inc.things[w.name].for ?? 0) >= (stillDownMin - (w.since ? 0 : SLACK_MIN)) * MIN_MS;
+  if (!down.some(isLong)) return null;
   const [first, ...others] = down;
   const lines = down.map(
     (w) => `${w.name}, since ${at(inc.things[w.name].down)}${w.detail ? ` (${w.detail})` : ""}`,

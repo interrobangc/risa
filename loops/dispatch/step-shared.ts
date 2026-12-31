@@ -6,40 +6,15 @@
 // each message has an id made from the change, so a retry sends nothing twice. That state is one machine's: on its
 // first tick of a lease term, a machine goes by the project's published digest, which says what an earlier lead told
 // and, as `sharing`, what it hadn't told whole. One that can't read that writes no digest (step-digest.ts).
-import { onHub } from "../attention/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
-import { sharedBacklog, wantsShared } from "../config/shared-backlog.ts";
 import type { SharedBacklog } from "../config/shared-backlog.ts";
-import { reposWithTool } from "../config/tool-repo.ts";
-import { mailMoved } from "../messaging/door.ts";
 import { COORDINATOR_KIND } from "../shared/dispatch-names.ts";
-import { hubConfigured } from "../store/hub-outage.ts";
+import { readShared } from "./shared-read.ts";
 import { readState, updateState } from "./state.ts";
 import { writeDigestNow } from "./step-digest.ts";
 import type { DigestEarlier } from "./step-digest.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 import { dispatcherSend } from "./tell.ts";
-
-/** Whether the project is shared now, by the facts this dispatcher reads itself. PATH: another project's config, else the environment's. */
-export function readShared({
-  p,
-  env,
-  path,
-}: {
-  p: Pick<StepFacts["p"], "asks" | "main">;
-  env: NodeJS.ProcessEnv;
-  path?: string;
-}): SharedBacklog {
-  const { config } = loadConfig({ env, ...(path ? { path, peer: true } : {}) });
-  // The key off, as in most projects: nothing else is read.
-  if (!wantsShared(config)) return { on: false };
-  return sharedBacklog({
-    config,
-    hub: hubConfigured(env),
-    onHub: onHub(p.asks) && mailMoved(p.main),
-    repos: reposWithTool(env),
-  });
-}
 
 /** Why the key doesn't count is said once, until it changes. */
 export const sharedReadStep: Step<object, SharedBacklog, Pick<StepFacts, "p" | "env" | "mode">> = {

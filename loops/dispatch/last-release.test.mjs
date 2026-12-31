@@ -15,8 +15,10 @@ import { takeStep } from "./step.ts";
 const OLD = "v0.45.0";
 /** Ended: no release's code took one from there. */
 const ENDED = [
+  "HELPER_SESSION", // went with the dispatcher's own push (RISA-6311)
   "HOME_SESSION", // went with the home: no machine reports as one (RISA-1333)
   "branchMerged", // its one caller's own now (step-lanes.ts)
+  "helperPrompt", // the same as HELPER_SESSION
   "laneAccountsTick", // a step, called another way (step-lanes.ts laneAccountsStep)
   "laneTick", // the same (laneClaimsStep)
   "optionalImport", // went with the offers behind scheduling's door (RISA-5063)
@@ -71,13 +73,14 @@ const READ = `
   const facts = await collect(base, process.env);
   return { facts, keys: Object.keys(facts), decision: decide(facts) };
 `;
-/** The machine's incident record, opened by a gap in the leader's ticks and the bytes it leaves. */
+/** The machine's incident record, opened by a dead dispatcher, and the bytes it leaves. */
 const INCIDENT = `
   fresh();
   process.env.HOME = join(base, "home");
   const machine = join(base, "machine.json");
   fs.writeFileSync(mark(".dispatch.lock"), "99999999\\n");
   fs.writeFileSync(machine, JSON.stringify({ repos: [{ path: base, work: true }] }));
+  fs.copyFileSync(process.env.RISA_CONFIG, join(base, "risa.json"));
   const env = { ...process.env, RISA_MACHINE_CONFIG: machine };
   const { tick, incidentFile } = await from("dispatch/incident.ts");
   await tick({ main: base, env, run: () => ({ status: 0, out: "a1" }), now: AT * 1000, bootAt: null });
@@ -387,13 +390,12 @@ describe(`beside ${OLD}`, () => {
     expect(now.decision.reason).toMatch(/^stay-down: .*\(profiling\)/);
   });
 
-  it("writes the same incident record, and reads the other's", () => {
-    const wrote = subjects("incident").map(({ left, reads: [before, now] }) => {
+  it("reads the incident record the other left open, and stays quiet for it", () => {
+    for (const { reads } of subjects("incident")) {
+      const [before, now] = reads;
       expect(now).toEqual(before);
-      expect(now).toMatchObject({ quiet: true, record: { incident: { asked: false } } });
-      return left;
-    });
-    expect(wrote[1]).toEqual(wrote[0]);
+      expect(now).toMatchObject({ quiet: true, record: { incident: { start: "2026-01-01T10:00:00Z" } } });
+    }
   });
 
   it("writes the same state after a finish, and reads the keys the other reported", () => {

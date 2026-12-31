@@ -9,11 +9,8 @@ import { tidyFacts } from "../landing/tidy-facts.ts";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {
   gatherFacts,
-  askerHeadless,
   askersBeside,
-  askerLabel,
   goBetweenAttending,
-  pushLabel,
   relayFacts,
   sessionsBeside,
   whoIsLiveIn,
@@ -163,28 +160,10 @@ describe("who takes an ask before the user", () => {
   });
 });
 
-describe("the asker", () => {
-  beforeEach(() => vi.stubEnv("RISA_SESSION_NAME", ""));
+describe("the windows", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("is headless by its record; one with none, or no name, is not", () => {
-    expect(askerHeadless(asks, "dispatch-flour")).toBe(true);
-    expect(askerHeadless(asks, "prd-oven")).toBe(false);
-    expect(askerHeadless(asks, "prd-unknown")).toBe(false);
-    expect(askerHeadless(asks, null)).toBe(false);
-    vi.stubEnv("RISA_SESSION_NAME", "dispatch-flour");
-    expect(askerHeadless(asks, "prd-oven")).toBe(true);
-  });
-
-  it("has no label without a session, or as the dispatcher's own", () => {
-    expect(pushLabel("prd-oven")).toBe("");
-    vi.stubEnv("RISA_SESSION_NAME", "dispatch");
-    expect(pushLabel("prd-oven")).toBe("");
-    expect(askerLabel(asks, null)).toBe("");
-    expect(askerLabel(asks, "dispatch")).toBe("");
-  });
-
-  it("the windows are the environment's minutes, else the rule's", () => {
+  it("are the environment's minutes, else the rule's", () => {
     vi.stubEnv("RISA_TENDER_MIN", "2.5");
     vi.stubEnv("RISA_COORDINATOR_MIN", "soon");
     vi.stubEnv("RISA_ASK_RELAY_MIN", "");

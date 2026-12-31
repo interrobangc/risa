@@ -140,6 +140,11 @@ describe("step: the alarm", () => {
   it("still rings at the third tick when the first came late, after a recover", () => {
     const { rang } = ticks([[hub()], [hub()], [hub()]], { more: [{ now: NOW + MIN }] });
     expect(rang).toEqual([null, null, ["the hub"]]);
+    // One whose start is known has no such slack.
+    const known = ticks(
+      [[hub({ since: NOW - 4 * MIN })], [hub()]].map(([w]) => [{ ...w, since: NOW - 4 * MIN }]),
+    );
+    expect(known.rang).toEqual([null, null]);
   });
 
   it("counts from when the thing went down, and names all that are down as it rings", () => {
@@ -458,7 +463,12 @@ describe("tick", () => {
       for (const m of [0, 5, 10, 15]) await go(from + m);
       return w.alarms.map((a) => a.tag);
     };
-    return { w, go, set, env, over15 };
+    /** NAME's dispatcher ended by an error of its own. */
+    const crash = (/** @type {string} */ name) => {
+      const stopped = { pid: DEAD_PID, stoppedAt: iso(NOW), why: "uncaught exception: the oven door" };
+      writeFileSync(join(root, name, ".loops", ".dispatch.json"), JSON.stringify({ stopped }));
+    };
+    return { w, go, set, crash, env, over15 };
   }
 
   it("files one alarm for a capped dispatcher, a backlog session that is gone or a silent machine", async () => {
@@ -468,6 +478,9 @@ describe("tick", () => {
     expect(await galley({ beta: { chat: false } }).over15()).toEqual(["backlog:beta"]);
     // A project no machine leads, as with no store, is this one's.
     expect(await galley({ beta: { chat: false }, leads: { beta: "" } }).over15()).toEqual(["backlog:beta"]);
+    const crashed = galley({ alpha: { dispatch: "stopped" } });
+    crashed.crash("alpha");
+    expect(await crashed.over15()).toEqual(["dispatcher:alpha:galley"]);
     const silent = galley({ leads: { beta: "pantry" }, machines: ["galley"], beta: { chat: false } });
     expect(await silent.over15()).toEqual(["machine:pantry"]);
   });

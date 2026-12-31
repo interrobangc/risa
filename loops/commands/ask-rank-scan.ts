@@ -72,7 +72,7 @@ async function askedOf(
       `not ranked, left out: its backlog's copy here wasn't fetched in the last ${CLONE_FRESH_MS / 60_000} minutes`,
     );
   if (!rows) return null;
-  return { project, main, open, rows, typed: await sharedPromptAt(main, { env, call: hub }) };
+  return { project, main, open, rows, typed: await sharedPromptAt(main, { env, config, call: hub }) };
 }
 
 /** ASKED's questions, ranked. TABLE: the process table, read after every project's questions were. */

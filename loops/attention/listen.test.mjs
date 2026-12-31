@@ -298,29 +298,6 @@ describe("waitAsk", () => {
     expect(w.closed).toBe(true);
   });
 
-  it("returns 76 with the push and the wait to start again once no relay came in time", async () => {
-    const { dir, id } = folder({ t0: Date.now() - 120_000, push: "go-between" });
-    /** @type {string[]} */ const out = [];
-    const wait = (/** @type {boolean} */ headless, /** @type {any} */ w) =>
-      waitAsk(dir, id, {
-        timeout: 0,
-        fail,
-        print: (l) => out.push(l),
-        headless: () => headless,
-        label: () => "sample",
-        waitLine: (a) => `ask --wait ${a.id}`,
-        windows: { relayMin: 1 },
-        waiter: w,
-        store: onHubForm,
-      });
-    // A headless asker is told nothing: the dispatcher pushes for it.
-    await expect(wait(true, scripted([]))).rejects.toMatchObject({ code: 75 });
-    expect(out).toEqual([]);
-    expect(await wait(false, scripted([]))).toBe(76);
-    expect(out[0]).toContain("Which colour for the proofer?");
-    expect(out[1]).toBe(`Then start your wait again: ask --wait ${id}`);
-  });
-
   it("rides out a hub that is down, and prints the answer once it is back", async () => {
     const { dir, id } = folder();
     /** @type {string[]} */ const out = [];

@@ -9,6 +9,7 @@ import { mailMoved } from "../messaging/door.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 
 type Env = Record<string, string | undefined>;
+type Config = ReturnType<typeof loadConfig>["config"];
 
 /** Whether the project whose main checkout is MAIN is shared, by that checkout's config as it is now. Throws when it can't be told. */
 export function sharedOf(main: string, env: Env = process.env): SharedBacklog {
@@ -17,8 +18,11 @@ export function sharedOf(main: string, env: Env = process.env): SharedBacklog {
 }
 
 /** sharedOf by the config PATH; one that isn't there throws. */
-function sharedBy(path: string, main: string, env: Env): SharedBacklog {
-  const { config } = loadConfig({ path, env });
+const sharedBy = (path: string, main: string, env: Env): SharedBacklog =>
+  sharedIn(loadConfig({ path, env }).config, main, env);
+
+/** Whether the project whose main checkout is MAIN is shared, by its CONFIG as read before. */
+export function sharedIn(config: Config, main: string, env: Env = process.env): SharedBacklog {
   // The key off, as in most projects: nothing else is read.
   if (!wantsShared(config)) return { on: false };
   return sharedBacklog({

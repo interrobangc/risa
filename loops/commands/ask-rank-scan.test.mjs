@@ -52,6 +52,8 @@ const ask = (fields = {}) => ({
   options: [],
   blocks: "soon",
   push: "go-between",
+  verdict: "now",
+  verdictAt: "2026-12-20T08:05:00.000Z",
   askedAt: "2026-12-20T08:00:00.000Z",
   ...fields,
 });

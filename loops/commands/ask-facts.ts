@@ -9,7 +9,7 @@ import type { Seat, SessionFacts } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { minutesIn } from "../shared/minutes.ts";
 import { hubCallFor, sharedChatLive, typedAt } from "./main-chat-live.ts";
-import { sharedOf } from "./shared-facts.ts";
+import { sharedIn, sharedOf } from "./shared-facts.ts";
 
 /** The sessions beside the asks folder DIR (factsPaths), only NAMES when given; none when they can't be read. */
 export const sessionsBeside = (dir: string, names?: string[]): SessionFacts =>
@@ -102,13 +102,17 @@ export function relayFactsOf(
 /**
  * When the user last typed to the main chat that the project of MAIN shares, by CALL to the hub, as that chat may run
  * on another machine; undefined for a project with a chat of its own, whose records say it (relayFactsOf). Null: that
- * chat isn't live, or its release tells no time, so the user counts as not typing. Throws when it can't be read.
+ * chat isn't live, or its release tells no time, so the user counts as not typing. CONFIG: MAIN's, where it was read before. Throws when it can't be read.
  */
 export async function sharedPromptAt(
   main: string,
-  { env, call }: { env?: Env; call: (op: string, args?: any) => any },
+  {
+    env,
+    config,
+    call,
+  }: { env?: Env; config?: Parameters<typeof sharedIn>[0]; call: (op: string, args?: any) => any },
 ): Promise<string | null | undefined> {
-  const shared = sharedOf(main, env);
+  const shared = config ? sharedIn(config, main, env) : sharedOf(main, env);
   return shared.on ? typedAt(shared.main, await call("facts.list", { kind: "presence" })) : undefined;
 }
 

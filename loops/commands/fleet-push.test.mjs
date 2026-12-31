@@ -87,7 +87,13 @@ const ask = async () =>
     await OPS["asks.create"](db, {
       project: "cellar",
       machine: "pantry",
-      ask: { kind: "question", askedAt: "2026-12-20T09:00:00.000Z", text: "t", options: [] },
+      ask: {
+        kind: "question",
+        askedAt: "2026-12-20T09:00:00.000Z",
+        text: "t",
+        options: [],
+        verdict: "now",
+      },
     })
   ).id;
 
