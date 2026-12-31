@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **risa-console can show away mode and turn it on or off:** the view `fleet_read.away_mode` (`AwayModeRow`, and `away_mode()` in `HubReader` of `types/hub-read.d.mts`) has the setting, and the channel `away` tells of each change. `risa away --console` takes a tap signed with the console key as your own, and Risa then messages each project's live backlog session and coordinator. A tap that comes twice, late or after a newer change does nothing. After installing, run `risa db migrate` on the hub's machine (040: a view and a trigger, no stored row changes); the console's own change follows. Any other project does nothing (RISA-5792)
+
 ## v0.65.3
 
 ### Changes a project may need to act on

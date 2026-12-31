@@ -203,7 +203,7 @@ const notOnHub = (hub: HubCall, env: NodeJS.ProcessEnv): string[] =>
 /** What follows once it is on: the cards sent, and the open dialogs listed. Each failure is said; the switch stays on. */
 async function afterOn(
   row: AwayMode,
-  { hub, machines, sender, sleep }: AwayGiven,
+  { hub, machines, sender, sleep }: Omit<AwayGiven, "stdin">,
   { env, out, err }: { env: NodeJS.ProcessEnv; out: Said; err: Said },
 ) {
   if (row.cards) {
