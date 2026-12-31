@@ -32,6 +32,7 @@ import {
   leftovers,
   hangLogFacts,
 } from "./tidy-sources-machine.ts";
+import { collectSimulators } from "./tidy-simulators.ts";
 
 type Processes = Map<number, { ppid: number; args: string }>;
 
@@ -156,5 +157,6 @@ export function collectTidyFacts({
     sessionTmp: collectSessionTmp({ main, env, now, probe, pass }),
     ...(releases ? { releases } : {}),
     pictures: collectPictures({ env, now }),
+    simulators: procs ? collectSimulators(procs, env) : [],
   };
 }

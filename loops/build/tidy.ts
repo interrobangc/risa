@@ -72,6 +72,8 @@
 //         - under inbox.planning, a local or origin/ branch whose tree still
 //           carries planning files under plans/ (pushing it leaks them): its
 //           delete command, never run by tidy;
+//         - an iOS simulator up for over an hour that booted before every session now
+//           running on the machine began, or one up for over a day: never shut down by tidy;
 //         - each sent ask file of a moved asks folder written after it was sent:
 //           look for it in `risa asks`, file it again if missing, then delete it.
 //   kept  a safe candidate held back, with why: a dirty worktree, one with
@@ -113,6 +115,7 @@ const SUBJECTS: ((facts: TidyFacts) => Lists)[] = [
   rows.sentAsks,
   machine.releases,
   machine.pictures,
+  (facts) => machine.simulators(facts),
 ];
 
 export function tidy(facts: TidyFacts): Lists {

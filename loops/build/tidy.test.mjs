@@ -377,6 +377,23 @@ describe("the messages' pictures", () => {
   });
 });
 
+describe("simulators left up (RISA-6174)", () => {
+  const up = (/** @type {number} */ hours, outlived = true) =>
+    one({ simulators: [{ device: "LAMP-1", bootedMs: Date.now() - hours * 3_600_000, outlived }] });
+
+  it("one older than every session, or up over a day, is asked about with the command that ends it, never safe", () => {
+    for (const { safe, ask } of [up(2), up(25, false), up(25)]) {
+      expect(safe).toEqual([]);
+      expect(targets(ask)).toEqual(["LAMP-1"]);
+      expect(ask[0]?.how).toContain("xcrun simctl shutdown LAMP-1");
+    }
+  });
+
+  it("one a running session may have booted, or booted just now, is left", () => {
+    expect([up(23, false).ask, up(0.5).ask]).toEqual([[], []]);
+  });
+});
+
 describe("the backlog and the registry", () => {
   it("finished items are safe to archive, never an ask; none when nothing is finished", () => {
     const { safe, ask } = one({
