@@ -42,13 +42,13 @@ export function startRemoval(
 }
 
 /**
- * Whether R's very process runs; one that can't be told counts as running. Another's by now began later: on a loaded
- * machine a slow ps makes a start read as earlier than it was, never as later.
+ * Whether R's very process runs; null: it can't be told. Another's by now began later: on a loaded machine a slow ps
+ * makes a start read as earlier than it was, never as later.
  */
-function runsStill({ pid, startedMs }: Removal): boolean {
+function runsStill({ pid, startedMs }: Removal): boolean | null {
   const is = processProbe(pid);
-  if (is.state !== "running") return is.state === "unknown";
-  return is.proc.startedMs - startedMs <= START_ROUNDING_MS;
+  if (is.state === "unknown") return null;
+  return is.state === "running" && is.proc.startedMs - startedMs <= START_ROUNDING_MS;
 }
 
 /** How the ended removal R of SESSION's worktree went: by what is left, else its log's last line. */
@@ -74,9 +74,11 @@ export function removalsGoingOn(p: Paths, now: number, say: Say): Set<string> {
   for (const [session, r] of Object.entries(readState(p.state).removals ?? {})) {
     const over = now - r.at >= REMOVAL_LIMIT_MS;
     // One of a killed one's processes may be held by its disk, still deleting: as long again at most.
-    const goesOn = r.killed ? groupAlive(r.pid) && now - r.at < 2 * REMOVAL_LIMIT_MS : runsStill(r);
+    const runs = r.killed ? groupAlive(r.pid) && now - r.at < 2 * REMOVAL_LIMIT_MS : runsStill(r);
+    // One that can't be told goes on, and is never killed: the pid may be another's.
+    const goesOn = runs !== false;
     if (goesOn) going.add(session);
-    if (goesOn && over && !r.killed) {
+    if (runs && over && !r.killed) {
       killGroupNow(r.pid);
       say(`  ${session}: removing ${r.name} took over ${REMOVAL_LIMIT_MS / 60_000} minutes: killed`);
       updateState(p.state, (s) => {

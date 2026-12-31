@@ -463,7 +463,9 @@ export function useDispatchRepo() {
     await stopGroupsUnder(root);
     removeTemp(root);
   });
-  beforeEach(() => {
+  beforeEach(async () => {
+    // One the last case left to itself would take its worktree away under the clean-up below.
+    if (existsSync(join(loops, ".dispatch.json"))) await removed();
     for (const d of [
       state,
       sessions,
