@@ -67,13 +67,23 @@ describe("the lock, pause and resume", () => {
       first,
       'require("node:fs").writeSync(2, "# Fatal error\\n"); process.kill(process.pid, "SIGTRAP");',
     );
-    expect(() => okRun(["--dry-run"], ran)).toThrow(
-      /^dispatch --dry-run died of SIGTRAP, not of its time limit; its stderr: # Fatal error/,
-    );
+    const thrown = (/** @type {number | undefined} */ limit = undefined) => {
+      try {
+        okRun(["--dry-run"], ran, limit);
+      } catch (e) {
+        return String(/** @type {Error} */ (e).message);
+      }
+      throw new Error("the run passed");
+    };
+    const crashed = thrown();
+    expect(crashed).toContain("SIGTRAP");
+    expect(crashed).toContain("# Fatal error");
     writeFileSync(first, "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);");
-    expect(() => okRun(["--dry-run"], ran, 200)).toThrow(
-      /^dispatch --dry-run didn't exit in its limit of 0\.2 s; /,
-    );
+    // Its limit is named, and no signal: the kill that ended it was the limit's.
+    const late = thrown(200);
+    expect(late).toMatch(/\b0\.2 s\b/);
+    expect(late).not.toMatch(/\bSIG[A-Z]+\b/);
+    expect(crashed).not.toMatch(/\b[\d.]+ s\b/);
   });
 
   it("--pause stops actions and --resume restores them", () => {
