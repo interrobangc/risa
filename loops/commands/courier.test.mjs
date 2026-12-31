@@ -183,7 +183,7 @@ describe("a session that takes nothing", () => {
       await m.session("oldest"),
     ];
     await claim(m.project, topic, "pantry");
-    await m.start();
+    await m.start({ beatMs: 100 });
     writeRecord(m.sessions, "rotating", { rotating: true });
     writeRecord(m.sessions, "ended", { ended: new Date().toISOString() });
     // Signed off, and still in its last turn: its name is no older launch's yet.
@@ -201,6 +201,10 @@ describe("a session that takes nothing", () => {
     expect(await closing.take()).toBe("closing");
     for (const id of ids) expect((await stateOf(id)).state).toBe("queued");
     expect(rotating.file()?.takes ?? {}).toEqual({});
+    // The hub is told why at the next beat, so that the console sends such a one its message another way.
+    await soon(async () =>
+      (await beatOf(m.name)).runs.find((/** @type {any} */ r) => r.name === "rotating"),
+    ).toMatchObject({ closed: "rotating" });
     // The machine whose claim holds it does take.
     await claim(m.project, "loaves", m.name);
     const own = await m.session("prd-loaves");

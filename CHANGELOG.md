@@ -6,6 +6,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A courier's beat says why a session can take no phone message now:** each entry of `couriers.runs` gets `closed`, a text, while the session is signed off, being replaced or over, or its chat file can't be read; one that can take mail has no such field. The console can then send that message another way, where it waited up to 24 hours. A project does nothing (RISA-6112)
 - **`risa wait any` no longer ends for a passed job the session has listed** (`risa job list --mine`) while another of its jobs runs: a wait for a landing ended at once for a type check read long before. The passed one is told with the next result, or two hours after it started. A failed job ends the wait as before, and so does a passed one when nothing else runs. A project does nothing (RISA-5933)
 - **`risa tidy` names an iOS simulator left up:** one that booted over an hour ago and before every session now running on the machine began, or that has been up for over a day, with the command that shuts it down. It is only reported, never shut down. A project does nothing (RISA-6174)
 - **A light check of several commands is known with more after it:** with `pnpm lint && node tidy.mjs` in `commands.light`, `pnpm lint && node tidy.mjs --all` was refused. The line must begin with the entry as it is written, and what comes after it is judged by itself. A project does nothing (RISA-6192)
