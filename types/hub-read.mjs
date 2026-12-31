@@ -68,5 +68,6 @@ export function createReader(query) {
     provider_usage: () => rows("provider_usage", "v.machine, v.provider, v.account, v.name"),
     provider_usage_history: () => rows("provider_usage_history", "v.seq"),
     away_mode: () => rows("away_mode", "v.at"),
+    phone_notices: () => rows("phone_notices", "v.created_at, v.id"),
   };
 }

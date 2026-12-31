@@ -47,6 +47,7 @@ const ROW_TYPES = {
   provider_usage: "ProviderUsageRow",
   provider_usage_history: "ProviderUsageHistoryRow",
   away_mode: "AwayModeRow",
+  phone_notices: "PhoneNoticeRow",
 };
 
 const phone = envelope();
@@ -581,6 +582,24 @@ const EXPECTED = {
       read_at: T1,
     },
   ],
+  phone_notices: [
+    {
+      id: "p-1",
+      kind: "ping",
+      project: "bakery",
+      session: "slice-ovens-1",
+      title: "ovens",
+      text: "the bread is out",
+      tag: null,
+      machine: "galley",
+      created_at: BAKED,
+      expires_at: new Date(Date.parse(BAKED) + 3_600_000).toISOString(),
+      claimed_by: null,
+      claimed_at: null,
+      sent_at: null,
+      failed_at: null,
+    },
+  ],
   away_mode: [
     {
       is_on: true,
@@ -617,6 +636,8 @@ const TIMES = [
   "read_at",
   "window_started_at",
   "since",
+  "created_at",
+  "expires_at",
 ];
 /** Phone chat's times, by the hub's own clock: only checked as timestamps. */
 const SET = [
@@ -681,6 +702,17 @@ describe("the hub read types and reader", () => {
     });
     await OPS["records.put"](db, { kind: "digest", key: "bakery", record: digest, at: T0 });
     await OPS["records.put"](db, { kind: "machine", key: "galley", record: machine, at: T1 });
+    await OPS["phone.file"](db, {
+      id: "p-1",
+      kind: "ping",
+      project: "bakery",
+      session: "slice-ovens-1",
+      title: "ovens",
+      text: "the bread is out",
+      said: "ping me when the bread is out",
+      machine: "galley",
+      createdAt: BAKED,
+    });
     await OPS["records.put"](db, { kind: "away-mode", key: "fleet", record: away, at: T1 });
     const { n } = await OPS["answers.add"](db, {
       project: "bakery",

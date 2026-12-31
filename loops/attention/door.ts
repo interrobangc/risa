@@ -112,6 +112,8 @@ export {
 } from "./reach-marks.ts";
 export { COORDINATOR_LINE, RELAY_LINE, TENDER_LINE, formatRelay, pushLine, pushText } from "./reach-text.ts";
 export { asksOps } from "./hub-asks.ts";
+export { AGENT_TAG, PHONE_DEVICES, phoneOps } from "./hub-phone.ts";
+export type { PhoneKind, PhoneNotice } from "./hub-phone.ts";
 export { doneTopicsOf, movedPastWhy, tidyAsks } from "./tidy.ts";
 export { answersOps } from "./hub-answers.ts";
 export {

@@ -13,6 +13,7 @@
     "messaging"
   ],
   "exports": [
+    "AGENT_TAG",
     "ALL_THERE",
     "ANSWERS_SUFFIX",
     "ARCHIVE_DAYS",
@@ -28,6 +29,7 @@
     "KEPT_TOPIC",
     "MAX_TEXT",
     "NEVER_DEFAULT",
+    "PHONE_DEVICES",
     "RELAY_LINE",
     "RELAY_MIN",
     "REPORT_DAYS",
@@ -117,6 +119,7 @@
     "openNotice",
     "parseAnswers",
     "parseSignal",
+    "phoneOps",
     "pushLine",
     "pushText",
     "queueEntries",

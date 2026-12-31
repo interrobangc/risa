@@ -64,6 +64,8 @@
 //   loops/attention/hub-asks.ts), each answering HubOld on a hub below the asks migration.
 // - asks.claimPush, asks.pushSent: a console's claim on a question it pushes (asksOps too),
 //   each answering HubOld on a hub below the console-push migration.
+// - phone.file, over, claim, sent, failed, open, unsent: the phone notices (attention's phoneOps,
+//   loops/attention/hub-phone.ts), each answering HubOld on a hub below the phone-notices migration.
 // - backlog.state({ project }): { rows, live, rev }: whether PROJECT has a backlog_projects
 //   row, whether its live_at is set, its rev (null without a row).
 // - backlog.read({ project, archived?, queue?, items?, prd?, snapshot? }): { rev, preamble, archivePreamble, items, topics }:
@@ -113,7 +115,7 @@ import { HubDown, HubOld, LOWEST_SCHEMA, connect, iso, migrationFiles, schemaOf 
 import type { Db, Tx } from "./hub-db.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
 import { SKEPTIC_OPS } from "../review/hub-skeptics.ts";
-import { answersOps, asksOps } from "../attention/door.ts";
+import { answersOps, asksOps, phoneOps } from "../attention/door.ts";
 import { consoleOps, mailOps, runTurnsOps, turnsOps } from "../messaging/door.ts";
 import { JOURNAL_OPS } from "../landing/hub-journal.ts";
 import { LINE_RULES, NOTE_MAX, noteText } from "../landing/land-note.ts";
@@ -292,6 +294,7 @@ export const RECORD_KINDS = [
   "account-mode",
   "away-mode",
   "area-lead",
+  "phone-devices",
 ];
 
 /** NAME's kind, the hub checked to hold the records table first. */
@@ -673,6 +676,7 @@ export const OPS = {
   ...SKEPTIC_OPS,
   ...REQUEST_OPS,
   ...asksOps,
+  ...phoneOps,
   "backlog.state": backlogState,
   "backlog.read": backlogRead,
   "backlog.statuses": backlogStatuses,
