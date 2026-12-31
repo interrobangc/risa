@@ -53,8 +53,8 @@ export const readPending = (dir: string, name: string): Claim | null =>
 /** Each claim in DIR by its session's name, null for one that can't be read; a session with none isn't there. No folder: none. */
 export function readPendings(dir: string): Map<string, Claim | null> {
   if (!existsSync(dir)) return new Map();
-  const names = readdirSync(dir).flatMap((f) => (f.endsWith(".pending") ? [f.slice(0, -8)] : []));
-  return new Map(names.filter((n) => isSessionName(n)).map((n) => [n, readPending(dir, n)]));
+  const names = readdirSync(dir).flatMap((f: string) => (f.endsWith(".pending") ? [f.slice(0, -8)] : []));
+  return new Map(names.filter((n: string) => isSessionName(n)).map((n: string) => [n, readPending(dir, n)]));
 }
 
 /** The pid of a live wrapper still starting NAME (its claim's pid, started when the claim says), or null. */
