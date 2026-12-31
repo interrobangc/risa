@@ -428,12 +428,14 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
       );
     const claim = { machine: "mac-a", account: "lantern", state: "running", at: "2027-01-15T02:00:00Z" };
     const dusk = { ...claim, project: "fixture", topic: "dusk" };
-    const moved = (/** @type {any[]} */ claims) => {
+    /** Where dawn is after a tick that reads each of READS in turn, the last for every read after. */
+    const moved = (/** @type {any[][]} */ ...reads) => {
+      const claims = () => (reads.length > 1 ? reads.shift() : reads[0]);
       put("harbor");
       laneAccountsTick(/** @type {any} */ (p), {
         fleet: /** @type {any} */ ({
           targetOf: () => ({ project: "fixture", store: {} }),
-          claimsNow: () => ({ v: 1, claims }),
+          claimsNow: () => ({ v: 1, claims: claims() }),
           budgetsNow: () => ({ budgets: [{ account: "lantern", lanes: 2 }] }),
           renewIn: () => ({ written: 1 }),
         }),
@@ -441,12 +443,21 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
         now: Date.now(),
         acct: /** @type {any} */ ({ account: "/acct/harbor" }),
         dryRun: false,
+        claimed: /** @type {any} */ ({
+          target: { project: "fixture", store: {} },
+          claims: { v: 1, claims: [dusk] },
+          machine: "mac-a",
+          read: { rows: [] },
+        }),
       });
       return recordOf("prd-dawn").account;
     };
     expect(account).toBe("lantern");
     expect(moved([dusk])).toBe("lantern");
-    expect(moved([dusk, { ...claim, project: "cellar", topic: "wine-rack" }])).toBe("harbor");
+    const theirs = { ...claim, project: "cellar", topic: "wine-rack" };
+    expect(moved([dusk, theirs])).toBe("harbor");
+    // Claimed between the move's choice and its lock.
+    expect(moved([dusk], [dusk, theirs])).toBe("harbor");
   });
 });
 
