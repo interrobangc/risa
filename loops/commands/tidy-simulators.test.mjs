@@ -1,5 +1,8 @@
 // The simulators up on a machine, as tidy reads them from the process table (RISA-6174).
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, it } from "vitest";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { collectSimulators } from "./tidy-simulators.ts";
 import { livePids } from "./tidy-read.ts";
 
@@ -90,4 +93,11 @@ it("knows a Codex session by its record, its process telling nothing, and no dea
     pid === 22 ? { state: /** @type {const} */ ("gone") } : running;
   expect(livePids({ pass, probe, unread: false }, Date.now())).toEqual([20]);
   expect(livePids({ pass, probe, unread: true }, Date.now())).toBeNull();
+});
+
+it("knows no session's pids for sure while one record can't be read", () => {
+  const dir = testTempDir("tidy-simulators-");
+  writeFileSync(join(dir, "prd-garden.json"), "{");
+  const probe = () => ({ state: /** @type {const} */ ("gone") });
+  expect(livePids({ pass: new Map([[dir, new Map()]]), probe, unread: false }, Date.now())).toBeNull();
 });

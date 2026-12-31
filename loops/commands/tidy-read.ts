@@ -1,7 +1,7 @@
 // What tidy's readers share: a command run for its output, and a path's age.
 import { spawnSync } from "node:child_process";
 import { lstatSync, statSync } from "node:fs";
-import { type passProbe, type SessionRecord, recordLive } from "../sessions/door.ts";
+import { type passProbe, type SessionRecord, recordLive, recordNames } from "../sessions/door.ts";
 
 export const run = (cmd: string, args: string[], opts = {}) => {
   const r = spawnSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
@@ -52,7 +52,9 @@ export function livePids(
   { pass, probe, unread }: { pass: Map<string, Map<string, SessionRecord>>; probe: Probe; unread: boolean },
   now: number,
 ): number[] | null {
-  if (unread) return null;
+  // A record that can't be read is told and left out of PASS: its session may be live.
+  if (unread || [...pass].some(([dir, records]) => recordNames(dir).some((n) => !records.has(n))))
+    return null;
   return [...pass.values()]
     .flatMap((records) => [...records.values()])
     .flatMap((r) => (r.pid && !r.ended && recordLive(r, { now, probe }) ? [Number(r.pid)] : []));
