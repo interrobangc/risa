@@ -104,6 +104,8 @@ export type Results = {
   claims: ClaimsNow;
   resume: Resumed;
   next: Next;
+  /** The accounts that have a lane its claim doesn't show yet; null: the lanes' step failed. */
+  unclaimed: string[] | null;
   started: Started;
   /** The choice with a dry run's words. */
   worded: DispatchPick;
@@ -327,6 +329,7 @@ const PICK: Line<Taken, Results>[] = [
       const claimed = read && { ...read, machine: need(t, "lead").me, read: readOf(t) };
       return { fleet: t.given.fleet, acct: need(t, "limits").acct, claimed, backOn: backOnFor(t) };
     },
+    as: "unclaimed",
   },
   {
     // On every machine: the claim is the only lock. No store, or placement off: the start goes ahead unclaimed.
@@ -351,8 +354,9 @@ const PICK: Line<Taken, Results>[] = [
         const seen = fleet?.applyClaims?.(read, claims, { project, machine: here.machine });
         return nextPick({ ...(seen?.facts ?? read), refused }, how);
       };
-      const { maybeLive } = t.results;
-      return { fleet, target, next: need(t, "next"), pickWithout, maybeLive, hub: t.given.hub, ...here };
+      const { maybeLive, unclaimed } = t.results;
+      const next = need(t, "next");
+      return { fleet, target, next, pickWithout, maybeLive, unclaimed, hub: t.given.hub, ...here };
     },
     as: "started",
     held: "lead",

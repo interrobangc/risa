@@ -411,6 +411,30 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
     expect(renewed).toHaveLength(1);
     // No answer from the hub is said: the lanes' step tries again.
     expect(tick(() => ({ written: false })).join()).toContain("fixture/dawn");
+    // What the claim step is told: the account whose lanes the hub counts one too few of (RISA-6204).
+    const { laneAccountsStep } = await import("./step-lanes.ts");
+    const told = (/** @type {any} */ written) =>
+      laneAccountsStep.step(
+        /** @type {any} */ ({
+          p,
+          g: { facts: { now: Date.now() } },
+          env: { ...env, RISA_CONFIG: FIXTURE_CONFIG },
+          mode: { dryRun: false },
+        }),
+        /** @type {any} */ ({
+          fleet: { renewIn: () => ({ written }), targetOf: () => null },
+          acct: { account: "/acct/harbor" },
+          claimed: {
+            target: { project: "fixture", store: {} },
+            claims: { v: 1, claims },
+            machine: "mac-a",
+            read: { rows: [] },
+          },
+        }),
+        () => {},
+      );
+    expect(told(false)).toEqual(["lantern"]);
+    expect(told(1)).toEqual([]);
     // A lane back by hand has a claim on no account yet: it goes on its own too.
     renewed.length = 0;
     claims[0].account = null;

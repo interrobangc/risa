@@ -545,22 +545,33 @@ describe("the tick's start account (startAccountStep)", () => {
       ...fleetOf({ personal: 1, work: 4 }),
       claimIn: (/** @type {unknown} */ _store, /** @type {any} */ c) => (claimed.push(c), { holder: c }),
     };
-    const started = claimStartStep.step(
-      facts,
-      /** @type {any} */ ({
-        fleet,
-        target: { project: "fixture", store: {} },
-        machine: "galley",
-        account: () => "personal",
-        room: () => ({ ok: true, why: null }),
-        backOn,
-        next: { choice, pickReasons: [], laneCare: false },
-        pickWithout: () => expect.unreachable("the return is claimed"),
-      }),
-      () => {},
-    );
-    expect(started?.start).toBe(true);
+    const claimWith = (/** @type {object} */ more) =>
+      claimStartStep.step(
+        facts,
+        /** @type {any} */ ({
+          fleet,
+          target: { project: "fixture", store: {} },
+          machine: "galley",
+          account: () => "personal",
+          room: () => ({ ok: true, why: null }),
+          backOn,
+          next: { choice, pickReasons: [], laneCare: false },
+          pickWithout: () => expect.unreachable("the return is claimed"),
+          ...more,
+        }),
+        () => {},
+      );
+    // Another lane moved there and its claim couldn't follow: the hub counts one too few, so none is asked (RISA-6204).
+    const none = { choice: { action: "none", why: "nothing else", reasons: [] } };
+    const held = claimWith({ unclaimed: ["work"], pickWithout: () => none });
+    expect(held?.start).toBe(false);
+    expect(held?.choice.why).toContain("work");
+    expect(claimed).toEqual([]);
+    // Another account's is no matter here, nor is one with no budget to overrun.
+    expect(claimWith({ unclaimed: ["personal"] })?.start).toBe(true);
     expect(claimed).toMatchObject([{ topic: "first", account: "work", budget: 4 }]);
+    const unbudgeted = { ...fleet, ...fleetOf({}), claimIn: fleet.claimIn };
+    expect(claimWith({ unclaimed: ["work"], fleet: unbudgeted })?.start).toBe(true);
   });
 
   it("lets the topic allowed past the drain line start until the stop line, and no other (RISA-5366)", () => {

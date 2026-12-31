@@ -41,6 +41,8 @@ type Where = {
   pickWithout: PickWithout;
   /** The sessions an earlier launch may have left running, unrecorded (launch-left.ts): none of them comes back now. */
   maybeLive?: Set<string>;
+  /** The accounts that have a lane its claim doesn't show yet (step-lanes.ts), so the hub counts one too few there. */
+  unclaimed?: string[] | null;
   /** A test's hub call, for the checkout's report; null: the store's own. */
   hub?: HubCall | null;
 };
@@ -195,7 +197,7 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
   fails: "throws",
   step(
     facts,
-    { fleet, target, machine, account, room, backOn, next, pickWithout, maybeLive, hub = null },
+    { fleet, target, machine, account, room, backOn, next, pickWithout, maybeLive, unclaimed, hub = null },
     say,
   ) {
     const { p, g, env, mode } = facts;
@@ -321,6 +323,9 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
                 // The account's budget goes with the claim: its write refuses one lane too many (RISA-1782).
                 const got = underAccounts(env, () => {
                   const budget = budgetLanes(fleet, target.store, ours.account, env);
+                  // One lane too few is counted there: no place is taken till that lane's claim is through (RISA-6204).
+                  if (budget !== null && ours.account && unclaimed?.includes(ours.account))
+                    return { holder: null, behind: ours.account };
                   return claimIn(target.store, { ...ours, budget });
                 });
                 written = got.holder?.machine === machine ? got.holder : null;
