@@ -13,7 +13,8 @@
 //
 // A run that fails for a reason no adapter knows (a refused model, a 403, a 5xx) is passed over for no other program,
 // so every check that wants its model fails. The third in a row with no answer between is told of the same way, once
-// until that model answers (providers' noteFailure, RISA-5459); one that can't be counted is told of nowhere, said on stderr.
+// until that model answers (providers' noteFailure, RISA-5459; its message has no age limit as an outage's has, so one
+// whose note couldn't be marked told may reach the coordinator again once the first is done and forgotten); one that can't be counted is told of nowhere, said on stderr.
 import { existsSync } from "node:fs";
 import { asksDirOf } from "../attention/door.ts";
 import { loadConfig, storeNameOf } from "../config/config.ts";
