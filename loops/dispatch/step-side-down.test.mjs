@@ -27,9 +27,15 @@ function ticks(/** @type {any[][]} */ ...runs) {
     calls.length = 0;
     answers.mail = records.some((r) => r.unsent) ? "the hub is out" : undefined;
     actOnSides(
-      records,
+      records.filter((r) => !r.unread),
       { ...state.sideUp },
-      { sessionSh: () => "/r/session.sh", kept: ["backlog"] },
+      {
+        sessionSh: () => "/r oak/session.sh",
+        kept: ["backlog"],
+        named: new Set(records.map((r) => r.name)),
+        rotating: (r) => r.record.rotating === "now",
+        mute: records.some((r) => r.mute),
+      },
       door,
       () => {},
     );
@@ -46,15 +52,35 @@ describe("a side session whose driver was killed", () => {
   it("is told of once, with the line that goes on with it, and again once it was up and fell again", () => {
     const { sent, counts, state } = ticks(up(), down(), down(), up({ pid: 5151 }), down({ pid: 5151 }));
     expect(counts).toEqual([0, 1, 0, 0, 1]);
-    expect(sent[1][0][1]).toContain("/r/session.sh hotfix-gate --headless --cli codex --resume");
-    expect(sent[4][0]).not.toEqual(sent[1][0]);
+    expect(sent[1][0][1]).toContain("'/r oak/session.sh' hotfix-gate --headless --cli codex --resume --");
+    const ids = [sent[1], sent[4]].map(([call]) => call[2]?.storeId);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBeTruthy();
+    expect(ids[1]).not.toBe(ids[0]);
     expect(state).toEqual({});
   });
 
   it("is told of again when the message didn't go, and under the same id", () => {
     const { sent, counts } = ticks(up(), down({}, { unsent: true }), down(), down());
     expect(counts).toEqual([0, 1, 1, 0]);
+    expect(sent[1][0][2]?.storeId).toBeTruthy();
     expect(sent[2]).toEqual(sent[1]);
+  });
+
+  it("is told of with the options it was opened with", () => {
+    const { sent } = ticks(up(), down({ managed: true, auto: true }));
+    expect(sent[1][0][1]).toContain("--cli codex --managed --auto --resume --");
+  });
+
+  it.each([
+    ["it was seen up only while the hub was down", [up({}, { mute: true }), down()]],
+    ["it fell while the hub was down", [up(), down({}, { mute: true }), down()]],
+    ["its record couldn't be read for a tick", [up(), down({}, { unread: true }), down()]],
+    ["a rotation from long ago left its mark", [up(), down({ rotating: "now" }), down({ rotating: "ago" })]],
+  ])("is told of once it can be, though %s", (_, runs) => {
+    const { counts } = ticks(...runs);
+    expect(counts.at(-1)).toBe(1);
+    expect(counts.slice(0, -1).every((n) => n === 0)).toBe(true);
   });
 
   it("is remembered through a tick that can't tell, or in which it is on its way up", () => {

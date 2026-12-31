@@ -4,10 +4,12 @@
 // with its conversation. It isn't reopened here: a turn costs usage, and what killed it isn't known.
 //
 // Only one that a tick saw up is told of, by its mark in the state: a record from long ago with no end is no news. The
-// mark goes once the message went, so one that failed is sent again, under the same id.
+// mark goes once the message went, so one that failed is sent again, under the same id. With the hub down it still looks,
+// and tells once the hub is back.
 import { adapterFor } from "../providers/door.ts";
-import { isLead, processIdOf, releaseScript } from "../sessions/door.ts";
+import { isLead, processIdOf, recordNames, releaseScript, rotatingNow } from "../sessions/door.ts";
 import { keptKinds } from "../shared/dispatch-names.ts";
+import { sh } from "../shared/shell-word.ts";
 import { launchBin } from "./launch-bin.ts";
 import { readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
@@ -25,27 +27,43 @@ const isSide = ({ name, record, unknown }: Seen, kept: string[]): boolean =>
 /** The message on R, down; SESSIONSH: the script that opens a session. */
 export function sideDownText({ name, record }: Seen, sessionSh: string): string {
   const { label, id } = adapterFor(record);
+  // Its record takes both anew from the line.
+  const flags = `${record.managed ? " --managed" : ""}${record.auto ? " --auto" : ""}`;
   const at = record.dir ? ` from its folder ${record.dir}` : " from its folder";
   return [
     `${name}, a ${label} session in no lane, is down: its process (pid ${record.pid}, up since ${record.started}) went without an end, and nothing brings it back.`,
-    `Its conversation is kept. To go on with it, run${at}: \`${sessionSh} ${name} --headless --cli ${id} --resume -- "<what it does next>"\`. Not needed any more: do nothing, this is told once.`,
+    `Its conversation is kept. To go on with it, run${at}: \`${sh(sessionSh)} ${name} --headless --cli ${id}${flags} --resume -- "<what it does next>"\`. Not needed any more: do nothing, this is told once.`,
   ].join("\n");
 }
+
+/** What the step knows beside the records it read. */
+type Around = {
+  sessionSh: () => string;
+  kept?: string[];
+  /** The names with a record's file, one that couldn't be read too. */
+  named: Set<string>;
+  /** Whether a session is being rotated: a mark left from one long ago says nothing. */
+  rotating: (r: Seen) => boolean;
+  /** Whether nothing can be told now: the hub is down. */
+  mute?: boolean;
+};
 
 /** Keeps which of RECORDS' side sessions are up, WAS as last kept, and tells of each that went down since. */
 export function actOnSides(
   records: Seen[],
   was: Record<string, string>,
-  { sessionSh, kept = keptKinds() }: { sessionSh: () => string; kept?: string[] },
+  { sessionSh, kept = keptKinds(), named, rotating, mute = false }: Around,
   door: Pick<StepDoor, "update" | "mail">,
   say: Say,
 ) {
-  const next: Record<string, string> = {};
+  const read = new Set(records.map((r) => r.name));
+  // One whose record is there and wasn't read is as it was.
+  const next = Object.fromEntries(Object.entries(was).filter(([name]) => named.has(name) && !read.has(name)));
   for (const r of records) {
     const { name, record, live, starting, unknown } = r;
     const mark = was[name];
     // Not known now, or on its way up: as it was.
-    if (unknown || starting || record.rotating) {
+    if (unknown || starting || rotating(r)) {
       if (mark) next[name] = mark;
       continue;
     }
@@ -53,13 +71,15 @@ export function actOnSides(
     if ((!live && !mark) || !isSide(r, kept)) continue;
     if (live) next[name] = processIdOf(record);
     else if (mark && !record.ended && !record.bye && !record.removing)
-      try {
-        door.mail(sideDownText(r, sessionSh()), undefined, `side-down-${name}-${mark}`);
-        say(`${name}: down with no end, and nothing brings it back: told the coordinator`);
-      } catch (e) {
-        next[name] = mark;
-        say(`${name}: down, and the coordinator wasn't told: next tick again (${(e as Error).message})`);
-      }
+      if (mute) next[name] = mark;
+      else
+        try {
+          door.mail(sideDownText(r, sessionSh()), undefined, `side-down-${name}-${mark}`);
+          say(`${name}: down with no end, and nothing brings it back: told the coordinator`);
+        } catch (e) {
+          next[name] = mark;
+          say(`${name}: down, and the coordinator wasn't told: next tick again (${(e as Error).message})`);
+        }
   }
   if (JSON.stringify(next) === JSON.stringify(was)) return;
   door.update((s) => {
@@ -70,12 +90,18 @@ export function actOnSides(
 
 export const sideDownStep: Step<object> = {
   name: "side sessions",
-  runs: ({ dryRun, hubDown }) => !dryRun && !hubDown,
+  runs: ({ dryRun }) => !dryRun,
   fails: "said",
   step(facts, _earlier, say) {
-    const { p, g, env } = facts;
+    const { p, g, env, mode } = facts;
     const sessionSh = () => releaseScript(launchBin({ main: p.main, env }), "session.sh");
-    actOnSides(g.records, readState(p.state).sideUp ?? {}, { sessionSh }, stepDoor(facts), say);
+    const around: Around = {
+      sessionSh,
+      named: new Set(recordNames(p.sessions)),
+      rotating: ({ name, record }) => rotatingNow(p.sessions, name, record),
+      mute: mode.hubDown,
+    };
+    actOnSides(g.records, readState(p.state).sideUp ?? {}, around, stepDoor(facts), say);
     return false;
   },
 };

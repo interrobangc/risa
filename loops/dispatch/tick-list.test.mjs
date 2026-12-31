@@ -50,6 +50,7 @@ const NOT_DRY = [
 const HUB_DOWN = [
   "shared backlog read",
   ...["memory", "limits", "lead", "watcher", "claims", "resume", "resuming", "pick", "pick words"],
+  "side sessions",
   ...["lane accounts", "lane claims", "branch push", "pickup", "drain", "jobs", "resume acts"],
   "idle marks",
 ];
