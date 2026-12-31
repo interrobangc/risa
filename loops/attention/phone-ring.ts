@@ -98,7 +98,7 @@ export function ring(n: NewNotice, by: RingBy): Rung {
     if (open) return { how: "open", open };
   }
   const sent = sendBy(notice, by);
-  if (!sent.taken)
+  if (sent.taken === false)
     return { how: "failed", why: `the hub couldn't take it (${down}), nor a phone (${sent.why})` };
   if (n.kind === "alarm")
     keepPhone(env, (kept) => {

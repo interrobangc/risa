@@ -1,7 +1,7 @@
 // The usage notice (chore-automation, RISA-1503): the watchdog tells the user once when an
-// account's 5-hour or weekly window reaches the line the machine config sets
-// (`usage.notice`, machine.ts noticeLinesOf; off when unset), so no session keeps a usage
-// watch of its own.
+// account's 5-hour or weekly window reaches a line the machine config sets
+// (`usage.notice`, one or several a window, machine.ts noticeLinesOf; off when unset), so no session
+// keeps a usage watch of its own.
 //
 //   accountReadings(readings, { now, staleMs, nameOf })
 //       each Claude account's merged reading (accounts.ts accountReading; a Codex run's, under
@@ -9,12 +9,13 @@
 //       { percent, resetsAt } or null. Pure.
 //   noticeDue(readings, notice, told)
 //       the notices due: { account, window, percent, line, resetsAt } for each account and
-//       window at or over its line whose key (noticeKey: `<account>:<window>:<resetsAt>`)
-//       isn't in TOLD; a reset within a minute of a told one is the same window (a
-//       reading's rounding). None with no NOTICE, for a window it leaves out, or a window
-//       with no reset time (it can't be told once). Pure.
+//       window, on the highest line it reached, unless TOLD has that one's key (noticeKey:
+//       `<account>:<window>:<resetsAt>:<line>`) or a higher one's; a key with no line, an older
+//       release's, stands for the lowest. A reset within a minute of a told one is the same
+//       window (a reading's rounding). None with no NOTICE, for a window it leaves out, or a
+//       window with no reset time (it can't be told once). Pure.
 //   tellUsage(due, { file, put })
-//       files each notice (FILE: the ask system's pushed notice, asks.ts `notice`) and then
+//       files each notice (FILE: a phone notice and a report, dispatch's watchdog-notices.ts) and then
 //       marks it told (PUT: the hub's `usage-notice` record, loops/store/hub-kinds.ts putHubRecord).
 //       Throws what either throws (a down hub: HubDown); the rest of DUE waits for the next
 //       tick. Returns the notices told.
@@ -72,41 +73,48 @@ export function accountReadings(
   return out.sort((x, y) => x.account.localeCompare(y.account));
 }
 
-/** A notice's hub key: `<account>:<window>:<resetsAt>`. */
-export const noticeKey = (n: Pick<Notice, "account" | "window" | "resetsAt">) =>
-  `${n.account}:${n.window}:${n.resetsAt}`;
+/** A notice's hub key: `<account>:<window>:<resetsAt>:<line>`. */
+export const noticeKey = (n: Pick<Notice, "account" | "window" | "resetsAt" | "line">) =>
+  `${n.account}:${n.window}:${n.resetsAt}:${n.line}`;
 
-const KEY = /^(.*):(fiveHour|weekly):([^:]*T.*)$/;
+/** A key, with or without its line: the time ends on a Z. */
+const KEY = /^(.*):(fiveHour|weekly):([^:]*T[^Z]*Z)(?::([\d.]+))?$/;
 
 /**
  * The notices due. Pure.
- * READINGS: each account's (accountReadings). NOTICE: the lines (usage.notice). TOLD: the keys
- * already told (noticeKey).
+ * READINGS: each account's (accountReadings). NOTICE: the lines (usage.notice), the lowest
+ * first. TOLD: the keys already told (noticeKey).
  */
 export function noticeDue(
   readings: AccountReading[],
-  notice: Partial<Record<"fiveHour" | "weekly", number>> | null | undefined,
+  notice: Partial<Record<"fiveHour" | "weekly", number[]>> | null | undefined,
   told: Iterable<string>,
 ): Notice[] {
   if (!notice) return [];
   const toldList = [...told].flatMap((k) => {
     const m = KEY.exec(k);
     const at = m ? Date.parse(m[3]) : NaN;
-    return m && Number.isFinite(at) ? [{ account: m[1], window: m[2], at }] : [];
+    return m && Number.isFinite(at)
+      ? [{ account: m[1], window: m[2], at, line: m[4] ? Number(m[4]) : null }]
+      : [];
   });
   const due: Notice[] = [];
   for (const r of readings)
     for (const [window] of NOTICE_WINDOWS) {
-      const line = notice[window];
+      const lines = notice[window] ?? [];
       const w = r[window];
-      if (typeof line !== "number" || !w || w.resetsAt == null || w.percent < line) continue;
+      if (!w || w.resetsAt == null) continue;
+      const line = lines.filter((l) => l <= w.percent).at(-1);
+      if (line === undefined) continue;
       const at = w.resetsAt;
-      if (
-        toldList.some(
-          (t) => t.account === r.account && t.window === window && Math.abs(t.at - at) <= SAME_RESET_MS,
-        )
-      )
-        continue;
+      const isTold = toldList.some(
+        (t) =>
+          t.account === r.account &&
+          t.window === window &&
+          Math.abs(t.at - at) <= SAME_RESET_MS &&
+          (t.line ?? lines[0]) >= line,
+      );
+      if (isTold) continue;
       due.push({
         account: r.account,
         window,

@@ -46,10 +46,10 @@
 // nothing new starts, at a stop line the managed lanes end (scheduling/drain-rules.ts). Each a number over 0,
 // up to 100, a drain line never above its window's stop line. The dispatcher reads them every
 // tick (usageLinesOf), so an edit counts at the next one; RISA_USAGE_DRAIN and
-// RISA_USAGE_STOP override them for both windows. `usage.notice` (RISA-1503), the same shape
-// and checks but no default: the watchdog's usage notice, told once per account and window
-// at or over its line (usage-notice.ts); a window left out, or no `notice`, is off
-// (noticeLinesOf). The same caveat as hub's.
+// RISA_USAGE_STOP override them for both windows. `usage.notice` (RISA-1503, RISA-6314), the same shape
+// but no default, a window's value one percent or a list of them (`[90, 97]`): the watchdog's usage
+// notice, told once per account, window and percent reached (usage-notice.ts); a window left out, or no
+// `notice`, is off (noticeLinesOf). The same caveat as hub's.
 // `sessions` (optional, top level; RISA-1391): `{ "permissionMode": "<mode>" }`, the
 // Claude Code permission mode every session Risa starts or reopens is given
 // (`--permission-mode`, session.sh and sessions/open-choice.ts), one of PERMISSION_MODES;
@@ -242,8 +242,10 @@ export type WindowLines = { fiveHour: number; weekly: number };
 export type MachineUsage = {
   drain?: Partial<WindowLines>;
   stop?: Partial<WindowLines>;
-  notice?: Partial<WindowLines>;
+  notice?: Partial<Record<keyof WindowLines, number | number[]>>;
 };
+/** The usage notice's lines of each window, the lowest first. */
+export type NoticeLines = Partial<Record<keyof WindowLines, number[]>>;
 
 /** The usage lines MACHINE sets (`usage`), each part it leaves out USAGE_LINES'. */
 export const usageLinesOf = (
@@ -257,14 +259,24 @@ export const usageLinesOf = (
  * The usage notice's lines MACHINE sets (`usage.notice`, RISA-1503): only the windows it
  * names; null with none (off).
  */
-export function noticeLinesOf(
-  machine: { usage?: MachineUsage } | null | undefined,
-): Partial<WindowLines> | null {
+export function noticeLinesOf(machine: { usage?: MachineUsage } | null | undefined): NoticeLines | null {
   const n = machine?.usage?.notice;
   if (!n) return null;
-  const out: Partial<WindowLines> = {};
-  for (const w of USAGE_WINDOWS) if (typeof n[w] === "number") out[w] = n[w];
+  const out: NoticeLines = {};
+  for (const w of USAGE_WINDOWS)
+    if (n[w] !== undefined) out[w] = [...new Set([n[w]].flat())].toSorted((x, y) => x - y);
   return Object.keys(out).length ? out : null;
+}
+
+const isPercent = (n: unknown): boolean => typeof n === "number" && Number.isFinite(n) && n > 0 && n <= 100;
+
+/** What is wrong with V, a window's value under usage.KIND, or null: a notice's may be a list. */
+function lineProblem(kind: string, v: unknown): string | null {
+  if (kind !== "notice" || !Array.isArray(v))
+    return isPercent(v) ? null : "must be a percent over 0, up to 100";
+  return v.length && v.every(isPercent)
+    ? null
+    : "must be a percent over 0, up to 100, or a list of at least one";
 }
 
 /** The problems with the `usage` value, one line per field. */
@@ -280,10 +292,11 @@ function usageProblems(u: unknown): string[] {
       problems.push(`usage.${kind}: must be an object ({ "fiveHour": <percent>, "weekly": <percent> })`);
       continue;
     }
-    for (const [w, n] of Object.entries(lines))
-      if (!(USAGE_WINDOWS as readonly string[]).includes(w)) problems.push(`usage.${kind}.${w}: unknown key`);
-      else if (typeof n !== "number" || !Number.isFinite(n) || n <= 0 || n > 100)
-        problems.push(`usage.${kind}.${w}: must be a percent over 0, up to 100`);
+    for (const [w, n] of Object.entries(lines)) {
+      const known = (USAGE_WINDOWS as readonly string[]).includes(w);
+      const problem = known ? lineProblem(kind, n) : "unknown key";
+      if (problem) problems.push(`usage.${kind}.${w}: ${problem}`);
+    }
   }
   if (problems.length) return problems;
   const lines = usageLinesOf({ usage: u as MachineUsage });

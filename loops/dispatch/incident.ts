@@ -1,67 +1,81 @@
-// incident: one "went down / came back" report per incident on this machine, and one ask for
-// what stays down (RISA-4351). The leader's watchdog tick (machine-sweep.ts leads) calls `tick`
-// after its sweep; every watchdog asks `quiet` before its recover, so while an incident is open
-// (or a reboot or a tick gap is about to open one) no recover files a report of its own.
+// incident: one "went down / came back" report per incident on this machine, and one alarm on the
+// user's phone for what stays down (RISA-4351, RISA-6312). The leader's watchdog tick
+// (machine-sweep.ts leads) calls `tick` after its sweep; every watchdog asks `quiet` before its
+// recover, so while an incident is open (or a reboot or a tick gap is about to open one) no recover
+// files a report of its own.
 //
-//   ~/.risa/incident.json   { lastTick, incident? }: the leader's last tick (ISO), and while an
-//                           incident is open { start, cause, things, asked }, each thing
-//                           { down, back } (ISO; back null while it is down). The incident is
-//                           dropped when it closes; lastTick stays, so the next tick can tell a
-//                           reboot or a gap from it.
+//   ~/.risa/incident.json   { lastTick, incident?, overs?, leads? }: the leader's last tick (ISO); while an
+//                           incident is open, { start, cause, things, alarms }, each thing { down, back, tag, for,
+//                           lasting } (ISO; back null while it is down; for: how long it counts as down, in ms) and
+//                           each open alarm { id, tag, title, waits }, the things it named that aren't back yet; the
+//                           ends of alarms still to be told; and each project's lead as last read. lastTick stays
+//                           once the incident is dropped, so the next tick can tell a reboot or a gap from it.
 //
-// step({ now, bootAt, hubDown, projects, record, stillDownMin }) is pure. It opens an incident on
-// a boot after the last tick (a reboot), no tick for over GAP_TICKS intervals, the hub outage
-// check's down state, or a working project's dispatcher down without a clean stop (its stale lock
-// or kept intent). A project's and the hub's down time come from their own state (.watchdog.json
-// `incident.since`, hub-outage.ts downSince) the tick they are first seen down; the incident keeps
-// it, since both are cleared once the thing is back and the report must still name it. When
-// nothing is down it closes with one report naming each thing and when it went down and came
-// back; past stillDownMin with anything down it files one ask, once per incident. A capped
-// dispatcher (watchdog-rules.ts CAP_RESTARTS) is the cap's ask's: it neither opens nor holds an
-// incident, and the report only names it.
+// step({ now, bootAt, watched, record, stillDownMin }) is pure. It opens an incident on a boot after the last tick (a
+// reboot), no tick for over GAP_TICKS intervals, or anything watched that is down (incident-facts.ts: the hub, a
+// dispatcher, a backlog session, another machine). A thing's own state says since when, the tick it is first seen
+// down; the incident keeps that, as the source clears it once the thing is back.
 //
-// tick({ main, env, run, out, now, bootAt }) reads the working repos, files through RUN
-// (`risa ask --report`, and the ask `--waits` with the one option SEEN, as the dispatcher's
-// own session CAP_SESSION: no skeptic) in MAIN's asks, and writes the record. A filing that
-// fails keeps the incident as it was, so the next tick files again. Never throws.
+// - An alarm is due once a thing no open alarm waits for was down for stillDownMin, and names all that are down then.
+//   It is over when all of those are back, and what goes down later rings on its own. While an alarm waits for the
+//   hub, which takes others with it, nothing else rings, and their time starts once the hub is back.
+// - Time doesn't count while a thing can't be read, which is neither down nor back, and starts anew after a reboot or
+//   a gap: what heals by itself then rings nothing.
+// - With nothing down it closes, with one report naming each thing and when it went down and came back; none where
+//   only a lasting thing (a backlog session, a machine, a capped dispatcher) was gone, too briefly to ring.
 //
-// Env: RISA_STILL_DOWN_MIN (15).
+// tick({ main, env, run, out, now, bootAt }) reads what is watched, files the report through RUN (`risa ask --report`)
+// in MAIN's asks, rings by attention's door (on the hub, or with it down by this machine's sender), and writes the
+// record. What fails is tried again at the next tick. Never throws.
+//
+// Env: RISA_STILL_DOWN_MIN (10).
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadMachineConfig } from "../config/machine.ts";
-import { downSince } from "../store/hub-outage.ts";
-import { cacheDir } from "../store/live-backend.ts";
+import { loadMachineConfig, phoneOf } from "../config/machine.ts";
+import { endAlarm, ring } from "../attention/door.ts";
+import type { RingBy } from "../attention/door.ts";
+import { configIn, loadConfig, storeNameOf } from "../config/config.ts";
+import { cacheDir, defaultHub, thisMachine } from "../store/live-backend.ts";
 import { INTERVAL_SECS } from "../fleet/door.ts";
-import { pathsOf } from "./lock-holder.ts";
-import { pidAlive, readIntent, readWatchdogState } from "./marks.ts";
+import { HUB, watchedNow } from "./incident-facts.ts";
+import type { Lead, Watched } from "./incident-facts.ts";
 import { pathsOf as watchdogPaths } from "./watchdog-facts.ts";
-import { CAP_RESTARTS, CAP_SESSION, restartsIn } from "./watchdog-rules.ts";
-import type { WatchdogState } from "./watchdog-rules.ts";
+import { CAP_SESSION } from "./watchdog-rules.ts";
 
 const MIN_MS = 60_000;
 /** No tick for over this many watchdog intervals opens an incident. */
 export const GAP_TICKS = 3;
-/** Still down this long files the ask. */
-export const STILL_DOWN_MIN = 15;
-/** The still-down ask's one option. */
-export const SEEN = "Seen";
+/** Down this long rings the phone. */
+export const STILL_DOWN_MIN = 10;
+/** An end that nobody could be told of is dropped after this. */
+const OVER_MS = 24 * 3_600_000;
 export const INCIDENT_FILE = "incident.json";
 
-export type ProjectState = "running" | "stopped" | "down" | "capped";
-export type ProjectFact = {
-  name: string;
-  state: ProjectState;
-  /** its watchdog's incident.since (ms), when it has one */
-  since?: number | null;
-  /** its last failed recover's "Didn't recover" lines */
-  failed?: string[];
+/** TAG, FOR and LASTING: none in an older release's record. */
+export type Thing = { down: string; back: string | null; tag?: string; for?: number; lasting?: boolean };
+/** WAITS: the things it named that aren't back yet. */
+export type Alarm = { id: string; tag: string; title: string; waits: string[] };
+/** RANG: an alarm rang in it. ALARMS: none in an older release's record, whose incident hasn't rung. */
+export type Incident = {
+  start: string;
+  cause: string;
+  things: Record<string, Thing>;
+  alarms?: Alarm[];
+  rang?: boolean;
 };
-export type Thing = { down: string; back: string | null };
-export type Incident = { start: string; cause: string; things: Record<string, Thing>; asked: boolean };
-export type IncidentRecord = { lastTick?: string; incident?: Incident | null };
-export type Step = { record: IncidentRecord; report: string | null; ask: string | null; closed: boolean };
+/** The end of the alarm ID, still to be told. */
+export type Over = { id: string; title: string; text: string; at: string };
+export type IncidentRecord = {
+  lastTick?: string;
+  incident?: Incident | null;
+  overs?: Over[];
+  leads?: Lead[];
+};
+/** An alarm to ring, on the outage TAG, for the things NAMES, the one of that tag first. */
+export type Due = { names: string[]; tag: string; project?: string; title: string; text: string };
+export type Step = { record: IncidentRecord; report: string | null; alarm: Due | null; closed: boolean };
 
 const iso = (t: number) => new Date(t).toISOString().replace(/\.\d+Z$/, "Z");
 const hhmm = (t: number) => new Date(t).toISOString().slice(0, 16).replace("T", " ") + "Z";
@@ -72,88 +86,135 @@ const ms = (v: string | null | undefined) => {
 const at = (v: string | null) => (ms(v) === null ? "?" : hhmm(ms(v) as number));
 const MACHINE = "this machine";
 const WATCHDOG = "the watchdog";
-const HUB = "the hub";
-const dispatcherOf = (name: string) => `${name}'s dispatcher`;
 
-/** The next record and at most one report and one ask. Pure. */
+const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
+
+/** What is over already this tick, a reboot or a gap, and its words; null: neither. */
+function pauseOf(last: number | null, now: number, bootAt: number | null, intervalMin: number) {
+  if (last === null) return null;
+  if (bootAt !== null && bootAt > last)
+    return {
+      name: MACHINE,
+      thing: { down: iso(last), back: iso(bootAt) },
+      cause: `a reboot at ${hhmm(bootAt)}`,
+    };
+  if (now - last <= GAP_TICKS * intervalMin * MIN_MS) return null;
+  return {
+    name: WATCHDOG,
+    thing: { down: iso(last), back: iso(now) },
+    cause: `no watchdog tick for ${Math.round((now - last) / MIN_MS)} min`,
+  };
+}
+
+/** W, down now, as the incident keeps it: T is what it kept; ELAPSED, the time since the last tick, null after a pause. */
+function downThing(w: Watched, t: Thing | undefined, now: number, elapsed: number | null): Thing {
+  const more = { tag: w.tag, ...(w.lasting ? { lasting: true } : {}) };
+  if (t && t.back === null) {
+    // An older record has no count: from when it went down.
+    const count = t.for === undefined ? now - (ms(t.down) ?? now) : t.for + (elapsed ?? 0);
+    return { down: t.down, back: null, ...more, for: elapsed === null ? 0 : count };
+  }
+  const since = Math.min(w.since ?? now, now);
+  return { down: iso(since), back: null, ...more, for: elapsed === null ? 0 : now - since };
+}
+
+const waitsForHub = (inc: Incident) => (inc.alarms ?? []).some((a) => a.waits.includes(HUB));
+
+/** The order an alarm takes its tag in: what two machines both see comes first, so they file one alarm. */
+const FIRST = ["hub", "machine:", "backlog:", "dispatcher:"];
+const rankOf = (w: Watched) => FIRST.findIndex((f) => w.tag.startsWith(f));
+
+/** The alarm due for INC, or null. WATCHED: what is watched now. */
+function dueAlarm(inc: Incident, watched: Watched[], now: number, stillDownMin: number): Due | null {
+  if (waitsForHub(inc)) return null;
+  const alarms = inc.alarms ?? [];
+  const waited = new Set(alarms.flatMap((a) => a.waits));
+  const down = watched
+    .filter((w) => w.state === "down" && !waited.has(w.name))
+    .toSorted((x, y) => rankOf(x) - rankOf(y));
+  if (!down.some((w) => (inc.things[w.name].for ?? 0) >= stillDownMin * MIN_MS)) return null;
+  const [first, ...others] = down;
+  const lines = down.map(
+    (w) => `${w.name}, since ${at(inc.things[w.name].down)}${w.detail ? ` (${w.detail})` : ""}`,
+  );
+  // An alarm of that tag may still wait for another thing it named: it can't stand for this outage.
+  const taken = alarms.some((a) => a.tag === first.tag);
+  return {
+    names: down.map((w) => w.name),
+    tag: taken ? `${first.tag}:${iso(now)}` : first.tag,
+    ...(first.project ? { project: first.project } : {}),
+    title: `${capital(first.name)} is down${others.length ? `, and ${others.length} more` : ""}`,
+    text: `Down: ${lines.join("; ")}.`,
+  };
+}
+
+/** Takes what is back off INC's alarms: the ends of those that wait for nothing more. */
+function endedAlarms(inc: Incident, now: number): Over[] {
+  const isDown = (name: string) => inc.things[name]?.back === null;
+  const left = (inc.alarms ?? []).map((a) => ({ ...a, waits: a.waits.filter(isDown) }));
+  inc.alarms = left.filter((a) => a.waits.length);
+  return left
+    .filter((a) => !a.waits.length)
+    .map(({ id, title }) => ({
+      id,
+      title: `Over: ${title}`,
+      text: `It is over: all that was down was back by ${hhmm(now)}.`,
+      at: iso(now),
+    }));
+}
+
+/** The next record and at most one report and one alarm. Pure. */
 export function step({
   now,
   bootAt,
-  hubDown,
-  projects,
+  watched,
+  whole = true,
   record,
   stillDownMin = STILL_DOWN_MIN,
   intervalMin = INTERVAL_SECS / 60,
 }: {
   now: number;
   bootAt: number | null;
-  /** when the hub's outage began (ms), or null: up */
-  hubDown: number | null;
-  projects: ProjectFact[];
+  watched: Watched[];
+  /** Whether WATCHED is all there is to watch: else one that isn't in it isn't known to be back. */
+  whole?: boolean;
   record: IncidentRecord;
   stillDownMin?: number;
   intervalMin?: number;
 }): Step {
   const last = ms(record.lastTick);
-  // What this tick sees: things over already (a reboot, a gap) and things down now.
-  const over: Record<string, Thing> = {};
-  const down: Record<string, number> = {};
-  const causes: string[] = [];
-  if (last !== null && bootAt !== null && bootAt > last) {
-    over[MACHINE] = { down: iso(last), back: iso(bootAt) };
-    causes.push(`a reboot at ${hhmm(bootAt)}`);
-  } else if (last !== null && now - last > GAP_TICKS * intervalMin * MIN_MS) {
-    over[WATCHDOG] = { down: iso(last), back: iso(now) };
-    causes.push(`no watchdog tick for ${Math.round((now - last) / MIN_MS)} min`);
-  }
-  if (hubDown !== null) {
-    down[HUB] = hubDown;
-    causes.push("the hub is down");
-  }
-  for (const p of projects)
-    if (p.state === "down") {
-      down[dispatcherOf(p.name)] = p.since ?? now;
-      causes.push(`${dispatcherOf(p.name)} is down`);
-    }
-  const open = record.incident ?? null;
-  if (!open && !causes.length)
-    return { record: { lastTick: iso(now) }, report: null, ask: null, closed: false };
+  const pause = pauseOf(last, now, bootAt, intervalMin);
+  const elapsed = pause ? null : Math.max(0, now - (last ?? now));
+  const down = watched.filter((w) => w.state === "down");
+  const { incident: open, ...kept } = record;
+  const next: IncidentRecord = { ...kept, lastTick: iso(now) };
+  if (!open && !pause && !down.length) return { record: next, report: null, alarm: null, closed: false };
 
+  const cause = [...(pause ? [pause.cause] : []), ...down.map((w) => `${w.name} is down`)].join("; ");
   const inc: Incident = open
     ? { ...open, things: { ...open.things } }
-    : { start: iso(now), cause: causes.join("; "), things: {}, asked: false };
-  for (const [name, t] of Object.entries(over)) inc.things[name] = inc.things[name] ?? t;
-  for (const [name, since] of Object.entries(down)) {
-    const t = inc.things[name];
-    // Kept from its first sighting: the source clears it once the thing is back.
-    inc.things[name] = t && t.back === null ? t : { down: iso(Math.min(since, now)), back: null };
-  }
+    : { start: iso(now), cause, things: {}, alarms: [] };
+  next.incident = inc;
+  if (pause) inc.things[pause.name] ??= pause.thing;
+  for (const w of down) inc.things[w.name] = downThing(w, inc.things[w.name], now, elapsed);
+  const states = new Map(watched.map((w) => [w.name, w.state]));
   for (const [name, t] of Object.entries(inc.things))
-    if (t.back === null && !(name in down)) inc.things[name] = { ...t, back: iso(now) };
+    if (t.back === null && (states.get(name) ?? (whole ? "up" : "unknown")) === "up")
+      inc.things[name] = { ...t, back: iso(now) };
+  const overs = endedAlarms(inc, now);
+  if (overs.length) next.overs = [...(record.overs ?? []), ...overs];
+  if (waitsForHub(inc))
+    for (const [name, t] of Object.entries(inc.things))
+      if (t.back === null) inc.things[name] = { ...t, for: 0 };
 
-  const capped = projects.filter((p) => p.state === "capped").map((p) => dispatcherOf(p.name));
-  const stillDown = Object.keys(down);
-  if (!stillDown.length) {
-    const lines = Object.entries(inc.things).map(([name, t]) =>
-      capped.includes(name)
-        ? `${name}: down at ${at(t.down)}, restarts capped: left to its own ask`
-        : `${name}: down at ${at(t.down)}, back at ${at(t.back)}`,
-    );
-    for (const c of capped) if (!(c in inc.things)) lines.push(`${c}: restarts capped: left to its own ask`);
-    const report = `Went down and came back (${inc.cause}, from ${at(inc.start)}): ${lines.join("; ")}.`;
-    return { record: { lastTick: iso(now), incident: inc }, report, ask: null, closed: true };
-  }
-  let ask: string | null = null;
-  if (!inc.asked && now - (ms(inc.start) as number) >= stillDownMin * MIN_MS) {
-    const named = stillDown.map((name) => {
-      const p = projects.find((x) => dispatcherOf(x.name) === name);
-      const failed = p?.failed?.length ? ` (its last recover's failures: ${p.failed.join("; ")})` : "";
-      return `${name} since ${at(inc.things[name].down)}${failed}`;
-    });
-    ask = `Still down after ${stillDownMin} min (${inc.cause}): ${named.join("; ")}. The watchdog keeps trying; this asks once per incident. "${SEEN}" only marks it read.`;
-    inc.asked = true;
-  }
-  return { record: { lastTick: iso(now), incident: inc }, report: null, ask, closed: false };
+  const things = Object.entries(inc.things);
+  if (things.some(([, t]) => t.back === null))
+    return { record: next, report: null, alarm: dueAlarm(inc, watched, now, stillDownMin), closed: false };
+  const lines = things.map(([name, t]) => `${name}: down at ${at(t.down)}, back at ${at(t.back)}`);
+  const told = inc.rang || things.some(([, t]) => !t.lasting);
+  const report = `Went down and came back (${inc.cause}, from ${at(inc.start)}): ${lines.join("; ")}.`;
+  if (!told) delete next.incident;
+  return { record: next, report: told ? report : null, alarm: null, closed: true };
 }
 
 /** The record file's path. */
@@ -179,7 +240,7 @@ function writeRecord(env: NodeJS.ProcessEnv, record: IncidentRecord) {
 }
 
 /**
- * Whether a recover should file no report of its own: an incident is open, or the record shows
+ * Whether a recover should file no report of its own: an incident is open over more than lasting things, or the record shows
  * a reboot or a tick gap the leader's next tick opens one on. Pure.
  */
 export function quietFor(
@@ -190,7 +251,9 @@ export function quietFor(
     intervalMin = INTERVAL_SECS / 60,
   }: { now: number; bootAt: number | null; intervalMin?: number },
 ) {
-  if (record.incident) return true;
+  // A lasting thing alone hushes nothing: it may be gone for days.
+  const down = Object.values(record.incident?.things ?? {}).filter((t) => t.back === null);
+  if (record.incident && (!down.length || down.some((t) => !t.lasting))) return true;
   const last = ms(record.lastTick);
   if (last === null) return false;
   return (bootAt !== null && bootAt > last) || now - last > GAP_TICKS * intervalMin * MIN_MS;
@@ -231,30 +294,6 @@ export function quiet({
   return down && working ? "dispatcher" : "on";
 }
 
-/**
- * REPO's dispatcher, from its files: running (its lock's pid alive), capped (CAP_RESTARTS in its
- * watchdog's window), down (a lock whose pid is gone, or a kept intent to reopen), else stopped
- * (no lock and no intent: a clean stop, or never started).
- */
-export function projectFact(repo: string, now: number): ProjectFact {
-  const name = basename(repo);
-  const lockPid = (() => {
-    try {
-      return Number(readFileSync(pathsOf(repo).lock, "utf8").trim()) || 0;
-    } catch {
-      // fallback: no lock file: no dispatcher holds it
-      return null;
-    }
-  })();
-  const w = readWatchdogState<WatchdogState>(repo) ?? {};
-  const since = typeof w.incident?.since === "number" ? w.incident.since : null;
-  const failed = Array.isArray(w.lastFailed) ? w.lastFailed.map(String) : [];
-  if (lockPid !== null && pidAlive(lockPid)) return { name, state: "running" };
-  if (restartsIn(w.restarts, now).length >= CAP_RESTARTS) return { name, state: "capped", since, failed };
-  if (lockPid !== null || readIntent(repo)) return { name, state: "down", since, failed };
-  return { name, state: "stopped" };
-}
-
 export type Run = (
   cmd: string,
   args: string[],
@@ -290,7 +329,39 @@ export async function file(
   return id;
 }
 
-/** The leader's incident tick (see the header). Returns the step taken, or null on a failure. */
+/** Rings ALARM and notes it in INC, or says why nothing rang: the next tick tries again. */
+function ringFor(alarm: Due, inc: Incident, project: string, by: RingBy, out: (l: string) => void) {
+  const { names, tag, title } = alarm;
+  const text = `${alarm.text} Seen from ${thisMachine(by.env)}.`;
+  const rung = ring({ kind: "alarm", project: alarm.project ?? project, tag, title, text }, by);
+  if (rung.how === "failed") return out(`incident: the alarm didn't ring: ${rung.why}`);
+  // Another machine's alarm for this outage names that one thing alone: what else is down here still rings.
+  const [id, waits] = rung.how === "open" ? [rung.open.id, names.slice(0, 1)] : [rung.id, names];
+  inc.alarms = [...(inc.alarms ?? []), { id, tag, title, waits }];
+  inc.rang = true;
+  out(`incident: alarm ${id} (${rung.how}): ${waits.join(", ")}`);
+}
+
+/** Tells the ends OVERS: those still to be told. */
+function tellOvers(overs: Over[], by: RingBy, now: number, out: (l: string) => void): Over[] {
+  return overs.filter((over) => {
+    const ended = endAlarm(over, by);
+    if (ended.how !== "failed") {
+      out(`incident: alarm ${over.id} is over`);
+      return false;
+    }
+    out(`incident: the end of alarm ${over.id} wasn't told: ${ended.why}`);
+    return now - (ms(over.at) ?? 0) < OVER_MS;
+  });
+}
+
+/** The store's name of the project in MAIN. */
+const projectAt = (main: string, env: NodeJS.ProcessEnv) => {
+  const path = configIn(main);
+  return path ? storeNameOf(loadConfig({ path, env, peer: true }).config) : basename(main);
+};
+
+/** The leader's incident tick (see the header). HUB and SEND: a test's. Returns the step taken, or null on a failure. */
 export async function tick({
   main,
   env = process.env,
@@ -298,6 +369,8 @@ export async function tick({
   out = () => {},
   now = Date.now(),
   bootAt,
+  hub = defaultHub(env),
+  send,
 }: {
   main: string;
   env?: NodeJS.ProcessEnv;
@@ -305,31 +378,38 @@ export async function tick({
   out?: (line: string) => void;
   now?: number;
   bootAt: number | null;
+  hub?: RingBy["hub"];
+  send?: RingBy["send"];
 }): Promise<Step | null> {
   try {
-    const repos = (loadMachineConfig({ env })?.repos ?? []).filter((r) => r.work === true);
+    const machine = loadMachineConfig({ env });
+    const repos = (machine?.repos ?? []).filter((r) => r.work === true).map((r) => r.path);
     const record = readRecord(env);
+    const open = Object.values(record.incident?.things ?? {}).flatMap((t) =>
+      t.back === null && t.tag ? [t.tag] : [],
+    );
+    const { leads, ...seen } = watchedNow({ env, now, repos, leads: record.leads, open, hub, out });
     const n = Number(env.RISA_STILL_DOWN_MIN);
     const s = step({
       now,
       bootAt,
-      hubDown: downSince({ env, now }),
-      projects: repos.map((r) => projectFact(r.path, now)),
-      record,
+      ...seen,
+      record: { ...record, ...(leads ? { leads } : {}) },
       stillDownMin: env.RISA_STILL_DOWN_MIN && Number.isFinite(n) && n >= 0 ? n : STILL_DOWN_MIN,
     });
-    let next = s.record;
-    if (!record.incident && s.record.incident) out(`incident: opened (${s.record.incident.cause})`);
-    if (s.ask) {
-      const id = await file(main, env, run, out, ["--question", s.ask, "--option", SEEN, "--waits"]);
-      if (id) out(`incident: still down: asked ${id}`);
-      else next = { ...next, incident: { ...next.incident!, asked: false } };
-    }
+    const next = s.record;
+    if (!record.incident && next.incident) out(`incident: opened (${next.incident.cause})`);
+    const by: RingBy = { phone: phoneOf(machine), env, now, hub, ...(send ? { send } : {}) };
+    // Written before anything rings too: a run cut off meanwhile never forgets what is down.
+    writeRecord(env, next);
+    if (next.overs) next.overs = tellOvers(next.overs, by, now, out);
+    if (!next.overs?.length) delete next.overs;
+    if (s.alarm && next.incident) ringFor(s.alarm, next.incident, projectAt(main, env), by, out);
     if (s.report) {
       const id = await file(main, env, run, out, ["--report", s.report]);
       if (id) {
         out(`incident: closed: reported ${id}`);
-        next = { lastTick: next.lastTick };
+        delete next.incident;
       }
     }
     writeRecord(env, next);

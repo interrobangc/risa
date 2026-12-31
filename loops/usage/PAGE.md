@@ -56,7 +56,7 @@ Usage imports only the base (config, shared, and of the store the modules the se
 - `loops/cost/usage.mjs` and its three words.
 - The table `cost_rows`, the operations `cost.put`, `cost.rows`, `cost.topics` and `cost.projects`, and the upsert by message id.
 - The tables `provider_limits` (one row a machine, account and limit) and `provider_usage` (one a changed figure, 90 days), the limits' names (`five_hour`, `weekly`, `weekly:fable`), the operation `provider_usage.put`, and the views `fleet_read.provider_usage`, the one place the burn rate is worked out, and `provider_usage_history`.
-- The hub record kind `usage-notice`, its key `<account>:<window>:<resetsAt>`, and the machine config's `usage.notice`.
+- The hub record kind `usage-notice`, its key `<account>:<window>:<resetsAt>:<line>` (an older release's has no line, and counts as the lowest), and the machine config's `usage.notice`.
 - `risa usage [--json]`, `risa cost` and its flags, `risa metrics [escapes] [--json] [--since]`, and the usage inside `risa account status`.
 - `.loops/.cost/<topic>.json`, `.loops/.cost-sweep.json` and its lock.
 

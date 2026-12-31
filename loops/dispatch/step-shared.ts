@@ -20,9 +20,17 @@ import type { DigestEarlier } from "./step-digest.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 import { dispatcherSend } from "./tell.ts";
 
-/** Whether the project is shared now, by the facts this dispatcher reads itself. */
-function readShared({ p, env }: Pick<StepFacts, "p" | "env">): SharedBacklog {
-  const { config } = loadConfig({ env });
+/** Whether the project is shared now, by the facts this dispatcher reads itself. PATH: its config's, else the environment's. */
+export function readShared({
+  p,
+  env,
+  path,
+}: {
+  p: Pick<StepFacts["p"], "asks" | "main">;
+  env: NodeJS.ProcessEnv;
+  path?: string;
+}): SharedBacklog {
+  const { config } = loadConfig({ env, ...(path ? { path } : {}) });
   // The key off, as in most projects: nothing else is read.
   if (!wantsShared(config)) return { on: false };
   return sharedBacklog({

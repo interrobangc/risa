@@ -16,8 +16,9 @@
 // gateLine({ env, now, session }): the line once per session per outage, else null; with no
 // session the line, nothing marked. A mark that can't be read or written shows the line.
 //
-// downSince({ env, now }): when the shown outage began, or null: the incident record's
-// (dispatch/incident.ts) reading of the hub. Otherwise nothing reads this state to decide what
+// downSince({ env, now }): when the shown outage began, or null.
+// hubReading({ env, now }): the incident record's (dispatch/incident.ts) reading of the hub: down since when, up, or
+// unknown, as after a single failed check or with none lately. Otherwise nothing reads this state to decide what
 // to do: it is a notice only. Imports no package.
 import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -205,4 +206,17 @@ export function gateLine({
     console.error(`hub-outage: couldn't write the seen mark: ${(e as Error).message}`);
   }
   return s.text;
+}
+
+/** The hub as last checked. With none configured there is none to be down: up. */
+export function hubReading({
+  env = process.env,
+  now = Date.now(),
+}: { env?: NodeJS.ProcessEnv; now?: number } = {}):
+  { state: "up" | "unknown" } | { state: "down"; since: number } {
+  if (!hubConfigured(env)) return { state: "up" };
+  const since = downSince({ env, now });
+  if (since !== null) return { state: "down", since };
+  const last = readState(env);
+  return { state: last.failures === 0 && ageOf(last, now) <= STALE_MS ? "up" : "unknown" };
 }

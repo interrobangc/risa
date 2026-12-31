@@ -125,9 +125,11 @@ The dispatcher reads them every tick, so an edit counts at the next one with no 
 `RISA_USAGE_DRAIN` and `RISA_USAGE_STOP` override them, for both windows. Like `hub`, set
 it only once every project on the machine pins a release that reads it.
 
-`usage.notice` (same shape, no default: off when unset, a window left out off) is the
-watchdog's notice line: once per account and window, at or over its line, it pushes you a
-notice, kept on the hub so two machines don't both tell.
+`usage.notice` (same shape, no default: off when unset, a window left out off) sets when your
+phone rings for usage. A window takes one percent or a list, `"weekly": [90, 97]`: each rings
+once per account until the window resets, and one that jumps past several rings for the highest
+alone. The hub keeps what was told, so two machines don't both ring. Set a list only once every
+project on the machine pins a release that reads one.
 
 `phone` (`{ "sender": ["<command>", "<arg>", …], "devices": "<file>" }`, off when unset) lets this
 machine ring your phone by itself when the hub or the console is down: `sender` is the command

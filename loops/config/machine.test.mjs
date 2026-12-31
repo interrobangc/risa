@@ -233,6 +233,17 @@ describe("builder.default (RISA-4691)", () => {
   });
 });
 
+describe("the usage notice's lines (RISA-6314)", () => {
+  it("are one percent or a list of them; a drain or stop line is one", () => {
+    const problems = (/** @type {unknown} */ usage) =>
+      machineProblems({ repos: [], usage }).map((p) => p.split(":")[0]);
+    expect(problems({ notice: { fiveHour: 90, weekly: [90, 97] } })).toEqual([]);
+    for (const weekly of [[], [90, 101], [0], ["90"], [[90]]])
+      expect(problems({ notice: { weekly } })).toEqual(["usage.notice.weekly"]);
+    expect(problems({ drain: { weekly: [90, 97] } })).toEqual(["usage.drain.weekly"]);
+  });
+});
+
 describe("phone (RISA-6312)", () => {
   it("names the sender's command line and, if it is kept here, the devices' file", () => {
     const file = join(tempDir("machine-phone-"), "machine.json");

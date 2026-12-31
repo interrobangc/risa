@@ -19,7 +19,7 @@ The only thing other code may use. The code moves in by parts (RISA-4986); `seal
 - **The notice board:** raise, list, withdraw, the gate's lines for a session and for status.
 - **The tidy:** expire, archive, mark overdue, given which topics are done and which commits landed.
 - **Formats:** an ask's lines for a list, a review, an archive.
-- **Phone notices** (`hub-phone.ts`): what rings the user's phone beside a question: a ping they asked for, an alarm for an outage, the line that says it is over, a usage warning. Its words come from who files it; its lapse, who may send it, and one open alarm per outage (by tag) are kept here. They are no notices of the board and no `notice` asks. The devices signed up for pushes are one record (`PHONE_DEVICES`), stored as a console gives it and never read into.
+- **Phone notices** (`hub-phone.ts`): what rings the user's phone beside a question: a ping they asked for, an alarm for an outage, the line that says it is over, a usage warning. Its words come from who files it; its lapse, who may send it, and one open alarm per outage (by tag) are kept here. `ring`, `endAlarm` and `openAlarms` (`phone-ring.ts`) go to the hub, or with it down through the machine's own sender (`phone-send.ts`), which `checkSender` only asks whether it could; what rang so waits in `phone-kept.ts` until `fileRang` files it. They are no notices of the board and no `notice` asks. The devices signed up for pushes are one record (`PHONE_DEVICES`), stored as a console gives it and never read into.
 - **Hub operations** for the store to serve: the asks', the answers', a console's push claims' and the phone notices'.
 
 A listing is handed `owed`, whether an answered ask is still owed a look by whoever asked: it has no default, as a listing that forgot it would drop a late card in silence.
@@ -75,10 +75,12 @@ Older releases and risa-console read these.
 
 - **An ask's files:** `.loops/.asks/a<n>.json`, `archive/`, `aside/`, `.on-hub`, `.queue/q<n>.json`, `.shown.json`, `.watch-seen.json`, the per-id and importing locks.
 - **A notice's files:** `.loops/.notices/n<id>.json`, its counter `.seq` and `.seen/`.
+- **On the machine:** `~/.risa/phone.json` (`phone-kept.ts`).
+- **What a sender is handed:** one notice as JSON on stdin, `--devices <file>`, `--check`, and its exit codes (`phone-send.ts`).
 - **The run log:** the `report` and `signal` events in `.run-log.jsonl`.
 - **The hub:** the tables `asks`, `answers`, `ask_pushes` and `phone_notices`, the views `fleet_read.answers`, `fleet_read.asks_needs_user`, `fleet_read.asks_open`, `fleet_read.asks_ranked`, `fleet_read.phone_notices` and `fleet_read.reports_held`, the channel `asks`, and every operation's name.
 - **The private store:** nothing now; an older release's `<project>.answers.json`, its name ending on the door (`ANSWERS_SUFFIX`), is only cleared (`risa db clear answers`).
-- **The commands:** `risa fleet push` and its JSON; `risa ask`, `asks`, `answer`, `report`, `notice`, `notices` and `card` with every flag.
+- **The commands:** `risa fleet push` and its JSON; `risa ask`, `asks`, `answer`, `report`, `notice`, `notices`, `card`, `ping` and `alarm` with every flag.
 
 ## What keeps this page true
 

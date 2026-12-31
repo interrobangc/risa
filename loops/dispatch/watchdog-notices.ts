@@ -46,10 +46,10 @@ export async function retireReports(
 /**
  * The usage notice (RISA-1503): with MACHINE's `usage.notice` set, read the usage readings
  * (MAIN's, as collect does) and the hub's `usage-notice` records, and tell each account and
- * window at or over its line not yet told (usage-notice.ts noticeDue, tellUsage): filed in
- * MAIN's asks as a pushed notice (`notice`, `push: "go-between"`: the relay, or the
- * dispatcher's fallback, pushes it), then marked on the hub. Returns the notices told, or
- * null when the setting is off. Throws HubDown when the hub can't serve the records.
+ * window at a line not yet told (usage-notice.ts noticeDue, tellUsage): filed as a phone notice
+ * on the hub (attention's `phone.file`, once by its id) and as a report in MAIN's asks, then
+ * marked on the hub. Returns the notices told, or null when the setting is off. Throws HubDown
+ * when the hub can't serve the records.
  * OPTS (tests): the machine config, the hub call and its cache folder, the filer, the clock.
  */
 export async function tellUsageNotices(
@@ -96,18 +96,24 @@ export async function tellUsageNotices(
   const told = listHubRecords({ kind: NOTICE_KIND, ...hubOpts }).map((r) => r.key);
   const due = noticeDue(readings, notice, told);
   const { createAsk } = await import("../attention/door.ts");
+  const { configPath, loadConfig, storeNameOf } = await import("../config/config.ts");
+  const { defaultHub, thisMachine } = await import("../store/live-backend.ts");
+  const hub = opts.hub ?? defaultHub(env);
   const file =
     opts.file ??
-    ((n: Notice) =>
-      createAsk(p.asks, {
-        kind: "report",
-        notice: true,
-        push: "go-between",
-        session: "watchdog",
-        topic: NOTICE_TOPIC,
-        text: noticeText(n, (ms) => clock(ms, now)),
-        now,
-      }));
+    ((n: Notice) => {
+      const text = noticeText(n, (ms) => clock(ms, now));
+      hub("phone.file", {
+        // Its own key: a tick cut off before the mark rings nothing twice.
+        id: `${NOTICE_KIND}:${noticeKey(n)}`,
+        kind: "usage",
+        project: storeNameOf(loadConfig({ path: configPath(env, main), env }).config),
+        title: `Usage: ${n.account} at ${Math.round(n.percent)}%`,
+        text,
+        machine: thisMachine(env),
+      });
+      createAsk(p.asks, { kind: "report", session: "watchdog", topic: NOTICE_TOPIC, text, now });
+    });
   return tellUsage(due, {
     file,
     put: (n) =>

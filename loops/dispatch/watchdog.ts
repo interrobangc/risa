@@ -58,9 +58,9 @@
 // After deciding, unless --dry-run, it retires the reports the state has moved past
 // (retireReports: the asks tidy with the trunk check, RISA-1502), logging a count when
 // it retires any; a failed tidy is one line. Then, with the machine config's
-// `usage.notice` set, it tells the user of each account and window at or over its line
-// (tellUsageNotices: usage-notice.ts, RISA-1503), once per window's reset time, filed as a
-// pushed notice and marked on the hub (kind `usage-notice`); a down hub, or any failure, is
+// `usage.notice` set, it tells the user of each account and window at or over a line of its
+// (tellUsageNotices: usage-notice.ts, RISA-1503), once per line and window's reset time, filed as a
+// phone notice and a report, and marked on the hub (kind `usage-notice`); a down hub, or any failure, is
 // one line and tells nothing that tick. After deciding, it runs the hub outage check
 // (store/hub-outage.ts check, RISA-1460): a raise or a clear is one line, an error one line.
 // Before deciding, unless --dry-run, it makes sure of the state tender
@@ -258,13 +258,15 @@ async function recoverStep(
 /**
  * The machine sweep (RISA-4350), last, so its installs never hold back this project's own recover: the
  * leader keeps every working project's watchdog job; one line each, never a stop. Then the leader's
- * incident tick (RISA-4351): one report per incident, one ask for what stays down.
+ * incident tick (RISA-4351): one report per incident, one alarm for what stays down; and the phone's (RISA-6312).
  */
 async function sweepMachine({ main, env, log }: Run, bootAt: number | null) {
   const { sweepIfLeader } = await import("./machine-sweep.ts");
   if (sweepIfLeader({ main, env, out: log }) === null) return;
   const { tick } = await import("./incident.ts");
   await tick({ main, env, out: log, now: nowOf(env), bootAt });
+  const { phoneTick } = await import("./phone-watch.ts");
+  await phoneTick({ main, env, out: log, now: nowOf(env) });
 }
 
 async function main() {
