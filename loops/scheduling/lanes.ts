@@ -3,6 +3,7 @@
 // choice itself (account-choice.ts), by the account mode in force (account-mode.ts): balanced, round robin
 // (account-turn.ts), or a lock on one account, the machine's or the fleet's. It writes nothing: a lane's
 // change is the caller's to record.
+import { join } from "node:path";
 import {
   accountModeOf,
   accountsOf,
@@ -11,7 +12,7 @@ import {
   repoEntry,
 } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
-import { loadConfig } from "../config/config.ts";
+import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { MACHINE_STALE_MS } from "../fleet/door.ts";
 import { CONFIG_DIR_VAR, accountKey, fleetModeNow } from "../providers/door.ts";
 import type { FleetModeRead } from "../providers/door.ts";
@@ -105,17 +106,57 @@ export function withFleetLanes(
   return out;
 }
 
+/** A live lane of this machine: its topic and the records' folder of its project. */
+type LiveLane = { dir: string; topic: string };
+
 /**
- * LOCAL with MACHINE's own running claims on an account where they number more than its live lanes there: one just
- * claimed, its session not up yet, holds its place too (RISA-6165).
+ * LOCAL with each of MACHINE's own running claims that no live lane (LIVE) is for: one just claimed, its session not up
+ * yet, holds its place too (RISA-6165). One that a live lane is for counts where that lane runs, whatever account it
+ * names, none included (RISA-6207). PROJECTOF: the project a records' folder is of, as claims name it.
  */
-function withOwnClaims(local: Record<string, number>, claims: Claims | null, machine: string) {
-  const own: Record<string, number> = {};
-  for (const c of claims?.claims ?? [])
-    if (c.state === "running" && c.machine === machine && c.account)
-      own[c.account] = (own[c.account] ?? 0) + 1;
-  const most = Object.entries(own).map(([account, n]) => [account, Math.max(n, local[account] ?? 0)]);
-  return { ...local, ...Object.fromEntries(most) } as Record<string, number>;
+function withOwnClaims(
+  local: Record<string, number>,
+  claims: Claims | null,
+  {
+    machine,
+    live,
+    projectOf,
+  }: { machine: string; live: LiveLane[]; projectOf: (dir: string) => string | null },
+) {
+  const own = (claims?.claims ?? []).filter(
+    (c) => c.state === "running" && c.machine === machine && c.account,
+  );
+  const out = { ...local };
+  if (!own.length) return out;
+  const at = new Set(live.map(({ dir, topic }) => JSON.stringify([projectOf(dir), topic])));
+  for (const { project, topic, account } of own)
+    if (!at.has(JSON.stringify([project, topic]))) out[account!] = (out[account!] ?? 0) + 1;
+  return out;
+}
+
+/**
+ * The project a records' folder is of, by its repo's config, each read once: this one's (P), or one of M's others. Null,
+ * and said: its config can't be read, so its lanes and its claims count apart, never one too few.
+ */
+function projectsBy(p: Paths, m: Machine | null, env: NodeJS.ProcessEnv): (dir: string) => string | null {
+  const read = new Map<string, string | null>();
+  const nameOf = (dir: string) => {
+    if (dir === p.sessions) return storeNameOf(loadConfig({ env }).config);
+    const main = m?.repos?.find((r) => sessionsDirOf(r.path) === dir)?.path;
+    if (!main) return null;
+    const path = configIn(main) ?? join(main, CONFIG_NAME);
+    return storeNameOf(loadConfig({ path, env, peer: true }).config);
+  };
+  return (dir) => {
+    if (!read.has(dir))
+      try {
+        read.set(dir, nameOf(dir));
+      } catch (e) {
+        console.error(`lanes: which project ${dir} is of can't be read: ${(e as Error).message}`);
+        read.set(dir, null);
+      }
+    return read.get(dir) ?? null;
+  };
 }
 
 /** Each account's newest start, by name (ms): the claims' `at`, and STARTS, this machine's own records'. */
@@ -175,6 +216,7 @@ function accountFactsOf(p: Paths, m: Machine | null, accounts: MachineAccount[],
   const lanesByAccount: Record<string, number> = {};
   const starts: Record<string, number> = {};
   const lanes: { name: string; account: string }[] = [];
+  const live: LiveLane[] = [];
   const sessionDirs = [...new Set([p.sessions, ...(m?.repos ?? []).map((r) => sessionsDirOf(r.path))])];
   for (const dir of sessionDirs)
     for (const { name, record } of readRecords(dir)) {
@@ -184,6 +226,7 @@ function accountFactsOf(p: Paths, m: Machine | null, accounts: MachineAccount[],
       if (own && Number.isFinite(at)) starts[own] = Math.max(starts[own] ?? 0, at);
       if (!recordLive(record, { now })) continue;
       lanesByAccount[own ?? current] = (lanesByAccount[own ?? current] ?? 0) + 1;
+      live.push({ dir, topic: name.replace(/^prd-/, "") });
       if (own && dir === p.sessions) lanes.push({ name, account: own });
     }
   // A logged-out account's orchestrators and planners (RISA-4269), dead ones too and those with
@@ -213,6 +256,7 @@ function accountFactsOf(p: Paths, m: Machine | null, accounts: MachineAccount[],
     lanesByAccount,
     starts,
     lanes,
+    live,
     fleet: fleetRecords,
     recordStaleMs: MACHINE_STALE_MS,
     budgets,
@@ -273,7 +317,14 @@ export function startAccountOf(p: Paths, opts: Facts & StartAsk): StartPick | nu
   const pin = mode.mode === "fleet-locked" ? null : pinOf(p, m, opts.role, opts.env);
   const pinned = pin && accounts.find((a) => accountKey(a.dir, opts.env) === pin.key);
   if (pin && !pinned) return { unlisted: pin.key ?? "the default folder" };
-  const { lanes: _lanes, current, starts, stops, ...local } = accountFactsOf(p, m, accounts, opts);
+  const {
+    lanes: _lanes,
+    live: _live,
+    current,
+    starts,
+    stops,
+    ...local
+  } = accountFactsOf(p, m, accounts, opts);
   // The claims are read only where they count: an account with a budget, or the turn.
   const counted = Boolean(local.budgets?.budgets?.length) || mode.mode === "round-robin";
   const claims = counted ? claimsOf(opts) : null;
@@ -334,7 +385,7 @@ export function laneAccounts(
   const m = loadMachineConfig({ env: opts.env });
   const accounts = accountsOf(m);
   if (!accounts.length) return none;
-  const { current, starts: _starts, ...local } = accountFactsOf(p, m, accounts, opts);
+  const { current, starts: _starts, live, ...local } = accountFactsOf(p, m, accounts, opts);
   const mode = modeOf(m, opts);
   const lifted = !mode.unread && mode.mode !== "fleet-locked";
   const unlocked = lifted
@@ -351,9 +402,10 @@ export function laneAccounts(
         : undefined;
   const claims = !mode.unread && local.budgets?.budgets?.length ? claimsOf(opts) : null;
   const me = opts.machine ?? thisMachine(opts.env);
+  const held = { machine: me, live, projectOf: projectsBy(p, m, opts.env) };
   const step = laneAccountStep({
     ...local,
-    lanesByAccount: withFleetLanes(withOwnClaims(local.lanesByAccount, claims, me), claims, me),
+    lanesByAccount: withFleetLanes(withOwnClaims(local.lanesByAccount, claims, held), claims, me),
     ...(onto === undefined ? {} : { onto }),
     swapLine: swapPercent(opts.env),
     now: opts.now,

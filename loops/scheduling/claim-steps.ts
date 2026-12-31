@@ -110,7 +110,7 @@ export function claimStep({
   machine: string;
   choice: Choice | null | undefined;
   may: (choice: { action: string; topic: string }) => StartHere;
-  claim: ((topic: string) => { holder: Claim | null; over?: string }) | null;
+  claim: ((topic: string) => { holder: Claim | null; over?: string; behind?: string }) | null;
 }): { start: boolean; why: string | null; whole?: true; fault?: true; lines: string[] } {
   if (!claimsFirst(choice)) return { start: false, why: null, lines: [] };
   const { action, topic } = choice;
@@ -125,7 +125,7 @@ export function claimStep({
       lines: [],
     };
   if (!claim) return { start: true, why: null, lines: [] };
-  let got: { holder: Claim | null; over?: string };
+  let got: { holder: Claim | null; over?: string; behind?: string };
   try {
     got = claim(topic);
   } catch (e) {
@@ -143,6 +143,14 @@ export function claimStep({
     return {
       start: false,
       why: `no account signed in here has room: ${got.over} is at its budget across the fleet`,
+      lines: [],
+    };
+  // Never asked of the hub: a lane runs on that account whose claim doesn't show it yet.
+  if (got.behind)
+    return {
+      start: false,
+      why: `a lane moved to ${got.behind} and its claim couldn't follow yet, so its lanes can't be counted against its budget`,
+      fault: true,
       lines: [],
     };
   const { holder } = got;

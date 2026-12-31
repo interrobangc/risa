@@ -90,19 +90,20 @@ status_prd_count() {
   [[ -z $parked_lines ]] || n=$((n - $(grep -c . <<<"$parked_lines")))
   echo "$n"
 }
+# shellcheck source=../dispatch/parked-mark.sh
+source "$(dirname "$0")/../dispatch/parked-mark.sh"
 # parked_load → the topics whose worktree holds no lane in $parked_lines, a line each as status prints it
-# (parked-lanes.ts, RISA-5240, RISA-5999). No Node starts while neither a record nor the dispatcher's state marks
-# one. A read that fails leaves its exit code in $parked_failed, its own words on stderr.
+# (parked-lanes.ts, RISA-5240, RISA-5999). No Node starts while neither a record nor the dispatcher (parked-mark.sh)
+# marks one. A read that fails leaves its exit code in $parked_failed, its own words on stderr.
 parked_lines="" parked_failed=""
 parked_load() {
-  local dir=${RISA_SESSIONS_DIR:-$loops/.sessions} rc=0 marks=()
-  [[ ! -e $loops/.dispatch.json ]] || marks+=("$loops/.dispatch.json")
-  ! compgen -G "$dir/*.json" >/dev/null || marks+=("$dir"/*.json)
-  ((${#marks[@]})) || return 0
-  # An empty parkedLanes list marks none.
-  grep -qsE '"idleEnd"|"parkedLanes": ?\[($|[^]])' "${marks[@]}" || rc=$?
-  # 2: a file grep couldn't read may have a mark, so Node looks.
-  ((rc != 1)) || return 0
+  local dir=${RISA_SESSIONS_DIR:-$loops/.sessions} rc=0
+  if ! parked_marked "$loops"; then
+    compgen -G "$dir/*.json" >/dev/null || return 0
+    grep -qs '"idleEnd"' "$dir"/*.json || rc=$?
+    # 2: a file grep couldn't read may have a mark, so Node looks.
+    ((rc != 1)) || return 0
+  fi
   parked_lines=$(RISA_SESSIONS_DIR=$dir node "$(dirname "$0")/parked-lanes.ts" "$main" "$loops") ||
     { parked_failed=$?; parked_lines=""; }
 }

@@ -26,7 +26,7 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 
 **Run by path** (the seal's `entries`), each with its flags, lines and exits. `loops/dispatch.mjs`, `autostart.ts` and `dispatcher-service.ts` never move: older releases import or look for them there. `loops/dispatch.mjs` goes on exporting `index.ts`'s names for those. It is a door on commands' front, `loops/commands/dispatch-front.ts`, which hands the dispatcher what only the commands can gather (`handed.ts`); so both take `index.ts`, and the front `main.ts`, past the door for good (`entering`). The tender (`tend.ts`, its plan in `tend-plan.ts`, its facts in `tend-facts.ts`) and the coordinator's program (`coordinator.ts`) are dispatch's and stay in `loops/sessions/`: `loops/attention/asks-import.ts` of every older release knows a running tender by the path `sessions/tend.ts` alone. Two more fronts are commands' and take the door: `risa finish`, which stays at `loops/landing/finish.ts`, and `risa queue` (`loops/commands/queue-front.ts`).
 
-**Shell that reads or writes a file here,** and stays: `dispatch_pid` in `loops/shared/lib.sh` (the lock), `loops/commands/recover.sh` (the lock, the log, the intent).
+**Shell that reads or writes a file here,** and stays: `dispatch_pid` in `loops/shared/lib.sh` (the lock), `loops/commands/recover.sh` (the lock, the log, the intent). `loops/commands/ls.sh` names none: it sources `parked-mark.sh` here, which says whether the state marks a parked lane (`parked_marked`, RISA-6185).
 
 ## What it must never know
 

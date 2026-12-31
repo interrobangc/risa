@@ -83,6 +83,7 @@ const repoAt = (/** @type {string} */ dir) => {
         .filter((f) => f.endsWith(".sh"))
         .map((f) => `commands/${f}`),
       "shared/lib.sh",
+      "dispatch/parked-mark.sh",
     ],
     shell: false,
   });

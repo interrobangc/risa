@@ -47,7 +47,8 @@ function claimsBehind(
 /**
  * This machine's claims put on the accounts their lanes run on: a lane moved a moment ago, or back by hand, counts there
  * before any start or return asks for a place (RISA-6165). A parked topic's counts on none. The lanes' step does the
- * same later, and says it; here only a failure is said.
+ * same later, and says it; here only a failure is said. Returns the accounts a lane runs on whose claim couldn't follow:
+ * the hub counts one lane too few there.
  */
 function claimsFollow(
   now: number,
@@ -55,7 +56,8 @@ function claimsFollow(
   behind: ReturnType<typeof claimsBehind>,
   { target: { project, store }, machine }: Claimed,
   say: Say,
-) {
+): string[] {
+  const short = new Set<string>();
   for (const { topic, account } of behind)
     try {
       const at = new Date(now).toISOString();
@@ -63,14 +65,17 @@ function claimsFollow(
       if (got.written === false) throw new Error("the hub gave no answer");
     } catch (e) {
       say(`fleet: ${project}/${topic}'s claim isn't on ${account} yet (${(e as Error).message})`);
+      short.add(account);
     }
+  return [...short];
 }
 
 /**
  * A lane whose own account runs dry, stalls or is logged out moves: each change is written to its record, and
  * the context hook tells the session to hand off. Its claim goes with it, in one go under the machine's lock on the
  * accounts' lanes, where the move is decided again: another project may have claimed the place meanwhile. CLAIMED null:
- * no claims were read. BACKON: the account a lane whose record names none runs on.
+ * no claims were read. BACKON: the account a lane whose record names none runs on. Its result: the accounts that have a
+ * lane its claim doesn't show yet (claimsFollow), where no start takes a place (RISA-6204).
  */
 export const laneAccountsStep: Step<
   {
@@ -79,7 +84,7 @@ export const laneAccountsStep: Step<
     claimed?: Claimed | null;
     backOn?: (topic: string) => string;
   },
-  void,
+  string[],
   Facts
 > = {
   name: "lane account",
@@ -93,15 +98,19 @@ export const laneAccountsStep: Step<
       for (const { name, account, accountAt, accountLock } of changes)
         writeRecord(p.sessions, name, { account, accountAt, accountLock });
       lines.forEach(say);
+      return [];
     };
     const first = decide();
-    if (mode.dryRun) return first.lines.forEach((l) => say(`would move ${l}`));
+    if (mode.dryRun) {
+      first.lines.forEach((l) => say(`would move ${l}`));
+      return [];
+    }
     const renewIn = fleet?.renewIn;
     if (!claimed || !renewIn) return act(first);
     if (!first.changes.length && !claimsBehind(p, claimed, backOn).length) return act(first);
-    underAccounts(env, () => {
+    return underAccounts(env, () => {
       act(first.changes.length ? decide() : first);
-      claimsFollow(g.facts.now, renewIn, claimsBehind(p, claimed, backOn), claimed, say);
+      return claimsFollow(g.facts.now, renewIn, claimsBehind(p, claimed, backOn), claimed, say);
     });
   },
 };

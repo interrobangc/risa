@@ -362,11 +362,11 @@ function asidePath(source: Source, stamp = String(Date.now())): string {
   }
 }
 
-/** Which file is at FILE now, so that another put in its place is told from it; null: none. */
-function markOf(file: string): string | null {
+/** Which file is at FILE now, so that another put in its place is told from it, and when it was written; null: none. */
+function markOf(file: string): { text: string; mtimeMs: number } | null {
   try {
-    const st = statSync(file);
-    return `${st.ino} ${st.mtimeMs}`;
+    const { ino, mtimeMs } = statSync(file);
+    return { text: `${ino} ${mtimeMs}`, mtimeMs };
   } catch (e) {
     // fallback: no file there has no mark
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -377,7 +377,7 @@ function markOf(file: string): string | null {
 /** The ended session's draft file CURSOR still names removed, unless a new session has written its own there since. */
 function dropLeftDraft(cursor: Cursor): void {
   const left = cursor.leftDraft;
-  if (left && markOf(left.file) === left.mark) rmSync(left.file, { force: true });
+  if (left && markOf(left.file)?.text === left.mark) rmSync(left.file, { force: true });
   cursor.leftDraft = undefined;
 }
 
@@ -385,19 +385,21 @@ function dropLeftDraft(cursor: Cursor): void {
  * A gone Codex session's turns file renamed aside, its cursor (with its sent draft, and its draft file, for the
  * caller to remove) moved with it; a missing turns file leaves only the cursor to drop, or, with a draft sent or
  * on file, to move. Nothing is left under KEY: a new session's file of the name is met as any other (RISA-6130).
- * MOVEDTO is told the source it is from then on. No hub call.
+ * MOVEDTO is told the source it is from then on. No hub call. A draft file written after AT, the rows' time, may be a
+ * session's that began since: nothing is moved, and the next scan's rows tell whose it is (RISA-6224).
  */
 function setAside(
   key: string,
   cursor: Cursor,
-  cursors: Map<string, Cursor>,
+  { cursors, at }: { cursors: Map<string, Cursor>; at: number },
   movedTo: (to: Source) => void,
 ): void {
   const source = cursor.source!;
   const aside = asidePath(source);
   const draftFile = ownFiles(source).draft(dirname(source.file), source.session);
   const mark = markOf(draftFile);
-  const leftDraft = mark === null ? undefined : { file: draftFile, mark };
+  if (mark !== null && Math.floor(mark.mtimeMs) > at) return;
+  const leftDraft = mark === null ? undefined : { file: draftFile, mark: mark.text };
   let moved = true;
   try {
     renameSync(source.file, aside);
@@ -676,7 +678,7 @@ export async function publishTurns({
       await attempt(async () => {
         const had = notes.of(turnsOf(source));
         await noting(source, () =>
-          setAside(key, cursor, cursors, (to) =>
+          setAside(key, cursor, { cursors, at }, (to) =>
             notes.move(turnsOf(source), { to: turnsOf(to), file: to.file, had }),
           ),
         );
