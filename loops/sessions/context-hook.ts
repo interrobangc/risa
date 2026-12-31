@@ -38,7 +38,14 @@ import { denyCall, denyDialog } from "./away.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
 import { hookDecision, inboxRotate, planCarryOnLine } from "./context-reminder.ts";
 import type { Reason } from "./context-reminder.ts";
-import { contextDirOf, limitsFor, limitsOfRecord, remindMsOf, sessionSize } from "./context-size.ts";
+import {
+  contextDirOf,
+  limitsFor,
+  limitsOfRecord,
+  remindMsOf,
+  sessionSize,
+  sizeOnly,
+} from "./context-size.ts";
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { say } from "./hook-say.ts";
 import { inboxEvent, recordInbox } from "./inbox-socket.ts";
@@ -290,7 +297,8 @@ function sizeReminder(
   // A side agent's job id: its session's name, side-<id>.
   const side =
     session.kind === "side" ? { id: topicOfName(name, "side") ?? name, failedLine: facts.failedLine } : null;
-  if (loop && (backlog || inbox || tender || coordinator)) return { message: null, reason: null };
+  const recorded = sizeOnly(session);
+  if (loop && (backlog || inbox || tender || coordinator || recorded)) return { message: null, reason: null };
   const planTopic = session.topic || topicOfName(name, "plan") || name;
   const plan =
     session.kind === "plan" ? { topic: planTopic, store: () => facts.storeTopic(planTopic, env) } : null;
@@ -304,7 +312,9 @@ function sizeReminder(
   const swap = loop ? null : swapNotice(session, name, sessions, env, facts.storeTopic, inbox);
   const id = c.agent;
   const file = loop ? join(dir, ".agents", name, `${id}.json`) : join(dir, `${name}.json`);
-  const limits = limitsOfRecord(session, { env });
+  const limits = recorded
+    ? { soft: Infinity, urgent: Infinity, hard: Infinity }
+    : limitsOfRecord(session, { env });
   let said: { message: string | null; reason: Reason | null } = { message: null, reason: null };
   updateRecord(file, (current) => {
     // A new session under this name: its old agents' records go too.

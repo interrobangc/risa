@@ -180,7 +180,9 @@ async function cli(args: string[]) {
   const { soft: limit, hard } = recordLimits(session);
   const limits =
     limit === null
-      ? "a builder: no limit"
+      ? session.builder === true
+        ? "a builder: no limit"
+        : "no limit"
       : `soft ${kilo(limit)}, ${hard === null ? "no hard limit" : `hard ${kilo(hard)}`}`;
   console.log(`${name}: ${sizeNote(record, { limit, hard })} (${limits})`);
   return 0;

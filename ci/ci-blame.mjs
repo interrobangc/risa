@@ -364,14 +364,16 @@ function blameFlakes({ branch, sha, verdict, json }, io, realLog) {
  * `ci blame`: split the latest file or brake verdict against the trunk's tip, or,
  * with none on the tip, the verdict behind only docs, tooling or CI lists. A flake
  * verdict's flaky tests go to the branch or the trunk by its files (blameFlakes).
- * @param {{ branch: string, sha: string, file: FileTrunk, onCompared: OnCompared, json?: boolean, waitMin?: number }} request
+ * With `json` its words along the way go to `progress`, where the caller gives one: a comparison may
+ * wait minutes for a run on the trunk (RISA-5672).
+ * @param {{ branch: string, sha: string, file: FileTrunk, onCompared: OnCompared, json?: boolean, waitMin?: number, progress?: (line: string) => void }} request
  * @param {Io} realLog
  */
 export async function blame(
-  { branch, sha: tip, file, onCompared, json = false, waitMin = DEFAULT_WAIT_MIN },
+  { branch, sha: tip, file, onCompared, json = false, waitMin = DEFAULT_WAIT_MIN, progress = () => {} },
   realLog,
 ) {
-  const io = json ? { ...realLog, log: () => {} } : realLog;
+  const io = json ? { ...realLog, log: progress } : realLog;
   let found = findVerdict({ sha: tip }, io);
   let sha = tip;
   if (found && !found.verdict) {

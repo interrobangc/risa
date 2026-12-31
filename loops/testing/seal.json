@@ -33,7 +33,8 @@
       "ci/ci-file.mjs",
       "ci/filing.mjs",
       "ci/findings.mjs",
-      "ci/release.mjs"
+      "ci/release.mjs",
+      "ci/test-reach.mjs"
     ]
   },
   "beside": ["ci/test-shards.mjs", "ci/test-times.mjs", "ci/write-verdict.mjs"],

@@ -83,15 +83,20 @@ export const limitsOfRecord = (
   record: { kind?: string; role?: string | null },
   opts: Parameters<typeof limitsFor>[1] = {},
 ) => limitsFor(isLead(record) ? LEAD_ROLE : record.kind, opts);
+/** The kinds that rotate at no size: the watch records theirs and tells them nothing of it (RISA-6061). */
+const SIZE_ONLY: readonly unknown[] = ["hotfix", "recovery"];
+export const sizeOnly = (record: { kind?: string }) => SIZE_ONLY.includes(record.kind);
+
 /**
  * RECORD's limits as limitsOfRecord gives them, or none at all (both null) for a builder's
- * session (`builder`, builder-topic.ts): its size is recorded and shown, never held to a limit.
+ * session (`builder`, builder-topic.ts) and a kind that rotates at no size (sizeOnly): its size is
+ * recorded and shown, never held to a limit.
  */
 export function recordLimits(
   record: { kind?: string; role?: string | null; builder?: unknown },
   opts: Parameters<typeof limitsFor>[1] = {},
 ): { soft: number | null; hard: number | null } {
-  if (record.builder === true) return { soft: null, hard: null };
+  if (record.builder === true || sizeOnly(record)) return { soft: null, hard: null };
   const { soft, hard } = limitsOfRecord(record, opts);
   return { soft, hard };
 }

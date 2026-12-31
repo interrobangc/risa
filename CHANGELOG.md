@@ -17,6 +17,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A hotfix or a recovery in the background shows its state and size:** it ran without the context watch, so the console showed it as unknown for as long as it lived. It still isn't told to hand off at a size. A project does nothing (RISA-6061)
+- **`risa check-and-land` says where its checks' logs are, and the GitHub tests' log says what it is doing after a failure:** telling whether a failure is the trunk's may wait minutes for a run there, and nothing was written meanwhile, so it looked stuck. A project does nothing (RISA-5672)
+- **A flake filed at a landing says when it may be the branch's own:** its note and the landing report name the changed files the flaky test imports, through other packages too. It is still filed and still lands. A project does nothing (RISA-4133)
+- **The slice's instructions no longer promise a shared test Postgres where a project has none:** a slice names in its hand-off the tests skipped for want of one (RISA-4385)
 - **No session files an ask while you are talking with it:** it waited 30 seconds, less than it takes to read a reply. The question now stays in its text until you have been quiet for 10 minutes, in away mode too, and on the console and the phone. A project does nothing (RISA-6201)
 - **A card sent with `--defaults` is refused with the way that works:** when you said not to wait for your answer, the refusal names the topic's `no-card-wait` flag and `--no-wait`; a planner had to find them by hand. A project does nothing (RISA-4089)
 - **An item can wait on a message you sent to another project:** `risa message` now prints the message's id, and `risa backlog set <id> waits=<that id>` blocks the item until the message is replied to, marked done or dropped there. Before, only a message received here could be waited on, so such items stayed ready to build. A project does nothing (RISA-2891)

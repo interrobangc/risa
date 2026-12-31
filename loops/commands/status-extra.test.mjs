@@ -184,11 +184,14 @@ describe("statusParts", () => {
     sized("prd-huge", 15, { pid: 15, size: 230_000 });
     // A backlog session has no hard limit.
     sized("backlog", 16, { pid: 16, size: 230_000 }, "backlog");
+    // A hotfix rotates at no size: only its size shows (RISA-6061).
+    sized("hotfix-sign", 17, { pid: 17, size: 900_000 }, "hotfix");
     const out = statusParts(dir, join(root, "missing"), { now: NOW, live: () => true });
     expect(out).toMatch(/prd-small .*by hand +90k$/m);
     expect(out).toMatch(/prd-large .*by hand +172k over soft$/m);
     expect(out).toMatch(/prd-kept .*by hand +181k over soft, kept: landing under way$/m);
     expect(out).toMatch(/prd-huge .*by hand +230k OVER hard$/m);
+    expect(out).toMatch(/hotfix-sign .* 900k$/m);
     expect(out).toMatch(/backlog .*by hand +230k over soft$/m);
     expect(out).toMatch(/prd-stale .*by hand +no size yet$/m);
   });

@@ -132,7 +132,7 @@ A rule you need that neither your handbook nor your Reads field gives: the agent
 ### Its stack
 
 - **With one:** its slot and ports are in `.env.loop`, and in the file your prompt names (`WEB_PORT`). `risa serve` runs your dev server in the background.
-- **With none:** `risa check` still runs everything it needs: integration tests use your own database on the shared test Postgres, created on first use. The dev server and browser checks need a stack: `risa stack up` adds one (tell your orchestrator), and your hand-off's read takes it down.
+- **With none:** `risa check` still runs everything it needs: where the project has a shared test Postgres (`risa test-db status`), integration tests use your own database on it, created on first use. Where it has none, they run on what the project gives them, and may skip those that need a real one: name each skipped test in your hand-off as not run. The dev server and browser checks need a stack: `risa stack up` adds one (tell your orchestrator), and your hand-off's read takes it down.
 
 ### A helper
 

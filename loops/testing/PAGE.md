@@ -18,7 +18,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - **Blame as evidence** (`ciEvidence()`): whose a failed run's failures are, a failure's message on one line, and a verdict read again for a job that died in setup.
 - **The quarantine list** (`ciQuarantine()`): read, its lines, entries dropped.
 - **The durations** (`ciDurations()`): the table and the tier map read, a tier's seconds.
-- **CI's filing** (`ciFiling()`): the backlog's three calls, the filing of the trunk's failures, which blame is handed, and what `backlog ci-file` runs. These four load when asked, as the client does.
+- **CI's filing** (`ciFiling()`): the backlog's three calls, the filing of the trunk's failures, which blame is handed, how `ci file` begins its line on a flake that may be the branch's (`MAYBE_OWN`, for a landing's report), and what `backlog ci-file` runs. These four load when asked, as the client does.
 
 **The files of `ci/`** stay there, where the workflow and other projects run them by path, and in the map's `checks` context. They stand in layers (seal's `layers`), each importing only its own files and those before it:
 

@@ -162,8 +162,14 @@ async function judge(
   const said = verdictAnswer(verdict, kind, messageLine);
   if (said) return said;
   const lines: string[] = [];
+  // Said as it goes: the comparison may wait minutes for a run on the trunk, and a log that stops at the
+  // verdict reads as a check that hangs (RISA-5672).
+  io.log(`tests failed (a "${kind}" verdict): comparing with the trunk to tell whose the failures are`);
   const code = await blame(
-    { branch, sha: tip, json: true, waitMin, file: fileTrunkFailures, onCompared: tellBrakes },
+    {
+      ...{ branch, sha: tip, json: true, waitMin, progress: io.log },
+      ...{ file: fileTrunkFailures, onCompared: tellBrakes },
+    },
     { ...io, log: (line: string) => lines.push(line) },
   );
   for (const line of lines) io.log(line);

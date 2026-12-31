@@ -107,6 +107,8 @@ const command = (
     input,
     timeout,
     env,
+    // Node's own 1 MB is less than a large repo's file list.
+    maxBuffer: 64 * 1024 * 1024,
   });
   return {
     ok: r.status === 0,

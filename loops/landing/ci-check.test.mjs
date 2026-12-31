@@ -274,6 +274,17 @@ describe("what a verdict blocks", () => {
     expect(a.others.map((f) => f.where)).toEqual([TWO.file]);
   });
 
+  it("says as it goes that it compares with the trunk, before the trunk's run is asked for (RISA-5672)", async () => {
+    const w = world({ runs: [run()], verdicts: { 1: verdict({ kind: "file", tests: [ONE] }) } });
+    const said = [];
+    w.io.log = () => said.push(w.calls.length);
+    await check(w);
+    // Something is said between the branch's verdict, read from run 1, and the trunk's, from run 5.
+    const readAt = (id) => w.calls.findIndex((c) => c.startsWith(`run download ${id} `));
+    expect(readAt(5)).toBeGreaterThan(readAt(1));
+    expect(said.some((calls) => calls > readAt(1) + 1 && calls <= readAt(5))).toBe(true);
+  });
+
   it("failures that are all the trunk's pass, but for one on the brake list", async () => {
     const trunk = verdict({ commit: DEV, kind: "file", tests: [TWO] });
     expect(await check(red({ tests: [TWO] }, trunk))).toMatchObject({ result: "passed", findings: [] });

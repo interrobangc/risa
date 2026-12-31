@@ -29,6 +29,7 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { lineWith } from "../test-support/line-with.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { journalOf } from "./journal-store.ts";
+import { MAYBE_OWN } from "../../ci/ci-file.mjs";
 import { LANDED_AS, reportBody } from "./land-report.ts";
 import { quarantineLines } from "./quarantine-drop.ts";
 
@@ -105,6 +106,19 @@ describe("the steps past a merge, from a journal", () => {
     const last = readFileSync(report(), "utf8").split("## After landing\n\n")[1];
     expect(last?.trimEnd().split("\n")).toEqual(["- then: rm it", lineWith(`\`${prd()} ${retry}\``)]);
     expect(existsSync(journal())).toBe(false);
+  });
+
+  it("a filed flake that may be the branch's own is in the report, the filing's other lines aren't (RISA-4133)", () => {
+    cutOff(',"gateFlakes":"1"');
+    const own = `${MAYBE_OWN}web/b.test.ts: opens: it imports web/b.ts`;
+    const says = `console.log("  filed X-1");\nconsole.log(${JSON.stringify(own)});\n`;
+    commit({ "ci/ci.mjs": says }, "a filing that names the branch's file");
+    const r = run();
+    expect(r.result, r.stderr).toContain("exit_code=0\n");
+    expect(r.stdout).toContain(own);
+    const text = readFileSync(report(), "utf8");
+    expect(text).toContain(`- ${own.trim()}`);
+    expect(text).not.toContain("filed X-1");
   });
 
   it("a backlog whose config can't be read: said, nothing of it run, and the landing ends well", () => {

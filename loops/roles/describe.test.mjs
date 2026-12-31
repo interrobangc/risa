@@ -261,6 +261,8 @@ describe("what else a role gets", () => {
   it("starts a session from settings that differ between a tab and the background, as today", () => {
     expect(gets("side").settings).toEqual({ tab: "watch", background: "context" });
     expect(gets("slice").settings).toEqual({ tab: null, background: "context" });
+    for (const kind of ["hotfix", "recovery"])
+      expect(gets(kind).settings, kind).toEqual({ tab: null, background: "watch" });
     for (const kind of ["tender", "coordinator"])
       expect(gets(kind).settings, kind).toEqual({ tab: "context", background: "context" });
   });
