@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ON_HUB } from "../attention/asks-store.ts";
-import { answerAsk, createAsk, dismissAsk, getAsk } from "../attention/door.ts";
+import { answerAsk, createAsk, dismissAsk, getAsk, setVerdict } from "../attention/door.ts";
 import { backlogMailbox, createMessage, ownMailbox, sessionMailbox } from "../messaging/messages.ts";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -221,6 +221,7 @@ describe("what ends it", () => {
 
   it("the asker's own push is told, and the next wait waits on the question again", async () => {
     const id = question({ push: "go-between" });
+    setVerdict(asks, id, "now");
     const { code, out } = await wait("prd-demo", 4, { RISA_ASK_RELAY_MIN: "0" });
     expect(code, out).toBe(0);
     expect(out).toContain("PushNotification");

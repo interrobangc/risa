@@ -69,14 +69,14 @@ describe("the tick hands an unrelayed question to the dispatcher", () => {
     expect(helperStarts()).toHaveLength(1);
   });
 
-  it("with a live backlog session: nothing at 5 minutes, the hand-over at 11", () => {
+  it("with a live backlog session: nothing at 1 minute, the hand-over at 3, unjudged as it blocks now", () => {
     goBetween();
     record("plan-x", { kind: "plan", topic: "x", pid: 999_999, ended: "2026-01-01T01:00:00Z" });
-    file("plan-x", 5);
+    file("plan-x", 1);
     expect(ok(["--once"])).not.toContain("push:");
     expect(askFile("a1").push).toBe("go-between");
     expect(helperStarts()).toEqual([]);
-    setClock(T0 + 6 * 60);
+    setClock(T0 + 2 * 60);
     expect(ok(["--once"])).toContain("push: a1 (x) handed to the dispatcher");
     expect(askFile("a1")).toMatchObject({ push: "dispatcher" });
     expect(askFile("a1").pushedAt).toBeTruthy();

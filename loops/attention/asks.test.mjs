@@ -62,6 +62,7 @@ describe("createAsk", () => {
       askedAt: "2026-11-21T10:00:00.000Z",
       blocks: "now",
       relayedAt: null,
+      showAt: "2026-11-21T10:00:00.000Z",
       needsUser: true,
       needsUserAt: "2026-11-21T10:00:00.000Z",
       answer: null,

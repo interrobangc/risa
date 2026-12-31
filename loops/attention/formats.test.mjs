@@ -89,6 +89,9 @@ const FILED = {
   },
 };
 const KINDS = Object.keys(OLD);
+/** What this release writes beside OLD's: when a question nobody judged is shown (RISA-6249). @type {Record<string, any>} */
+const SINCE = { a1: { showAt: at(600) }, a2: { showAt: at(0) } };
+const since = (/** @type {string} */ id) => SINCE[id] ?? {};
 
 const root = realpathSync(tempDir("ask-formats-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
@@ -150,9 +153,9 @@ describe("an ask as the last release wrote it", () => {
     KINDS.forEach((kind, i) => {
       const { id } = createAsk(dir, FILED[kind]);
       expect(id).toBe(`a${i + 1}`);
-      expect(stored(dir, id)).toEqual({ ...OLD[kind], id });
+      expect(stored(dir, id)).toEqual({ ...OLD[kind], id, ...since(id) });
     });
-    use(dir);
+    use(dir, "", since);
     expect(
       readdirSync(dir)
         .filter((f) => f.endsWith(".json"))
@@ -177,9 +180,9 @@ describe("an ask as the last release wrote it", () => {
       KINDS.forEach((kind, i) => {
         const { id } = createAsk(dir, FILED[kind]);
         expect(id).toBe(`a${i + 1}`);
-        expect(stored(dir, id, "rye-hub")).toEqual({ ...OLD[kind], id });
+        expect(stored(dir, id, "rye-hub")).toEqual({ ...OLD[kind], id, ...since(id) });
       });
-      use(dir, "rye-hub");
+      use(dir, "rye-hub", since);
     },
     CASE_MS,
   );
@@ -226,8 +229,8 @@ describe("an ask as the last release wrote it", () => {
         const { queueKey, queuedAt, ...kept } = stored(dir, id, "oat-hub");
         expect(queueKey).toEqual(expect.any(String));
         expect(queuedAt).toBe(at(0));
-        expect(kept).toEqual({ ...OLD[kind], id });
-        added[id] = { queueKey, queuedAt };
+        expect(kept).toEqual({ ...OLD[kind], id, ...since(id) });
+        added[id] = { queueKey, queuedAt, ...since(id) };
       });
       use(dir, "oat-hub", (id) => added[id]);
     },

@@ -96,6 +96,7 @@ export {
   relayOverdue,
   relayPlan,
   toPush,
+  verdictPushes,
 } from "./reach.ts";
 export type { Live, RankedQuestion, RelayFacts, RelayPlan, Windows } from "./reach.ts";
 export {
@@ -106,6 +107,7 @@ export {
   markPushed,
   markRelayed,
   queuePush,
+  setVerdict,
 } from "./reach-marks.ts";
 export { COORDINATOR_LINE, RELAY_LINE, TENDER_LINE, formatRelay, pushLine, pushText } from "./reach-text.ts";
 export { asksOps } from "./hub-asks.ts";

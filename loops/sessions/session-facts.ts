@@ -4,7 +4,7 @@
 // reader that asks only who is headless starts no ps.
 import type { ProcTable } from "../shared/processes.ts";
 import { processTable } from "../shared/processes.ts";
-import { heartbeatDirOf, lastPrompt, readHeartbeats } from "./heartbeat.ts";
+import { heartbeatDirOf, lastPrompt } from "./heartbeat.ts";
 import { liveState, passProbe } from "./liveness.ts";
 import type { LiveOpts, LiveState } from "./liveness.ts";
 import { isHeadless, readRecords, readUnended } from "./record.ts";
@@ -32,8 +32,6 @@ export type SessionFacts = {
   liveOf(name: string): LiveState;
   /** When the user last typed to NAME; null for one with no heartbeat of its record's pid. */
   promptOf(name: string): string | null;
-  /** The commands NAME keeps in the background, by its own heartbeat, no subagent's; null with none of its record's pid. */
-  backgroundOf(name: string): string[] | null;
   /** Whether `ask --wait ID` runs under NAME. */
   waitsOn(name: string, id: string): boolean;
 };
@@ -120,17 +118,6 @@ export function sessionFacts(dir: string, opts: FactsOpts = {}): SessionFacts {
     recordOf: (name) => byName.get(name) ?? null,
     liveOf,
     promptOf: (name) => (pidOf(name) ? lastPrompt(heartbeatDirOf(dir), [{ name, pid: pidOf(name) }]) : null),
-    backgroundOf(name) {
-      const pid = pidOf(name);
-      const own = readHeartbeats(heartbeatDirOf(dir), (_, p) => Number(p) === pid, {
-        sessions: (s) => s === name,
-      }).filter((r) => !r.agent);
-      if (!own.length) return null;
-      return own
-        .flatMap((r) => Object.values(r.background ?? {}))
-        .map((b: any) => b?.command)
-        .filter((c) => typeof c === "string");
-    },
     waitsOn(name, id) {
       const pid = byName.get(name)?.pid;
       return !!pid && waitsUnder(pid, table(), id);

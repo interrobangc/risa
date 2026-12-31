@@ -425,6 +425,8 @@ export function usage(n: Names): string {
                               shares it (answer takes the name too); --relay, --short and --watch list them
     asks --relay [--reports] [--json]   the go-between's list: unrelayed questions in full, ranked, push yes or no; a count of the reports (--reports: their digest)
     asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
+    asks --now <ids> | --later <ids>   the main backlog session's verdict on questions: only one judged now is pushed
+                              (it prints the push to send), or one unjudged after 10 minutes, 2 when it blocks now
     asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
     asks --to-coordinator <id>   the tender hands it to a live coordinator (held $RISA_COORDINATOR_MIN, 15, min)
     asks --move               this checkout's questions to the hub, once (again: the strays); refused with the reasons

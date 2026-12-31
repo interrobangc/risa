@@ -169,14 +169,6 @@ describe("what a session's heartbeat says", () => {
     expect(facts().promptOf("backlog")).toBeNull();
     expect(facts().promptOf("plan-none")).toBeNull();
   });
-
-  it("is what it keeps in the background, and null when it has none of its pid", () => {
-    expect(facts().backgroundOf("backlog")).toBeNull();
-    heartbeat("backlog", { pid: 100 });
-    expect(facts().backgroundOf("backlog")).toEqual([]);
-    heartbeat("backlog", { pid: 100, background: { b1: { command: "risa wait any" }, b2: {} } });
-    expect(facts().backgroundOf("backlog")).toEqual(["risa wait any"]);
-  });
 });
 
 describe("a wait under a session", () => {
@@ -211,7 +203,7 @@ describe("what a reader pays", () => {
     const f = facts();
     const parse = vi.spyOn(JSON, "parse");
     try {
-      expect([f.promptOf("backlog"), f.backgroundOf("backlog")]).toEqual([PROMPT, []]);
+      expect(f.promptOf("backlog")).toBe(PROMPT);
       expect(parse.mock.calls.filter(([text]) => text.includes("an ended one's"))).toEqual([]);
     } finally {
       parse.mockRestore();

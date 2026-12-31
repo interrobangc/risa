@@ -15,6 +15,7 @@ import {
   markPushed,
   markRelayed,
   queuePush,
+  setVerdict,
 } from "./door.ts";
 
 const MIN = 60_000;
@@ -74,7 +75,7 @@ describe("the marks", () => {
   });
 
   it("the asker's own push: once, only while overdue, and never past a relay in between", () => {
-    const id = file(defaulting);
+    const id = file({ ...defaulting, blocks: "soon" });
     expect(markAskerPush(dir, id, { now: T + 9 * MIN }).pushed).toBe(false);
     expect(markAskerPush(dir, id, { now: T + 10 * MIN })).toMatchObject({
       pushed: true,
@@ -88,6 +89,29 @@ describe("the marks", () => {
       ask: { push: "go-between" },
     });
     expect(markAskerPush(dir, file(), { now: T + 2 * MIN, relayMin: 2 }).pushed).toBe(true);
+  });
+
+  it("the asker pushes none judged able to wait; judged now again, it does; an answered one can't be judged", () => {
+    const id = file();
+    setVerdict(dir, id, "later", { now: T + MIN });
+    expect(markAskerPush(dir, id, { now: T + 60 * MIN }).pushed).toBe(false);
+    expect(setVerdict(dir, id, "later", { now: T + 2 * MIN }).verdictAt).toBe(iso(T + MIN));
+    expect(setVerdict(dir, id, "now", { now: T + 61 * MIN })).toMatchObject({
+      verdict: "now",
+      verdictAt: iso(T + 61 * MIN),
+    });
+    expect(markAskerPush(dir, id, { now: T + 61 * MIN }).pushed).toBe(true);
+    answerAsk(dir, id, "rye");
+    expect(() => setVerdict(dir, id, "later")).toThrow(AskError);
+  });
+
+  it("handed on, a question's time to be judged is counted anew; with nobody left to judge it, it ends", () => {
+    const now = T + MIN;
+    const back = file({ blocks: "soon" });
+    expect(handToDispatcher(dir, back, { now }).ask.showAt).toBe(iso(now));
+    const held = () => file({ session: TENDER_ASKER, for: "tender" });
+    expect(handToCoordinator(dir, held(), { now }).ask.showAt).toBe(iso(now + 17 * MIN));
+    expect(handToUser(dir, held(), { now }).ask.showAt).toBe(iso(now + 2 * MIN));
   });
 
   it("handed to the dispatcher: while left with the go-between; queued for it: while nobody's to push", () => {

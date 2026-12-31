@@ -73,6 +73,11 @@ export interface AsksOpenRow {
   asked_at: string | null;
   default_at: string | null; // null too when not written as Risa writes it (UTC, Z)
   machine: string;
+  /** The backlog session's: it needs the user "now", or can wait, "later"; null: not judged, or a report. It may change. */
+  verdict: "now" | "later" | null;
+  verdict_at: string | null; // when the verdict was given or last changed
+  /** When a question nobody judged is to be shown anyway: its filing's own time when nobody was live to take it. Null once judged, and for a report. */
+  show_at: string | null;
 }
 
 /** One open question of an `asks_ranked` row, in rank order. */

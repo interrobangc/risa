@@ -27,16 +27,26 @@ import {
   listAsks,
   markRelayed,
   movedPastWhy,
+  pushLine,
   rankAsks,
   recordShown,
   relayPlan,
+  setVerdict,
   tidyAsks,
+  verdictPushes,
   watchAsks,
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { isLateCard } from "../planning/door.ts";
-import { awayNow, coordinatorLiveIn, factsPaths, fromOrchestrator } from "../sessions/door.ts";
+import {
+  CAPTAIN_SESSION,
+  awayNow,
+  callerIdentity,
+  coordinatorLiveIn,
+  factsPaths,
+  fromOrchestrator,
+} from "../sessions/door.ts";
 import { age } from "../shared/age.ts";
 import { daysOf, dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import {
@@ -44,7 +54,9 @@ import {
   askersBeside,
   gatherFacts,
   goBetweenWord,
+  holdersBeside,
   relayFacts,
+  relayFactsOf,
   relayTimes,
   whoIsLiveIn,
   windowsOf,
@@ -67,7 +79,7 @@ const retiredBy = async (dir: string) => (await import("../landing/door.ts")).ti
 export async function asks(argv: string[]) {
   const { opts, rest } = parse(
     argv,
-    ["done", "relayed", "to-user", "to-coordinator", "show", "topic"],
+    ["done", "relayed", "now", "later", "to-user", "to-coordinator", "show", "topic"],
     [
       "json",
       "short",
@@ -142,6 +154,7 @@ export async function asks(argv: string[]) {
     console.log(`${askNamed(at, a.id)} relayed${a.pushedAt && opts.pushed ? " and pushed" : ""}`);
     return;
   }
+  if (opts.now != null || opts.later != null) return judge(dir, { now: opts.now, later: opts.later });
   if (opts["to-user"] != null) {
     const { handed, ask: a } = handToUser(dir, opts["to-user"]);
     if (!handed)
@@ -232,6 +245,44 @@ export async function asks(argv: string[]) {
       ),
     );
   } else console.log(formatAsks(ranked, isLateCard, now));
+}
+
+/**
+ * `asks --now <ids>` and `--later <ids>`: the main backlog session's verdict on open questions, its own project's and
+ * those of the projects that share it. A line each, with the push to send of one that needs the user now; one that couldn't be judged doesn't stop the rest, and exits 1.
+ */
+function judge(dir: string, opts: { now?: string; later?: string }) {
+  const caller = callerIdentity(factsPaths(dir).main, process.env);
+  // The user's own terminal has none.
+  if (caller !== null && caller !== CAPTAIN_SESSION)
+    fail("only the backlog session says whether a question needs the user now; nothing was judged");
+  let promptAt: string | null | undefined;
+  const given = [
+    ["now", opts.now],
+    ["later", opts.later],
+  ] as const;
+  for (const [verdict, words] of given)
+    for (const word of (words ?? "").split(",").map((w) => w.trim())) {
+      if (!word) continue;
+      try {
+        const { at, id } = markAt(word, { dir });
+        const now = nowOf();
+        const a = setVerdict(at, id, verdict, { now });
+        const name = askNamed(at, id);
+        console.log(`${name}: ${verdict === "now" ? "needs the user now" : "can wait"}`);
+        if (verdict !== "now") continue;
+        promptAt ??= relayFactsOf(holdersBeside(dir)).promptAt ?? "";
+        if (!verdictPushes(a, { promptAt, now, idleMin: relayTimes().idleMin })) continue;
+        console.log(
+          `    ${pushLine(a, typeof at === "string" ? askerLabel(dir, a.session) : `${at.project} · `)}`,
+        );
+        console.log(`    Then: ${toolCmd.prd} asks --relayed ${name} --pushed`);
+      } catch (e) {
+        if (!(e instanceof AskError)) throw e;
+        console.log(`${word} not judged: ${e.message}`);
+        process.exitCode = 1;
+      }
+    }
 }
 
 /** Every shared project's asks, on one connection; none, and nothing read, for any but the main backlog chat. */
