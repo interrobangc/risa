@@ -6,7 +6,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 
 **Its door** (the only thing other code or projects may use):
 
-- **Items:** list, show, add, set, note, claim, release, done and reopen; and the statuses of another project's items on the hub, by their numbers (`hubStatuses`).
+- **Items:** list, show, add, set, note, claim, release, done and reopen; and the statuses of another project's items on the hub, by their numbers (`hubStatuses`). A blocked item waits on an item, an ask, a message of a mailbox here, or a message sent elsewhere by its hub id (`isSentId`).
 - **Topics:** rows with their items, show, set, sweep, archive, the hold text.
 - **Ranks:** the order, holds and lane counts set across the fleet: read, checked, set, dropped, written back, and which are closed, given the open topics by project (`ranks.ts`). The caller reads and writes the store's file.
 - **Inbox:** add, list, move, edit, remove, and the count of new lines.

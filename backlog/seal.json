@@ -29,6 +29,7 @@
     "isBacklogSubject",
     "isCheckpoint",
     "isFinished",
+    "isSentId",
     "newInboxLines",
     "onHub",
     "openTopics",

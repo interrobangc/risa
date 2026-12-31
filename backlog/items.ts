@@ -13,7 +13,7 @@
 //      - prd: quick-fixes
 //      - owner: prd/quick-fixes
 //      - commit: 1a2b3c4
-//      - waits: RC-11             (only on a blocked item: the item, ask (a<n>) or message (m<n>) it waits on)
+//      - waits: RC-11             (only on a blocked item: the item, ask (a<n>) or message (m<n>, or a sent one's hub id) it waits on)
 //
 //      Free notes (any Markdown) until the next item.
 import type { Form } from "./form.ts";
@@ -255,7 +255,7 @@ export function checkStatus(status: string) {
 
 /** The refusal of status blocked with no wait. */
 const blockedNeedsWaits = (what: string) =>
-  `${what}: status blocked needs what it waits on: set waits=<id>, an item (PREFIX-n), an ask (a<n>) for the user's call, or a message (m<n>) for a request with no item yet`;
+  `${what}: status blocked needs what it waits on: set waits=<id>, an item (PREFIX-n), an ask (a<n>) for the user's call, or a message (m<n>, or the id its send printed) for a request with no item yet`;
 
 export function add(
   form: Form,
@@ -295,18 +295,23 @@ const ANY_ID = /^[A-Z][A-Z0-9]*-\d+$/i;
 /** An ask's or a message's id, `a<n>` or `m<n>`. */
 const ASK_OR_MESSAGE_ID = /^[am]\d+$/i;
 
+/** The hub id of a message sent to another session (`risa message` prints it), as messaging's newStoreId makes one. */
+const SENT_ID = /^[A-Za-z0-9._-]+-\d{13}-[a-z0-9]+$/;
+export const isSentId = (id: string): boolean => SENT_ID.test(id);
+
 /**
  * A `waits` value: any project's id (`PREFIX-n`, upper-cased), this project's (a former
- * id too) normalized, or an ask's or a message's id (`a<n>`, `m<n>`, lower-cased); anything
- * else refused.
+ * id too) normalized, an ask's or a message's id (`a<n>`, `m<n>`, lower-cased), or a sent message's hub id as it is;
+ * anything else refused.
  */
 export function checkWaits(form: Form, value: string) {
   const v = value.trim();
   if (form.ids.is(v)) return normId(form, v);
   if (ASK_OR_MESSAGE_ID.test(v)) return v.toLowerCase();
+  if (isSentId(v)) return v;
   if (!ANY_ID.test(v))
     throw new BacklogError(
-      `waits must be an item's id (PREFIX-n, e.g. ${form.ids.prefix}12), an ask's (a<n>) or a message's (m<n>), not "${v}"`,
+      `waits must be an item's id (PREFIX-n, e.g. ${form.ids.prefix}12), an ask's (a<n>), a message's (m<n>) or a sent message's (the id its send printed), not "${v}"`,
     );
   return v.toUpperCase();
 }

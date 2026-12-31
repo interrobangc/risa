@@ -1,12 +1,20 @@
 // The states `risa backlog unblock` judges by (RISA-1268), gathered for what the blocked items wait
 // on: an ask (RISA_ASKS_DIR, else the main checkout's folder), a message (both mailboxes, done ones
-// too), another project's item (the fleet's digests, and the hub's backlog for one its digest can't
+// too), a message sent to another session, by its hub id (RISA-2891), another project's item (the fleet's digests, and the hub's backlog for one its digest can't
 // tell of: a list cut for size, RISA-5754). The backlog knows its own items, so an id with
 // its prefix gets no state here. What can't be read gets none either, with one warning, and its wait
 // stays unknown, which never unblocks.
-import { hubStatuses, waitOnItem } from "../../backlog/door.ts";
-import { getAsk, asksDirOf, askOrMessage, askState, messageState, messagesById } from "../attention/door.ts";
-import { backlogMailbox, listMessages, ownMailbox } from "../messaging/door.ts";
+import { hubStatuses, isSentId, waitOnItem } from "../../backlog/door.ts";
+import {
+  getAsk,
+  asksDirOf,
+  askOrMessage,
+  askState,
+  messageState,
+  messagesById,
+  sentState,
+} from "../attention/door.ts";
+import { backlogMailbox, listMessages, ownMailbox, sentStates } from "../messaging/door.ts";
 import type { Wait } from "../../backlog/door.ts";
 
 /** The states by the item's own words for its wait, and what couldn't be read. */
@@ -20,6 +28,9 @@ export type Fleet = { store: string | null; projects: Record<string, any> };
 
 /** The statuses on the hub of a project's items by their numbers; null: its backlog isn't there for this machine. */
 export type StatusesOf = (project: string, ns: number[]) => Map<number, string> | null;
+
+/** What became of the sent messages by their hub ids; one the hub doesn't hold has none. */
+export type SentOf = typeof sentStates;
 
 /** WAITS, OF a project where one is named, and that each stays unknown. */
 const unknown = (waits: string[], of = "") =>
@@ -130,7 +141,7 @@ function fromHub(unseen: string[], digests: Record<string, any>, statusesOf: Sta
  * fetched reads as none): one warning.
  */
 function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet, statusesOf: StatusesOf): States {
-  const others = waits.filter((w) => !askOrMessage(w) && split(w)?.prefix !== prefixOf(prefix));
+  const others = waits.filter((w) => !askOrMessage(w) && !isSentId(w) && split(w)?.prefix !== prefixOf(prefix));
   if (!others.length) return { states: {}, warnings: [] };
   const none = (why: string): States => ({
     states: {},
@@ -211,7 +222,24 @@ function fromHere(main: string, waits: string[], env: NodeJS.ProcessEnv): States
   };
 }
 
-/** The states of WAITS for the project at MAIN, whose items have PREFIX. FLEETOF reads the digests, and STATUSESOF the hub, each asked only for another project's item. */
+/** The sent messages among WAITS, by SENTOF, asked once: one the hub doesn't hold stays unknown, with a line that names it. */
+function fromSent(waits: string[], sentOf: SentOf): States {
+  const sent = waits.filter(isSentId);
+  if (!sent.length) return { states: {}, warnings: [] };
+  let found: ReturnType<SentOf>;
+  try {
+    found = sentOf(sent);
+  } catch (e) {
+    return { states: {}, warnings: [`the hub can't be asked (${firstLine(e)}): ${unknown(sent)}`] };
+  }
+  const missing = sent.filter((w) => !found[w]);
+  return {
+    states: Object.fromEntries(sent.filter((w) => found[w]).map((w) => [w, sentState(found[w])])),
+    warnings: missing.length ? [`the hub holds no such message: ${unknown(missing)}`] : [],
+  };
+}
+
+/** The states of WAITS for the project at MAIN, whose items have PREFIX. FLEETOF reads the digests, and STATUSESOF the hub, each asked only for another project's item; SENTOF the hub, only for a sent message. */
 export function waitStates(
   main: string,
   {
@@ -219,9 +247,17 @@ export function waitStates(
     prefix,
     fleetOf,
     statusesOf = (project, ns) => hubStatuses(project, ns, { env }),
-  }: { waits: string[]; prefix: string; fleetOf: () => Fleet; statusesOf?: StatusesOf },
+    sentOf = (ids) => sentStates(ids, { env }),
+  }: { waits: string[]; prefix: string; fleetOf: () => Fleet; statusesOf?: StatusesOf; sentOf?: SentOf },
   env: NodeJS.ProcessEnv = process.env,
 ): States {
-  const [fleet, here] = [fromFleet(waits, prefix, fleetOf, statusesOf), fromHere(main, waits, env)];
-  return { states: { ...fleet.states, ...here.states }, warnings: [...fleet.warnings, ...here.warnings] };
+  const all = [
+    fromFleet(waits, prefix, fleetOf, statusesOf),
+    fromHere(main, waits, env),
+    fromSent(waits, sentOf),
+  ];
+  return {
+    states: Object.assign({}, ...all.map((s) => s.states)),
+    warnings: all.flatMap((s) => s.warnings),
+  };
 }

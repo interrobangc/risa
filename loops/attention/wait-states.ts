@@ -1,6 +1,7 @@
 // What an ask or a message says to an item that waits on it, for the unblock pass
 // (dispatch/unblock-states.ts): what an answer means is decided here and nowhere in the backlog.
 import type { Wait } from "../../backlog/door.ts";
+import type { SentState } from "../messaging/door.ts";
 
 /** The fields of an ask its wait reads. */
 export interface AskSeen {
@@ -54,6 +55,19 @@ export function askState(ask: AskSeen | null | undefined): Wait {
 export function messageState(message: MessageSeen | null | undefined): Wait {
   if (!message) return UNKNOWN;
   return message.doneAt ? { state: "met", seen: "done", how: "is done" } : { state: "open", seen: "open" };
+}
+
+/** A sent message's wait: read, as one is when it is replied to or marked done, is met. */
+export function sentState(sent: SentState | undefined): Wait {
+  if (!sent) return UNKNOWN;
+  if (sent.state === "read") return { state: "met", seen: "read", how: "was replied to or marked done" };
+  if (sent.state === "dropped")
+    return {
+      state: "dropped",
+      seen: "dropped",
+      how: `was dropped unread${sent.dropReason ? ` (${sent.dropReason})` : ""}`,
+    };
+  return { state: "open", seen: sent.state };
 }
 
 /** An ask's or a message's id ("A12" → { kind: "a", key: "a12" }), else null. */

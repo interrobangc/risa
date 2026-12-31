@@ -258,7 +258,7 @@ function sendWork(
   const go = (reader: Reader): SendResult | Promise<SendResult> => {
     const sent = sendViaHub(message, whereRead(addressed, reader), { ...hubOpts, hub: sendHub, now, env });
     const result = ({ line, queued }: Sent): SendResult => ({
-      line,
+      line: `${line}; id ${message.id}`,
       route: "outbox",
       reader,
       queued,

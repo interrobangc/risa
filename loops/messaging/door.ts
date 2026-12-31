@@ -49,8 +49,8 @@ export {
   speakerOf,
 } from "./messages.ts";
 export type { Who } from "./messages.ts";
-export { messageId, reply, sentList, threadLines } from "./reply.ts";
-export type { Caller } from "./reply.ts";
+export { messageId, reply, sentList, sentStates, threadLines } from "./reply.ts";
+export type { Caller, SentState } from "./reply.ts";
 export type { RouteFacts } from "./route.ts";
 export { deliverLocal, send, sendResult, sendResultHere } from "./send.ts";
 export type { Leader, Reader, SendFacts, SendResult } from "./send.ts";

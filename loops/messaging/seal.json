@@ -80,6 +80,7 @@
     "sendResult",
     "sendResultHere",
     "sentList",
+    "sentStates",
     "sessionMailbox",
     "sessionOf",
     "spawnWatcher",

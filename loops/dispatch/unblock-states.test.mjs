@@ -164,6 +164,33 @@ describe("another project's items its digest can't tell of (RISA-5754)", () => {
   });
 });
 
+it("a sent message the hub doesn't hold, or can't be asked of, stays unknown, named (RISA-2891)", () => {
+  const id = "mac-a-1798000000000-pantry";
+  const ask = (/** @type {any} */ sentOf) =>
+    waitStates("/nowhere", {
+      ...{ waits: [id], prefix: "B-", sentOf },
+      fleetOf: () => {
+        throw new Error("the fleet was asked");
+      },
+    });
+  const down = () => {
+    throw new Error("the hub is down");
+  };
+  for (const [sentOf, why] of /** @type {[any, string][]} */ ([
+    [() => ({}), "holds no such message"],
+    [down, "the hub is down"],
+  ])) {
+    const r = ask(sentOf);
+    expect(r.states).toEqual({});
+    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings[0]).toContain(why);
+    expect(r.warnings[0]).toContain(`${id} stays unknown`);
+  }
+  const dropped = ask(() => ({ [id]: { state: "dropped", dropReason: "nobody by that name" } }));
+  expect(dropped.states[id]).toMatchObject({ state: "dropped" });
+  expect(dropped.states[id].how).toContain("nobody by that name");
+});
+
 const BACKLOG = `# Backlog
 
 ## PRDs
@@ -421,5 +448,20 @@ describe("backlog unblock, on real asks and messages", () => {
     expect(seen("B-8")).toMatchObject({ state: "unknown", seen: null, flipped: false });
     expect(item("B-10")).toMatchObject({ status: "inbox", prd: "" });
     expect(item("B-8")).toMatchObject({ status: "blocked", waits: "m1" });
+  });
+
+  it("an item waits on a message sent to another project until it is read there (RISA-2891)", () => {
+    const entry = (/** @type {string} */ id) => ({
+      ...{ id, from: { project: "fixture", machine: "mac-a", session: "backlog" }, to: "rc" },
+      ...{ text: "when does the pager land?", sentAt: "2026-12-20T10:00:00.000Z" },
+    });
+    const id = "mac-a-1798000000001-larder";
+    hubCall("messages.sync", { entries: [entry(id)] }, { env });
+    ok("set", "B-10", "prd=beta", `waits=${id}`);
+    ok("unblock");
+    expect(item("B-10")).toMatchObject({ status: "blocked", waits: id });
+    hubCall("messages.read", { ids: [id] }, { env });
+    expect(ok("unblock").stdout).toContain(`B-10 unblocked: ${id} was replied to`);
+    expect(item("B-10")).toMatchObject({ status: "triaged", prd: "beta" });
   });
 });
