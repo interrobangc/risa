@@ -85,11 +85,11 @@ const saidIn = (subject: string) => {
 
 /**
  * Whether all that LANDING says is breaking is said by BREAKING, commits it brought: each such line, and a breaking
- * subject where one of them has its words, or its scope and no commit of REST, the other work there, has its words.
+ * subject where one of them has its words, or its scope where no OTHER work there could be meant.
  * In doubt it is the landing's own word, as a release that hides a breaking change costs more than one that names
  * too many.
  */
-function repeats(landing: Commit, breaking: Commit[], rest: Commit[]): boolean {
+function repeats(landing: Commit, breaking: Commit[], other: boolean): boolean {
   const lines = (m: string) => m.split("\n").filter((l) => breakingSince([`\n${l}`]));
   const said = new Set(breaking.flatMap((o) => lines(o.message)));
   if (lines(landing.message).some((l) => !said.has(l))) return false;
@@ -100,7 +100,7 @@ function repeats(landing: Commit, breaking: Commit[], rest: Commit[]): boolean {
     return text !== "" && its.text.includes(text);
   };
   const inScope = its.scope !== "" && breaking.some((o) => saidIn(o.subject).scope === its.scope);
-  return breaking.some(inWords) || (inScope && !rest.some(inWords));
+  return breaking.some(inWords) || (inScope && !other);
 }
 
 /** What a message says it reverts, by a commit's id as short as the backlog may keep it, and the parent a merge's goes back to. */
@@ -402,7 +402,7 @@ export function workBetween(
       .split("\n")
       .flatMap((id) => (id && id !== w.id ? (commitNamed(id) ?? []) : []))
       .filter((o) => breakingSince([o.message]));
-    return others.length > 0 && repeats(landing, others, [w]);
+    return others.length > 0 && repeats(landing, others, true);
   };
   /** The work of an older release that C puts back, an earlier revert having taken it out: a merge's is what it brought. */
   const restored = (c: Commit): Work[] =>
@@ -565,8 +565,8 @@ export function workBetween(
         breakingSince([o.message]) &&
         (!its.length || itemsOf(o).some((id) => its.includes(id))),
     );
-    const rest = workUnder(c.id).filter((o) => !breaking.includes(o) && stands(o));
-    return breaking.length > 0 && !breaking.some(stands) && repeats(c, breaking, rest);
+    const other = workUnder(c.id).some((o) => !breaking.includes(o) && stands(o));
+    return breaking.length > 0 && !breaking.some(stands) && repeats(c, breaking, other);
   };
   /** What C put back of an older release, but for what was taken back again since: by its commit, or its items by name. */
   const stillBack = (c: Commit) =>

@@ -615,7 +615,7 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     const api = "feat(api)!: require a token (BAKE-2)";
     for (const [subject, stays] of [
       ["feat(cli)!: remove --legacy (BAKE-2, BAKE-3)", true],
-      ["feat(api)!: a token, and options (BAKE-2, BAKE-3)", false],
+      ["feat(api)!: a token, and options (BAKE-2, BAKE-3)", true],
       ["feat(api)!: remove --legacy (BAKE-2, BAKE-3)", true],
       ["feat(shop)!: require a token, and remove --legacy (BAKE-2, BAKE-3)", false],
       ["feat!: remove --legacy (BAKE-2, BAKE-3)", true],
