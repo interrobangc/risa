@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **`risa check-and-land` says why GitHub's copy of the branch couldn't be read before its PR step,** a look that ran out of time or was refused: it pushed the tip again with no word of it (RISA-6226)
+
 ## v0.65.2
 
 ### Other changes
