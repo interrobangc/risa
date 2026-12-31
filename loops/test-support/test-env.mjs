@@ -320,7 +320,7 @@ export const CHILD_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "RISA_TES
 
 /**
  * A minimal child env: NAMED's keys over the hermetic ones, CHILD_KEYS from FROM (the tests'
- * env, test-setup.mjs), no hub (RISA_HUB_URL empty), no login check (RISA_LOGIN_CHECK off) no watcher a hook starts (RISA_WATCH_START off)
+ * env, test-setup.mjs), no hub (RISA_HUB_URL empty), no login check (RISA_LOGIN_CHECK off), no watcher a hook starts (RISA_WATCH_START off)
  * and no tailscale (NO_TAILSCALE: a watchdog it runs would else load a preview unit into the machine's launchd) unless NAMED sets its own. With no HOME
  * of its own in NAMED it takes FROM's inbox store too, so the child never lists or clones into
  * the account's ~/.risa/inbox-store (RISA-2184); a HOME of its own already holds one. It

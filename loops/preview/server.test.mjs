@@ -1,12 +1,12 @@
 // The preview server (server.ts) on the loopback address, over previews saved in a temp home.
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { answers, previewLink, previewServer, runPreviewServer } from "./server.ts";
-import { savePreview } from "./store.ts";
+import { PREVIEW_DAYS, savePreview } from "./store.ts";
 
 const HERE = "127.0.0.1";
 /** @type {string} */ let root;
@@ -122,10 +122,20 @@ describe("a preview's link", () => {
     const top = await fetch(`http://${HERE}:${port}/`);
     expect(await top.text()).not.toContain(id);
     const gone = await fetch(`http://${HERE}:${port}/20200101T000000-0123456789abcdef/`);
-    expect([gone.status, await gone.text()]).toEqual([404, expect.stringContaining("14 days")]);
+    expect([gone.status, await gone.text()]).toEqual([404, expect.stringContaining(`${PREVIEW_DAYS} days`)]);
     expect((await get("", { method: "POST" })).status).toBe(405);
     const head = await get("", { method: "HEAD" });
     expect([head.status, head.headers.get("content-length"), await head.text()]).toEqual([200, "6", ""]);
+  });
+
+  it("whose file can't be read says so, and the log hears of it once, without the link", async () => {
+    const { id } = await shown({ "loaf.png": "png" });
+    /** @type {string[]} */ const lines = [];
+    const port = await listening(previewServer({ env, log: (l) => lines.push(l) }));
+    chmodSync(join(root, ".risa/previews", id, "loaf.png"), 0);
+    for (let n = 0; n < 2; n++) expect(await raw(port, `/${id}/loaf.png`)).toBe(500);
+    expect(lines).toEqual([expect.stringContaining("EACCES")]);
+    expect(lines.join()).not.toContain(id);
   });
 
   it("has no character at which a reader of links in text would stop", () => {

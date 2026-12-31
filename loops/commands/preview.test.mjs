@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { previewServer } from "../preview/server.ts";
+import { PREVIEW_DAYS } from "../preview/store.ts";
 import { stub } from "../test-support/autostart-fixture.ts";
 import { inProcess } from "../test-support/in-process.ts";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -65,7 +66,7 @@ it("prints a folder's link first, which opens its page, then its days and what w
   expect(r.status, r.stderr).toBe(0);
   const [link = "", ...rest] = r.stdout.split("\n");
   expect(await (await fetch(link)).text()).toContain("Loaves");
-  expect(rest.join("\n")).toContain("14 days");
+  expect(rest.join("\n")).toContain(`${PREVIEW_DAYS} days`);
   expect(rest.join("\n")).toContain(".env");
 });
 
@@ -82,7 +83,7 @@ it("fails with the reason and saves nothing: turned off, no Tailscale, not conne
       "Tailscale isn't installed",
       () => run(["mock"], { env: { ...env, RISA_TAILSCALE: join(root, "none") } }),
     ],
-    ["isn't connected", () => run(["mock"], { address: async () => null })],
+    ["gave no address", () => run(["mock"], { address: async () => null })],
     ["no such file", () => run(["nowhere"])],
     ["preview.log", () => down().then(() => run(["mock"]))],
     ["risa preview on", () => run(["off"]).then(() => run(["mock"]))],

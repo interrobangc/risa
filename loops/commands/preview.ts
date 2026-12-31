@@ -57,7 +57,10 @@ async function reach({ env, address, port, waitMs }: Reached): Promise<{ at: str
   if (did === "no-tailscale") return { why: "Tailscale isn't installed on this machine, and links go by it" };
   if (did === "failed") return { why: `the preview server couldn't be started: ${message}` };
   const at = await address();
-  if (!at) return { why: "Tailscale isn't connected on this machine: ask the user to connect it" };
+  if (!at)
+    return {
+      why: "Tailscale gave no address on this machine (`tailscale ip -4`): if it isn't connected, ask the user to connect it",
+    };
   for (const until = Date.now() + waitMs; ; await sleep(POLL_MS)) {
     if (await answers(at, port)) return { at };
     if (Date.now() >= until) break;

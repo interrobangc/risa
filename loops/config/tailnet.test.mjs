@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { stub } from "../test-support/autostart-fixture.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { tailnetAddress, tailscaleBin } from "./tailnet.ts";
 
@@ -10,7 +11,7 @@ import { tailnetAddress, tailscaleBin } from "./tailnet.ts";
 const says = (/** @type {string} */ body) => stub(root, "tailscale", body);
 beforeEach(() => {
   root = testTempDir("tailnet");
-  env = { PATH: "/usr/bin:/bin", RISA_TAILSCALE: join(root, "tailscale") };
+  env = childEnv({ PATH: "/usr/bin:/bin", RISA_TAILSCALE: join(root, "tailscale") });
 });
 
 it("is the first the program gives in Tailscale's range", async () => {
@@ -32,5 +33,5 @@ it("the program is the one the environment names, or none, else the one on the P
   says("exit 0");
   expect(tailscaleBin(env)).toBe(join(root, "tailscale"));
   expect(tailscaleBin({ ...env, RISA_TAILSCALE: root })).toBeNull();
-  expect(tailscaleBin({ PATH: `/bin:${root}` })).toBe(join(root, "tailscale"));
+  expect(tailscaleBin({ ...env, PATH: `/bin:${root}`, RISA_TAILSCALE: "" })).toBe(join(root, "tailscale"));
 });

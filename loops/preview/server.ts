@@ -192,13 +192,23 @@ async function answer(req: Request, res: Response, env: NodeJS.ProcessEnv, relea
   }
 }
 
-type Given = { env?: NodeJS.ProcessEnv; release?: string | null };
+type Given = { env?: NodeJS.ProcessEnv; release?: string | null; log?: (line: string) => void };
 
-/** The server, for its caller to bind. */
-export function previewServer({ env = process.env, release = releaseOf() }: Given = {}): Server {
+/** What a read ends in when its reader leaves: no fault. */
+const LEFT = ["ERR_STREAM_PREMATURE_CLOSE", "ECONNRESET", "EPIPE"];
+
+/** The server, for its caller to bind. LOG hears of each kind of failed read once, never of the request. */
+export function previewServer({
+  env = process.env,
+  release = releaseOf(),
+  log = () => {},
+}: Given = {}): Server {
+  const told = new Set(LEFT);
   return createServer((req: Request, res: Response) => {
-    answer(req, res, env, release ?? "unknown").catch(() => {
-      // The reader left, or the file went as it was read.
+    answer(req, res, env, release ?? "unknown").catch((e) => {
+      const code = String(e?.code ?? e?.name);
+      if (!told.has(code)) log(`a preview couldn't be read: ${code}`);
+      told.add(code);
       if (res.headersSent) res.destroy();
       else say(res, 500, "This couldn't be read.\n");
     });
@@ -263,7 +273,7 @@ export async function runPreviewServer({
     if (now && now !== up?.address) {
       if (up) await close(up.server);
       up = null;
-      const server = previewServer({ env, release });
+      const server = previewServer({ env, release, log });
       try {
         await listen(server, port, now);
         up = { server, address: now };
