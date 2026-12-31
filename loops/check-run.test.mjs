@@ -262,20 +262,20 @@ describe("check-run.sh budget and silence limit", () => {
     const line = (secs) =>
       ["2026-11-01T10:00:00Z", "wt", BRANCH, "quick", "", secs, "1", "1", "0", "10", "300"].join("\t");
     writeFileSync(log, [95, 100, 100, 105, 110].map(line).join("\n") + "\n");
-    const pidFile = join(root, "grandchild-raised");
     const seen = seenClock("clock-raised");
     const { clock } = seen;
     const report = (n, t) => `echo "${n} 100" > "$RISA_CHECK_COUNTS"; ${settled(clock, t)}`;
     // 40 files, then a smaller count, then 700 s pass (past the first budget, inside the
-    // raised one) and then 200 more: the raised budget stops it.
-    const cmd = `${report(40, 2000000001)}; ${report(20, 2000000003)}; ${settled(clock, 2000000700)}; ${tick(clock, 2000000900)}; ${hang(pidFile, clock)}`;
+    // raised one) and then 200 more, nothing printed for longer than the silence limit by then:
+    // the raised budget stops it.
+    const cmd = `${report(40, 2000000001)}; ${report(20, 2000000003)}; ${settled(clock, 2000000700)}; ${tick(clock, 2000000900)}; sleep 300`;
     const r = run("quick", "raised", cmd, {
       ...seen,
       hold: true,
       RISA_CHECK_LOG: log,
       RISA_CHECK_FILES: "3",
       RISA_CHECK_SLEEP_GAP: "100000",
-      RISA_CHECK_SILENCE: "100000",
+      RISA_CHECK_SILENCE: "750",
       RISA_CHECK_KILL_GRACE: "0",
     });
     onTestFinished(r.stopGroup);
@@ -285,6 +285,49 @@ describe("check-run.sh budget and silence limit", () => {
     expect(r.status).toBe(124);
     expect(r.stderr).toEqual(lineWith("800s", /\b40\b/));
     // a command reporting no count keeps its first budget: the RISA_CHECK_FILES case above
+  });
+
+  // Five passing runs of 100 s give a budget of 200 s. The command prints, and 150 s pass; again,
+  // and again, so it is never quiet for its silence limit of 180 s.
+  const printing = (name, limit, end) => {
+    const log = ownLog(name);
+    const line = ["2026-11-01T10:00:00Z", "wt", BRANCH, "quick", "", 100, "1", "1", "0", "10", "300"];
+    writeFileSync(log, `${line.join("\t")}\n`.repeat(5));
+    const seen = seenClock(`clock-${name}`);
+    const at = (n) => `echo "file ${n} done"; ${settled(seen.clock, 2000000000 + 150 * n)}`;
+    const r = run("quick", name, `${at(1)}; ${at(2)}; ${end(seen.clock)}`, {
+      ...seen,
+      hold: true,
+      RISA_CHECK_LOG: log,
+      RISA_CHECK_LIMIT: limit,
+      RISA_CHECK_BUDGET_FLOOR: "10",
+      RISA_CHECK_SLEEP_GAP: "100000",
+      RISA_CHECK_SILENCE: "180",
+      RISA_CHECK_KILL_GRACE: "0",
+    });
+    onTestFinished(r.stopGroup);
+    expect(r.stdout).toMatch(/^Check budget 3m20s /m);
+    return { r, last: lastRun(log) };
+  };
+
+  it("lets a check that still prints run past its budget to its end, and says so once (RISA-6307)", () => {
+    const { r, last } = printing("past-budget", "1000", () => "exit 0");
+    expect(r.status).toBe(0);
+    expect(r.stdout.split("\n").filter((l) => /\b200s\b/.test(l))).toEqual([lineWith("1000s")]);
+    expect(last).toMatchObject({ reason: "past-budget", exit: 0, breach: "" });
+    expect(last.seconds).toBeGreaterThanOrEqual(300);
+  });
+
+  it("stops one that still prints at the hard limit, and doesn't call it a hang (RISA-6307)", () => {
+    const { r, last } = printing(
+      "past-hard",
+      "400",
+      (clock) => `echo "file 3 done"; ${tick(clock, 2000000450)}; sleep 300`,
+    );
+    expect(r.status).toBe(124);
+    expect(r.stderr).toEqual(lineWith("400s", "hard limit"));
+    expect(r.stderr).not.toMatch(/\bis a hang\b/);
+    expect(last).toMatchObject({ reason: "past-hard", exit: 124, breach: "budget" });
   });
 
   it("says the hook picks its own tests in the list's place, and logs no estimate as run (RISA-2799)", () => {
