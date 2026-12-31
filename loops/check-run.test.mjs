@@ -828,9 +828,11 @@ describe("check-run.sh and the time gate", () => {
 describe("the quiet slice check", () => {
   const lastRun = () => parseLog(readFileSync(logFile, "utf8")).runs.at(-1);
   // 196 lines of fictional noise across both streams (every seventh on stderr), then
-  // a Vitest failure of four lines: 200 lines, none of the noise in the digest.
+  // a Vitest failure of four lines: 200 lines, none of the noise in the digest. Each stream has a tee of its own, so
+  // the failure waits until the noise is kept: a late stderr line would land inside it, and be its error's (RISA-6121).
   const NOISY =
     `i=1; while [ $i -le 196 ]; do if [ $((i % 7)) -eq 0 ]; then echo "noise line $i" >&2; else echo "noise line $i"; fi; i=$((i + 1)); done; ` +
+    `n=0; while [ "$(wc -l < ${inState("out")})" -lt 196 ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; ` +
     `echo unit > ${inState("step")}; printf "src/fictional.test.ts\\n" > ${inState("failed")}; ` +
     `echo " FAIL  src/fictional.test.ts > orchard > picks a pear"; ` +
     `echo "AssertionError: expected 'plum' to be 'pear'"; ` +
