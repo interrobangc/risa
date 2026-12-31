@@ -561,16 +561,12 @@ export async function publishTurns({
   const unlisted = new Set<string>();
   const behind = new Map<string, Set<string> | null>();
   const sessionOf = (s: Source) => `${s.project}\u0000${s.session}`;
-  /** SOURCE's turns past its cursor, one read of them, as the send reads them. */
-  const unsent = (source: Source): Read =>
-    adapterFor(source).wrote.turns(source.file, {
-      from: cursors.get(keyOf(source))?.offset ?? 0,
-      log: () => {},
-    });
   /** The runs of SOURCE's turns not yet sent; null where they can't be read. */
   const runsOf = (source: Source) => {
     try {
-      return new Set(unsent(source).turns.map((t) => t.run));
+      const from = cursors.get(keyOf(source))?.offset ?? 0;
+      const { turns } = adapterFor(source).wrote.turns(source.file, { from, log: () => {} });
+      return new Set(turns.map((t) => t.run));
     } catch {
       // fallback: any run may be in it; the read that sends it says why it failed
       return null;
@@ -596,23 +592,36 @@ export async function publishTurns({
     const runs = runsOf(source);
     return !runs || [...runs].some((run) => before.has(run));
   };
-  /** The runs the hub has a later turn of than one SOURCE still owes: their order is past keeping, a restart of the tender or not. */
-  const passedIn = async (source: Source) => {
-    const places = cursors.get(keyOf(source))?.runs;
-    const now = new Map<string, Stored & { next: number }>();
-    const owed = await lacking(source, unsent(source), now, async (run) => ({
-      next: places?.get(run)?.next ?? 0,
+  /**
+   * The runs SOURCE still owes turns of, from its cursor to its end, but those the hub has a later turn of than one
+   * owed: their order is past keeping, a restart of the tender or not.
+   */
+  const owedInOrder = async (source: Source) => {
+    const cursor = cursors.get(keyOf(source));
+    const places = new Map<string, Stored & { next: number }>();
+    const placeOf = async (run: string) => ({
+      next: cursor?.runs.get(run)?.next ?? 0,
       ...(await storedOf(source, run, deps)),
-    }));
-    return owed.filter((t) => t.n < (now.get(t.run)?.last ?? -1)).map((t) => t.run);
+    });
+    const owed = new Set<string>();
+    const passed = new Set<string>();
+    for (let from = cursor?.offset ?? 0; ;) {
+      const got: Read = adapterFor(source).wrote.turns(source.file, { from, log: () => {} });
+      if (got.end === from) return new Set([...owed].filter((run) => !passed.has(run)));
+      for (const t of await lacking(source, got, places, placeOf)) {
+        owed.add(t.run);
+        if (t.n < (places.get(t.run)?.last ?? -1)) passed.add(t.run);
+      }
+      from = got.end;
+    }
   };
-  /** SOURCE's send failed: what else has a run of its turns waits, unless it is stuck or was passed already. */
+  /** SOURCE's send failed: what else has a run it still owes turns of waits, unless it is stuck or was passed already. */
   const holdBack = async (source: Source) => {
     if (notes.isStuck(turnsOf(source))) return;
-    const runs = runsOf(source);
+    let runs = runsOf(source);
     if (runs)
       try {
-        for (const run of await passedIn(source)) runs.delete(run);
+        runs = await owedInOrder(source);
       } catch (e) {
         // Of its own cause, maybe: the send's failure needn't be the hub's (RISA-6134).
         log(`whether later turns went past ${turnsOf(source)} can't be told, so they wait: ${messageOf(e)}`);

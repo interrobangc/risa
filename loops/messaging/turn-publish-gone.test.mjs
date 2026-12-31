@@ -239,6 +239,21 @@ describe("publishTurns' gone rule", () => {
     expect(await pr.stored()).toEqual(["thr-1 0 Racked.", "thr-1 900 Corked.", "thr-2 0 Tapped."]);
   });
 
+  it("lets a thread go on past a file that can't be renamed and owes no turn (RISA-6124)", async () => {
+    const pr = project();
+    writeFileSync(pr.turns, today("thr-1", 0, "Racked."));
+    await pr.scan(pr.rows);
+    pr.cursors.clear();
+    writeFileSync(pr.turns.replace(".turns.jsonl", ".turns.aside-1.jsonl"), today("thr-1", 0, "Racked."));
+    writeFileSync(pr.turns, today("thr-1", 900, "Corked."));
+    chmodSync(pr.headless, 0o555);
+    try {
+      expect(await pr.scan(pr.rows)).toEqual({ sent: 1, failed: 1 });
+    } finally {
+      chmodSync(pr.headless, 0o755);
+    }
+  });
+
   it("sends a thread that went past a file it can't read on at once after a restart, and one that didn't waits (RISA-6120)", async () => {
     const pr = project();
     writeFileSync(setAsideFile(pr), today("thr-1", 0, "Racked."));
