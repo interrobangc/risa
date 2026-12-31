@@ -39,6 +39,8 @@ type Where = {
   /** The account a parked topic's session comes back on. */
   backOn: StartAccount["backOn"];
   pickWithout: PickWithout;
+  /** The sessions an earlier launch may have left running, unrecorded (launch-left.ts): none of them comes back now. */
+  maybeLive?: Set<string>;
   /** A test's hub call, for the checkout's report; null: the store's own. */
   hub?: HubCall | null;
 };
@@ -191,7 +193,11 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
   name: "fleet",
   runs: ({ workOff, hubDown }) => !workOff && !hubDown,
   fails: "throws",
-  step(facts, { fleet, target, machine, account, room, backOn, next, pickWithout, hub = null }, say) {
+  step(
+    facts,
+    { fleet, target, machine, account, room, backOn, next, pickWithout, maybeLive, hub = null },
+    say,
+  ) {
     const { p, g, env, mode } = facts;
     const { now } = g.facts;
     const { dryRun } = mode;
@@ -282,6 +288,12 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       let written: Claim | null = null;
       const returns = candidate.action === "reopen";
       const session = `prd-${candidate.topic}`;
+      // Before any place or claim: the mark of that launch stands, neither renewed nor taken off.
+      if (returns && maybeLive?.has(session))
+        return {
+          start: false,
+          why: "its last launch may have left a session running, which can't be told yet",
+        };
       let slot = false;
       const slotBack = () => {
         if (slot && returns) writeRecord(p.sessions, session, { launchingAt: undefined });
@@ -331,12 +343,19 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
           if (action === "plan") return { ok: true } as const;
           const file = machineConfigPath(env);
           const got = fits(action, topic);
-          if (!got.ok || cap === null || dryRun || !file) return got;
+          if (!got.ok || dryRun) return got;
+          const mark = () => writeRecord(p.sessions, session, { launchingAt: new Date().toISOString() });
+          if (cap === null || !file) {
+            // No place to take, but a return cut off is found by its mark (launch-left.ts).
+            slot = returns;
+            if (slot) mark();
+            return got;
+          }
           // Under the lock the count alone, again: what a start needs may take a fetch.
           const taken = () => {
             const room = mayStartHere({ cap, running: running() });
             slot = room.ok;
-            if (slot && returns) writeRecord(p.sessions, session, { launchingAt: new Date().toISOString() });
+            if (slot && returns) mark();
             else if (slot) takePlace(env, p.sessions, session);
             return room;
           };

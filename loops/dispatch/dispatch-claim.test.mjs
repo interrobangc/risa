@@ -144,7 +144,7 @@ const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
  */
 function stepOn(
   /** @type {string} */ main,
-  /** @type {{ fleet: any, machine?: string, choice?: any, next?: any, room?: any, mode?: any, now?: number, pickWithout?: any, env?: any }} */ {
+  /** @type {{ fleet: any, machine?: string, choice?: any, next?: any, room?: any, mode?: any, now?: number, pickWithout?: any, env?: any, maybeLive?: Set<string> }} */ {
     fleet,
     machine = "galley",
     choice = START,
@@ -154,6 +154,7 @@ function stepOn(
     now = NOW,
     env = ENV,
     pickWithout = () => ({ choice: { action: "none", why: "nothing to do", reasons: [] } }),
+    maybeLive = undefined,
   },
 ) {
   /** @type {string[]} */
@@ -175,6 +176,7 @@ function stepOn(
     backOn: () => "backup",
     next,
     pickWithout,
+    maybeLive,
   };
   const started = claimStartStep.step(/** @type {any} */ (facts), /** @type {any} */ (earlier), (l) =>
     lines.push(l),
@@ -358,10 +360,33 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
       expect(second?.start).toBe(false);
       expect(second?.choice.why).toContain("the machine's lane cap is full (1 of 1)");
       expect(out(mains[1])).toBe(false);
+      // That launch may have left a session: no retry is let through, and its mark is left as it was.
+      const mark = readFileSync(record(mains[0]), "utf8");
+      const maybeLive = new Set(["prd-oven-timer"]);
+      const claimed = [];
+      const claimIn = (_s, c) => (claimed.push(c), { holder: c });
+      const held = stepOn(mains[0], { fleet: { claimIn }, next, env, maybeLive }).started;
+      expect([held?.start, claimed]).toEqual([false, []]);
+      expect(readFileSync(record(mains[0]), "utf8")).toBe(mark);
       // Its launch failed: the retry is let past its own mark, and the place is still no other's.
       expect(run(mains[0])?.start).toBe(true);
       expect(run(mains[1])?.start).toBe(false);
       rmSync(root, { recursive: true, force: true });
+    });
+
+    it("is marked as launched with no lane cap too, so that one cut off is found, and not once refused (RISA-6156)", () => {
+      const main = realpathSync(tempDir("dispatch-claim-uncapped-"));
+      const file = join(main, ".loops", ".sessions", "prd-oven-timer.json");
+      mkdirSync(join(main, ".loops", ".sessions"), { recursive: true });
+      const dead = { kind: "prd", topic: "oven-timer", managed: true, started: "2026-11-30T09:00:00Z" };
+      writeFileSync(file, JSON.stringify(dead));
+      const marked = (/** @type {string} */ machine) => {
+        const claimIn = (/** @type {unknown} */ _s, /** @type {any} */ c) => ({ holder: { ...c, machine } });
+        stepOn(main, { fleet: { claimIn }, next });
+        return "launchingAt" in JSON.parse(readFileSync(file, "utf8"));
+      };
+      expect([marked("pantry"), marked("galley")]).toEqual([false, true]);
+      rmSync(main, { recursive: true, force: true });
     });
 
     it("nor does a plain start, whose session has no record till its worktree is made (RISA-6164)", () => {

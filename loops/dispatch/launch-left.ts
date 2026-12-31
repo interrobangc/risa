@@ -215,6 +215,8 @@ export const settleLeftStep: Step<object, Set<string>, EarlyFacts> = {
           if (launchRuns(p.sessions, left.session) || settleOne(left, now, door, say))
             unsettled.add(left.session);
         } catch (e) {
+          // Its session may be up, and its record not written.
+          unsettled.add(left.session);
           say(
             `  ${left.session}: settling its cut-off start failed: ${e instanceof Error ? e.message : String(e)}`,
           );

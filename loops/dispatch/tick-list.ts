@@ -351,7 +351,8 @@ const PICK: Line<Taken, Results>[] = [
         const seen = fleet?.applyClaims?.(read, claims, { project, machine: here.machine });
         return nextPick({ ...(seen?.facts ?? read), refused }, how);
       };
-      return { fleet, target, next: need(t, "next"), pickWithout, hub: t.given.hub, ...here };
+      const { maybeLive } = t.results;
+      return { fleet, target, next: need(t, "next"), pickWithout, maybeLive, hub: t.given.hub, ...here };
     },
     as: "started",
     held: "lead",

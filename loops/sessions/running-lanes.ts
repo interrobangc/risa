@@ -14,13 +14,12 @@ const at = (value: unknown) => Date.parse(String(value)) || 0;
 
 /** Whether the dispatcher's launch of RECORD's session is out: marked before it, its start written once it is up. */
 export function launchOut(record: { started?: unknown; launchingAt?: unknown }, now: number): boolean {
-  const launching = at(record.launchingAt);
-  // A start is known to the second.
-  return launching >= at(record.started) + 1000 && now - launching < LAUNCH_MOST_MS;
+  return launchUnanswered(record) && now - at(record.launchingAt) < LAUNCH_MOST_MS;
 }
 
 /** Whether the last launch marked on RECORD came to no session it knows of, however long ago: its start is an earlier one's. */
 export const launchUnanswered = (record: { started?: unknown; launchingAt?: unknown }): boolean =>
+  // A start is known to the second.
   at(record.launchingAt) >= at(record.started) + 1000;
 
 /** Whether A and B are one folder, whatever links lead there. */
