@@ -154,7 +154,7 @@ load_ceiling_wait() {
   load_read
   [[ -n $load_five ]] && load_lt "$most" "$load_five" || return 0
   load_wait_on="the 5-minute load $load_five, over $most"
-  echo "The machine is far too busy (5-minute load $load_five, over $most, the most anything starts on): waiting up to ${max}s before $what…"
+  echo "The machine is far too busy (5-minute load $load_five, over $most, the most anything starts on): waiting up to ${max}s before ${what}…"
   turns=$root/.load-turns
   place=w$(printf '%012d' "$t0")-$$-$RANDOM
   while :; do
