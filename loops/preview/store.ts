@@ -125,7 +125,7 @@ export type StalePreview = { path: string; ageMs: number; kind: "preview" | "hal
 /** The previews past their days NOW, and the copies cut short over a day ago, by the time in their names: the one rule. */
 export function stalePreviews(env: NodeJS.ProcessEnv = process.env, now = Date.now()): StalePreview[] {
   const root = previewsDir(env);
-  let entries;
+  let entries: { name: string; isDirectory(): boolean }[];
   try {
     entries = readdirSync(root, { withFileTypes: true });
   } catch (e) {

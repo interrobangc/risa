@@ -4,14 +4,33 @@
 //   /-/health          `risa-preview <release>`: how the command knows that it is this server
 //   /<id>/<path>       a file of a preview; a folder's index.html, else a page made of what is in it
 import { open, readdir } from "node:fs/promises";
-import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer } from "node:http";
 import { extname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tailnetAddress } from "../config/tailnet.ts";
 import { releaseOf } from "../shared/this-release.ts";
 import { PREVIEW_DAYS, isPreviewId, previewFile } from "./store.ts";
+
+/** What is used here of Node's own http types, which this repo has none of. */
+type Request = { method?: string; url?: string; headers: { range?: string } };
+type Response = {
+  req: Request;
+  headersSent: boolean;
+  setHeader(name: string, value: string): void;
+  writeHead(status: number, headers: Record<string, string | number>): void;
+  end(body?: string): void;
+  destroy(): void;
+};
+type Server = {
+  listen(port: number, address: string, done: () => void): void;
+  address(): { port: number };
+  once(event: "error", fn: (e: Error) => void): void;
+  off(event: "error", fn: (e: Error) => void): void;
+  close(done: () => void): void;
+  closeAllConnections(): void;
+};
+type Entry = { name: string; isDirectory(): boolean; isFile(): boolean };
 
 /** One port on every machine, so that a link stays the same after a restart. */
 export const PREVIEW_PORT = 8790;
@@ -99,7 +118,7 @@ function rangeOf(header: string | undefined, size: number): { start: number; end
   return start < size ? { start, end } : "none";
 }
 
-function say(res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) {
+function say(res: Response, status: number, body: string, headers: Record<string, string> = {}) {
   res.writeHead(status, {
     "Content-Type": "text/plain; charset=utf-8",
     "Content-Length": Buffer.byteLength(body),
@@ -119,7 +138,7 @@ function partsOf(path: string): string[] | null {
   }
 }
 
-async function answer(req: IncomingMessage, res: ServerResponse, env: NodeJS.ProcessEnv, release: string) {
+async function answer(req: Request, res: Response, env: NodeJS.ProcessEnv, release: string) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Referrer-Policy", "no-referrer");
@@ -144,7 +163,7 @@ async function answer(req: IncomingMessage, res: ServerResponse, env: NodeJS.Pro
       if (!slash) return say(res, 301, "", { Location: `/${[id, ...segments].map(part).join("/")}/` });
       const index = previewFile(id, [...segments, "index.html"], env);
       if (!index) {
-        const entries = (await readdir(at, { withFileTypes: true }))
+        const entries = ((await readdir(at, { withFileTypes: true })) as Entry[])
           .filter((e) => e.isDirectory() || e.isFile())
           .map((e) => ({ name: e.name, folder: e.isDirectory() }))
           .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
@@ -177,7 +196,7 @@ type Given = { env?: NodeJS.ProcessEnv; release?: string | null };
 
 /** The server, for its caller to bind. */
 export function previewServer({ env = process.env, release = releaseOf() }: Given = {}): Server {
-  return createServer((req, res) => {
+  return createServer((req: Request, res: Response) => {
     answer(req, res, env, release ?? "unknown").catch(() => {
       // The reader left, or the file went as it was read.
       if (res.headersSent) res.destroy();
@@ -233,7 +252,7 @@ export async function runPreviewServer({
   retryMs?: number;
   checkMs?: number;
 }): Promise<void> {
-  let up: { server: Server; address: string } | null = null;
+  let up = null as { server: Server; address: string } | null;
   let last = "";
   const tell = (line: string) => {
     if (line !== last) log((last = line));
@@ -248,7 +267,7 @@ export async function runPreviewServer({
       try {
         await listen(server, port, now);
         up = { server, address: now };
-        tell(`serving on http://${now}:${(server.address() as AddressInfo).port}`);
+        tell(`serving on http://${now}:${server.address().port}`);
       } catch (e) {
         tell(`can't listen on ${now}:${port}, trying again: ${e instanceof Error ? e.message : e}`);
       }

@@ -168,7 +168,7 @@ WantedBy=default.target
     {
       refuse = () => null,
       vars,
-    }: { refuse?: (config: Machine) => Refusal | null; vars?: Record<string, string> } = {},
+    }: { refuse?: (config: Machine | null) => Refusal | null; vars?: Record<string, string> } = {},
   ): UnitEnsured<Refusal> {
     try {
       if (isOff(env)) return { did: "off" };

@@ -41,15 +41,19 @@ export function tailnetAddress(
   const bin = tailscaleBin(env);
   if (!bin) return Promise.resolve(null);
   return new Promise((resolve) => {
-    execFile(bin, ["ip", "-4"], { env, timeout: timeoutMs, killSignal: "SIGKILL" }, (e, out) =>
-      resolve(
-        e
-          ? null
-          : (out
-              .split("\n")
-              .map((l) => l.trim())
-              .find(tailnetIp) ?? null),
-      ),
+    execFile(
+      bin,
+      ["ip", "-4"],
+      { env, timeout: timeoutMs, killSignal: "SIGKILL" },
+      (e: Error | null, out: string) =>
+        resolve(
+          e
+            ? null
+            : (out
+                .split("\n")
+                .map((l) => l.trim())
+                .find(tailnetIp) ?? null),
+        ),
     );
   });
 }
