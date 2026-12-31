@@ -18,7 +18,7 @@
 
 **The lander:** a standing row's `lander` flag; machine `headless`: ignored. Once the pin reads them: `paths.judgment`, prefixes models must see; `lander.model`, its orchestrator (else machine `sessions.landerModel`, `opus`; a handed-back wave ends on Opus).
 
-**Codex reviews:** `codexReview.{topic,fixTopic,hotfix}` (`false`: off; default on; over the machine's same key): which PRs ask Codex and wait for it. Off: the code skeptic's go lands it. Set it once the pin reads it.
+**Codex reviews:** `codexReview.{topic,fixTopic,hotfix}` (`false`: off; default on; over the machine's same key): which PRs ask Codex and wait for it (`fixTopic`: a standing row's, and any topic named `fixes-…`). Off: the code skeptic's go lands it. Set it once the pin reads it.
 
 **CodeRabbit's findings:** `codeRabbit.topic` (default: unset): each landing through a PR files the new inline comments on the last 5 merged PRs as bugs in that topic, and waits for nothing. Unset: no landing asks. Set it once the pin reads it.
 

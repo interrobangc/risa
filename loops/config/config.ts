@@ -85,7 +85,7 @@ export const liveHot = (hot: readonly string[] = [], never: readonly string[] = 
 
 /**
  * The PR types `codexReview` switches (RISA-4567): a topic's wave, a fix topic's (a `standing`
- * row) and a hotfix. The machine config's key has the same shape; landing/codex-types.ts reads both.
+ * row, or any topic named `fixes-…`) and a hotfix. The machine config's key has the same shape; landing/codex-types.ts reads both.
  */
 export const CODEX_REVIEW_TYPES = ["topic", "fixTopic", "hotfix"] as const;
 export type CodexReviewType = (typeof CODEX_REVIEW_TYPES)[number];

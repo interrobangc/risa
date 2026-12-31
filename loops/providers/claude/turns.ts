@@ -258,7 +258,7 @@ export function sizeOf(file: string, opts: { agent?: boolean } = {}) {
 
 /** A notification's text: a task notification, or a message from another session or an agent. */
 const NOTE =
-  /^\s*(?:Another Claude session sent a message:\s*)?<(?:task-notification|cross-session-message|agent-message)\b/;
+  /^\s*(?:Another Claude session sent a message:|<(?:task-notification|cross-session-message|agent-message)\b)/;
 const partsOf = (c: any) =>
   typeof c === "string"
     ? c

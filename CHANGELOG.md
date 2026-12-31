@@ -4,6 +4,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A topic named `fixes-…` asks Codex as a fix topic does:** `codexReview.fixTopic` counted only a standing row, so with fixes off and topics on, a one-time fix topic (`fixes-tooling-24`) still had Codex asked and waited for. With topics off and fixes on it is the other way round: such a topic now asks Codex and waits for it. `codexReview.fixTopic` decides for both kinds (RISA-6276)
+
+### Other changes
+
+- **`risa land` takes `--order <p-id>`:** a topic built in slices, past its review rounds, had no way to land on a standing order of yours, as `check-and-land` refuses it. That refusal now names the two commands, and `land`'s help lists `--order` and `--local-check`. A project does nothing (RISA-6040, RISA-6275)
+- **Another session's message no longer counts as you typing:** one that came as plain text set the time of your last prompt, so sessions you never wrote to read as just used by you. A project does nothing (RISA-6272)
+
 ## v0.65.3
 
 ### Changes a project may need to act on

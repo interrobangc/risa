@@ -91,6 +91,11 @@ describe("a log that ends on a notification", () => {
       [reply(20), prompt(11, 'Another Claude session sent a message:\n<cross-session-message from="x">hi')],
       msAgo(11),
     ],
+    [
+      "another session's message with no tag",
+      [reply(20), prompt(11, "Another Claude session sent a message:\nThe wave has landed.")],
+      msAgo(11),
+    ],
     ["an agent's message", [reply(20), queued(11, '<agent-message from="a1">done')], msAgo(11)],
     ["a cut first line and junk skipped", ['ype":"assistant"}', "not json", queued(11)], msAgo(11)],
     ["none once a reply follows", [queued(11), reply(10)], null],
