@@ -127,7 +127,7 @@ if (mode === "fail") {
   process.exit(1);
 }
 // \`prd show\`: a planned row with STUB_FLAGS' flags for its topic.
-if (process.argv[2] === "prd") {
+if (process.argv[2] === "prd" && process.argv[3] !== "list") {
   if (process.argv[3] === "show") {
     const flags = JSON.parse(env.STUB_FLAGS ?? "{}")[process.argv[4]] ?? [];
     console.log(JSON.stringify({ topic: process.argv[4], flags, state: "planned" }));

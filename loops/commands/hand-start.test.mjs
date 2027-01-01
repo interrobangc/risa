@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { claimTopic, drop } from "../scheduling/claim-rules.ts";
 import { HubDown } from "../store/hub-db.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { handStart, keepFor, needsRefusal } from "./hand-start.ts";
 
@@ -44,14 +45,13 @@ function bakery({ tags = [], flags = {}, claims = [], machines = [], hub = "up",
       name: "bakery",
       inbox: store ? { repo: join(root, `store-${Math.random()}.git`) } : undefined,
     },
-    env: {
+    env: childEnv({
       PATH: process.env.PATH,
       HOME: join(root, "home"),
       RISA_MACHINE_NAME: "galley",
       RISA_MACHINE_CONFIG: machineFile,
-      RISA_MACHINE_PROBE: "off",
       RISA_INBOX_STORE: join(root, "clones"),
-    },
+    }),
     flags: (/** @type {string} */ topic) => (topic in flags ? (flags[topic] ?? null) : []),
     hub: (/** @type {string} */ op, /** @type {any} */ args) => {
       if (hub === "down") throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
