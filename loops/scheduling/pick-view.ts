@@ -224,7 +224,8 @@ export function emptyLanes(facts: PickFacts): Set<string> {
 
 /**
  * The running topics of FACTS by lane: HELD, those that hold one, and PARKED, those of a prd/ worktree that hold none,
- * their session gone and nothing about to bring one back. A parked one keeps its hot files and its claim: the worktree
+ * their session gone and nothing about to bring one back. A parked one keeps its hot files and, unless it is
+ * empty (emptyLanes), its claim: the worktree
  * still has the edits. UNSURE: those of HELD parked at the last tick, of which this one can't tell, and those parked
  * here that another machine runs in a lane. DRAINED: a usage limit or a login holds the starts or the plans, or a topic with work on
  * a program or an account of its own (RISA-6187).

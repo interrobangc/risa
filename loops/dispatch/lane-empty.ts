@@ -3,8 +3,8 @@
 // only of the topics scheduling's emptyLanes names.
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { configPath, loadConfig } from "../config/config.ts";
-import { unlandedWork } from "../landing/door.ts";
+import { branchKinds, configPath, loadConfig } from "../config/config.ts";
+import { journalOf, unlandedWork } from "../landing/door.ts";
 import { copyStatus } from "../planning/door.ts";
 import { oursIn } from "../providers/door.ts";
 import type { StepFacts } from "./step.ts";
@@ -20,10 +20,14 @@ export function planEdits(topic: string, { p, env }: Pick<Facts, "p" | "env">, f
 }
 
 /**
- * What is in hand in TOPIC's worktree, or null: an edit, a commit not landed, a plan not saved, a session no record
- * names. Throws for one that can't be read: whoever asks leaves the lane as it is.
+ * What is in hand in TOPIC's worktree, or null: an edit, a commit not landed, a landing cut off, a plan not
+ * saved, a session no record names. Throws for one that can't be read: whoever asks leaves the lane as it is.
  */
-export function inHand(topic: string, { p, g, env }: Facts): string | null {
+export function inHand(
+  topic: string,
+  { p, g, env }: Facts,
+  journal: Pick<ReturnType<typeof journalOf>, "list"> = journalOf({ env, root: p.loops }),
+): string | null {
   const dir = join(p.loops, topic);
   const edits = execFileSync(
     "git",
@@ -34,6 +38,8 @@ export function inHand(topic: string, { p, g, env }: Facts): string | null {
   const unlanded = unlandedWork(p.main, topic);
   if (unlanded === null) throw new Error("git can't say whether its commits are landed");
   if (unlanded) return "a commit that isn't landed";
+  const branch = branchKinds().branch("prd", topic);
+  if (journal.list().some((r) => r.branch === branch)) return "a landing that isn't finished";
   if (planEdits(topic, { p, env }, false)) return "a plan that isn't saved";
   const { live, unread } = oursIn(dir, { table: g.processes(), env });
   if (unread.length) throw new Error(`the folder of pid ${unread.join(", ")} can't be read`);

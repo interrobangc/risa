@@ -27,15 +27,17 @@ describe("inHand", () => {
     const tree = join(loops, "rye");
     git(main, "worktree", "add", "-q", "-b", `${config.branches.prefixes.prd}rye`, tree);
     const env = childEnv({ HOME: main, RISA_CONFIG: join(main, "risa.json") });
-    const ask = () =>
-      inHand("rye", /** @type {any} */ ({ p: { main, loops }, g: { processes: () => new Map() }, env }));
-    expect(ask()).toBeNull();
+    const facts = /** @type {any} */ ({ p: { main, loops }, g: { processes: () => new Map() }, env });
+    const ask = (/** @type {string[]} */ ...landing) =>
+      inHand("rye", facts, { list: () => /** @type {any} */ (landing.map((branch) => ({ branch }))) });
+    expect(ask(`${config.branches.prefixes.prd}oats`)).toBeNull();
+    expect(ask(`${config.branches.prefixes.prd}rye`)).toBe("a landing that isn't finished");
     writeFileSync(join(tree, "loaf.ts"), "export {};\n");
     expect(ask()).toBe("uncommitted changes");
     git(tree, "add", "-A");
     git(tree, "commit", "-q", "-m", "loaf");
     expect(ask()).toBe("a commit that isn't landed");
     rmSync(tree, { recursive: true });
-    expect(ask).toThrow();
+    expect(() => ask()).toThrow();
   });
 });
