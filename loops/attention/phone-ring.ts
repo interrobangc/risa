@@ -101,9 +101,14 @@ export function ring(n: NewNotice, by: RingBy): Rung {
   if (sent.taken === false)
     return { how: "failed", why: `the hub couldn't take it (${down}), nor a phone (${sent.why})` };
   if (n.kind === "alarm")
-    keepPhone(env, (kept) => {
-      kept.rang = [...(kept.rang ?? []), { ...notice, sent_at: notice.created_at }];
-    });
+    try {
+      keepPhone(env, (kept) => {
+        kept.rang = [...(kept.rang ?? []), { ...notice, sent_at: notice.created_at }];
+      });
+    } catch (e) {
+      // It rang all the same: whoever asked keeps its id, and doesn't ring again.
+      console.error(`phone: the alarm ${notice.id} rang, but couldn't be kept: ${wordsOf(e)}`);
+    }
   return { how: "sent", id: notice.id };
 }
 
