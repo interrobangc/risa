@@ -173,6 +173,9 @@ export const overBudget = onCall(budgetsModule, "overBudget");
 const startHereModule = (): typeof import("./start-here.ts") => require("./start-here.ts");
 export const mayStartHere = onCall(startHereModule, "mayStartHere");
 export const needsOf = onCall(startHereModule, "needsOf");
+export const offering = onCall(startHereModule, "offering");
+export const offeredBy = onCall(startHereModule, "offeredBy");
+export const keptFor = onCall(startHereModule, "keptFor");
 
 const offersModule = (): typeof import("./offers.ts") => require("./offers.ts");
 export const queueNow = onCall(offersModule, "queueNow");

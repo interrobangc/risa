@@ -4,9 +4,10 @@
 import { dirname, join } from "node:path";
 import { branchKinds, loadConfig } from "../config/config.ts";
 import { laneCapOf, loadMachineConfig, machineConfigPath, tagsOf } from "../config/machine.ts";
+import { needsIn, onlyOn } from "../config/machine-needs.ts";
 import { checkoutFit } from "../fleet/door.ts";
 import { PlanUnread, publishedPlan as publishedText } from "../planning/door.ts";
-import { claimStep, claimsFirst, mayStartHere, needsOf } from "../scheduling/door.ts";
+import { claimStep, claimsFirst, mayStartHere, needsOf, offering } from "../scheduling/door.ts";
 import type { Claims, OtherWith, Pick as DispatchPick, PickFacts } from "../scheduling/door.ts";
 import { writeRecord } from "../sessions/door.ts";
 import { withLock } from "../shared/lock.ts";
@@ -172,6 +173,10 @@ function otherWith({ others, unread }: Machines, tag: string): OtherWith {
   return unread.length ? { unread: `the machines' records couldn't be read: ${unread.join("; ")}` } : null;
 }
 
+/** Whether MACHINE is among MACHINES; `unread`: not there, and a record that can't be read may be its. */
+const worksHere = ({ others, unread }: Machines, machine: string) =>
+  others.some((r) => r.machine === machine) || (unread.length ? { unread: unread.join("; ") } : false);
+
 /**
  * Claim, then start (scheduling's claimStep). Before any claim the checkout is asked (fleet's checkoutFit): its
  * trunk fetched and fast-forwarded to origin's, and a checkout that can't be takes no new work, said in a line
@@ -186,7 +191,8 @@ function otherWith({ others, unread }: Machines, tag: string): OtherWith {
  *
  * A parked topic's return (RISA-6014) is claimed as a start is: this machine's cap, and the budget of the account its
  * session launches on. Its worktree is here already, so neither the checkout nor its plan's tags are asked, and its
- * claim stays this machine's when it is refused.
+ * claim stays this machine's when it is refused. What its row asks of a machine (RISA-6299) is asked of both: its
+ * needs, and the one machine it is kept for. A plan is written anywhere.
  *
  * Under a cap the count and what takes the place are one step, under a lock every project of this machine takes: a
  * return's launch mark, which counts as a lane, or a start's place (lane-places.ts), as its session has no record till
@@ -235,8 +241,16 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
     };
     const project = target?.project ?? "";
     let machines: Machines | undefined;
-    const othersHave = (tag: string) =>
-      otherWith((machines ??= machinesOn(fleet, target, { machine, now })), tag);
+    const known = () => (machines ??= machinesOn(fleet, target, { machine, now }));
+    const othersHave = (tag: string) => otherWith(known(), tag);
+    const whoOffers = (tag: string) => offering({ records: known().others, unread: known().unread }, tag);
+    /** What TOPIC's row, as the pick read it, asks of a machine. */
+    const marksOf = (topic: string) => {
+      const flags = g.facts.rows.find((r) => r.topic === topic)?.flags ?? [];
+      const kept = onlyOn(flags);
+      const only = kept && kept !== machine ? { machine: kept, works: () => worksHere(known(), kept) } : null;
+      return { must: needsIn(flags), only, whoOffers };
+    };
     let planRead = false;
     const needs = (topic: string) => {
       const needed = neededBy(p.main, topic, { env, fetch: !planRead });
@@ -349,8 +363,10 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
           cap === null ? 0 : lanesTaken(env, m, { sessions: p.sessions, name: session });
         const fits = (action: string, topic: string) =>
           mayStartHere({
+            topic,
             cap,
             running: running(),
+            ...marksOf(topic),
             needs: () => (action === "start" ? needs(topic) : []),
             has: tagsOf(m, env),
             othersHave,

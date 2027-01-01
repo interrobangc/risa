@@ -85,6 +85,12 @@ export function applyClaims<F extends PickFacts>(
 /** A live lane's claim is renewed this often. */
 export const RENEW_MS = 5 * 60_000;
 
+/**
+ * A claim of this machine's this young is left alone with no worktree of its topic here: a start is being made
+ * (RISA-6299). The worktree is made before the install and the stack, so only its checks and a fetch fall in it.
+ */
+export const CLAIM_GRACE_MS = 5 * 60_000;
+
 type Choice = { action?: string; topic?: string | null; returns?: true };
 /** Whether CHOICE goes ahead only on a claim: the pick's start or plan, or a parked topic's return, a start too. */
 export const claimsFirst = <C extends Choice>(
@@ -211,7 +217,7 @@ export function runningHere({
  * topic is run for now (undefined: not known), goes with each renewal, and a claim that says another is renewed at once,
  * as the other machines count their lanes by it (RISA-5449). The claim of a topic in GIVEN (its lane here is empty) is
  * dropped by GIVE, so any machine may take the topic (RISA-6336). One whose
- * topic isn't in LANES (the worktree went) is landed when MERGED says its prd/ branch is in
+ * topic isn't in LANES is left alone for CLAIM_GRACE_MS from its `at`; past it (the worktree went) it is landed when MERGED says its prd/ branch is in
  * origin's trunk, else dropped. A landed claim (any machine's) on a topic in DONE (the
  * lead's own rows that read done; pass none on a machine that isn't the lead) is dropped. Each topic in
  * UNCLAIMED (run here, the hub holding no claim on it) is claimed again by CLAIM: `true` (a
@@ -285,8 +291,8 @@ export function laneStep({
           act(`renewed ${name}: it is ${KIND_WORDS[kind]} now`, () => renew(c, account, kind));
         else if (!Number.isFinite(last) || now - last >= RENEW_MS)
           act(`renewed ${name}`, () => renew(c, account, kind));
-      } else if (merged(c.topic))
-        act(`landed ${name}: its lane is gone and its branch merged`, () => land(c));
+      } else if (now - Date.parse(c.at ?? "") < CLAIM_GRACE_MS) continue;
+      else if (merged(c.topic)) act(`landed ${name}: its lane is gone and its branch merged`, () => land(c));
       else act(`dropped ${name}: its lane is gone and its branch isn't merged`, () => drop(c));
     } else if (c.state === "landed" && done.includes(c.topic))
       act(`dropped ${name}'s landed claim: its row reads done`, () => drop(c));

@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { pick } from "./pick.ts";
 import { lanesNow } from "./pick-view.ts";
-import { RENEW_MS, applyClaims, laneStep } from "./claim-steps.ts";
+import { CLAIM_GRACE_MS, RENEW_MS, applyClaims, laneStep } from "./claim-steps.ts";
 import { claimTopic, land } from "./claim-rules.ts";
 
 /** @type {import("./claim-rules.ts").Claims} */
@@ -149,21 +149,23 @@ describe("laneStep", () => {
   });
 
   it("lands a gone lane whose branch is merged and drops one whose branch isn't; others' claims stay", () => {
-    const { acts, lines } = run(T + 60_000);
-    expect(acts).toEqual(["land proofing", "drop crust"]);
+    const { acts, lines } = run(T + CLAIM_GRACE_MS);
+    expect(acts).toEqual(["renew oven-timer", "land proofing", "drop crust"]);
     expect(lines).toEqual([
+      `fleet: renewed ${PROJECT}/oven-timer`,
       `fleet: landed ${PROJECT}/proofing: its lane is gone and its branch merged`,
       `fleet: dropped ${PROJECT}/crust: its lane is gone and its branch isn't merged`,
     ]);
   });
 
   it("a failed edit is one line, and the rest still run", () => {
-    const { lines } = run(T + 60_000, {
+    const { lines } = run(T + CLAIM_GRACE_MS, {
       land: () => {
         throw new Error("push refused");
       },
     });
     expect(lines).toEqual([
+      `fleet: renewed ${PROJECT}/oven-timer`,
       `fleet: couldn't land ${PROJECT}/proofing: its lane is gone and its branch merged (push refused)`,
       `fleet: dropped ${PROJECT}/crust: its lane is gone and its branch isn't merged`,
     ]);

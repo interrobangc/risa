@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { laneStep, runningHere } from "./claim-steps.ts";
+import { CLAIM_GRACE_MS, laneStep, runningHere } from "./claim-steps.ts";
 import { pathsOf } from "../dispatch.mjs";
 import { laneTick } from "../dispatch/step-calls-fixture.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
@@ -237,7 +237,7 @@ describe("laneTick's re-claim", () => {
       v: /** @type {const} */ (1),
       claims: [{ ...claims.claims[0], topic: "yeast-meter", machine: "mac-a" }],
     };
-    const tick = () =>
+    const tick = (now = T) =>
       laneTick(p, {
         fleet,
         target: { project: "bakery", store },
@@ -248,7 +248,7 @@ describe("laneTick's re-claim", () => {
         read: { rows: [] },
         claimed: null,
         env,
-        now: T,
+        now,
         dryRun: false,
         worktrees: [],
         account: () => "personal",
@@ -257,7 +257,7 @@ describe("laneTick's re-claim", () => {
     tick();
     expect(dropped).toEqual([]);
     rmSync(join(p.loops, "plan-yeast-meter"), { recursive: true });
-    tick();
+    tick(T + CLAIM_GRACE_MS);
     expect(dropped).toEqual(["yeast-meter"]);
   });
 
