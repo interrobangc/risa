@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.69.1
+
 ### Changes a project may need to act on
 
 - **A landing takes out the quarantine lines it made stale:** a test the trunk listed as flaky after the branch's last sync, and the branch had renamed or removed, left a line naming no test, which failed the project's own check on every later run. Past its merge, a landing puts the lines of the test files it changed to `hooks.quarantineCheck`, one by one; one refused (exit 1) leaves the list, with a note on its item and a line in the landing report. A project with no such hook sees no change (RISA-6347)
