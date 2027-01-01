@@ -658,7 +658,7 @@ describe("pnpm prd context", () => {
     }
   });
 
-  it("gives each live row userAt: its own heartbeat record's promptAt under its pid, never an agent's", () => {
+  it("gives each live row userAt and liveModel: its own heartbeat record's under its pid, never an agent's", () => {
     const child = spawn("sleep", ["600"], { stdio: "ignore" });
     try {
       const started = new Date().toISOString();
@@ -673,7 +673,10 @@ describe("pnpm prd context", () => {
         writeFileSync(join(dir, file), JSON.stringify(record));
       };
       const typed = "2026-11-22T11:58:00.000Z";
-      beat("prd-typed", "session.json", { pid: child.pid, agent: null, promptAt: typed });
+      const answer = { type: "assistant", message: { model: "claude-opus-5-6" } };
+      writeFileSync(join(root, "typed.jsonl"), `${JSON.stringify(answer)}\n`);
+      const log = { transcript: join(root, "typed.jsonl") };
+      beat("prd-typed", "session.json", { pid: child.pid, agent: null, promptAt: typed, ...log });
       // An agent's later promptAt under the same pid never counts.
       beat("prd-typed", "agent-1.json", {
         pid: child.pid,
@@ -681,7 +684,7 @@ describe("pnpm prd context", () => {
         promptAt: "2026-11-22T11:59:00.000Z",
       });
       // A record left by an earlier session under the name: another pid.
-      beat("prd-other-pid", "session.json", { pid: PID, agent: null, promptAt: typed });
+      beat("prd-other-pid", "session.json", { pid: PID, agent: null, promptAt: typed, ...log });
       beat("prd-agent-only", "agent-2.json", { pid: child.pid, agent: "agent-2", promptAt: typed });
       const rows = liveSizes(sessions, { flavor: "none" });
       const byName = Object.fromEntries(rows.map((r) => [r.name, r.userAt]));
@@ -691,6 +694,10 @@ describe("pnpm prd context", () => {
         "prd-other-pid": null,
         "prd-typed": typed,
       });
+      // The model it runs on is read from that same record's transcript.
+      expect(rows.filter((r) => r.liveModel).map((r) => [r.name, r.liveModel])).toEqual([
+        ["prd-typed", "claude-opus-5-6"],
+      ]);
     } finally {
       child.kill();
     }

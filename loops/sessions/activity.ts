@@ -21,7 +21,7 @@
 //     hard its kind's under the project's config; size, over and note null with no
 //     size record of its pid's), transcript (its own heartbeat record's transcript file,
 //     or null), and from the session's record its cli, sessionId, model and configDir (each
-//     null when absent). A heartbeat record under another pid is an earlier session's: none. With
+//     null when absent); liveModel, the full id it runs on now (live-model.ts), or null. A heartbeat record under another pid is an earlier session's: none. With
 //     none, state is the session's driver's own word where its program has one (toldState), since null.
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.ts; RISA_JOBS_DIR as
@@ -42,6 +42,7 @@ import { sessionLabel } from "./session-names.ts";
 import { defaultDir, launchFolder } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { adapterFor, can, unknownProgram } from "../providers/door.ts";
+import { liveModel } from "./live-model.ts";
 import { passProbe, recordLive } from "./liveness.ts";
 
 const USAGE = "usage: risa activity [--json] [--session <name>]";
@@ -246,6 +247,7 @@ export function activityRows(
     const beat = beats.get(name) ?? null;
     const { state: beaten, since, commands, subagents } = activityOf(beat, { now });
     const state = beat ? beaten : toldState(sessions, name, record);
+    const transcript = typeof beat?.transcript === "string" ? beat.transcript : null;
     return {
       name,
       pid: record.pid,
@@ -259,10 +261,11 @@ export function activityRows(
       subagents,
       jobs: jobs.filter((j) => j.owner === name).map(({ owner: _owner, ...j }) => j),
       context: contextOf(contextDir, name, record, { config, now, sessions }),
-      transcript: typeof beat?.transcript === "string" ? beat.transcript : null,
+      transcript,
       cli: textOr(record.cli),
       sessionId: textOr(record.sessionId),
       model: textOr(record.model),
+      liveModel: liveModel(sessions, name, record, transcript),
       configDir: textOr(record.configDir),
     };
   });

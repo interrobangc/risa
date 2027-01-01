@@ -11,7 +11,8 @@
 //   context                    the calling session's size and its limits
 //   context --keep "<why>"     leave it alone for RISA_CONTEXT_KEEP_MIN (30)
 //   context --all [--json]     every live session (each JSON row's `label`: its flavor label, or null;
-//                              its `model`: the session record's, or null)
+//                              its `model`: the session record's, or null;
+//                              its `liveModel`: the full id it runs on now, or null)
 //
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";

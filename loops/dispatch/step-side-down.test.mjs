@@ -1,7 +1,7 @@
 // A session outside a lane that nothing brings back (step-side-down.ts, RISA-6101): which is told of, and once. All made up.
 import { describe, expect, it } from "vitest";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnSides } from "./step-side-down.ts";
+import { SERVICE_BACK_MS, actOnSides } from "./step-side-down.ts";
 
 const codex = {
   cli: "codex",
@@ -35,6 +35,7 @@ function ticks(/** @type {any[][]} */ ...runs) {
         named: new Set(records.map((r) => r.name)),
         rotating: (r) => r.record.rotating === "now",
         mute: records.some((r) => r.mute),
+        now: records.find((r) => r.at)?.at ?? 0,
       },
       door,
       () => {},
@@ -98,7 +99,7 @@ describe("a side session whose driver was killed", () => {
     ["ended", [up(), down({ ended: "2027-01-15T03:00:00Z" })]],
     ["signed off", [up(), down({ bye: "2027-01-15T03:00:00Z" })]],
     ["a lane's", [up({ kind: "prd" }), down({ kind: "prd" })]],
-    ["one its program keeps up itself", [up({ cli: undefined }), down({ cli: undefined })]],
+    ["a tab's of a program with a service", [up({ cli: undefined }), down({ cli: undefined })]],
     ["an area's lead", [up({ kind: "backlog", role: "lead" }), down({ kind: "backlog", role: "lead" })]],
     [
       "the kept backlog session",
@@ -108,6 +109,31 @@ describe("a side session whose driver was killed", () => {
     ["gone with its record", [up(), []]],
   ])("is not told of when it is %s", (_, runs) => {
     expect(ticks(...runs).counts.at(-1)).toBe(0);
+  });
+
+  // RISA-6327
+  it("is told of once it stayed down, when its program's service may bring it back", () => {
+    const claude = { kind: "backlog", role: "researcher", cli: undefined, headless: true };
+    const at = (/** @type {number} */ ms) => ({ name: "researcher-moss", at: ms });
+    const last = 1000 + SERVICE_BACK_MS;
+    const { sent, counts, state } = ticks(
+      up(claude, at(500)),
+      down(claude, at(1000)),
+      down(claude, { ...at(last), unknown: true }),
+      down(claude, at(last - 1)),
+      down(claude, at(last)),
+      down(claude, at(last + 1)),
+    );
+    expect(counts).toEqual([0, 0, 0, 0, 1, 0]);
+    expect(sent[4][0][1]).toContain("'/r oak/session.sh' researcher-moss --headless --resume --");
+    expect(state).toEqual({});
+    const back = ticks(
+      up(claude, at(500)),
+      down(claude, at(1000)),
+      up(claude, at(last)),
+      down(claude, at(last + 1)),
+    );
+    expect(back.counts).toEqual([0, 0, 0, 0]);
   });
 
   it("is told of when it is a researcher", () => {

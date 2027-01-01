@@ -22,7 +22,8 @@
 //           sets one for all), never a lost one whose command still runs or that
 //           nobody was told of, nor one a live lander names: their
 //           record, log and folder;
-//         - ended session records whose worktree is gone;
+//         - ended session records whose worktree is gone, or that have none: a background one that
+//           died without an end only once untouched past REVIVABLE_SECS, as it may be brought back;
 //         - a headless session record with no `ended` that the daemon no longer runs
 //           (liveState dead: its pid gone and no daemon row naming a running pid on a
 //           fresh read, never an unknown read), untouched past DEAD_RECORD_SECS: `ended`

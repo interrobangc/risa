@@ -15,6 +15,8 @@ import {
   codexOldAside,
   codexTurnsFile,
   codexTurnsSession,
+  launchFiles,
+  readDriverState,
 } from "./files.ts";
 import { codexLogs, parseCodexLog } from "./log.ts";
 
@@ -71,6 +73,11 @@ const root = (env: NodeJS.ProcessEnv = process.env) => env.RISA_CODEX_HOME || co
 
 export const wrote: Written = {
   run: ({ sessionId }) => sessionId ?? null,
+  model({ name, files, pid }) {
+    const driver = name && files ? readDriverState(launchFiles(files, name).state) : null;
+    // A former driver's file says nothing of this one.
+    return driver && driver.pid === pid ? (driver.model ?? null) : null;
+  },
   turnsFile: ({ name, files }) => (name && files ? codexTurnsFile(files, name) : null),
   turnFiles: {
     file: codexTurnsFile,

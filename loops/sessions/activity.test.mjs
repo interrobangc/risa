@@ -312,6 +312,7 @@ describe("activityRows", () => {
       cli: null,
       sessionId: "5f1c-busy",
       model: "opus",
+      liveModel: null,
       configDir: "/home/sisko/.claude-work",
     });
     expect(by["prd-quiet"]).toMatchObject({
@@ -352,6 +353,37 @@ describe("activityRows", () => {
     f.beat("hotfix-logo", "session.json", { pid, agent: null, busyAt: at(3), running: {} });
     file("state", { pid, status: "idle" });
     expect(row()).toMatchObject({ state: "working", since: at(3) });
+  });
+
+  it("gives the model each session runs on now, beside the record's (RISA-6329)", () => {
+    const log = join(f.loops, "ovens.jsonl");
+    const answers = (/** @type {string[]} */ ...models) =>
+      writeFileSync(
+        log,
+        models.map((model) => JSON.stringify({ type: "assistant", message: { model } }) + "\n").join(""),
+      );
+    f.session("prd-ovens", { pid: LIVE, kind: "prd", started: at(60), model: "opus" });
+    f.beat("prd-ovens", "session.json", { pid: LIVE, agent: null, transcript: log, running: {} });
+    f.session("hotfix-logo", { cli: "codex", kind: "hotfix", pid: LIVE, started: at(60) });
+    mkdirSync(join(f.sessions, ".headless"));
+    const driver = (/** @type {number} */ pid) =>
+      writeFileSync(
+        join(f.sessions, ".headless", "hotfix-logo.codex.state.json"),
+        JSON.stringify({ pid, status: "idle", model: "gpt-fake" }),
+      );
+    const models = () => rows().map((r) => [r.name, r.model, r.liveModel]);
+    // No answer yet, and a former driver's word.
+    driver(DEAD);
+    expect(models()).toEqual([
+      ["hotfix-logo", null, null],
+      ["prd-ovens", "opus", null],
+    ]);
+    driver(LIVE);
+    answers("claude-opus-5-6", "claude-sonnet-5-6");
+    expect(models()).toEqual([
+      ["hotfix-logo", null, "gpt-fake"],
+      ["prd-ovens", "opus", "claude-sonnet-5-6"],
+    ]);
   });
 
   it("narrows to one session, and gives none for a session that isn't live", () => {
@@ -441,6 +473,7 @@ describe("risa activity (the CLI)", () => {
         cli: null,
         sessionId: null,
         model: null,
+        liveModel: null,
         configDir: null,
       },
     ]);

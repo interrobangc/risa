@@ -310,6 +310,12 @@ export interface SessionListRow {
   presence: string | null;
   since: string | null;
   seen_at: string;
+  /**
+   * The full id of the model it runs on now (`claude-opus-5-6`, a Codex model's own), a switch made in the session
+   * followed from its next answer on; null when not known: no answer yet, or a machine on an older release. `model` is
+   * what it was started with, often an alias.
+   */
+  live_model: string | null;
 }
 
 /**

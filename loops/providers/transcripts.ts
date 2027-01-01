@@ -49,7 +49,13 @@ export type TurnsOptions = { from?: number; maxBytes?: number; tail?: boolean; l
 export type LoginSigns = { refusedAt: number | null; goodAt: number | null };
 
 /** What a session's turns are found by. FILES: the folder its launch kept its files in. */
-export type SessionLog = { name?: string; files?: string; sessionId?: string | null; transcript?: unknown };
+export type SessionLog = {
+  name?: string;
+  files?: string;
+  sessionId?: string | null;
+  transcript?: unknown;
+  pid?: unknown;
+};
 
 /**
  * The files of a program that writes its turns itself, one a session in the folder its launch
@@ -150,6 +156,11 @@ export interface Written {
   // A session.
   /** The program's id for the session's run, or null when nothing says it. */
   run(session: SessionLog): string | null;
+  /**
+   * The full id of the model the session runs on now, by its last answer or its driver's own word, a switch made in it
+   * followed; null when nothing says it yet. Throws when what would say it can't be read, a missing file too.
+   */
+  model(session: SessionLog): string | null;
   /** The file a session's turns are read from (`turns`), or null when it has none. */
   turnsFile(session: SessionLog): string | null;
   /** Set for a program that writes its turns itself. */

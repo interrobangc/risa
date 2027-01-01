@@ -115,6 +115,7 @@ const presence = {
   store: "bakery",
   presence: "working",
   since: T1,
+  liveModel: "claude-opus-5-6",
 };
 const sessionRecord = {
   project: "bakery",
@@ -456,8 +457,15 @@ const EXPECTED = {
       presence: "working",
       since: T1,
       seen_at: "seen",
+      live_model: "claude-opus-5-6",
     },
-    ...holders.map(({ key, presence: fact }) => ({ machine: "galley", key, ...fact, seen_at: "seen" })),
+    ...holders.map(({ key, presence: { liveModel, ...fact } }) => ({
+      machine: "galley",
+      key,
+      ...fact,
+      seen_at: "seen",
+      live_model: liveModel,
+    })),
   ],
   session_turns: [
     {

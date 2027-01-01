@@ -19,7 +19,7 @@ import {
   under,
 } from "./logs.ts";
 import { follow } from "./move.ts";
-import { loginSignsOf, notifiedAtOf, sizeOf, tailOf, turnsAfter } from "./turns.ts";
+import { loginSignsOf, modelOf, notifiedAtOf, sizeOf, tailOf, turnsAfter } from "./turns.ts";
 import { openingOf, usageOf } from "./usage.ts";
 
 const logOf = (transcript: unknown) => (typeof transcript === "string" && transcript ? transcript : null);
@@ -28,6 +28,10 @@ export const wrote: Written = {
   run({ transcript }) {
     const log = logOf(transcript);
     return log && runOf(log);
+  },
+  model({ transcript }) {
+    const log = logOf(transcript);
+    return log && modelOf(log);
   },
   turnsFile: ({ transcript }) => logOf(transcript),
   turnFiles: null,

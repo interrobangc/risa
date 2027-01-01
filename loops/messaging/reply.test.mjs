@@ -6,9 +6,12 @@ import { HubDown } from "../store/hub-db.ts";
 import { MessageError, RISA_SENDER, createMessage, listMessages, sessionMailbox } from "./messages.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { messageId, reply, sentList, threadLines, unpickedNote } from "./reply.ts";
-import { ROUTES, factsOf, sender } from "./send-fixture.ts";
+import { NOBODY, ROUTES, factsOf, sender } from "./send-fixture.ts";
 
 const from = { project: "mill", machine: "beta", session: "prd-rye" };
+
+/** A send's facts where the session that wrote is live. */
+const UP = factsOf({ address: () => ({ ...NOBODY, live: new Set([from.session]) }) });
 
 /** A caller with a project mailbox and an own folder, and what it answers with. */
 function caller(/** @type {Parameters<typeof sender>[0]} */ how = "up") {
@@ -22,7 +25,7 @@ function caller(/** @type {Parameters<typeof sender>[0]} */ how = "up") {
     given: (/** @type {object} */ m = {}, box = dir) =>
       /** @type {{ id: string }} */ (createMessage(box, { from, to: "bakery", text: "How is it?", ...m })).id,
     answer: (/** @type {object} */ args, who = { dir, folder: /** @type {string | null} */ (folder) }) =>
-      reply({ id: "m1", text: "Proofed", session: "tender", ...s.opts, ...args }, who, factsOf()),
+      reply({ id: "m1", text: "Proofed", session: "tender", ...s.opts, ...args }, who, UP),
     open: (box = dir) => listMessages(box).map((m) => m.id),
   };
 }
@@ -80,6 +83,26 @@ describe("a reply", () => {
     await expect(answer("m2")).rejects.toThrow(/--to researcher-rye/);
     expect(c.sent().map((m) => m.session)).toEqual(["backlog-rye"]);
     expect(c.open()).toEqual(["m2"]);
+  });
+
+  it("to a session that isn't live is sent, and says so; one up on another machine is no news (RISA-6328)", async () => {
+    const c = caller();
+    for (const _ of [1, 2]) c.given();
+    const answer = (/** @type {string} */ id, /** @type {boolean} */ away) =>
+      reply(
+        { id, text: "Proofed", session: "tender", ...c.opts },
+        c.who,
+        factsOf({ address: () => ({ ...NOBODY, elsewhere: () => away }) }),
+      );
+    expect(await answer("m1", false)).toMatch(
+      /; m1 done\nno session prd-rye is live here: nothing reads this/,
+    );
+    expect(await answer("m2", true)).toMatch(/; m2 done$/);
+    c.given();
+    // With the fixture's facts, asking who is live fails: sent all the same.
+    const unread = await reply({ id: "m3", text: "Proofed", ...c.opts }, c.who, factsOf());
+    expect(unread).toMatch(/; m3 done\nwhether prd-rye is live can't be read/);
+    expect(c.sent()).toHaveLength(3);
   });
 
   it("to a peer with no usable session name goes to its project's mailbox", async () => {

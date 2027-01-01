@@ -35,6 +35,7 @@ import { listingOf, machineFlavor } from "./captain.ts";
 import type { Listing } from "./captain.ts";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
 import { LEAD_ROLE, isLead } from "./lead-name.ts";
+import { liveModel } from "./live-model.ts";
 import { passProbe, recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { sessionLabel } from "./session-names.ts";
@@ -199,7 +200,8 @@ export function sizeNote(
  * Every live session with its size and limits (`hard` null for a backlog or inbox session, both for a builder's) and its label under FLAVOR (`Captain Sisko`; null without
  * a persona, as every session under none). `limit` unset: each session's kind's own.
  * `userAt`: the `promptAt` of the session's own heartbeat record (an agent's never)
- * when its pid is the row's, else null.
+ * when its pid is the row's, else null. `liveModel`: the full id of the model it runs on now
+ * (live-model.ts), or null; `model` is the record's, what it was started with.
  */
 export function liveSizes(
   sessions: string,
@@ -232,18 +234,17 @@ export function liveSizes(
   return live.map(({ name, record }) => {
     const size = sizeRecord(dir, name, record.pid ?? 0);
     const keep = size?.keep && Date.parse(size.keep.until) > now ? size.keep : null;
-    const own = recordLimits(record);
-    const limit = own.soft === null ? null : (fixed ?? own.soft);
-    const hard = own.hard === null ? null : (hardLimit ?? own.hard);
+    const limits = recordLimits(record);
+    const limit = limits.soft === null ? null : (fixed ?? limits.soft);
+    const hard = limits.hard === null ? null : (hardLimit ?? limits.hard);
     const beat = beats.get(name);
-    const userAt =
-      beat && Number(beat.pid) === Number(record.pid) && typeof beat.promptAt === "string"
-        ? beat.promptAt
-        : null;
+    const own = beat && Number(beat.pid) === Number(record.pid) ? beat : null;
+    const userAt = typeof own?.promptAt === "string" ? own.promptAt : null;
     return {
       name,
       pid: record.pid,
       model: record.model ?? null,
+      liveModel: liveModel(sessions, name, record, own?.transcript),
       size: size?.size ?? null,
       limit,
       hard,

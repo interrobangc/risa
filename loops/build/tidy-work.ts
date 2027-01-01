@@ -1,6 +1,13 @@
 // Tidy's findings about the work itself: worktrees, sessions, branches and refs, and sessions' temp folders.
 import { branchKinds, toolCmd } from "../config/config.ts";
-import { CI_REF_SECS, DEAD_RECORD_SECS, SESSION_TMP_SECS, none, protectedBranches } from "./tidy-facts.ts";
+import {
+  CI_REF_SECS,
+  DEAD_RECORD_SECS,
+  REVIVABLE_SECS,
+  SESSION_TMP_SECS,
+  none,
+  protectedBranches,
+} from "./tidy-facts.ts";
 import type { Lists, TidyFacts } from "./tidy-facts.ts";
 
 /** Slice and plan worktrees done with: safe when nothing holds them. */
@@ -68,14 +75,17 @@ export function sessions(facts: TidyFacts): Lists {
         why: `ended, and its worktree ${s.worktree} is gone`,
         how: "delete the record",
       });
-    else if (s.worktreeless && !s.rotating)
-      safe.push({
-        kind: "record",
-        target: s.name,
-        why: "ended, and it has no worktree",
-        how: "delete the record",
-      });
-    else if (
+    else if (s.worktreeless && !s.rotating) {
+      // Not marked ended meanwhile either: an ended one that comes back is stopped (sessions' stand-down.ts).
+      const revivable = s.headless && !s.ended && (s.ageSecs ?? 0) <= REVIVABLE_SECS;
+      if (!revivable)
+        safe.push({
+          kind: "record",
+          target: s.name,
+          why: "ended, and it has no worktree",
+          how: "delete the record",
+        });
+    } else if (
       s.headless &&
       !s.ended &&
       !s.rotating &&

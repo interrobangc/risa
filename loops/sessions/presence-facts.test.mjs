@@ -20,6 +20,7 @@ const ROWS = [
     cli: null,
     sessionId: null,
     model: "opus",
+    liveModel: "claude-opus-5-6",
     configDir: null,
     context: CONTEXT,
   },
@@ -95,7 +96,9 @@ describe("fleet_read.session_list", () => {
   });
   const publish = (facts) => OPS["facts.publish"](db, { machine: "galley", facts, ttlSec: 60 });
   const list = () =>
-    db.query("select machine, id, tool, account, presence from fleet_read.session_list order by id");
+    db.query(
+      "select machine, id, tool, model, live_model, account, presence from fleet_read.session_list order by id",
+    );
 
   it("lists both sessions with the machine, and drops a removed one at the next publish", async () => {
     const facts = presenceFacts(ROWS, "bakery", OPTS);
@@ -104,6 +107,11 @@ describe("fleet_read.session_list", () => {
     expect(rows.map((r) => [r.machine, r.id, r.tool, r.presence])).toEqual([
       ["galley", "galley/bakery/ovens", "claude", "working"],
       ["galley", "galley/bakery/proofing", "codex", "idle"],
+    ]);
+    // A row with none, as an older release's fact: null, never the record's.
+    expect(rows.map((r) => [r.model, r.live_model])).toEqual([
+      ["opus", "claude-opus-5-6"],
+      ["gpt-5", null],
     ]);
     await publish(facts.slice(1));
     expect((await list()).map((r) => r.id)).toEqual(["galley/bakery/proofing"]);

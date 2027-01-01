@@ -28,6 +28,11 @@ export const TMP_FOLDER_ENTRIES = 5_000;
  * long: a session just started may not have its daemon row yet (RISA-3360).
  */
 export const DEAD_RECORD_SECS = 3600;
+/**
+ * How long the record of a background session with no worktree stays once it died without an end: its program may
+ * bring the conversation back (`claude respawn`), which then has its record, and so its mail, again (RISA-6327).
+ */
+export const REVIVABLE_SECS = 7 * 86_400;
 /** The newest releases by version, always kept. */
 export const RELEASE_KEEP = 8;
 /** The release folders' names: nothing Risa makes is named otherwise. */
