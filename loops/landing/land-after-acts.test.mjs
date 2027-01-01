@@ -456,13 +456,13 @@ else console.log('[{"id":"B-1","status":"landed"}]');
   // RISA-6347: what becomes of each line is the filing's (ci/ci-file.test.mjs).
   it("the quarantine's lines of the files it changed or moved away are handed to the filing, and one that left is reported", () => {
     const asked = join(root, "asked");
-    const gone = [{ id: "B-4", file: "web/b.ts", name: "opens" }];
+    const gone = [{ id: "B-4", file: "web/b.ts", name: "opens", detail: "gone", noted: true }];
     commit(
       {
         "loops/commands/backlog-front.ts": `import { appendFileSync, readFileSync } from "node:fs";
 if (process.argv[2] === "ci-file") {
   appendFileSync(${JSON.stringify(asked)}, JSON.stringify({ words: process.argv.slice(3), ...JSON.parse(readFileSync(0, "utf8")) }));
-  console.log(${JSON.stringify(JSON.stringify({ gone, unjudged: null, pushed: true }))});
+  console.log(${JSON.stringify(JSON.stringify({ gone, unjudged: [], pushed: true }))});
 }
 `,
         [QUARANTINE]: "web/b.ts\topens\tB-4\nweb/b.ts\tcloses\tB-5\nweb/moved.ts\tmoves\tB-6\n",

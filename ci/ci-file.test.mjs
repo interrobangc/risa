@@ -472,9 +472,17 @@ done
     it("the entry that names no test there leaves, its item noted; every other one stays", () => {
       const { out, notes } = judge(project({ list }));
       expect(out.quarantine).toBe(`${LIST}${works}\n${other}\n`);
-      expect(out.gone).toMatchObject([{ id: "X-1", file: TEST, name: "b gone" }]);
-      expect(out.unjudged).toBe(null);
-      expect(notes).toEqual([staleNote({ file: TEST, name: "b gone" }), ""]);
+      const left = { id: "X-1", file: TEST, name: "b gone", detail: `stale: ${TEST} b gone` };
+      expect(out.gone).toEqual([{ ...left, noted: true }]);
+      expect(out.unjudged).toEqual([]);
+      expect(notes).toEqual([staleNote(left), ""]);
+    });
+
+    it("an entry whose item nobody knows leaves too, and says it has no note", () => {
+      const { out, notes } = judge(project({ list: `${LIST}${TEST}\tb gone\tX-9\n` }));
+      expect(out.quarantine).toBe(LIST);
+      expect(out.gone).toMatchObject([{ id: "X-9", noted: false }]);
+      expect(notes).toEqual(["", ""]);
     });
 
     it.each([
@@ -484,7 +492,10 @@ done
       const { out, notes } = judge(project({ list, hook }));
       expect(out.quarantine).toBe(list);
       expect(out.gone).toEqual([]);
-      expect(out.unjudged).toContain(why);
+      expect(out.unjudged.map((u) => [u.name, u.detail.includes(why)])).toEqual([
+        ["b gone", true],
+        ["b works", true],
+      ]);
       expect(notes).toEqual(["", ""]);
     });
   });

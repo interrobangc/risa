@@ -190,12 +190,16 @@ describe("backlog ci-file", () => {
     const before = count();
     const input = JSON.stringify({ findings: [], landed: [FILE] });
     const out = answer(await here(repo, ["ci-file", "--push"], input, { RISA_CONFIG: own }));
-    expect(out).toMatchObject({ gone: [{ id, file: FILE, name: "nine" }], unjudged: null, pushed: true });
+    expect(out).toMatchObject({
+      gone: [{ id, file: FILE, name: "nine", noted: true }],
+      unjudged: [],
+      pushed: true,
+    });
     expect(count()).toBe(before + 1);
     expect(list()).not.toContain(id);
     expect(tip(origin)).toBe(tip(join(repo, ".git")));
     const text = readFileSync(join(repo, "plans/backlog.md"), "utf8");
-    expect(text.slice(text.indexOf(`### ${id}`))).toContain('no test "nine"');
+    expect(text.slice(text.indexOf(`### ${id}`))).toContain('the entry for "nine"');
   });
 
   it("is refused where the config names no list, with nothing filed", async () => {
