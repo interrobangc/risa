@@ -86,7 +86,9 @@ export function usage(n: Names): string {
     backlog <command>         the backlog and the PRD registry: ${n.backlog} help lists its commands
 
   Start and stop work
-    start <topic> [--by-user]   create (or resume) a PRD's worktree and stack; prints how to open its orchestrator
+    start <topic> [--by-user] [--on <machine>]   create (or resume) a PRD's worktree and stack; prints how to open its
+                              orchestrator; refused where this machine doesn't offer what the topic needs, or
+                              another has claimed it (--on: kept for that machine, which starts it in its turn)
                               (a design topic starts on its landed plan: its plan pass is its only review)
     anchors [topic] [--base <ref>]   the plan's anchors on <ref> (default ${n.trunk}), run at PRD start: every
                               backticked path in an unmerged slice exists there and every symbol named

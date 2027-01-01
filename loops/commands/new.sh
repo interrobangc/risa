@@ -542,6 +542,14 @@ mark_builder() {
     echo "Warning: couldn't mark $topic builder in the PRD registry (risa backlog prd set $topic flags+=builder)" >&2
   fi
 }
+# Takes the row's mark for one machine off (`on-<machine>`, RISA-6299): the topic is started, and the mark would hold
+# its next start to that machine. A failed write warns.
+unmark_machine() {
+  [[ ,$row_flags, =~ ,(on-[^,]+), ]] || return 0
+  local kept=${BASH_REMATCH[1]}
+  (cd "$main" && backlog_run prd set "$topic" "flags-=$kept" >/dev/null) ||
+    echo "Warning: couldn't take $kept off $topic's row (risa backlog prd set $topic flags-=$kept)" >&2
+}
 # The row's flags, comma-separated, - for none; nothing with no row. Nothing and 1, the read's
 # error on stderr, when the registry can't be read (a hub that is down).
 read_row_flags() {
@@ -607,6 +615,7 @@ if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
   if [[ ,$row_flags, == *,standing,* || ($topic == fixes-* && -n $row_flags) ]] && builder_asked "$row_flags"; then
     mark_builder
   fi
+  unmark_machine
 fi
 if [[ -n $seeded ]]; then
   git -C "$dir" add -- "$seeded" &&

@@ -4,6 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { statSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
+import { constants } from "node:os";
 import { join } from "node:path";
 import type { Start } from "./commands.ts";
 import { LOOPS_DIR, hereName, nodeDir, nodeVersion, topicOf, wantedNode } from "./here.ts";
@@ -193,6 +194,19 @@ export const isFile = (path: string): boolean => {
     return false;
   }
 };
+
+/** FILE ARGS run in DIR with ENV, every stream passed on; its exit code, as a shell gives it. */
+export function shown(file: string, args: string[], dir: string, env: Env): number {
+  const r = spawnSync(file, args, { cwd: dir, env, stdio: "inherit" });
+  if (r.error) return 127;
+  return r.status ?? 128 + (r.signal ? (constants.signals[r.signal] ?? 0) : 0);
+}
+
+/** The gate of a start by hand (hand-start.ts), loaded on the call: every command loads this file. */
+export const handGate = (): typeof import("./hand-start.ts") => require("./hand-start.ts");
+
+/** Where a start by hand of H's project runs, for its gate. */
+export const startAt = (h: Here, env: Env) => ({ main: h.main, loops: h.loops, config: h.config, env });
 
 /** A child's run in DIR with ENV: stdin and stderr passed on, its stdout read; its exit code (null: it didn't run). */
 export function child(

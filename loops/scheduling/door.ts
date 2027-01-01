@@ -46,7 +46,7 @@ export {
 } from "./drain-state.ts";
 export type { Drain } from "./drain-state.ts";
 export type { QueueRow } from "./offers.ts";
-export type { OtherWith, StartHere } from "./start-here.ts";
+export type { Offering, OtherWith, StartHere } from "./start-here.ts";
 export type { HubOpts as PauseHubOpts, PauseHere, PauseState } from "./pause.ts";
 export type { PausedDispatcher } from "./pause-command.ts";
 export {

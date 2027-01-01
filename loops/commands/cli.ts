@@ -120,10 +120,11 @@ async function unknownFlag(command: string, args: string[]): Promise<string | nu
     const at = `${command}:${a}`;
     if (
       ["plan:--open", "slice:--restart", "slice:--continue", "start:--by-user"].includes(at) ||
-      at.startsWith("plan:--model=")
+      at.startsWith("plan:--model=") ||
+      at.startsWith("start:--on=")
     )
       continue;
-    if (["plan:--model", "slice:--redo"].includes(at)) {
+    if (["plan:--model", "slice:--redo", "start:--on"].includes(at)) {
       skip = true;
       continue;
     }

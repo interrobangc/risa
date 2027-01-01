@@ -1,8 +1,9 @@
 // What `risa start` starts (test-support/arms-logic-record.ts's harness: each case in a temp project
 // of its own, every program it starts a stub, run through the front door, those in BOTH through bin/risa too). Tests ./arms.ts and ./arms-checkout.ts through
 // bin/risa and ./cli.ts.
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   installTool,
@@ -13,6 +14,12 @@ import {
   runCases,
   runDoor,
 } from "../test-support/arms-logic-record.ts";
+import { startsIn } from "../test-support/arms-record.ts";
+import { runGroup } from "../test-support/test-temp.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
+import { freshHub, linkHubClients } from "../test-support/test-hub.ts";
+import { connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
 /** @typedef {import("../test-support/arms-logic-record.ts").LogicCase} LogicCase */
@@ -24,6 +31,9 @@ const selfConfig = (/** @type {any} */ c) => {
   c.tool.self = true;
 };
 const release = (/** @type {Project} */ f) => join(f.home, ".risa/releases/v9.9.9");
+
+/** The hub's migrations, which a copy of the tool needs to call one. */
+const MIGRATIONS = fileURLToPath(new URL("../../db", import.meta.url));
 
 const SKEPTIC_DIR = "<root>/repo/.loops/.skeptic";
 /** The design gate's start from FROM for ARG, given the skeptic folder DIR. */
@@ -139,6 +149,19 @@ const START = [
     env: () => ({ STUB_GATE: "silent" }),
   },
   {
+    name: "a need this machine lacks",
+    want: { code: 1, logged: [gate("x")] },
+    args: ["start", "x"],
+    env: () => ({ STUB_FLAGS: '{"x":["needs-safari"]}' }),
+  },
+  {
+    name: "this machine named by --on, for a topic kept for another: the argument isn't the worktree script's",
+    want: startedX(),
+    args: ["start", "--on=galley", "x"],
+    env: () => ({ STUB_FLAGS: '{"x":["on-pantry"]}', RISA_MACHINE_NAME: "galley" }),
+  },
+  { name: "--on with no machine", want: { code: 1 }, args: ["start", "x", "--on"] },
+  {
     name: "RISA_SKEPTIC_DIR preset",
     want: startedX("repo", { RISA_SKEPTIC_DIR: "<root>/skeptic-dir" }),
     args: ["start", "x"],
@@ -177,6 +200,115 @@ const START = [
     setup: nvmrc("19"),
   },
 ];
+
+/**
+ * A start claimed on a hub, and a topic kept for another machine (RISA-6299): the steps' order, by what each leaves.
+ * The gate's own rules: hand-start.test.mjs.
+ */
+describe("start on a project with a store", () => {
+  it(
+    "claims before the worktree, gives a failed start's claim back, and marks a topic for the machine named",
+    async () => {
+      const f = project({
+        config: (c) => {
+          c.name = "bakery";
+          c.inbox = { repo: "git@example.invalid:bakery/store.git" };
+        },
+      });
+      linkHubClients(f.repo);
+      symlinkSync(MIGRATIONS, join(f.repo, "db"));
+      const { url, drop } = await freshHub(join(f.root, "hub"));
+      const onHub = async (/** @type {(db: any) => Promise<any>} */ fn) => {
+        const db = await connect(url);
+        try {
+          return await fn(db);
+        } finally {
+          await db.end();
+        }
+      };
+      const claims = async () =>
+        (await onHub((db) => OPS["claims.list"](db, { project: "bakery" }))).claims.map(
+          (/** @type {any} */ c) => `${c.topic}:${c.machine}:${c.kind}`,
+        );
+      let runs = 0;
+      const start = async (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
+        const r = await runDoor(
+          f,
+          {
+            name: "",
+            args: ["start", ...args],
+            env: () => ({ RISA_MACHINE_NAME: "galley", RISA_HUB_URL: url, ...env }),
+          },
+          "cli.ts",
+          join(f.root, `hub-${++runs}.log`),
+        );
+        const ran = [...startsIn(r.out).starts, ...startsIn(r.log).starts];
+        const of = (/** @type {string} */ file) =>
+          ran.filter((s) => s.file.endsWith(file)).map((s) => s.args);
+        return {
+          ...r,
+          made: of("/commands/new.sh"),
+          set: of("/backlog-front.ts").filter((a) => a[1] === "set"),
+        };
+      };
+      try {
+        const failed = await start(["rye"], { STUB_NEW_EXIT: "4" });
+        expect([failed.code, failed.made], failed.err).toEqual([4, [["prd", "rye"]]]);
+        expect(await claims()).toEqual([]);
+
+        const made = await start(["rye"]);
+        expect([made.code, made.made], made.err).toEqual([0, [["prd", "rye"]]]);
+        expect(await claims()).toEqual(["rye:galley:lane"]);
+
+        const held = await start(["rye"], { RISA_MACHINE_NAME: "pantry" });
+        expect([held.code, held.made]).toEqual([1, []]);
+        expect(held.err).toContain("galley");
+
+        // The gate by itself, as a rotation that makes a lost worktree again calls it: claimed, then given back.
+        const gate = (/** @type {string} */ word) =>
+          runGroup("node", [join(f.repo, "loops/commands/hand-start.ts"), word, "corn"], {
+            cwd: f.repo,
+            encoding: "utf8",
+            env: toolChildEnv({
+              ...{ PATH: process.env.PATH, HOME: f.home, RISA_MAIN: f.repo },
+              ...{ RISA_CONFIG: join(f.repo, "risa.json"), RISA_MACHINE_NAME: "galley", RISA_HUB_URL: url },
+            }),
+          });
+        const claimed = gate("claim");
+        expect([claimed.status, claimed.stdout], String(claimed.stderr)).toEqual([0, "claimed\n"]);
+        expect((await claims()).sort()).toEqual(["corn:galley:lane", "rye:galley:lane"]);
+        expect(gate("give-back").status).toBe(0);
+        expect(await claims()).toEqual(["rye:galley:lane"]);
+
+        // Another machine named: its mark, and nothing started here.
+        const pantry = {
+          ...{ v: 1, machine: "pantry", at: new Date().toISOString(), tags: ["safari"] },
+          projects: [{ project: "bakery", ready: true, why: [] }],
+        };
+        await onHub((db) =>
+          OPS["records.put"](db, { kind: "machine", key: "pantry", record: pantry, at: pantry.at }),
+        );
+        const flags = { STUB_FLAGS: JSON.stringify({ oat: ["needs-safari"] }) };
+        const kept = await start(["oat", "--on", "pantry"], flags);
+        expect([kept.code, kept.made], kept.err).toEqual([0, []]);
+        expect(kept.set).toEqual([["prd", "set", "oat", "flags+=on-pantry"]]);
+        // Not named: refused here, naming the machine that offers it.
+        const lacks = await start(["oat"], flags);
+        expect([lacks.code, lacks.made]).toEqual([1, []]);
+        expect(lacks.err).toContain("pantry");
+        expect(await claims()).toEqual(["rye:galley:lane"]);
+
+        // Last: a hub that is down is left alone for a while.
+        const down = await start(["corn"], { RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet" });
+        expect([down.code, down.made]).toEqual([1, []]);
+      } finally {
+        await drop();
+        rmSync(f.root, { recursive: true, force: true });
+      }
+    },
+    scaledWait(120_000),
+  );
+});
 
 describe("start with a path for a topic (PR #574)", () => {
   it(

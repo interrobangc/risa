@@ -7,15 +7,25 @@
 //
 // loops/commands/arms-plan.test.mjs holds what each starts (the session, its folder and model, the
 // helpers run) to what the bash arm did.
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { Command, Start } from "./commands.ts";
 import { LOOPS_DIR, nodeSeen } from "./here.ts";
 import type { Env, Here } from "./here.ts";
 import { getValue } from "../config/config.ts";
-import { backgroundLine, child, handedOn, nodeChild, programStart, put, refuse } from "./arms-base.ts";
-import { codeOf, libChild } from "./arms-checkout.ts";
+import {
+  backgroundLine,
+  child,
+  handGate,
+  handedOn,
+  nodeChild,
+  programStart,
+  put,
+  refuse,
+  shown,
+  startAt,
+} from "./arms-base.ts";
+import { libChild } from "./arms-checkout.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { describe } from "../roles/door.ts";
 import { inboxModel } from "../sessions/door.ts";
@@ -39,11 +49,6 @@ export function shellWord(text: string): string {
   const quoted = text.replace(/[^A-Za-z0-9_./:@%+,=^-]/g, (c) => `\\${c}`);
   // A leading ~ or # would be read as a home folder or a comment.
   return /^[~#]/.test(text) ? `\\${quoted}` : quoted;
-}
-
-/** FILE ARGS run in DIR with ENV, every stream passed on; its exit code. */
-function shown(file: string, args: string[], dir: string, env: Env): number {
-  return codeOf(spawnSync(file, args, { cwd: dir, env, stdio: "inherit" }));
 }
 
 /** Starts the script FILE (under this loops/ folder) with ARGS in DIR, as `cd DIR && exec`. */
@@ -167,8 +172,15 @@ const plan: Command = (_word, args, h, start) => {
   }
   const dir = `${h.loops}/plan-${topic}`;
   if (!isDir(dir)) {
+    // Claimed before its worktree is made, as the dispatcher's planners are (RISA-6299).
+    const gate = handGate().handStart(topic, { kind: "plan" }, startAt(h, env));
+    if (gate.ok === false) return refuse(`plan: ${topic} isn't started: ${gate.why}`);
     const made = shown(join(LOOPS_DIR, "commands/new.sh"), ["plan", topic], h.dir, env);
-    if (made !== 0) return made;
+    if (made !== 0) {
+      const left = isDir(dir) ? "" : gate.giveBack();
+      if (left) put(2, `plan: ${topic}: ${left}\n`);
+      return made;
+    }
   }
   const session = join(LOOPS_DIR, "sessions", "session.sh");
   const promptSh = join(LOOPS_DIR, "prompt.sh");
