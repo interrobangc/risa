@@ -460,11 +460,11 @@ export async function drive(spec: DriverSpec): Promise<void> {
     });
     rpc.on<AgentMessageDeltaNotification>("item/agentMessage/delta", turns.delta);
     rpc.on<ThreadTokenUsageUpdatedNotification>("thread/tokenUsage/updated", tellSize);
-    rpc.on<ThreadSettingsUpdatedNotification>("thread/settings/updated", (p) =>
-      runsOn(p?.threadSettings?.model),
-    );
+    rpc.on<ThreadSettingsUpdatedNotification>("thread/settings/updated", (p) => {
+      if (p?.threadId === state.threadId) runsOn(p.threadSettings?.model);
+    });
     rpc.on<ModelReroutedNotification>("model/rerouted", (p) => {
-      if (!p?.toModel) return;
+      if (!p?.toModel || p.threadId !== state.threadId) return;
       rerouted = p.turnId;
       save({ model: p.toModel });
     });

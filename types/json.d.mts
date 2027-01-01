@@ -54,6 +54,11 @@ export interface ActivityRow {
   sessionId: string | null;
   /** The session record's model, or null. */
   model: string | null;
+  /**
+   * The full id of the model it runs on now (`claude-opus-5-6`, a Codex model's own), a switch made in the session
+   * followed from its next answer on; null when not known.
+   */
+  liveModel: string | null;
   /** The session record's Claude config folder, or null. */
   configDir: string | null;
 }
