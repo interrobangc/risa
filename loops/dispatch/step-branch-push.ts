@@ -1,6 +1,6 @@
 // Topic branches reach origin as they change (RISA-4171): each tick, on every machine, the `prd/<topic>`
 // branch of each lane with a worktree here, and each `slice/` branch under it, is pushed when its local tip
-// isn't origin's. Plain pushes only (landing's pushBranch): a branch origin has moved past is never forced.
+// isn't origin's and it holds something origin's trunk lacks. Plain pushes only (landing's pushBranch): a branch origin has moved past is never forced.
 // That refusal is reported once and the branch left alone until its local tip moves; the mark is `pushNotice`
 // in the state. A push that fails any other way (origin out of reach) is one line, tried again next tick.
 // A branch with a landing's own beside it (`landing/<branch>`) is the landing's to push: the pull request is the
@@ -21,13 +21,14 @@ import type { HubCall } from "./step-early.ts";
 import { runLimit } from "./worktrees.ts";
 
 type Notices = NonNullable<DispatchState["pushNotice"]>;
-type Refs = { local: Map<string, string>; origin: Map<string, string> };
+/** LANDED: the local branches origin's trunk holds whole, as last fetched. */
+type Refs = { local: Map<string, string>; origin: Map<string, string>; landed: Set<string> };
 export type Prefixes = { prd: string; slice: string };
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** MAIN's local branches and origin's as last fetched or pushed, each with its tip; null: MAIN has no `origin`. */
-export function branchRefs(main: string): Refs | null {
+/** MAIN's local branches and origin's as last fetched or pushed, each with its tip, TRUNK the trunk's name; null: MAIN has no `origin`. */
+export function branchRefs(main: string, trunk: string): Refs | null {
   const git = (...args: string[]) =>
     spawnSync("git", ["-C", main, ...args], {
       encoding: "utf8",
@@ -38,12 +39,18 @@ export function branchRefs(main: string): Refs | null {
   if (git("remote", "get-url", "origin").status !== 0) return null;
   const r = git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/remotes/origin");
   if (r.status !== 0) throw new Error(`git for-each-ref failed in ${main} (exit ${r.status ?? "none"})`);
-  const refs: Refs = { local: new Map(), origin: new Map() };
+  const refs: Refs = { local: new Map(), origin: new Map(), landed: new Set() };
   for (const line of r.stdout.split("\n")) {
     const [name = "", tip = ""] = line.split(" ");
     if (name.startsWith("refs/heads/")) refs.local.set(name.slice(11), tip);
     else if (name.startsWith("refs/remotes/origin/")) refs.origin.set(name.slice(20), tip);
   }
+  if (!refs.origin.has(trunk)) return refs;
+  const merged = `--merged=refs/remotes/origin/${trunk}`;
+  const landed = git("for-each-ref", "--format=%(refname)", merged, "refs/heads");
+  if (landed.status !== 0)
+    throw new Error(`git for-each-ref failed in ${main} (exit ${landed.status ?? "none"})`);
+  for (const name of landed.stdout.split("\n")) if (name) refs.landed.add(name.slice(11));
   return refs;
 }
 
@@ -82,7 +89,8 @@ export function pushable(
 
 /**
  * The branches to push: each `prd/<topic>` branch a worktree here is on (WORKTREES' branches), and each local
- * `slice/<topic>/…` branch of those topics, whose local tip isn't origin's, but one a landing has. Pure.
+ * `slice/<topic>/…` branch of those topics, whose local tip isn't origin's, but one a landing has, or one with nothing
+ * origin's trunk lacks: a lane left empty here may run on another machine by now (RISA-6336). Pure.
  */
 export function unpushed(worktreeBranches: string[], refs: Refs, { prd, slice }: Prefixes): string[] {
   const topics = worktreeBranches.filter((b) => b.startsWith(prd)).map((b) => b.slice(prd.length));
@@ -90,7 +98,10 @@ export function unpushed(worktreeBranches: string[], refs: Refs, { prd, slice }:
     (b) => topics.some((t) => b === `${prd}${t}`) || topics.some((t) => b.startsWith(`${slice}${t}/`)),
   );
   return mine
-    .filter((b) => refs.origin.get(b) !== refs.local.get(b) && !refs.local.has(landingRef(b)))
+    .filter(
+      (b) =>
+        refs.origin.get(b) !== refs.local.get(b) && !refs.landed.has(b) && !refs.local.has(landingRef(b)),
+    )
     .sort();
 }
 
@@ -175,14 +186,15 @@ export const branchPushStep: Step<{ hub: HubCall | null }, string[]> = {
   runs: (mode) => !mode.dryRun,
   fails: "said",
   step({ p, g, env, handed }, { hub }, say) {
-    const refs = branchRefs(p.main);
+    const kinds = branchKinds(loadConfig({ env }).config);
+    const refs = branchRefs(p.main, kinds.trunk);
     if (!refs) return [];
     let found: ReturnType<typeof pushable>;
     try {
       found = pushable(
         g.facts.worktrees.map((w) => w.branch),
         refs,
-        branchKinds(loadConfig({ env }).config).prefixes,
+        kinds.prefixes,
         g.facts.rows,
         () => readBacklogOf(p.main, { open: true, fetch: true, ...handed }).rows,
       );

@@ -226,6 +226,7 @@ export const claimedOf = onCall(closeFactsModule, "claimedOf");
 
 const pickViewModule = (): typeof import("./pick-view.ts") => require("./pick-view.ts");
 export const lanesNow = onCall(pickViewModule, "lanesNow");
+export const emptyLanes = onCall(pickViewModule, "emptyLanes");
 
 const pickHoldsModule = (): typeof import("./pick-holds.ts") => require("./pick-holds.ts");
 export const awaited = onCall(pickHoldsModule, "awaited");

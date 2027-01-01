@@ -7,10 +7,9 @@
 // claimed away from it holds its place there by its claim, which no end here gives back.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
+import { branchKinds, toolCmd } from "../config/config.ts";
 import { JournalDown, journalOf } from "../landing/door.ts";
 import { wordsSince } from "../messaging/door.ts";
-import { copyStatus } from "../planning/door.ts";
 import { openQuestions } from "../scheduling/door.ts";
 import type { Drain } from "../scheduling/door.ts";
 import {
@@ -28,6 +27,7 @@ import type { RotationGates } from "./dispatch-context.ts";
 import { CONTEXT_SESSION } from "./dispatch-context.ts";
 import { comeBackGo } from "./dead-lane.ts";
 import { idleOf } from "./finish.ts";
+import { planEdits } from "./lane-empty.ts";
 import { standingIdleRead } from "./land-idle.ts";
 import {
   GRACE_MIN,
@@ -251,13 +251,6 @@ export function lookAgain(
   } catch (e) {
     return { works: `its plan's status can't be read (${messageOf(e)})` };
   }
-}
-
-/** The unsaved edits of TOPIC's plan copy, or null; throws when they can't be told. */
-function planEdits(topic: string, { p, env }: StepFacts): string | null {
-  const { config } = loadConfig({ path: configPath(env, p.main) });
-  const { lines } = copyStatus(config, topic, join(p.loops, topic), { env });
-  return lines[0]?.startsWith("unsaved:") ? lines[0] : null;
 }
 
 /** What the session is told before its end. */
