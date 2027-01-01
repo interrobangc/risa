@@ -36,7 +36,7 @@
 
 **Stale stacks:** `hooks.migrationsBehind <dir>` fails a trailing stack; `serve`, browser checks, `recover` refuse, naming `commands.datastoreReset`.
 
-**CI flakes:** `backlog.flakeTopic`, else registered `fixes-test`, else `fixes-tooling`. A new quarantine entry first passes `hooks.quarantineCheck <tree>` (trunk plus it; non-zero: not listed).
+**CI flakes:** `backlog.flakeTopic`, else registered `fixes-test`, else `fixes-tooling`. A new quarantine entry first passes `hooks.quarantineCheck <tree>` (trunk plus it; non-zero: not listed); a landing asks it again on the entries of files it changed, and drops those refused (exit 1).
 
 **Redirects:** `backlog.redirects` (`{"fixes-tooling": "fixes-tooling-later"}`): `add` and `ci-file` file the first topic's waiting items in the second (if closed, `ci-file` uses the inbox); `set prd=` refuses, naming it; a loop is refused; items left in the first start no standing topic.
 

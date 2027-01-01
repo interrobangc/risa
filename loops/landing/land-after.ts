@@ -48,6 +48,8 @@ export type Acts = {
   /** the command that files them by hand, or "" with none to file */
   flakeRetry(): string;
   fileSplits(): void;
+  /** the quarantine lines this landing made stale leave the trunk */
+  staleQuarantine(): void;
   hotfixItems(): void;
   topicDone(): void;
   install(): void;
@@ -138,6 +140,8 @@ export async function landAfter(l: Landed, from: string, acts: Acts, queued = fa
       }
     }
   }
+  // Past both paths' steps, so the trunk here holds the merge.
+  acts.staleQuarantine();
   if (l.kind === "hotfix") acts.hotfixItems();
   if (l.kind === "prd") acts.topicDone();
   acts.install();

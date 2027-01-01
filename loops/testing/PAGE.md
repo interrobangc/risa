@@ -80,7 +80,7 @@ Arrived, and moved into this folder by RISA-4929:
 
 ## Receiving from backlog
 
-CI's filing: which findings of a CI run become items, and which tests are quarantined (`ci/backlog-filing.ts`, with `ci/filing.mjs`; moved, RISA-4799). It hands the backlog the change with the quarantine list, and the backlog writes both; `risa backlog ci-file` stays a word, which `loops/commands/backlog-front.ts` runs.
+CI's filing: which findings of a CI run become items, which tests are quarantined, and which entries a landing made stale (`ci/backlog-filing.ts`, with `ci/filing.mjs`; moved, RISA-4799). It hands the backlog the change with the quarantine list, and the backlog writes both; `risa backlog ci-file` stays a word, which `loops/commands/backlog-front.ts` runs.
 
 ## Not here yet
 

@@ -49,6 +49,7 @@ const run = async (landed, from = "mark", answers = {}, queued = false) => {
   return { result: await landAfter({ ...PR, ...landed }, from, acts, queued), did };
 };
 const END = [
+  "staleQuarantine",
   "topicDone",
   "install",
   "landed",

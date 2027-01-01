@@ -154,8 +154,9 @@ lease_run_main() {
     reading=$(load_gate)
     load_ceiling_wait "the command" "${RISA_LOAD_WAIT:-600}" "$reading" >&2
     [[ -z $load_gave_up ]] || start_over_told "queued command" "$label: $load_gave_up"
-    # The free cores are the take's, read while the load was high: read again, as lease-admit.ts's freeCores.
-    if ((load_waited > 0)); then
+    # After any wait, one under a second too, the free cores are the take's, read while the load was high:
+    # read again, as lease-admit.ts's freeCores.
+    if [[ -n $load_wait_on ]]; then
       load_read
       read -r _ _ _ all _ <<< "$reading"
       if [[ -n $load_one ]]; then

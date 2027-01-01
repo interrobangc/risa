@@ -22,7 +22,7 @@ import { markLanded } from "../review/door.ts";
 import { isAncestor, isMain } from "../shared/is-main.mjs";
 import { runLogIn } from "../shared/run-log-path.ts";
 import { withLock } from "../shared/lock.ts";
-import { ciFiling } from "../testing/door.ts";
+import { ciFiling, ciQuarantine } from "../testing/door.ts";
 import {
   type Acts,
   type Landed,
@@ -52,6 +52,8 @@ const LOOPS = join(HERE, "..");
 const LANDED_LIMIT_MS = 10 * 60_000;
 /** How long filing CodeRabbit's findings may take. */
 const CODERABBIT_LIMIT_MS = 2 * 60_000;
+/** How long judging the quarantine's lines may take: the project's own check, once a line. */
+const QUARANTINE_LIMIT_MS = 5 * 60_000;
 
 /** A journal call that failed: the landing stops there, saying what it couldn't write. */
 class JournalFailed extends Error {}
@@ -162,18 +164,20 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
   const backlogEnv = o.backlogConfig
     ? { ...env, RISA_CONFIG: o.backlogConfig, RISA_CONFIG_FOUND: undefined }
     : env;
-  const backlog = (words: string[]) => {
+  const backlog = (words: string[], { input, timeout }: { input?: string; timeout?: number } = {}) => {
     if (o.backlogConfig === "none") return { ok: false, out: "", err: "" };
     const r = spawnSync("node", [join(LOOPS, "commands/backlog-front.ts"), ...words], {
       cwd: o.main,
       env: backlogEnv,
       encoding: "utf8",
+      input,
+      timeout,
       maxBuffer: 64 * 1024 * 1024,
     });
     return {
       ok: r.status === 0,
       out: trimmed(r.stdout),
-      err: trimmed(r.stderr),
+      err: trimmed(r.stderr) || (r.error?.message ?? ""),
     };
   };
   const json = <T>(words: string[]): T | null => {
@@ -471,6 +475,46 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
     return { owed: () => false, drop };
   });
 
+  // The project's own stale-entry check, for the lines this landing may have made stale; its reader is loaded here too.
+  const listed = hasHook("quarantineCheck", env) && config.paths?.quarantine;
+  const entriesOf = listed ? (await ciQuarantine()).quarantineLines : null;
+  /**
+   * A test the trunk listed after this branch's last sync, and the branch renamed or removed: no gate saw
+   * the two together, and the line would fail the project's own check on every later run (RISA-6347).
+   */
+  const staleQuarantine = () => {
+    const file = listed && join(o.main, listed);
+    if (!entriesOf || !file || !existsSync(file) || o.backlogConfig === "none") return;
+    const files = entriesOf(readFileSync(file, "utf8")).map((e) => e.file);
+    // A file moved away is in the landing's changes by its new name alone.
+    const mine = [...new Set(files)].filter((p) => changed.includes(p) || !existsSync(join(o.main, p)));
+    if (!mine.length) return;
+    const push = local && o.localOnly ? [] : ["--push"];
+    const input = JSON.stringify({ findings: [], landed: mine });
+    const r = backlog(["ci-file", ...push], { input, timeout: QUARANTINE_LIMIT_MS });
+    if (!r.ok)
+      return warn(
+        `couldn't judge the quarantine's lines for ${mine.join(", ")} (${lastLine(r.err) || "no reason given"}): one this landing made stale fails ${o.trunk}'s checks until it is taken out of ${listed} (ignored)`,
+      );
+    type Entry = { id: string; file: string; name: string; detail: string };
+    const said = JSON.parse(lastLine(r.out)) as {
+      gone?: (Entry & { noted: boolean })[];
+      unjudged?: Entry[];
+      pushed?: boolean | null;
+    };
+    for (const g of said.gone ?? []) {
+      const line = `${g.id}'s line left ${listed}: the project's stale-entry check refuses "${g.name}" in ${g.file}${g.detail && ` (${g.detail})`}; ${g.noted ? "the item has a note" : "no such item was found to note"}`;
+      say(line);
+      addToReport(`- ${line}`);
+    }
+    for (const u of said.unjudged ?? [])
+      warn(
+        `the project's stale-entry check didn't judge ${u.id}'s line in ${listed} ("${u.name}" in ${u.file}): ${u.detail} (ignored)`,
+      );
+    if (said.pushed === false)
+      warn(`couldn't push ${o.trunk}'s quarantine commit to origin: it goes with the next push`);
+  };
+
   const acts: Acts = {
     say,
     resumeCommand,
@@ -557,6 +601,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
     },
     flakeRetry,
     fileSplits: splits,
+    staleQuarantine,
     hotfixItems() {
       const r = backlog(["hotfix-landed", o.branch, tip]);
       const last = lastLine(r.ok ? r.out : r.err || r.out);
@@ -666,6 +711,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       "report",
       "notice",
       "fileSplits",
+      "staleQuarantine",
       "hotfixItems",
       "topicDone",
       "install",

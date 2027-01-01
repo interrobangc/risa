@@ -1,7 +1,15 @@
 // lease-run.sh (`risa lease run`): a load script under a check lease, with the free
 // cores exported and its workers killed with it (RISA-1485). A throwaway lease root.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -124,14 +132,29 @@ describe("risa lease run", SLOW, () => {
     const root = testTempDir("lease-run-load-");
     const load = join(root, "load");
     const ran = join(root, "ran");
+    // Seconds that stand still: a wait inside one second is a wait all the same (RISA-6337).
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    const now = Math.floor(Date.now() / 1000);
+    writeFileSync(
+      join(bin, "date"),
+      `#!/bin/bash\n[[ "$*" == +%s ]] && echo ${now} || exec /bin/date "$@"\n`,
+      { mode: 0o755 },
+    );
+    // By rename: the run polls it, and a write in place empties it first (RISA-6322).
+    const loads = (text) => {
+      writeFileSync(`${load}.new`, text);
+      renameSync(`${load}.new`, load);
+    };
     const env = {
       ...envFor(root),
+      PATH: `${bin}:${process.env.PATH}`,
       RISA_LOAD_GATE: "",
       RISA_LOAD_FILE: load,
       RISA_LOAD_WAIT: "600",
       RISA_LOAD_POLL: "0.2",
     };
-    writeFileSync(load, "9000 8000 7000\n");
+    loads("9000 8000 7000\n");
     const borrowed = runGroup("bash", [RUN_SH, "run", "--borrow", "--", "echo", "at once"], {
       env,
       encoding: "utf8",
@@ -156,7 +179,7 @@ describe("risa lease run", SLOW, () => {
     expect(existsSync(ran)).toBe(false);
     // Its slot is taken meanwhile, so no other check starts on it.
     expect(checkLeases(root)).toHaveLength(1);
-    writeFileSync(load, "0.5 1 1\n");
+    loads("0.5 1 1\n");
     expect(await exit, err).toBe(0);
     // The free cores are those of the load it started at.
     expect(out).toBe(`ran ${Math.max(1, cores - 1)}\n`);

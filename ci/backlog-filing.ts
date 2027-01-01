@@ -1,4 +1,5 @@
-// `risa backlog ci-file [--push]` (RISA-3903): JSON findings on stdin, filed in the backlog with the
+// `risa backlog ci-file [--push]` (RISA-3903): JSON on stdin, `{findings, landed}`: findings filed in the
+// backlog, and the entries of the test files a landing changed judged again (RISA-6347), with the
 // quarantine list in one change. What becomes of each finding is filing.mjs's; the backlog's door does
 // the write (backlog/trunk-filing.ts). commands/backlog-front.ts loads this module only for ci-file.
 import { readFileSync } from "node:fs";
@@ -13,7 +14,7 @@ type Checked = ReturnType<typeof checkResult>;
 /** The findings applied through EDIT, and the quarantine list LIST as they leave it. */
 function applied(
   { main, tryGit }: TrunkFiling,
-  { list, findings, check, topicOf }: Applying,
+  { list, findings, landed, check, topicOf }: Applying,
   edit: TrunkEdit,
 ) {
   // The running topic holding an item with the list among its hot files (RISA-2658, RISA-3735): its
@@ -29,6 +30,7 @@ function applied(
       hasFix: (item, commit) =>
         tryGit(main, "merge-base", "--is-ancestor", `${item.commit}^{commit}`, `${commit}^{commit}`) !== null,
       check,
+      landed,
       held: (item) => heldBy(item, (topics ??= edit.topics()), list, topicOf),
     },
   );
@@ -39,13 +41,15 @@ interface Applying {
   /** The quarantine list's path in the repo. */
   list: string;
   findings: Parameters<typeof applyFindings>[2];
+  /** The test files a landing changed. */
+  landed: string[];
   check: (text: string) => Checked;
   topicOf: (branch: string) => string;
 }
 
 /** `ci-file`: the findings of INPUT (stdin) filed, the quarantine list tidied; its JSON summary on stdout. */
 export async function ciFile(w: WordRun, input = () => readFileSync(0, "utf8")): Promise<void> {
-  const { findings = [] } = JSON.parse(input() || "{}");
+  const { findings = [], landed = [] } = JSON.parse(input() || "{}");
   const list: string | undefined = w.config.paths.quarantine;
   if (!list) throw new BacklogError("ci-file: the project config names no quarantine list");
   const filing = await w.trunkFiling();
@@ -61,7 +65,7 @@ export async function ciFile(w: WordRun, input = () => readFileSync(0, "utf8")):
     }
     return r;
   };
-  const applying = { list, findings, check, topicOf: branchKinds(w.config).topicOf };
+  const applying = { list, findings, landed, check, topicOf: branchKinds(w.config).topicOf };
   const { result: out, pushed } = filing.file(
     {
       tool: "ci-file",
@@ -74,6 +78,6 @@ export async function ciFile(w: WordRun, input = () => readFileSync(0, "utf8")):
     },
     (edit) => applied(filing, applying, edit),
   );
-  const { filed, removed, missed, refused, failed, stale, unchecked, held } = out;
-  console.log(JSON.stringify({ filed, removed, pushed, missed, refused, failed, stale, unchecked, held }));
+  const { text: _text, ...said } = out;
+  console.log(JSON.stringify({ ...said, pushed }));
 }

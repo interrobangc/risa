@@ -171,6 +171,37 @@ describe("backlog ci-file", () => {
     expect(tip(origin)).toBe(theirs);
   });
 
+  it("a landing's stale entry leaves the trunk in one commit, pushed, its item noted (RISA-6347)", async () => {
+    git(repo, "fetch", "-q", "origin");
+    git(repo, "merge", "-q", "-m", "theirs", "origin/dev");
+    const { filed } = await file([
+      { ...flake, key: "k9", title: "CI flake: nine", quarantine: { file: FILE, name: "nine" } },
+    ]);
+    const [{ id }] = filed;
+    expect(list()).toContain(`${FILE}\tnine\t${id}`);
+    const { config } = loadConfig();
+    const own = join(dir, "checked.json");
+    // Refuses any list that names a test: none of them is in the trunk any more.
+    writeFileSync(join(dir, "check.sh"), `! grep -q "^loops/" "$1/${LIST}"\n`);
+    writeFileSync(
+      own,
+      JSON.stringify({ ...config, hooks: { quarantineCheck: `bash ${join(dir, "check.sh")}` } }),
+    );
+    const before = count();
+    const input = JSON.stringify({ findings: [], landed: [FILE] });
+    const out = answer(await here(repo, ["ci-file", "--push"], input, { RISA_CONFIG: own }));
+    expect(out).toMatchObject({
+      gone: [{ id, file: FILE, name: "nine", noted: true }],
+      unjudged: [],
+      pushed: true,
+    });
+    expect(count()).toBe(before + 1);
+    expect(list()).not.toContain(id);
+    expect(tip(origin)).toBe(tip(join(repo, ".git")));
+    const text = readFileSync(join(repo, "plans/backlog.md"), "utf8");
+    expect(text.slice(text.indexOf(`### ${id}`))).toContain('the entry for "nine"');
+  });
+
   it("is refused where the config names no list, with nothing filed", async () => {
     const { paths, ...rest } = loadConfig().config;
     const { quarantine: _none, ...others } = paths;
