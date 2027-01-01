@@ -255,6 +255,16 @@ function sendWork(
     // Not signed, as `keep` isn't: a machine on an earlier release checks the signature of the fields it knows.
     ...(lead ? { lead } : {}),
   };
+  /** A reply goes to the name as it is, so whether that is live is asked once it went (RISA-6328): it holds up no send. */
+  const unheard = (): string | null => {
+    if (!inReplyTo || resolve || to == null || route.kind !== "local") return null;
+    try {
+      return notLiveWarning(to, addressIn(route.main), facts);
+    } catch (e) {
+      // fallback: the reply is sent all the same, and says what isn't known
+      return `whether ${to} is live can't be read: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  };
   const go = (reader: Reader): SendResult | Promise<SendResult> => {
     const sent = sendViaHub(message, whereRead(addressed, reader), { ...hubOpts, hub: sendHub, now, env });
     const result = ({ line, queued }: Sent): SendResult => ({
@@ -262,7 +272,8 @@ function sendWork(
       route: "outbox",
       reader,
       queued,
-      warning,
+      // One that waits for the hub says so itself, and who is up elsewhere can't be told.
+      warning: warning ?? (queued ? null : unheard()),
     });
     return isThen(sent) ? sent.then(result) : result(sent);
   };

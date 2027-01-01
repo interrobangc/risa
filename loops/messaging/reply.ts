@@ -88,7 +88,8 @@ const BOXES = ["project", "own"];
 
 /**
  * Answers the message ID of CALLER's mailbox (findForReply) with TEXT; returns the line saying where
- * the reply went. A peer's message: sent to its `from` (its project, its session as the address when
+ * the reply went, and, on a line of its own, that the session it goes to isn't live, as a send with `--to` does
+ * (RISA-6328). A peer's message: sent to its `from` (its project, its session as the address when
  * that is a session's name, else the project's mailbox), `inReplyTo` the sender's id for it (its store
  * id, else its mailbox id). A console message: a signed row to project `console` with `session` its
  * sender's, `inReplyTo` the console's id. A notice from Risa itself, or from a program that reads no mail, is refused. The original is marked
@@ -138,17 +139,18 @@ export async function reply(
   );
   // A retry's drainLine answer is its whole object, printed as such (reported, never fixed here).
   let line: Went;
+  let warning: string | null = null;
   try {
     if (waiting) {
       await queued();
       line = await drainLine(waiting.to, null, { dir: outbox, ...hubOpts, hub, env });
     } else
-      line = await sendReply(
+      ({ line, warning } = await sendReply(
         m,
         { id, text, session, env, ...hubOpts, hub, outbox },
         { linked, queued },
         facts,
-      );
+      ));
   } catch (e) {
     if (!queuedReply) throw e;
     if (!marked && unserved(e)) throw notMarked(`the reply to ${id} is queued in this machine's outbox`);
@@ -162,19 +164,19 @@ export async function reply(
     if (!unserved(e)) throw e;
     throw notMarked(line);
   }
-  return `${line}; ${id} done`;
+  return `${line}; ${id} done${warning ? `\n${warning}` : ""}`;
 }
 
 /** What reply() says went: send's line, or a retry's drainLine answer. */
 type Went = string | { line: string; queued: boolean };
 
-/** Sends reply()'s answer to the message M, linked as LINKED; returns the send's line. QUEUED is called once it is in the outbox. */
+/** Sends reply()'s answer to the message M, linked as LINKED; returns the send's line, and its warning that nothing reads it now. QUEUED is called once it is in the outbox. */
 async function sendReply(
   m: any,
   { id, text, session = null, env = process.env, ...hubOpts }: Omit<ReplyArgs, "box">,
   { linked, queued }: { linked: string; queued: () => Promise<void> },
   facts: SendFacts,
-): Promise<string> {
+): Promise<{ line: string; warning: string | null }> {
   if (m.via === "console") {
     const { self, machine } = facts.routes();
     const now = hubOpts.now ?? Date.now();
@@ -187,7 +189,8 @@ async function sendReply(
       session: m.from?.session || "console",
       inReplyTo: linked,
     };
-    return (await sendViaHub(answer, null, { ...hubOpts, queued, now, env })).line;
+    const { line } = await sendViaHub(answer, null, { ...hubOpts, queued, now, env });
+    return { line, warning: null };
   }
   const project = m.from?.project;
   if (typeof project !== "string" || !project)
@@ -208,7 +211,7 @@ async function sendReply(
     { project, text, session, to, toMachine, inReplyTo: linked, askedAt: m.sentAt, env, ...hubOpts, queued },
     facts,
   );
-  return sent.line;
+  return { line: sent.line, warning: sent.warning };
 }
 
 /** A sent message's row: `shownAt`, when a session was first shown it (a mailbox on the hub only), else null. */
