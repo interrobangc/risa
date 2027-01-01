@@ -223,7 +223,7 @@ function reserve(id: string, name: string, h: Here, env: Env, res: Reservation):
 
 /**
  * ASKED, the item given or restored, taken by the hotfix NAME: reserved (RES), then read; a done one, or one
- * a hotfix with a live worktree claimed, refuses. `claimed`: the claim in force, the last, is NAME's on this machine.
+ * a hotfix with a live worktree claimed, refuses. `topic`: the item's own, "" for none. `claimed`: the claim in force, the last, is NAME's on this machine.
  */
 export function readItem(
   asked: string,
@@ -232,7 +232,7 @@ export function readItem(
   env: Env,
   res: Reservation,
   backlog: Backlog,
-): { itemId: string; title: string; notes: string; claimed: boolean } {
+): { itemId: string; title: string; notes: string; claimed: boolean; topic: string } {
   const backlogCmd = configText(h, "tool.backlog");
   const item = asked;
   let itemId: string;
@@ -258,6 +258,8 @@ export function readItem(
     })
     .join("\n");
   const blank = lines.indexOf("");
+  const fields = blank < 0 ? lines : lines.slice(0, blank);
+  const topic = lastMatch(fields.join("\n"), /^ {2}prd: ([a-z0-9][a-z0-9-]*)$/);
   const notes =
     blank < 0
       ? ""
@@ -275,7 +277,7 @@ export function readItem(
       );
     claimed = last?.name === name && last.machine === machineName(env);
   }
-  return { itemId, title, notes, claimed };
+  return { itemId, title, notes, claimed, topic };
 }
 
 /**

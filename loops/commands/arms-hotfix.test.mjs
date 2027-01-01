@@ -131,8 +131,52 @@ const queued = (/** @type {Project} */ f) => {
 const worktree = (/** @type {string} */ name) => (/** @type {Project} */ f) =>
   mkdirSync(join(loopsOf(f), name), { recursive: true });
 
+/** The machine's config with TAGS, what it offers (its own probe is off). */
+const offers =
+  (/** @type {string[]} */ ...tags) =>
+  (/** @type {Project} */ f) =>
+    writeFileSync(join(f.root, "machine.json"), JSON.stringify({ repos: [{ path: f.repo }], tags }));
+/** The item's topic, and another, each marked with a need. */
+const MARKED = {
+  STUB_FLAGS: JSON.stringify({ "fixes-urgent": ["needs-ios-build", "on-pantry"], oat: ["needs-safari"] }),
+};
+
 /** @type {HotfixCase[]} */
 const CASES = [
+  // What its item's topic, and the one it follows, need of the machine (RISA-6299).
+  {
+    name: "an item of a topic whose need this machine lacks: no worktree, and the item let go",
+    want: { code: 1, names: ["ios-build"], items: [] },
+    args: ["hotfix", "x", "--by", "user", "--item", ID],
+    env: MARKED,
+  },
+  {
+    name: "an item of a topic whose need this machine offers, kept for another machine",
+    want: {
+      code: 0,
+      launch: [HEADLESS],
+      prompt: P(BRIEF),
+      made: true,
+      backlog: [SET("user")],
+      items: [],
+      sessions: TAKEN("user"),
+    },
+    args: ["hotfix", "x", "--by", "user", "--item", ID, "--open"],
+    setup: offers("ios-build"),
+    env: MARKED,
+  },
+  {
+    name: "following a topic whose need this machine lacks",
+    want: { code: 1, names: ["safari"] },
+    args: ["hotfix", "x", "--by", "user", "--follows", "oat", "--model", "sonnet", "Fix it"],
+    env: MARKED,
+  },
+  {
+    name: "no item and no topic to follow, other topics marked",
+    want: { code: 0, launch: [HINT], prompt: P("Fix it"), made: true, sessions: BY_USER },
+    args: ["hotfix", "x", "--by", "user", "Fix it"],
+    env: MARKED,
+  },
   // Without --open: the printed start line; who started it; the urgent item.
   {
     name: "by the user, no fix, --model sonnet",
@@ -579,6 +623,7 @@ const harnessCase = (/** @type {HotfixCase} */ c) =>
     env: (f) => ({
       RISA_MACHINE_CONFIG: join(f.root, "machine.json"),
       RISA_MACHINE_NAME: MACHINE,
+      RISA_MACHINE_PROBE: "off",
       STUB_SESSIONS: join(f.root, "sessions.json"),
       ...c.env,
     }),
