@@ -30,12 +30,14 @@ import { lineWith } from "../test-support/line-with.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { journalOf } from "./journal-store.ts";
 import { MAYBE_OWN } from "../../ci/ci-file.mjs";
+import { loadConfig } from "../config/config.ts";
 import { LANDED_AS, reportBody } from "./land-report.ts";
 import { quarantineLines } from "./quarantine-drop.ts";
 
 // A landing's limit: a case that lands runs near the default even on an idle machine.
 vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 useLandRepo();
+const QUARANTINE = loadConfig().config.paths.quarantine;
 
 describe("the steps past a merge, from a journal", () => {
   const folder = () => join(root, "landing");
@@ -449,6 +451,43 @@ else console.log('[{"id":"B-1","status":"landed"}]');
       const r = ranWith(null);
       expect(r.stdout, r.stderr).toEqual(lineWith(/^Marked\b/, "throwaway-x", "done"));
     });
+  });
+
+  // RISA-6347: what becomes of each line is the filing's (ci/ci-file.test.mjs).
+  it("the quarantine's lines of the files it changed or moved away are handed to the filing, and one that left is reported", () => {
+    const asked = join(root, "asked");
+    const gone = [{ id: "B-4", file: "web/b.ts", name: "opens" }];
+    commit(
+      {
+        "loops/commands/backlog-front.ts": `import { appendFileSync, readFileSync } from "node:fs";
+if (process.argv[2] === "ci-file") {
+  appendFileSync(${JSON.stringify(asked)}, JSON.stringify({ words: process.argv.slice(3), ...JSON.parse(readFileSync(0, "utf8")) }));
+  console.log(${JSON.stringify(JSON.stringify({ gone, unjudged: null, pushed: true }))});
+}
+`,
+        [QUARANTINE]: "web/b.ts\topens\tB-4\nweb/b.ts\tcloses\tB-5\nweb/moved.ts\tmoves\tB-6\n",
+      },
+      "a list, and a filing that says what it was asked",
+    );
+    const own = JSON.parse(readFileSync(config, "utf8"));
+    own.hooks = { ...own.hooks, quarantineCheck: "true" };
+    writeFileSync(config, JSON.stringify(own));
+    cutOff();
+    const r = run();
+    expect(r.result, r.stderr).toContain("exit_code=0\n");
+    expect(JSON.parse(readFileSync(asked, "utf8"))).toEqual({
+      words: ["--push"],
+      findings: [],
+      landed: ["web/b.ts", "web/moved.ts"],
+    });
+    expect(readFileSync(report(), "utf8")).toEqual(lineWith("B-4", QUARANTINE, "web/b.ts"));
+
+    // A list with no line of its files asks nothing.
+    rmSync(asked);
+    commit({ [QUARANTINE]: "web/c.ts\topens\tB-4\n", "web/c.ts": "1" }, "a list of another's");
+    cutOff();
+    expect(run().result).toContain("exit_code=0\n");
+    expect(existsSync(asked)).toBe(false);
   });
 
   it("a quarantine list that comes with dev-sync is read then", async () => {

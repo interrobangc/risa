@@ -54,10 +54,10 @@ export function quarantineLines(text) {
 }
 
 /**
- * TEXT without the entries whose item DROP picks; comments, blank lines and every
+ * TEXT without the entries DROP picks, by item or whole; comments, blank lines and every
  * other line stay where they were.
  * @param {string} text
- * @param {(item: string) => boolean} drop
+ * @param {(item: string, entry: QuarantineEntry) => boolean} drop
  * @returns {{ text: string, removed: string[] }}
  */
 export function dropQuarantine(text, drop) {
@@ -65,7 +65,8 @@ export function dropQuarantine(text, drop) {
   const kept = text.split("\n").filter((line) => {
     if (COMMENT.test(line)) return true;
     const [entry] = quarantineLines(line);
-    if (!drop(/** @type {NonNullable<typeof entry>} */ (entry).item)) return true;
+    const e = /** @type {NonNullable<typeof entry>} */ (entry);
+    if (!drop(e.item, e)) return true;
     removed.push(line);
     return false;
   });

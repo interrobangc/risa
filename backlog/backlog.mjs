@@ -160,7 +160,7 @@
 //   backlog archive [B-n…]              move landed, staging, live and dropped items to the archive
 //                                            (with ids only those; one that isn't finished refuses all)
 //   backlog path
-//   backlog ci-file [--push]            `ci`'s filing: JSON findings on stdin, one
+//   backlog ci-file [--push]            `ci`'s filing: JSON {findings, landed} on stdin, one
 //                                            commit with scripts/ci/quarantine.txt (ci/filing.mjs)
 //
 // The PRD registry (the "## PRDs" table; row order is the priority; backlog/topics.ts):

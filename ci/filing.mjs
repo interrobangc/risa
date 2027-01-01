@@ -12,7 +12,9 @@
 // An entry whose item a running topic claims, with the list among that topic's hot
 // files, isn't listed either: the topic's sync would conflict on it, so the item gets a
 // note instead (write.held, heldBy; RISA-2658).
-import { dropQuarantine, isQuarantined, parseQuarantine } from "./ci-lists.mjs";
+// A landing that changed a listed test's file asks for that file's entries to be judged again
+// (write.landed): one that names no test any more leaves, its item noted (RISA-6347).
+import { dropQuarantine, isQuarantined, parseQuarantine, quarantineLines } from "./ci-lists.mjs";
 import { keyMark } from "./finding-key.mjs";
 
 /** Item statuses that count as finished: the fix is in dev, or the item was dropped. */
@@ -143,12 +145,45 @@ const commentsOnly = (/** @type {string} */ text) =>
     .join("\n")
     .replace(/\n*$/, "\n");
 
+/** The note on an item whose entry left because a landing took its test away (dropStale). */
+export const staleNote = (/** @type {{ file: string, name: string }} */ q) =>
+  `Its quarantine line left the list: since a landing that changed ${q.file}, the project's stale-entry check (hooks.quarantineCheck) finds no test "${q.name}" there. Renamed or split, it runs again under its new name, and a flake there is filed anew; if the landing fixed it, close this item.`;
+
+/**
+ * TEXT without the entries of FILES that the project's stale-entry CHECK refuses, each judged
+ * alone: a landing may rename or remove a test the trunk listed after the landing's last sync, which
+ * no gate sees (RISA-6347). Only the check's own exit 1 drops one, and only when it accepts a list
+ * with no entry. `unjudged` is why any were left unjudged; null: none were.
+ * @param {string} text
+ * @param {string[]} files repo-relative
+ * @param {((text: string) => CheckResult | null) | undefined} check
+ * @returns {{ text: string, gone: Unlisted[], unjudged: string | null }}
+ */
+export function dropStale(text, files, check) {
+  /** @type {Unlisted[]} */ const gone = [];
+  /** @type {string | null} */ let unjudged = null;
+  const asked = quarantineLines(text).some((e) => files.includes(e.file));
+  const none = commentsOnly(text);
+  const empty = asked ? check?.(none) : null;
+  if (!empty) return { text, gone, unjudged };
+  if (empty.status !== 0) return { text, gone, unjudged: empty.detail || `exit ${empty.status}` };
+  const out = dropQuarantine(text, (item, { file, name }) => {
+    if (!files.includes(file)) return false;
+    const r = check?.(`${none}${file}\t${name}\t${item}\n`);
+    if (r?.status === 1) gone.push({ id: item, file, name, detail: r.detail });
+    else if (r?.status !== 0) unjudged = r?.detail || `exit ${r?.status}`;
+    return r?.status === 1;
+  });
+  return { text: out.text, gone, unjudged };
+}
+
 /**
  * Apply findings to a parsed backlog and the quarantine text.
  * @param {{ items: Item[], archived?: string[] }} backlog changed in place
  * @param {string | null} quarantineText null when the repo has no list
  * @param {Finding[]} findings
- * @param {{ add: (f: Finding) => Item, note: (item: Item, text: string) => void, hasFix?: (item: Item, commit: string) => boolean, check?: (text: string) => CheckResult | null, held?: (item: Item) => string | null }} write
+ * @param {{ add: (f: Finding) => Item, note: (item: Item, text: string) => void, hasFix?: (item: Item, commit: string) => boolean, check?: (text: string) => CheckResult | null, held?: (item: Item) => string | null, landed?: string[] }} write
+ *   landed: the test files a landing changed, whose entries are judged again (dropStale);
  *   held: the running topic holding an item with the list among its hot files (heldBy),
  *   whose flake gets a note, not an entry (none given: none);
  *   hasFix: whether a commit contains an item's fix (none given: it doesn't); check: the
@@ -163,7 +198,12 @@ export function applyFindings(backlog, quarantineText, findings, write) {
     quarantineText === null
       ? { text: null, removed: /** @type {string[]} */ ([]) }
       : pruneQuarantine(quarantineText, backlog.items, backlog.archived ?? []);
-  let text = pruned.text;
+  const judged = pruned.text === null ? null : dropStale(pruned.text, write.landed ?? [], write.check);
+  for (const entry of judged?.gone ?? []) {
+    const item = backlog.items.find((i) => i.id === entry.id);
+    if (item) write.note(item, staleNote(entry));
+  }
+  let text = judged?.text ?? null;
   /** @type {string[]} */ const missed = [];
   /** @type {Unlisted[]} */ const refused = [];
   /** @type {Unlisted[]} */ const failed = [];
@@ -235,5 +275,7 @@ export function applyFindings(backlog, quarantineText, findings, write) {
     stale,
     unchecked,
     held,
+    gone: judged?.gone ?? [],
+    unjudged: judged?.unjudged ?? null,
   };
 }

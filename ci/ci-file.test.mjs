@@ -11,7 +11,7 @@ import { runShort, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { splitAgainstDev } from "./ci-blame.mjs";
 import { fileFlakes, fileZoneVerdict } from "./ci-file.mjs";
 import { EXIT } from "./ci-io.mjs";
-import { UNCHECKED_LINE, applyFindings, checkResult, heldBy, refusedNote } from "./filing.mjs";
+import { UNCHECKED_LINE, applyFindings, checkResult, heldBy, refusedNote, staleNote } from "./filing.mjs";
 import { findingKey, keyMark } from "./finding-key.mjs";
 import { MAX_NOTE } from "./findings.mjs";
 import { buildVerdict } from "./write-verdict.mjs";
@@ -447,6 +447,46 @@ done
     const bad = fileOne("b mends", project({ list }));
     expect(bad.out.quarantine).toBe(list);
     expect(bad.out.refused).toMatchObject([{ name: "b mends" }]);
+  });
+
+  // RISA-6347: the trunk listed a test after a branch's last sync, and the branch had renamed it.
+  describe("after a landing that changed a listed test's file", () => {
+    const gone = `${TEST}\tb gone\tX-1`;
+    const works = `${TEST}\tb works\tX-1`;
+    const other = `src/other.test.ts\tc gone\tX-2`;
+    const list = `${LIST}${gone}\n${works}\n${other}\n`;
+    const judge = (/** @type {ReturnType<typeof project>} */ p, landed = [TEST]) => {
+      const items = ["X-1", "X-2"].map((id) => ({ id, title: "flaky", status: "triaged", notes: "" }));
+      const out = applyFindings({ items }, p.list, [], {
+        add: () => expect.unreachable("nothing is filed"),
+        note: (item, text) => void (item.notes += text),
+        check: (text) =>
+          checkResult(
+            quarantineCheckHook(text, { repo: p.repo, ref: "dev", rel: "quarantine.txt", env: p.env }),
+          ),
+        landed,
+      });
+      return { out, notes: items.map((i) => i.notes) };
+    };
+
+    it("the entry that names no test there leaves, its item noted; every other one stays", () => {
+      const { out, notes } = judge(project({ list }));
+      expect(out.quarantine).toBe(`${LIST}${works}\n${other}\n`);
+      expect(out.gone).toMatchObject([{ id: "X-1", file: TEST, name: "b gone" }]);
+      expect(out.unjudged).toBe(null);
+      expect(notes).toEqual([staleNote({ file: TEST, name: "b gone" }), ""]);
+    });
+
+    it.each([
+      ["can't run", "no-such-quarantine-check", "not found"],
+      ["refuses a list with no entry", "echo broken; false", "broken"],
+    ])("a check that %s drops nothing, and that is said", (_what, hook, why) => {
+      const { out, notes } = judge(project({ list, hook }));
+      expect(out.quarantine).toBe(list);
+      expect(out.gone).toEqual([]);
+      expect(out.unjudged).toContain(why);
+      expect(notes).toEqual(["", ""]);
+    });
   });
 
   it("lists the entry with no check configured, and says none ran", () => {

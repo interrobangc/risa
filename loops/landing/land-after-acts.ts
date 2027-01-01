@@ -22,7 +22,7 @@ import { markLanded } from "../review/door.ts";
 import { isAncestor, isMain } from "../shared/is-main.mjs";
 import { runLogIn } from "../shared/run-log-path.ts";
 import { withLock } from "../shared/lock.ts";
-import { ciFiling } from "../testing/door.ts";
+import { ciFiling, ciQuarantine } from "../testing/door.ts";
 import {
   type Acts,
   type Landed,
@@ -162,12 +162,13 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
   const backlogEnv = o.backlogConfig
     ? { ...env, RISA_CONFIG: o.backlogConfig, RISA_CONFIG_FOUND: undefined }
     : env;
-  const backlog = (words: string[]) => {
+  const backlog = (words: string[], input?: string) => {
     if (o.backlogConfig === "none") return { ok: false, out: "", err: "" };
     const r = spawnSync("node", [join(LOOPS, "commands/backlog-front.ts"), ...words], {
       cwd: o.main,
       env: backlogEnv,
       encoding: "utf8",
+      input,
       maxBuffer: 64 * 1024 * 1024,
     });
     return {
@@ -471,6 +472,44 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
     return { owed: () => false, drop };
   });
 
+  // The project's own stale-entry check, for the lines this landing may have made stale; its reader is loaded here too.
+  const listed = hasHook("quarantineCheck", env) && config.paths?.quarantine;
+  const entriesOf = listed ? (await ciQuarantine()).quarantineLines : null;
+  /**
+   * A test the trunk listed after this branch's last sync, and the branch renamed or removed: no gate saw
+   * the two together, and the line would fail the project's own check on every later run (RISA-6347).
+   */
+  const staleQuarantine = () => {
+    const file = listed && join(o.main, listed);
+    if (!entriesOf || !file || !existsSync(file) || o.backlogConfig === "none") return;
+    const files = entriesOf(readFileSync(file, "utf8")).map((e) => e.file);
+    // A file moved away is in the landing's changes by its new name alone.
+    const mine = [...new Set(files)].filter((p) => changed.includes(p) || !existsSync(join(o.main, p)));
+    if (!mine.length) return;
+    const push = local && o.localOnly ? [] : ["--push"];
+    const r = backlog(["ci-file", ...push], JSON.stringify({ findings: [], landed: mine }));
+    if (!r.ok)
+      return warn(
+        `couldn't judge the quarantine's lines for ${mine.join(", ")} (${lastLine(r.err) || "no reason given"}): one this landing made stale fails ${o.trunk}'s checks until it is taken out of ${listed} (ignored)`,
+      );
+    const said = JSON.parse(lastLine(r.out)) as {
+      gone?: { id: string; file: string; name: string }[];
+      unjudged?: string | null;
+      pushed?: boolean | null;
+    };
+    for (const g of said.gone ?? []) {
+      const line = `${g.id}'s line left ${listed}: no test "${g.name}" is in ${g.file} any more; the item has a note`;
+      say(line);
+      addToReport(`- ${line}`);
+    }
+    if (said.unjudged)
+      warn(
+        `the project's stale-entry check didn't judge ${listed}'s lines for ${mine.join(", ")}: ${said.unjudged} (ignored)`,
+      );
+    if (said.pushed === false)
+      warn(`couldn't push ${o.trunk}'s quarantine commit to origin: it goes with the next push`);
+  };
+
   const acts: Acts = {
     say,
     resumeCommand,
@@ -557,6 +596,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
     },
     flakeRetry,
     fileSplits: splits,
+    staleQuarantine,
     hotfixItems() {
       const r = backlog(["hotfix-landed", o.branch, tip]);
       const last = lastLine(r.ok ? r.out : r.err || r.out);
@@ -666,6 +706,7 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       "report",
       "notice",
       "fileSplits",
+      "staleQuarantine",
       "hotfixItems",
       "topicDone",
       "install",
