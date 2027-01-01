@@ -105,6 +105,7 @@ describe("codex-driver", CASE, () => {
           told("thread/settings/updated", { threadSettings: { model: "gpt-fake-next" } }),
           // Another thread's, such as an agent's Codex started itself.
           told("thread/settings/updated", { threadId: "thread-2", threadSettings: { model: "gpt-other" } }),
+          told("model/rerouted", { threadId: "thread-2", turnId: "turn-1", toModel: "gpt-other" }),
           completed("turn-1"),
         ],
       },
