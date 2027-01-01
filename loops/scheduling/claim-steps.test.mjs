@@ -4,7 +4,7 @@
 // projects, machines and topics are fictional.
 import { describe, expect, it } from "vitest";
 import { claimTopic, land, renew } from "./claim-rules.ts";
-import { RENEW_MS, applyClaims, claimStep, laneStep } from "./claim-steps.ts";
+import { CLAIM_GRACE_MS, RENEW_MS, applyClaims, claimStep, laneStep } from "./claim-steps.ts";
 
 /** @type {import("./claim-rules.ts").Claims} */
 const NO_CLAIMS = { v: 1, claims: [] };
@@ -80,6 +80,19 @@ describe("applyClaims", () => {
     expect(applyClaims(facts, null, { project: "bakery", machine: "mac-a" })).toEqual({ facts, notes: [] });
     const own = applyClaims(facts, c, { project: "bakery", machine: "mac-b" });
     expect(own.facts.rows.find((x) => x.topic === "own-lane")?.state).toBe("running");
+  });
+
+  it("reads a topic this machine just claimed by hand as running until its worktree is there (RISA-6299)", () => {
+    const own = claimTopic(none, { ...one, machine: "mac-a", at: AT }).claims;
+    const rows = [{ topic: "oven-timer", state: "planned" }];
+    const state = (/** @type {number} */ age, /** @type {any[]} */ worktrees = []) =>
+      applyClaims({ rows, worktrees, now: Date.parse(AT) + age }, own, {
+        project: "bakery",
+        machine: "mac-a",
+      }).facts.rows[0]?.state;
+    expect(state(60_000)).toBe("running");
+    expect(state(CLAIM_GRACE_MS)).toBe("planned");
+    expect(state(60_000, [{ name: "oven-timer", branch: "prd/oven-timer" }])).toBe("planned");
   });
 
   it("a standing topic whose claim landed claims again", () => {
@@ -264,5 +277,38 @@ describe("laneStep with the lane's account (RISA-1782)", () => {
     const got = claimTopic(off, next);
     expect(got.holder).toMatchObject({ topic: "proofing", account: "personal" });
     expect(claimTopic(got.claims, { ...one, machine: "mac-b" }).holder?.machine).toBe("mac-home");
+  });
+});
+
+describe("laneStep with a start being made by hand (RISA-6299)", () => {
+  const T = Date.parse(AT);
+  const claims = claimTopic(none, { ...one, machine: "mac-home", at: AT }).claims;
+  /** What becomes of this machine's claim with no worktree of its topic here, AGE after it was made. */
+  const after = (/** @type {number} */ age, more = {}) => {
+    /** @type {string[]} */
+    const done = [];
+    laneStep({
+      ...{ project: "bakery", machine: "mac-home", lanes: [], claims, now: T + age },
+      renew: () => done.push("renew"),
+      land: () => done.push("land"),
+      drop: () => done.push("drop"),
+      merged: () => false,
+      ...more,
+    });
+    return done;
+  };
+
+  it("keeps a young claim with no worktree, even of a topic landed before, and ends an old one", () => {
+    expect(after(CLAIM_GRACE_MS - 1)).toEqual([]);
+    expect(after(CLAIM_GRACE_MS - 1, { merged: () => true })).toEqual([]);
+    expect(after(CLAIM_GRACE_MS)).toEqual(["drop"]);
+    expect(after(CLAIM_GRACE_MS, { merged: () => true })).toEqual(["land"]);
+  });
+
+  it("gives up a claim given at once, young or not", () => {
+    /** @type {string[]} */
+    const given = [];
+    expect(after(0, { given: ["oven-timer"], give: () => given.push("give") })).toEqual([]);
+    expect(given).toEqual(["give"]);
   });
 });

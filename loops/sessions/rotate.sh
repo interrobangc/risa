@@ -434,9 +434,15 @@ dir=$loops/$topic
 # again first, from origin's branch when the local one went with it (commands/new.sh's cut).
 if [[ ! -e $dir ]] && git -C "$main" ls-remote --exit-code origin "refs/heads/$prd_prefix$topic" >/dev/null 2>&1; then
   echo "rotate: $dir is gone and origin has $prd_prefix$topic: making the worktree again"
+  # Checked and claimed first, as any start by hand (commands/hand-start.ts, RISA-6299): on a machine that lacks what
+  # the topic needs, or with another holding it, nothing is made.
+  claimed=$(cd "$main" && node "$bin/commands/hand-start.ts" claim "$topic") ||
+    die "rotate: $topic's worktree isn't made again here (above); no session was ended or opened"
   # A step after the worktree that failed (its install, a stack) leaves the worktree: the test below decides.
   (cd "$main" && RISA_NEW_AGAIN=1 "$bin/commands/new.sh" prd "$topic") ||
     echo "rotate: making $dir again didn't finish (above)" >&2
+  [[ -e $dir || $claimed != claimed ]] ||
+    (cd "$main" && node "$bin/commands/hand-start.ts" give-back "$topic") || true
 fi
 [[ $(git -C "$dir" branch --show-current 2>/dev/null) == "$prd_prefix$topic" ]] || die "rotate: no PRD worktree for $topic ($dir on $prd_prefix$topic)"
 name=prd-$topic

@@ -4,6 +4,7 @@ import * as fmt from "./items.ts";
 import * as reg from "./topics.ts";
 import * as checks from "./topic-checks.ts";
 import * as listing from "./topic-rows.ts";
+import { needLines } from "./topic-needs.ts";
 import { hotText } from "./arguments.ts";
 import { current } from "./storage/homes.ts";
 import { write } from "./storage/write.ts";
@@ -71,6 +72,7 @@ function list(run: BacklogRun, { opts }: Words): void {
     console.log(line(r));
     const row = out[i]!;
     if (row.held) console.log(`  on hold since ${reg.heldText(row)}`);
+    for (const need of needLines(run, row, row.state)) console.log(`  ${need}`);
   });
   if (!show.length) console.log("(no PRDs)");
   if (all.length > out.length)
@@ -141,6 +143,7 @@ function show(run: BacklogRun, { topic, opts }: Words): void {
   console.log(`${r.topic} · ${out.state}${live ? "" : ` (archived in ${run.ARCHIVE_NAME})`}`);
   console.log(`  flags: ${r.flags.join(", ") || "—"}`);
   if (r.held) console.log(`  on hold since ${reg.heldText(r)}`);
+  for (const need of needLines(run, r, out.state)) console.log(`  ${need}`);
   console.log(`  after: ${r.after.join(", ") || "—"}`);
   console.log(`  waiting: ${out.waiting}`);
   if (blocked.length) {

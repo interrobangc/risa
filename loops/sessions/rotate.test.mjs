@@ -1084,6 +1084,17 @@ describe(
         // The folder and the local branch lost, the branch on origin.
         git(main, "worktree", "remove", "--force", wt);
         git(main, "branch", "-D", "prd/w");
+        // On a machine that lacks what the topic needs nothing is made; on one that offers it, it is (RISA-6299).
+        const registry = join(main, "plans/backlog.md");
+        writeFileSync(
+          registry,
+          "# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `w` | needs-safari | — | — | a PRD |\n\n## Items\n",
+        );
+        r = run("sessions/rotate.sh", ["w"]);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain("safari");
+        expect(existsSync(wt)).toBe(false);
+        rmSync(registry);
         r = run("sessions/rotate.sh", ["w"]);
         expect(r.stdout + r.stderr).toContain("worktree again");
         expect(existsSync(wt)).toBe(true);

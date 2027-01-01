@@ -114,7 +114,7 @@ const step = (
   };
   const facts = {
     p: pathsOf(main, /** @type {any} */ (env)),
-    g: { facts: { now }, state: {}, gate: { busy: false } },
+    g: { facts: { now, rows }, state: {}, gate: { busy: false } },
     ...{ env, handed: {}, tell: (/** @type {string} */ text) => void mail.push(text) },
     mode: { dryRun: false, ...mode },
   };

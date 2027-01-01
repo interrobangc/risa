@@ -33,6 +33,43 @@ describe("mayStartHere", () => {
     expect(needsOf("### Slice 1\nStack: no\n")).toEqual([]);
   });
 
+  describe("the row's own needs (RISA-6299)", () => {
+    const must = ["ios-build"];
+    const offers = (/** @type {string[]} */ machines, /** @type {string | null} */ unread = null) => ({
+      whoOffers: () => ({ machines, unread }),
+    });
+    const why = (/** @type {any} */ r) => {
+      expect(r).toEqual({ ok: false, why: expect.any(String) });
+      return r.why;
+    };
+
+    it("starts where each is met, and is refused anywhere else, naming who offers it", () => {
+      expect(mayStartHere({ must, has: ["ios-build"], ...offers([]) })).toEqual({ ok: true });
+      const named = why(mayStartHere({ must, has: ["stack"], ...offers(["pantry", "galley"]) }));
+      expect(named).toContain("pantry");
+      expect(named).toContain("galley");
+      expect(why(mayStartHere({ must, ...offers([]) }))).toContain("ios-build");
+      expect(why(mayStartHere({ must, ...offers([], "the hub is out") }))).toContain("the hub is out");
+      const two = why(mayStartHere({ must: ["iphone", "safari"], has: ["safari"], ...offers([]) }));
+      expect(two).toContain("iphone");
+      expect(two).not.toContain("safari");
+    });
+
+    it("is refused when it is kept for another machine, with the command that lets it go", () => {
+      for (const works of [true, false, { unread: "the hub is out" }]) {
+        const only = { machine: "pantry", works: () => works };
+        expect(why(mayStartHere({ topic: "oven-timer", only }))).toContain("oven-timer flags-=on-pantry");
+      }
+    });
+
+    it("says the cap first, and the account only once the needs are met", () => {
+      const full = { cap: 1, running: 1, must, ...offers([]) };
+      expect(mayStartHere(full)).toMatchObject({ ok: false, whole: true });
+      const account = { ok: false, why: "crew is at its weekly limit" };
+      expect(why(mayStartHere({ must, account, ...offers([]) }))).not.toContain("crew");
+    });
+  });
+
   it("refuses while who has the tag, or what the topic needs, can't be told (RISA-5484)", () => {
     const needs = () => ["stack"];
     const othersHave = () => ({ unread: "pantry.machine.json: not JSON" });

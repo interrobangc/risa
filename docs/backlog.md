@@ -36,6 +36,8 @@ A follow-on with no unfinished item can't be released (`prd set flags-=hold` ref
 
 `no-card-wait` is set on the user's word only, and only once every machine running the project is on the release that carries the whole card gate (all seven card-gate slices); set earlier, an unwaited card holds nothing and a late answer is not caught.
 
+**What a topic needs of a machine** is on its row: `needs-ios-build`, `needs-iphone`, `needs-safari`, `needs-android` and `needs-local-ai`. Only a machine that offers every one starts it, and `risa backlog prd list` says under the row which machines do. A plan's landing sets them from its `Needs:` line; a standing topic is marked by hand (`flags+=needs-safari`). `on-<machine>` keeps a topic for one machine (`risa start <topic> --on <machine>` sets it), and its start there takes the mark off.
+
 **A late card answer** (an unwaited card answered after its plan finished, anything but "Build it as carded") holds its row from starting, shown in `risa asks`: it is yours to resolve with the user, by `flags+=replan` for a new card or `risa asks --done <id>` on the user's word that the plan stands. On a topic already running it stops nothing by tool: relay it to that topic's orchestrator at once, as any directive.
 
 ## The test line

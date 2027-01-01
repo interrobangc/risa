@@ -150,6 +150,23 @@ describe("edits", () => {
     expect(() => reg.setRow(FORM, standing, ["hot+=x/"])).toThrow(lineWith("flags", "+=", "-="));
   });
 
+  it("sets, adds and removes what a topic needs of a machine, and the one machine it is kept for (RISA-6299)", () => {
+    const marked = reg.setRow(FORM, row("s"), [
+      "flags=needs-ios-build",
+      "flags+=needs-iphone,on-mac-a.local",
+    ]);
+    expect(marked.flags).toEqual(["needs-ios-build", "needs-iphone", "on-mac-a.local"]);
+    expect(reg.rowsOf(FORM, reg.withRows(FORM, NEW, [marked]))).toEqual([marked]);
+    expect(checks.findings(FORM, [marked], [])).toEqual([]);
+    expect(reg.setRow(FORM, marked, ["flags-=needs-iphone,on-mac-a.local"]).flags).toEqual([
+      "needs-ios-build",
+    ]);
+    expect(() => reg.setRow(FORM, marked, ["flags+=needs-gpu"])).toThrow(/unknown flag needs-gpu/);
+    expect(() => reg.setRow(FORM, marked, ["flags+=on-mac-b"])).toThrow(/one machine only/);
+    const moved = reg.setRow(FORM, marked, ["flags-=on-mac-a.local", "flags+=on-mac-b"]);
+    expect(moved.flags).toContain("on-mac-b");
+  });
+
   it("moves in all four forms", () => {
     expect(topics(reg.moveRow(FORM, rows, "c", { first: true }))).toEqual(["c", "a", "b"]);
     expect(topics(reg.moveRow(FORM, rows, "a", { last: true }))).toEqual(["b", "c", "a"]);

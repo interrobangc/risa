@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { copyLoopsFolders, loopsCopyFilter } from "../test-support/test-loops-files.mjs";
+import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readSlices } from "../scheduling/slot-facts.ts";
@@ -167,6 +168,8 @@ exec '${process.execPath}' "$@"
     for (const f of readdirSync(LOOPS).filter(loopsCopyFilter))
       copyFileSync(join(LOOPS, f), join(main, "loops", f));
     copyLoopsFolders(join(main, "loops"));
+    // `risa start` reads the topic's row, by the backlog's own code.
+    copyBacklog(main);
     // The stack and test DB hooks: the sample project's stub.
     env.RISA_CONFIG = stubHookConfig(main);
     // The scripts run from main's loops/, so it isn't committed: each worktree would check it out.

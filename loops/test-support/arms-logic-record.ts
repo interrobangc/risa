@@ -52,10 +52,11 @@ const SHELL_LINES = `stub_lines() {
   else echo 'path other'; fi
 }`;
 
-/** The worktree script: what it was given, on stdout. */
+/** The worktree script: what it was given, on stdout; exit STUB_NEW_EXIT. It makes nothing. */
 const NEW_STUB = `#!/usr/bin/env bash
 ${SHELL_LINES}
 stub_lines "$@"
+exit "\${STUB_NEW_EXIT:-0}"
 `;
 
 /**
@@ -125,11 +126,22 @@ if (mode === "fail") {
   console.error("backlog stub: no rows");
   process.exit(1);
 }
+// \`prd show\`: a planned row with STUB_FLAGS' flags for its topic.
+if (process.argv[2] === "prd" && process.argv[3] !== "list") {
+  if (process.argv[3] === "show") {
+    const flags = JSON.parse(env.STUB_FLAGS ?? "{}")[process.argv[4]] ?? [];
+    console.log(JSON.stringify({ topic: process.argv[4], flags, state: "planned" }));
+  }
+  process.exit(0);
+}
 const rows = mode === "standing"
   ? [{ topic: "t", flags: ["standing"] }, { topic: "u", flags: [] }]
   : [{ topic: "t", flags: [] }, { topic: "u", flags: ["standing"] }];
 console.log(JSON.stringify(rows));
 `);
+
+/** The rows' flags: STUB_FLAGS, each topic's as JSON; one not in it has none. */
+const FLAGS_STUB = `export const flagsOrNull = (topic) => JSON.parse(process.env.STUB_FLAGS ?? "{}")[topic] ?? [];\n`;
 
 /** A Node in nvm's layout saying it is VERSION; OLD: it refuses a .ts file, as a Node before 22.6 does. */
 const nvmNode = (version: string, old = false) => `#!/bin/bash
@@ -164,6 +176,7 @@ export function installTool(dir: string) {
   stub("loops/commands/ls.sh", LS_STUB);
   stub("loops/check-plan.mjs", PLAN_STUB);
   stub("loops/commands/backlog-front.ts", ROWS_STUB);
+  stub("loops/planning/planner-model.ts", FLAGS_STUB);
   silenceNotices(dir);
 }
 
@@ -298,6 +311,7 @@ function baseEnv(f: Project): Record<string, string | undefined> {
     NVM_DIR: join(f.home, "nvm"),
     RISA_MACHINE_CONFIG: "",
     RISA_NO_PIN: "1",
+    RISA_MACHINE_PROBE: "off",
     STUB_HOOK_VAR: "set",
   };
 }

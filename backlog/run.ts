@@ -48,6 +48,15 @@ export type OrderItems = (at: { config: Config; env: BacklogRun["env"] }) => {
   elsewhere?: boolean;
 };
 
+/**
+ * What the machines working on CONFIG's project offer: who offers a need (a tag), or why that can't be told, and
+ * whether a machine works on it. Asked only where a row that is shown is marked with one.
+ */
+export type Offering = (at: { config: Config; env: BacklogRun["env"] }) => {
+  offers: (need: string) => { machines: string[]; unread: string | null };
+  works: (machine: string) => boolean | { unread: string };
+};
+
 /** What a read or the command is handed of other areas: which topics have a plan, and the repo's areas. */
 export interface Handed {
   planned: Planned;
@@ -71,6 +80,8 @@ export interface BacklogRun {
   waitRefusal: WaitRefusal | null;
   /** Which items carry an order: read through `once`. Every run is given it, as any may file the queue. */
   orderItems: OrderItems;
+  /** Says what the machines offer; null: not handed in, and a marked row says it can't be told. */
+  offering: Offering | null;
   config: Config;
   /** The environment its caller runs in: it finds the store's clones and the hub, and says who writes. */
   env: Record<string, string | undefined>;
@@ -175,6 +186,7 @@ export interface RunOpts extends Partial<Handed> {
   here: string;
   waitRefusal?: WaitRefusal;
   orderItems: OrderItems;
+  offering?: Offering;
   checkDrift?: boolean;
   hub?: BacklogRun["hub"];
   warn?: (line: string) => void;
@@ -191,6 +203,7 @@ export function newRun(
     areas,
     waitRefusal,
     orderItems,
+    offering,
     hub,
     warn = (line) => console.error(line),
   }: RunOpts,
@@ -228,6 +241,7 @@ export function newRun(
     areas: areas ?? null,
     waitRefusal: waitRefusal ?? null,
     orderItems,
+    offering: offering ?? null,
     config,
     env,
     form: formOf(config),

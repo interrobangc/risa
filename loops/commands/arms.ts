@@ -19,6 +19,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
+  existsSync,
   fstatSync,
   mkdtempSync,
   openSync,
@@ -38,6 +39,7 @@ import type { Env, Here } from "./here.ts";
 import { configPath, getValue, loadConfig } from "../config/config.ts";
 import { docBudgetArgs } from "../config/hooks.ts";
 import { onPath } from "../config/host.ts";
+import { machineName } from "../config/machine-name.ts";
 import { orchestratorLine, startOf } from "./start-facts.ts";
 import { SKEPTIC_DIR_VAR, skepticDir } from "../review/skeptic-dir.ts";
 import { topicFolder } from "../shared/topic-folder.ts";
@@ -47,12 +49,15 @@ import {
   child,
   configText,
   folder,
+  handGate,
   handedOn,
   hereArgs,
   isFile,
   nodeChild,
   put,
   refuse,
+  shown,
+  startAt,
   startNode,
   startScript,
 } from "./arms-base.ts";
@@ -197,16 +202,49 @@ const slice: Command = (_word, args, h, start) => {
   return workOff("slice", h, env) ?? startScript(start, "commands/new.sh", ["slice", ...args], env);
 };
 
+/** `--on <machine>` or `--on=<machine>` taken out of ARGS; ON null when it isn't there, "" when it names none. */
+function onOpt(args: string[]): { on: string | null; rest: string[] } {
+  const at = args.findIndex((a) => a === "--on" || a.startsWith("--on="));
+  if (at < 0) return { on: null, rest: args };
+  const word = args[at] ?? "";
+  const next = args[at + 1] ?? "";
+  const on = word === "--on" ? (next.startsWith("-") ? "" : next) : word.slice("--on=".length);
+  return { on, rest: [...args.slice(0, at), ...args.slice(at + (word === "--on" ? 2 : 1))] };
+}
+
+/** TOPIC marked for the machine ON, which starts it in its turn (hand-start.ts keepFor); nothing starts here. */
+function startOn(topic: string, on: string, h: Here, env: Env): number {
+  const { backlogRunner } = require("./hotfix-item.ts") as typeof import("./hotfix-item.ts");
+  const backlog = backlogRunner(h, env);
+  const read = backlog(["prd", "show", topic, "--json"]);
+  let row = null;
+  try {
+    if (read.status === 0) row = JSON.parse(read.out) as { flags: string[]; state: string };
+  } catch {
+    // fallback: an answer that isn't the row's refuses below, as one that can't be read
+    row = null;
+  }
+  const kept = handGate().keepFor(topic, on, { row, at: startAt(h, env) });
+  if (kept.ok === false) return refuse(`start: ${topic} isn't marked for ${on}: ${kept.why}`);
+  if (backlog(["prd", "set", topic, ...kept.set]).status !== 0)
+    return refuse(`start: ${topic}'s row couldn't be marked for ${on} (above)`);
+  put(1, `${topic} is kept for ${on}, whose dispatcher starts it in its turn.\n`);
+  return 0;
+}
+
 /**
- * start: the topic, `--by-user` taken out wherever it stands, the work switch; the topic's
- * worktree there: the hint; else the design gate (a child, its stdout read) and commands/new.sh's prd.
+ * start: the topic, `--by-user` and `--on` taken out wherever they stand; another machine named: its mark on the
+ * row, and no more; the work switch; the topic's worktree there: the hint; else the design gate (a child, its stdout
+ * read), what the topic needs of this machine and its claim (hand-start.ts), and commands/new.sh's prd, as a child: a
+ * start that makes no worktree gives the claim back.
  */
-const startTopic: Command = (_word, args, h, start) => {
+const startTopic: Command = (_word, args, h) => {
   const env = handedOn(h);
   if ((args[0] ?? "") === "") return refuse("start: name a topic");
   // --by-user: the user starts a design topic its review hasn't cleared (RISA-1412).
   const byUser = args.includes("--by-user");
-  const rest = args.filter((a) => a !== "--by-user");
+  const { on, rest } = onOpt(args.filter((a) => a !== "--by-user"));
+  if (on === "") return refuse("start: --on needs a machine's name");
   // The topic wherever --by-user stands: the gate is asked about the one started (RISA-2989).
   const name = rest[0] ?? "";
   // commands/new.sh's own rule, read before the folder check below may clear anything (PR #574).
@@ -214,6 +252,8 @@ const startTopic: Command = (_word, args, h, start) => {
     return refuse(
       `refused: topic "${name}": lowercase letters, digits and dashes, starting with a letter or digit`,
     );
+  const here = on !== null && on === machineName(env);
+  if (on !== null && !here) return startOn(name, on, h, env);
   const off = workOff("start", h, env);
   if (off !== null) return off;
   const dir = `${h.loops}/${name}`;
@@ -251,7 +291,14 @@ const startTopic: Command = (_word, args, h, start) => {
     if (!byUser) return refuse(`start: ${name}: ${why} (--by-user starts it anyway, on the user's word)`);
     put(1, `${name}: ${why}: starting it anyway, on the user's word (--by-user).\n`);
   }
-  return startScript(start, "commands/new.sh", ["prd", ...rest], env);
+  const claim = handGate().handStart(name, { kind: "lane", here }, startAt(h, env));
+  if (claim.ok === false) return refuse(`start: ${name} isn't started here: ${claim.why}`);
+  const made = shown(join(LOOPS_DIR, "commands/new.sh"), ["prd", ...rest], h.dir, env);
+  if (made !== 0) {
+    const left = existsSync(dir) ? "" : claim.giveBack();
+    if (left) put(2, `start: ${name}: ${left}\n`);
+  }
+  return made;
 };
 
 /** The first word of `node arms.ts` that runs the status-watch loop (no command's name). */

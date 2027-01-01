@@ -88,6 +88,9 @@ export const liveState = (r) => (r?.live ? { state: "live", pid: Number(r.live),
 export const pendingPid = (_dir, name) => Number(all()[name]?.pending) || null;
 `;
 
+/** The rows' flags: STUB_FLAGS, each topic's as JSON; one not in it has none. */
+const ROWS_FLAGS = `export const flagsOrNull = (topic) => JSON.parse(process.env.STUB_FLAGS ?? "{}")[topic] ?? [];\n`;
+
 /** The stubs over TOOL: the real sessions door kept as door-real.ts, under the stub's re-export. */
 export function stubTool(tool: string): void {
   renameSync(join(tool, "loops/sessions/door.ts"), join(tool, "loops/sessions/door-real.ts"));
@@ -100,4 +103,5 @@ export function stubTool(tool: string): void {
   stub("loops/prompt.sh", PROMPT_SH);
   stub("loops/sessions/door.ts", SESSIONS_STUB);
   stub("loops/commands/backlog-front.ts", BACKLOG_STUB);
+  stub("loops/planning/planner-model.ts", ROWS_FLAGS);
 }

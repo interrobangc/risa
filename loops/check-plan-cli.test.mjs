@@ -374,7 +374,7 @@ describe("check-plan.mjs --plan's budget, on a throwaway repo", () => {
       ]);
       const file = join(repo, "sample-plan.md");
       const plan = (/** @type {string} */ files) =>
-        `# Plan: sample\n\n## Slice 1: sample\n\nStack: no · Reads: none · Tests: unit · Blocked by: none · Check: web/1.test.js · Model: sonnet\n\n**Build:** change ${files} and \`lib.sh\` for \`*.scratch.test.mjs\` and \`~/.risa/machine.json\`.\n\n**Acceptance criteria:**\n\n- Unit test.\n`;
+        `# Plan: sample\n\nNeeds: none\n\n## Slice 1: sample\n\nStack: no · Reads: none · Tests: unit · Blocked by: none · Check: web/1.test.js · Model: sonnet\n\n**Build:** change ${files} and \`lib.sh\` for \`*.scratch.test.mjs\` and \`~/.risa/machine.json\`.\n\n**Acceptance criteria:**\n\n- Unit test.\n`;
       const four = "`web/f1.js`, `web/f2.js`, `web/f3.js`, `web/f4.js`";
       writeFileSync(file, plan(four));
       const run = () =>
@@ -563,8 +563,8 @@ describe("check-plan.mjs --plan on a plan of parts (RISA-4686)", () => {
       git("commit", "-qm", "base");
       git("worktree", "add", "-q", "-b", "topic/wick", join(repo, ".loops/wick"));
       const file = join(repo, "lamp-plan.md");
-      const run = (/** @type {string} */ body) => {
-        writeFileSync(file, `# Plan: lamp\n\n${body}`);
+      const run = (/** @type {string} */ body, needs = "Needs: none\n\n") => {
+        writeFileSync(file, `# Plan: lamp\n\n${needs}${body}`);
         return inside(SAMPLE_CONFIG, ["--plan", file]);
       };
       const part = (/** @type {string} */ files, fields = "") =>
@@ -573,6 +573,10 @@ describe("check-plan.mjs --plan on a plan of parts (RISA-4686)", () => {
       expect(clean.stderr).toBe("");
       expect(clean.status).toBe(0);
       expect(clean.stdout).toContain("1 open part");
+      // What it needs of a machine unsaid (RISA-6299): its landing would refuse it.
+      const unsaid = await run(part("`web/f1.js`"), "");
+      expect(unsaid.status).toBe(1);
+      expect(unsaid.stderr).toMatch(/^needs: .*`Needs: none`/m);
       const hot = await run(part("`web/hot.js`"));
       expect(hot.status).toBe(1);
       expect(hot.stderr).toMatch(/^part 1: .*wick/m);

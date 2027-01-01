@@ -40,7 +40,7 @@ export type { Resolved, Wait } from "./unblock.ts";
 export type { TrunkEdit, TrunkFiling } from "./trunk-filing.ts";
 export type { Given, Ran, WordRun } from "./command.ts";
 export type { Filed, Match, Report } from "./report-filing.ts";
-export type { LoadedConfig, OrderItem, OrderItems } from "./run.ts";
+export type { LoadedConfig, Offering, OrderItem, OrderItems } from "./run.ts";
 export type { Releases } from "./moves/backlog-to-hub.ts";
 export type { Areas } from "./topic-rows.ts";
 export type { BacklogRead, Item, QueuedEntry, ReadOpts, Topic } from "./reads.ts";

@@ -120,6 +120,7 @@ describe("sessions' page", () => {
       "rotate-into.sh: prompt.sh",
       "rotate-into.sh: store/brief-home.ts",
       "rotate.sh: commands/close-verdict.ts",
+      "rotate.sh: commands/hand-start.ts",
       "rotate.sh: commands/new.sh",
       "rotate.sh: commands/rm.sh",
       "rotate.sh: commands/rotate-front.ts",

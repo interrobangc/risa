@@ -47,6 +47,7 @@ Read this opening, the section your task names and _This project's steps_. **You
 
 - `risa backlog prd move <topic> --first|--before <t>|--after <t>` (`risa queue <topic>` is the same as `--first`);
 - `risa backlog prd set <topic> flags+=hold` keeps it back and `flags-=hold` releases it; both keep its other flags;
+- `risa backlog prd set <topic> flags+=needs-<need>` marks a standing topic, which no plan marks, with what it needs of a machine (`ios-build`, `iphone`, `safari`, `android`, `local-ai`); only a machine that offers it starts the topic;
 - `risa dispatch --pause '<why>, the user: "<their words>" (<YYYY-MM-DD>)'`, or `--pause --order <p-id>` on a standing order of theirs that covers it, and `--resume`, for everything.
 - A hold the user sets or lifts in conversation you run yourself. While a coordinator is live, a move, a pause and a resume are its: pass them on.
 - **Print no start commands:** no `risa start`, `risa queue` or `risa plan <topic> --open` for the user to run. A topic still to write gets its planner from the dispatcher once it comes first.

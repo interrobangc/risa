@@ -29,13 +29,13 @@ Each rule prevents a mistake already made once.
 - What an ask's answer means. _Mistake: a dismissed ask sent its item back into a running topic (RISA-4570)._
 - Who is told of anything: it returns the lines, the caller sends. _Mistake: a filed report's tell and write came apart (RISA-4693); so the caller's file-and-tell is one act._
 - The caller's process config. _Mistake: the tick's in-process read used stale config (RISA-4473, RISA-4578)._
-- What runs next, lanes, or the pick: scheduling's.
+- What runs next, lanes, or the pick: scheduling's. Nor what a mark on a row means for a start: it keeps `needs-<id>` and one `on-<machine>`, and lists who offers each as told.
 
 **Others must never:** parse backlog text or name its files. _Mistakes: `rm`'s tests listed backlog modules (RISA-4577); about 15 files parsed the text themselves; two named `plans/backlog.md` by hand, so a project's own path was missed._
 
 ## How to abstract here
 
-A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a topic, which release a machine runs, why nothing can wait on an id of another's (`waitRefusal`; not handed in, any well-formed wait is taken), which items carry a standing order of the user's (`orderItems`, which every run must be given: such an item never goes into a topic on hold, nor does any while an order can't be read, and a hold lists those it catches). A command that needs one and wasn't given it refuses; it never guesses: `backlog.mjs` run by itself gives no topic's state where the plans are in the store, nor the hot paths of a topic that claims an area where the repo has a map. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
+A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a topic, which release a machine runs, what the machines working on the project offer (`offering`; not handed in, a marked row says it can't be told), why nothing can wait on an id of another's (`waitRefusal`; not handed in, any well-formed wait is taken), which items carry a standing order of the user's (`orderItems`, which every run must be given: such an item never goes into a topic on hold, nor does any while an order can't be read, and a hold lists those it catches). A command that needs one and wasn't given it refuses; it never guesses: `backlog.mjs` run by itself gives no topic's state where the plans are in the store, nor the hot paths of a topic that claims an area where the repo has a map. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
 
 ## Three homes, one write path
 

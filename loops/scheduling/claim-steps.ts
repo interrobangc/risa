@@ -43,7 +43,8 @@ function ownedOnly(rows: PickFacts["rows"], worktrees: PickFacts["worktrees"], o
  * or a topic at rest holds no lane (`noLane`, RISA-5449); its landed claim
  * makes a non-standing row done. A
  * standing row ignores a landed claim; a done row stays done; MACHINE's own claims are
- * left alone. Of claims that are `ownOnly`, the topics here they don't cover may be another machine's (ownedOnly).
+ * left alone, but for a young one with no worktree of its topic here: a start by hand is making it, so the topic reads
+ * as running and isn't started beside it (RISA-6299). Of claims that are `ownOnly`, the topics here they don't cover may be another machine's (ownedOnly).
  * NOTES: one line per effect.
  */
 export function applyClaims<F extends PickFacts>(
@@ -56,11 +57,24 @@ export function applyClaims<F extends PickFacts>(
     const topics = new Set(ours.filter((c) => c.state === "running").map((c) => c.topic));
     return { facts: { ...facts, rows: ownedOnly(facts.rows ?? [], facts.worktrees, topics) }, notes: [] };
   }
-  const theirs = (claims?.claims ?? []).filter((c) => c.project === project && c.machine !== machine);
-  if (!theirs.length) return { facts, notes: [] };
+  const inProject = (claims?.claims ?? []).filter((c) => c.project === project);
+  const theirs = inProject.filter((c) => c.machine !== machine);
+  const { now, worktrees } = facts;
+  const here = new Set((worktrees ?? []).flatMap((w) => worktreeOf(w)?.topic ?? []));
+  const starting = new Set(
+    now === undefined
+      ? []
+      : inProject
+          .filter((c) => c.machine === machine && c.state === "running" && !here.has(c.topic))
+          .filter((c) => ageOf(c, now) < CLAIM_GRACE_MS)
+          .map((c) => c.topic),
+  );
+  if (!theirs.length && !starting.size) return { facts, notes: [] };
   const notes: string[] = [];
-  let rows = [...(facts.rows ?? [])];
-  let changed = false;
+  let rows = (facts.rows ?? []).map((r) =>
+    starting.has(r.topic) && r.state !== "done" ? { ...r, state: "running" } : r,
+  );
+  let changed = starting.size > 0;
   for (const c of theirs) {
     const i = rows.findIndex((r) => r.topic === c.topic);
     const row = i >= 0 ? rows[i] : null;
@@ -84,6 +98,24 @@ export function applyClaims<F extends PickFacts>(
 
 /** A live lane's claim is renewed this often. */
 export const RENEW_MS = 5 * 60_000;
+
+/**
+ * A claim of this machine's this young is left alone with no worktree of its topic here: a start is being made
+ * (RISA-6299). The worktree is made before the install and the stack, so only its checks and a fetch fall in it.
+ */
+export const CLAIM_GRACE_MS = 5 * 60_000;
+/** A lane started by hand whose session hasn't been opened keeps its claim this long (RISA-6299). */
+export const HAND_OPEN_MS = 24 * 3_600_000;
+
+const ageOf = (c: Pick<Claim, "at">, now: number) => now - Date.parse(c.at ?? "");
+
+/**
+ * Whether C, this machine's claim on a topic whose lane here looks empty, is a start's whose session is still to
+ * come: it was just made, or the topic has no session's record here (OPENED: it has; its close removes it), so the
+ * lane was started by hand and waits for somebody to open it, for a day at most. Such a claim isn't given up as an empty lane's is (RISA-6336).
+ */
+export const stillStarting = (c: Pick<Claim, "at">, { opened, now }: { opened: boolean; now: number }) =>
+  ageOf(c, now) < (opened ? CLAIM_GRACE_MS : HAND_OPEN_MS);
 
 type Choice = { action?: string; topic?: string | null; returns?: true };
 /** Whether CHOICE goes ahead only on a claim: the pick's start or plan, or a parked topic's return, a start too. */
@@ -211,7 +243,7 @@ export function runningHere({
  * topic is run for now (undefined: not known), goes with each renewal, and a claim that says another is renewed at once,
  * as the other machines count their lanes by it (RISA-5449). The claim of a topic in GIVEN (its lane here is empty) is
  * dropped by GIVE, so any machine may take the topic (RISA-6336). One whose
- * topic isn't in LANES (the worktree went) is landed when MERGED says its prd/ branch is in
+ * topic isn't in LANES is left alone for CLAIM_GRACE_MS from its `at`; past it (the worktree went) it is landed when MERGED says its prd/ branch is in
  * origin's trunk, else dropped. A landed claim (any machine's) on a topic in DONE (the
  * lead's own rows that read done; pass none on a machine that isn't the lead) is dropped. Each topic in
  * UNCLAIMED (run here, the hub holding no claim on it) is claimed again by CLAIM: `true` (a
@@ -285,8 +317,8 @@ export function laneStep({
           act(`renewed ${name}: it is ${KIND_WORDS[kind]} now`, () => renew(c, account, kind));
         else if (!Number.isFinite(last) || now - last >= RENEW_MS)
           act(`renewed ${name}`, () => renew(c, account, kind));
-      } else if (merged(c.topic))
-        act(`landed ${name}: its lane is gone and its branch merged`, () => land(c));
+      } else if (ageOf(c, now) < CLAIM_GRACE_MS) continue;
+      else if (merged(c.topic)) act(`landed ${name}: its lane is gone and its branch merged`, () => land(c));
       else act(`dropped ${name}: its lane is gone and its branch isn't merged`, () => drop(c));
     } else if (c.state === "landed" && done.includes(c.topic))
       act(`dropped ${name}'s landed claim: its row reads done`, () => drop(c));

@@ -55,6 +55,7 @@
 //     `Blocked by` field, naming a file under a running topic's hot files (not
 //     one its row is After), with no Model, or Opus with no `Opus because: <test
 //     number>: <evidence>` line (planRules there: drafts only, RISA-2894), and per fields error (an unknown Model, from slice-fields.ts);
+//     then a line when the plan doesn't say what it needs of a machine (planning/plan-needs.ts),
 //     then how its waves were read; exits 1 on any line, else 0
 // The three modes (the project's check hook runs them, through check-hook.sh):
 //   slice  a slice's hand-off: typecheck, lint, format, every unit test, and only

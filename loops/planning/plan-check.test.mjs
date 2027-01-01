@@ -58,7 +58,7 @@ afterAll(() => {
 });
 /** A fictional plan: `slices` are the slice sections, `status` its Status table's rows. */
 const budgetPlan = (/** @type {string} */ slices, status = "") =>
-  `# Plan: sample\n\n## Status\n\n${status ? `| Slice | Wave | State | Merge |\n| --- | --- | --- | --- |\n${status}\n` : ""}\n${slices}`;
+  `# Plan: sample\n\nNeeds: none\n\n## Status\n\n${status ? `| Slice | Wave | State | Merge |\n| --- | --- | --- | --- |\n${status}\n` : ""}\n${slices}`;
 /** A sample slice; its model mark `model` (a Sonnet slice by default, RISA-2894). */
 const slice = (
   /** @type {number} */ n,

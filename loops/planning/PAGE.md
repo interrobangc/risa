@@ -11,6 +11,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **A plan's parts:** which kind it is cut into, slices or parts (`planKind`), each one's section (`sliceSections`), fields (`sliceFields`, printed by `formatFields`) and line-number anchors (`lineAnchors`), a fields line read alone (`isFieldsLine`, `parseFieldsLine`, `opusReason`), the rows of its slice tables, a history's too (`sliceRows`), and which are merged (`mergedSlices`) or landed (`landedParts`).
 - **Its _Status_:** the rows of its slice or part tables, each with its state and wave (`statusRows`), what is left to run (`slicesLeft`), the landing mode (`runsThrough`), the section without its landed rows and with the open ones (`openRows`), the user's lines (`fromUserLines`), and the writes of rows (`writeRows`) and a wave's line (`writeWaveLine`).
 - **The one-time move to the store:** `checkPlans`, `movePlans`, and which topics are too busy to move (`busyTopics`, `busyBranches`).
+- **What a plan needs of a machine:** its `Needs:` line, as the needs' ids or why it can't be taken (`planNeeds`).
 - **The check of a plan before it is built:** `planCli`, the whole of `check-plan.mjs --plan`, told which topics run and what they hold (`RunningRead`), and `anchorsRun`, the files and names a plan gives against a base.
 - **How a topic is built:** its row's flags, which may name its sessions' model (`flagsOrNull`, null when it didn't read), whether one builder session builds it whole (`builderTopic`, with its flags `topicFlags`, `rowFlags`), and whether a start gives it one (`markBuilder`, by the setting `builderDefault` reads).
 
@@ -51,6 +52,7 @@ A fact of another area is a value the caller hands in: whether the branch holds 
 - `status.ts`: the one reader and writer of _Status_: outside fences, with either line ending, columns found by name.
 - `status-trim.ts`: the trim of a plan's _Status_ into its history.
 - `plan-check.ts`: a slice's or part's budget and the rules beside it, and `--plan`'s run over a file; `loops/check-plan.ts` hands it the running topics, hot files spelled out as path prefixes.
+- `plan-needs.ts`: the one line that says what a plan needs of a machine.
 - `anchors.ts`: a plan's file and symbol names against a base.
 - `planner-model.ts`, `builder-topic.ts`: the topic's row, read through backlog's door: its flags, and what it says of the builder. As a program `builder-topic.ts` ends on a broken config with one line.
 - `builder-default.ts`: the rule for a start's `builder` mark; `loops/commands/builder-default.ts` is the program round it, and asks landing whether the branch holds code.

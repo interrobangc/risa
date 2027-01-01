@@ -6,6 +6,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
+- **A topic can say what it needs of a machine,** and only a machine that offers it starts it: `ios-build`, `iphone`, `safari`, `android` or `local-ai`, marked on its row (`risa backlog prd set <topic> flags+=needs-safari`; only once every machine is on this release). A machine finds Xcode, Safari's driver and the Android emulator by itself; `tags` in its `machine.json` adds one (`iphone`, `local-ai`) or takes one off (`-safari`). `risa backlog prd list` says which machines a topic waits for. `risa start`, `risa plan <topic>` and a hotfix check too, and a start by hand now claims its topic first, so it is refused while the hub is down or another machine has it. `risa start <topic> --on <machine>` keeps a topic for that machine (RISA-6299)
+- **A plan carries one more line,** `Needs: none` or the needs it has (`Needs: ios-build, safari`), and its landing marks the topic by it. A draft in hand at the upgrade is refused once at its landing: add the line, save the plan and land again (RISA-6299)
 - **An empty standing lane no longer ties its topic to one machine:** a fix topic's folder left at rest (its session ended, nothing uncommitted, unlanded or claimed) kept the topic's claim for ever, so no other machine could start or land it. Its machine now gives the claim up at its next tick and doesn't take it back; the folder, its stack and its test database stay. A topic branch that holds nothing `main` lacks is no longer pushed. A project does nothing; the machine with the folder needs this release (RISA-6336)
 
 ## v0.68.1

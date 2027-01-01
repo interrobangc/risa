@@ -532,7 +532,7 @@ describe("the tick's start account (startAccountStep)", () => {
       p: { ...pathsOf(w.p.main, w.env), ...w.p },
       env: w.env,
       mode: { dryRun: false },
-      g: { facts: { now: NOW }, state: {}, gate: { busy: false } },
+      g: { facts: { now: NOW, rows: [] }, state: {}, gate: { busy: false } },
     });
     const logins = { loggedOut: new Set(["personal"]), of: () => ({ follows: true, record: true }) };
     laneAccountsStep.step(

@@ -13,7 +13,17 @@ import { join } from "node:path";
 import type { Command, Start } from "./commands.ts";
 import { LOOPS_DIR } from "./here.ts";
 import type { Env, Here } from "./here.ts";
-import { backgroundLine, configText, folder, handedOn, programStart, put } from "./arms-base.ts";
+import {
+  backgroundLine,
+  configText,
+  folder,
+  handGate,
+  handedOn,
+  programStart,
+  put,
+  shown,
+  startAt,
+} from "./arms-base.ts";
 import { codeOf } from "./arms-checkout.ts";
 import {
   backlogRunner,
@@ -32,11 +42,6 @@ import { Exit, defaultStarter, die, hotfixOptions } from "./hotfix-options.ts";
 import { MachineConfigError, loadMachineConfig, permissionModeOf } from "../config/machine.ts";
 import type { SessionRecord } from "../sessions/door.ts";
 import { shellWord } from "./start-arms.ts";
-
-/** FILE ARGS run in DIR with ENV, every stream passed on; its exit code. */
-function shown(file: string, args: string[], dir: string, env: Env): number {
-  return codeOf(spawnSync(file, args, { cwd: dir, env, stdio: "inherit" }));
-}
 
 /** `out=$(FILE ARGS 2>&1)` in DIR with ENV: its code and its stdout and stderr read as one, in their order. */
 function merged(file: string, args: string[], dir: string, env: Env): { status: number; out: string } {
@@ -195,6 +200,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // any exit lets it go, so a failed open claims nothing and leaves the item free.
   let claimed = false;
   let itemId = "";
+  let itemTopic = "";
   // A small follow-up of a topic runs on that topic's builder model (RISA-5242).
   // Its program follows that model too: a topic built on another program's model is followed there.
   if (follows && !modelGiven) {
@@ -211,7 +217,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   }
   if (item || restored) {
     const read = readItem(item || restored, name, h, env, res, backlog);
-    ({ itemId, claimed } = read);
+    ({ itemId, claimed, topic: itemTopic } = read);
     item ||= restored;
     if (restored) {
       if (fix !== "" && !fix.startsWith(`${itemId}: `)) fix = `${itemId}: ${fix}`;
@@ -236,6 +242,11 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
         `hotfix: no fix given, so ${session}'s new session starts with none in its prompt: give the fix as the last argument to brief it.\n`,
       );
   } else {
+    // An item has no marks of its own: what its topic, and the one it follows, need of a machine holds for it
+    // (RISA-6299). No claim: a hotfix has no topic, and its item is reserved.
+    const topics = [...new Set([itemTopic, follows].filter(Boolean))];
+    const lacks = topics.length ? handGate().needsRefusal(topics, startAt(h, env), { free: true }) : null;
+    if (lacks) die(`hotfix: ${session} isn't started here: ${lacks}`);
     const made = shown(join(LOOPS_DIR, "commands/new.sh"), ["hotfix", name], h.dir, env);
     if (made !== 0) throw new Exit(made);
   }

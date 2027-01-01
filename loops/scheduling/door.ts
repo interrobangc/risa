@@ -46,7 +46,7 @@ export {
 } from "./drain-state.ts";
 export type { Drain } from "./drain-state.ts";
 export type { QueueRow } from "./offers.ts";
-export type { OtherWith, StartHere } from "./start-here.ts";
+export type { Offering, OtherWith, StartHere } from "./start-here.ts";
 export type { HubOpts as PauseHubOpts, PauseHere, PauseState } from "./pause.ts";
 export type { PausedDispatcher } from "./pause-command.ts";
 export {
@@ -147,6 +147,7 @@ export const applyClaims = onCall(claimStepsModule, "applyClaims");
 export const claimStep = onCall(claimStepsModule, "claimStep");
 export const claimsFirst = onCall(claimStepsModule, "claimsFirst");
 export const laneStep = onCall(claimStepsModule, "laneStep");
+export const stillStarting = onCall(claimStepsModule, "stillStarting");
 export const runningHere = onCall(claimStepsModule, "runningHere");
 
 const claimReleaseModule = (): typeof import("./claim-release.ts") => require("./claim-release.ts");
@@ -173,6 +174,8 @@ export const overBudget = onCall(budgetsModule, "overBudget");
 const startHereModule = (): typeof import("./start-here.ts") => require("./start-here.ts");
 export const mayStartHere = onCall(startHereModule, "mayStartHere");
 export const needsOf = onCall(startHereModule, "needsOf");
+export const offering = onCall(startHereModule, "offering");
+export const offeredBy = onCall(startHereModule, "offeredBy");
 
 const offersModule = (): typeof import("./offers.ts") => require("./offers.ts");
 export const queueNow = onCall(offersModule, "queueNow");

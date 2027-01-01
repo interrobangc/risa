@@ -34,7 +34,10 @@
 // `lanes` (optional, top level; fleet-placement): the machine-wide cap on running
 // orchestrator lanes, a whole number from 1 to MAX_LANES, across every repo listed
 // (laneCapOf; absent: no machine-wide cap). `tags` (optional, top level): what this
-// machine offers placement, a list of `[a-z0-9-]+` with no repeats (tagsOf; absent: none).
+// machine offers placement, a list of `[a-z0-9-]+` with no repeats, added to what is found here by itself
+// (tagsOf; machine-needs.ts, RISA-6299): `ios-build` (an Xcode app), `safari` (its driver) and `android` (the
+// emulator in the SDK's usual folder). `iphone` and `local-ai` are set here only. `-<tag>` takes one off: `-ios-build`
+// keeps native builds away from a Mac that has Xcode. A tag both with and without its `-` is refused.
 // Both go into the machine's record in the inbox store (fleet-machine.ts).
 // `hub` (optional, top level; fleet-state): the fleet hub's database, `{ "url": "…" }`
 // with one string field, a `postgres://…` URL (or `pglite:<folder>` in dev). hubUrlOf
@@ -129,6 +132,7 @@ import {
   machineSettingProblems,
   type CodexReviewType,
 } from "./config.ts";
+import { offersOf, probeHere } from "./machine-needs.ts";
 import { SETTING_GROUPS } from "./settings.ts";
 import { DEFAULT_PROGRAM, namesOf, programIds } from "./names.ts";
 import { MACHINE_DIR, MACHINE_NAME, machineConfigPath, machineHome } from "../shared/machine-path.ts";
@@ -210,6 +214,8 @@ function tagProblems(v: unknown): string[] {
     if (typeof t !== "string" || !TAG.test(t))
       problems.push(`tags.${i}: must be a tag of letters a-z, digits and -`);
     else if (seen.has(t)) problems.push(`tags.${i}: names ${t} twice`);
+    else if (seen.has(t.startsWith("-") ? t.slice(1) : `-${t}`))
+      problems.push(`tags.${i}: names ${t.replace(/^-/, "")} both with and without its -`);
     else seen.add(t);
   });
   return problems;
@@ -671,10 +677,11 @@ export const headlessKinds = (_machine?: Machine | null): string[] => [...namesO
  */
 export const laneCapOf = (machine: Machine | null | undefined): number | null => machine?.lanes ?? null;
 
-/**
- * The tags this machine offers placement (`tags`); none without them.
- */
-export const tagsOf = (machine: Machine | null | undefined): string[] => machine?.tags ?? [];
+/** What this machine offers placement: what ENV's probe finds here, and `tags`, whose `-<tag>` takes one off. */
+export const tagsOf = (
+  machine: Machine | null | undefined,
+  env: Record<string, string | undefined> = process.env,
+): string[] => offersOf(machine?.tags ?? [], probeHere(env));
 
 /**
  * The permission mode Risa's sessions are given (`sessions.permissionMode`), `auto` without one.

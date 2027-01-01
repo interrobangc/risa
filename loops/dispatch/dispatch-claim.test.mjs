@@ -144,7 +144,7 @@ const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
  */
 function stepOn(
   /** @type {string} */ main,
-  /** @type {{ fleet: any, machine?: string, choice?: any, next?: any, room?: any, mode?: any, now?: number, pickWithout?: any, env?: any, maybeLive?: Set<string> }} */ {
+  /** @type {{ fleet: any, machine?: string, choice?: any, next?: any, room?: any, mode?: any, now?: number, pickWithout?: any, env?: any, maybeLive?: Set<string>, rows?: any[] }} */ {
     fleet,
     machine = "galley",
     choice = START,
@@ -155,6 +155,7 @@ function stepOn(
     env = ENV,
     pickWithout = () => ({ choice: { action: "none", why: "nothing to do", reasons: [] } }),
     maybeLive = undefined,
+    rows = [],
   },
 ) {
   /** @type {string[]} */
@@ -163,7 +164,7 @@ function stepOn(
   const lines = [];
   const facts = {
     p: pathsOf(main, ENV),
-    g: { facts: { now }, state: {}, gate: { busy: false } },
+    g: { facts: { now, rows }, state: {}, gate: { busy: false } },
     env,
     mode: { dryRun: false, ...mode },
   };
@@ -187,7 +188,7 @@ function stepOn(
 describe("the claim-then-start step and the account a start opens on (RISA-1782)", () => {
   /** The step on a free machine with a fake fleet, the pick a start of oven-timer; ROOM: the account's verdict. */
   const tick = (/** @type {{ ok: boolean, why: string | null }} */ room, /** @type {any} */ given = {}) => {
-    const { next, plan, mode, damage, pickWithout, env, ...more } = given;
+    const { next, plan, mode, damage, pickWithout, env, rows, ...more } = given;
     const main = realpathSync(tempDir("dispatch-claim-start-"));
     if (!plan) expect(git(main, ["init", "-q", "-b", "dev"]).status).toBe(0);
     else {
@@ -217,6 +218,7 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
       room,
       ...(next ? { next } : {}),
       ...(mode ? { mode } : {}),
+      ...(rows ? { rows } : {}),
       ...(pickWithout ? { pickWithout } : {}),
       ...(env ? { env: env(main) } : {}),
     });
@@ -534,6 +536,69 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
     const lost = tick(room, { plan: "# Plan: oven-timer\n", damage });
     expect(lost.claimed).toEqual([]);
     expect(lost.started?.choice.why).toContain("oven-timer-plan.md");
+  });
+
+  describe("a topic marked with what it needs (RISA-6299)", () => {
+    const ROOM = { ok: true, why: null };
+    const row = (/** @type {string} */ topic, /** @type {string[]} */ flags = []) => ({
+      ...{ topic, flags, state: "planned", waiting: 1, waitingIds: ["BAK-1"] },
+    });
+    const pantry = (/** @type {string[]} */ tags) => () => ({
+      pantry: { machine: "pantry", tags, projects: [{ project: "bakery", ready: true }] },
+    });
+    const run = (/** @type {any[]} */ rows, /** @type {any} */ more = {}) => {
+      const pickWithout = (/** @type {any} */ refused) =>
+        nextPick(/** @type {any} */ ({ now: NOW, rows, refused }), {
+          resume: null,
+          lanes: [],
+          workOff: null,
+        });
+      return tick(ROOM, { rows, pickWithout, next: pickWithout({}), machinesNow: pantry([]), ...more });
+    };
+    const offers = (/** @type {string[]} */ tags) => (/** @type {string} */ main) => {
+      const file = join(main, "machine.json");
+      writeFileSync(file, JSON.stringify({ tags, repos: [{ path: main }] }));
+      return { ...ENV, RISA_MACHINE_CONFIG: file };
+    };
+    const IOS = ["needs-ios-build"];
+
+    it("is passed over where the need isn't met, with no claim, and the next topic starts", () => {
+      const r = run([row("oven-timer", IOS), row("dough-log")], { machinesNow: pantry(["ios-build"]) });
+      expect(r.claimed.map((c) => c.topic)).toEqual(["dough-log"]);
+      expect(r.started).toMatchObject({ start: true, choice: { topic: "dough-log" } });
+      const why = r.started?.choice.reasons.find((x) => x.topic === "oven-timer")?.why;
+      expect(why).toContain("ios-build");
+      expect(why).toContain("pantry");
+    });
+
+    it("waits though no machine offers it, and starts where this one does", () => {
+      const rows = [row("oven-timer", IOS)];
+      expect(run(rows)).toMatchObject({ claimed: [], started: { start: false } });
+      expect(run(rows, { env: offers(["ios-build"]) })).toMatchObject({
+        claimed: [{ topic: "oven-timer" }],
+        started: { start: true },
+      });
+    });
+
+    it("kept for another machine is passed over, and for this one starts", () => {
+      const r = run([row("oven-timer", ["on-pantry"]), row("dough-log", ["on-galley"])]);
+      expect(r.claimed.map((c) => c.topic)).toEqual(["dough-log"]);
+      expect(r.started?.choice.reasons.find((x) => x.topic === "oven-timer")?.why).toContain("pantry");
+    });
+
+    it("doesn't return once parked, and is still planned here", () => {
+      const rows = [row("oven-timer", IOS)];
+      const as = (/** @type {any} */ choice) => ({
+        next: { choice: { ...choice, reasons: [] }, pickReasons: [], laneCare: false },
+        pickWithout: () => ({ choice: { action: "none", why: "nothing", reasons: [] } }),
+      });
+      const back = { action: "reopen", topic: "oven-timer", session: "prd-oven-timer", returns: true };
+      expect(run(rows, as(back))).toMatchObject({ claimed: [], started: { start: false } });
+      expect(run(rows, as({ action: "plan", topic: "oven-timer" }))).toMatchObject({
+        claimed: [{ topic: "oven-timer", kind: "plan" }],
+        started: { start: true },
+      });
+    });
   });
 
   describe("a topic refused for a reason of its own (RISA-5466)", () => {
