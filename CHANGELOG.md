@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **An empty standing lane no longer ties its topic to one machine:** a fix topic's folder left at rest (its session ended, nothing uncommitted, unlanded or claimed) kept the topic's claim for ever, so no other machine could start or land it. Its machine now gives the claim up at its next tick and doesn't take it back; the folder, its stack and its test database stay. A topic branch that holds nothing `main` lacks is no longer pushed. A project does nothing; the machine with the folder needs this release (RISA-6336)
+
 ## v0.68.1
 
 ### Changes a project may need to act on

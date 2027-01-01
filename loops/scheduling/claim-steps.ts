@@ -209,7 +209,8 @@ export function runningHere({
  * claim of a topic in DOWN (it holds no lane: lanesNow's parked) is renewed with null, at once and then as any: it stays
  * this machine's and counts in no account's budget, so the topic it waits on can start (RISA-5570). KINDOF, what a
  * topic is run for now (undefined: not known), goes with each renewal, and a claim that says another is renewed at once,
- * as the other machines count their lanes by it (RISA-5449). One whose
+ * as the other machines count their lanes by it (RISA-5449). The claim of a topic in GIVEN (its lane here is empty) is
+ * dropped by GIVE, so any machine may take the topic (RISA-6336). One whose
  * topic isn't in LANES (the worktree went) is landed when MERGED says its prd/ branch is in
  * origin's trunk, else dropped. A landed claim (any machine's) on a topic in DONE (the
  * lead's own rows that read done; pass none on a machine that isn't the lead) is dropped. Each topic in
@@ -234,6 +235,8 @@ export function laneStep({
   accountOf,
   kindOf,
   down = [],
+  given = [],
+  give,
 }: {
   project: string;
   machine: string;
@@ -250,6 +253,8 @@ export function laneStep({
   accountOf?: (topic: string) => string | null;
   kindOf?: (topic: string) => ClaimKind | undefined;
   down?: string[];
+  given?: string[];
+  give?: (c: Claim) => unknown;
 }): { lines: string[] } {
   const lines: string[] = [];
   const act = (what: string, f: () => unknown) => {
@@ -266,7 +271,9 @@ export function laneStep({
     if (c.project !== project) continue;
     const name = claimName(c);
     if (c.state === "running" && c.machine === machine) {
-      if (lanes.includes(c.topic)) {
+      if (give && given.includes(c.topic))
+        act(`dropped ${name}: its lane here is empty, so any machine may take it`, () => give(c));
+      else if (lanes.includes(c.topic)) {
         const last = Date.parse(c.renewedAt ?? c.at ?? "");
         const account = down.includes(c.topic) ? null : (accountOf?.(c.topic) ?? undefined);
         const kind = kindOf?.(c.topic);

@@ -4,11 +4,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds, loadConfig } from "../config/config.ts";
-import { laneAccounts, lanesNow } from "../scheduling/door.ts";
+import { emptyLanes, laneAccounts, lanesNow } from "../scheduling/door.ts";
 import type { Claims, PickFacts } from "../scheduling/door.ts";
 import { readRecord, writeRecord } from "../sessions/door.ts";
 import type { AccountsNow } from "./drain-reading.ts";
 import { behindHere, markBehind, underAccounts } from "./lane-places.ts";
+import { inHand } from "./lane-empty.ts";
 import type { FleetDigest } from "./project-load.ts";
 import type { Target } from "./step-claims.ts";
 import { budgetLanes } from "./step-place.ts";
@@ -252,7 +253,31 @@ type Earlier = {
   worktrees?: { name: string; branch: string; dir: string }[];
   account?: (topic: string) => string | null;
   backOn?: (topic: string) => string;
+  /** What is in hand in an empty lane's folder; a test's stand-in. */
+  handsIn?: typeof inHand;
 };
+
+/**
+ * The topics of emptyLanes whose folder here holds nothing either, which need no claim of this machine's (RISA-6336).
+ * One that can't be read is said, and keeps its claim.
+ */
+function laneless(
+  facts: Parameters<typeof inHand>[1],
+  { read, claimed, handsIn = inHand }: Earlier,
+  say: Say,
+) {
+  return [...emptyLanes(read)].filter((topic) => {
+    if (topic === claimed) return false;
+    try {
+      return handsIn(topic, facts) === null;
+    } catch (e) {
+      say(
+        `fleet: ${topic}'s claim is kept: whether its lane is empty can't be told (${(e as Error).message})`,
+      );
+      return false;
+    }
+  });
+}
 
 /**
  * This machine's claims on the project's topics (scheduling's laneStep), a lane live while its worktree is here
@@ -261,6 +286,7 @@ type Earlier = {
  * (fleet-state-2-3): a topic this machine runs (runningHere over WORKTREES, the tick's list) with no claim row
  * for the project is claimed again as a start claims. No write on a dry run. A lane's claim follows its record's account (RISA-1782): one the lane accounts' step moved this
  * tick is renewed onto the new account now, due or not. A parked topic's names no account (RISA-5570).
+ * An empty standing lane has no claim: it is dropped, and not claimed again (RISA-6336).
  */
 export const laneClaimsStep: Step<Earlier, void, Facts> = {
   name: "fleet: the lane step",
@@ -292,6 +318,7 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
       .map((c) => c.topic)
       .filter((t) => t === claimed || existsSync(join(p.loops, t)) || existsSync(join(p.loops, `plan-${t}`)));
     const at = new Date(now).toISOString();
+    const given = laneless({ p, g, env }, earlier, say);
     const held = new Set(claims.claims.filter((c) => c.project === project).map((c) => c.topic));
     const unclaimed =
       claimIn && runningHere
@@ -300,7 +327,7 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
             rows,
             prdBranch: (t) => kinds.branch("prd", t),
             planBranch: (t) => kinds.branch("plan", t),
-          }).filter((t) => !held.has(t) && t !== claimed)
+          }).filter((t) => !held.has(t) && t !== claimed && !given.includes(t))
         : [];
     const { parked: atRest, unsure } = lanesNow(read);
     const parked = [...atRest].filter((t) => t !== claimed);
@@ -353,6 +380,9 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
         }),
       land: (c) => dryRun || landIn(target.store, { project, topic: c.topic, machine, at }),
       drop: (c) => dryRun || dropIn(target.store, { project, topic: c.topic, by: machine }),
+      given,
+      // Its own claim alone: another machine may have taken the topic since.
+      give: (c) => dryRun || dropIn(target.store, { project, topic: c.topic, machine, by: machine }),
       merged: (t) => branchMerged(p.main, t, { config, done: done.includes(t) }),
       done: lead ? done : [],
       now,

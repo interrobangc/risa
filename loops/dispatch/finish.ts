@@ -177,7 +177,11 @@ function notJudged(facts: FinishFacts, branch: string): FinishDecision | null {
   const { topic } = facts;
   const wait = (why: string, waits: string): FinishDecision => ({ kind: "wait", topic, why, waits: [waits] });
   if (facts.row?.flags?.includes("standing"))
-    return { kind: "running", topic, why: `${topic} is standing: it never finishes` };
+    return {
+      kind: "running",
+      topic,
+      why: `${topic} is standing: it never finishes (at rest with nothing in hand, its claim is given up by itself)`,
+    };
   if (facts.registryError)
     return wait("the PRD registry can't be read", `the PRD registry can't be read (${facts.registryError})`);
   if (facts.journalError)

@@ -315,6 +315,87 @@ describe("laneTick's re-claim", () => {
     expect(tick(false, null, /** @type {any} */ ("dough-log"))).toEqual([]);
   });
 
+  /** A standing lane's tick, its session ended, ROW and READ over what is empty; HANDS: what its folder holds. */
+  const restingTick = (
+    /** @type {any} */ {
+      row = {},
+      read = {},
+      hands = () => null,
+      claim = {},
+      none = false,
+      claimed = null,
+    } = {},
+  ) => {
+    const { p, env } = checkout();
+    const { fleet, claimed: got } = fleetOf();
+    mkdirSync(join(p.loops, "dough-log"), { recursive: true });
+    const trees = [wt("dough-log", "prd/dough-log")];
+    const all = [{ topic: "dough-log", state: "running", flags: ["standing"], open: 1, waiting: 1, ...row }];
+    /** @type {any[]} */
+    const dropped = [];
+    fleet.dropIn = (/** @type {any} */ _store, /** @type {any} */ a) => (dropped.push(a), { written: 1 });
+    const own = { ...claims.claims[0], machine: "mac-a", ...claim };
+    const lines = laneTick(p, {
+      fleet,
+      target: { project: "bakery", store },
+      claims: { v: 1, claims: none ? [] : [own] },
+      machine: "mac-a",
+      lead: false,
+      rows: all,
+      read: {
+        rows: all,
+        worktrees: trees,
+        sessions: [{ name: "prd-dough-log", live: false, managed: true }],
+        parkedLanes: ["dough-log"],
+        laneWaits: [],
+        ...read,
+      },
+      claimed,
+      env,
+      now: T,
+      dryRun: false,
+      worktrees: trees,
+      account: () => "personal",
+      handsIn: hands,
+    });
+    return { dropped, got, lines };
+  };
+
+  it("gives up an empty standing lane's claim, this machine's alone, and doesn't take it back (RISA-6336)", () => {
+    const first = restingTick();
+    expect(first.dropped).toEqual([{ project: "bakery", topic: "dough-log", machine: "mac-a", by: "mac-a" }]);
+    expect(first.lines).toEqual([
+      "fleet: dropped bakery/dough-log: its lane here is empty, so any machine may take it",
+    ]);
+    expect(restingTick({ none: true })).toEqual({ dropped: [], got: [], lines: [] });
+    // Another machine has it by now: the folder here changes nothing.
+    expect(restingTick({ claim: { machine: "mac-b" } })).toEqual({ dropped: [], got: [], lines: [] });
+  });
+
+  it("keeps the claim of a lane with anything in hand, or that can't be read", () => {
+    const wait = { id: "j1", topic: "dough-log" };
+    for (const held of [
+      { row: { flags: [] } },
+      { row: { open: 2 } },
+      { read: { laneWaits: [wait] } },
+      { read: { laneWaits: undefined } },
+      { read: { unlanded: ["dough-log"] } },
+      { read: { sessions: [{ name: "prd-dough-log", live: true, managed: true }] } },
+      { hands: () => "uncommitted changes" },
+      { claimed: "dough-log" },
+    ])
+      expect(restingTick(held).dropped, JSON.stringify(held)).toEqual([]);
+    const unread = restingTick({
+      hands: () => {
+        throw new Error("no git");
+      },
+    });
+    expect(unread.dropped).toEqual([]);
+    expect(unread.lines.join()).toContain("no git");
+    // With work in it again, an unclaimed one is claimed as any lane.
+    expect(restingTick({ none: true, hands: () => "uncommitted changes" }).got).toHaveLength(1);
+  });
+
   it("on a dry run never calls claimIn and says it would have", () => {
     const { lines, claimed } = tickOf(true);
     expect(claimed).toEqual([]);

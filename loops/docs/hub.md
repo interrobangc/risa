@@ -46,7 +46,7 @@ One queue per project: `asks` rows by project and filing machine once moved (`.o
 ## The claims and the lead
 
 - **The landing check:** `risa land` of a `prd/` branch refuses while another machine's claim holds it or the hub's down (`--force --by-user` skips).
-- **The re-claim:** each tick re-claims its topics: stop a lane before `fleet claims drop`.
+- **The re-claim:** each tick re-claims its topics: stop a lane before `fleet claims drop`. An empty standing lane at rest (clean, nothing unlanded) gives its claim up by itself, its folder kept.
 - **The lead:** table `leads`, one machine per project and `inbox`, renewed each tick, free after 10 min (`risa lead [take]`).
 
 ## Clearing the old files

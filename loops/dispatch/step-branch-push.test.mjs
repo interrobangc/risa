@@ -52,7 +52,7 @@ function scene({ origin = true } = {}) {
   };
   /** One step: the branches pushed. */
   const step = () => {
-    const refs = branchRefs(main);
+    const refs = branchRefs(main, "main");
     if (!refs) return null;
     return pushBranches(
       unpushed(["prd/rye"], refs, PREFIXES),
@@ -83,7 +83,7 @@ describe("the branch push", () => {
   it("pushes the commit it read, not one made since (RISA-4996)", () => {
     const s = scene();
     commit(s.tree, "loaf.txt");
-    const [read, refs] = [s.tipAt(s.main, "prd/rye"), branchRefs(s.main)];
+    const [read, refs] = [s.tipAt(s.main, "prd/rye"), branchRefs(s.main, "main")];
     commit(s.tree, "later.txt");
     const at = { main: s.main, machine: "galley", refs: /** @type {any} */ (refs), prev: {}, now: NOW };
     const door = { update: () => {}, file: () => ({ id: "a1", at: NOW }) };
@@ -103,6 +103,27 @@ describe("the branch push", () => {
     expect(s.step()).toEqual([]);
     expect(s.filed).toEqual([]);
     expect(s.state.pushNotice).toBeUndefined();
+  });
+
+  it("leaves a branch alone that origin's trunk holds, whatever another machine pushed to it since (RISA-6336)", () => {
+    const s = scene();
+    commit(s.tree, "loaf.txt");
+    s.step();
+    git(s.main, "merge", "-q", "--ff-only", "prd/rye");
+    git(s.main, "push", "-q", "origin", "main");
+    // The other machine goes on from there, then its landing removes the branch.
+    const other = join(s.root, "other");
+    git(s.root, "clone", "-q", "-b", "prd/rye", s.bare, other);
+    commit(other, "crumb.txt");
+    git(other, "push", "-q", "origin", "prd/rye");
+    git(s.main, "fetch", "-q", "origin");
+    expect(s.step()).toEqual([]);
+    git(other, "push", "-q", "origin", "--delete", "prd/rye");
+    git(s.main, "fetch", "-q", "--prune", "origin");
+    expect([s.step(), s.filed]).toEqual([[], []]);
+    // Work here again goes out.
+    commit(s.tree, "later.txt");
+    expect(s.step()).toEqual(["prd/rye"]);
   });
 
   it("never forces a branch origin has moved past: one report, then quiet until the local tip moves", () => {
@@ -159,7 +180,7 @@ describe("the branch push", () => {
     commit(s.tree, "loaf.txt");
     git(s.main, "branch", "slice/rye/1", "prd/rye");
     git(s.main, "branch", "prd/rye-2", "prd/rye");
-    const refs = /** @type {any} */ (branchRefs(s.main));
+    const refs = /** @type {any} */ (branchRefs(s.main, "main"));
     const held = [
       { topic: "rye", flags: ["builder", "hold-pushes"] },
       { topic: "rye-2", flags: ["hold"] },
@@ -177,7 +198,7 @@ describe("the branch push", () => {
   it("keeps a held branch's mark, so its refusal isn't reported anew once the hold is off (RISA-6231)", () => {
     const s = scene();
     commit(s.tree, "loaf.txt");
-    const refs = /** @type {any} */ (branchRefs(s.main));
+    const refs = /** @type {any} */ (branchRefs(s.main, "main"));
     s.state.pushNotice = { "prd/rye": { tip: s.tipAt(s.main, "prd/rye"), told: true } };
     const at = {
       main: s.main,
@@ -233,6 +254,6 @@ describe("the branch push", () => {
   it("is nothing where the repository has no origin", () => {
     const s = scene({ origin: false });
     commit(s.tree, "loaf.txt");
-    expect(branchRefs(s.main)).toBeNull();
+    expect(branchRefs(s.main, "main")).toBeNull();
   });
 });
