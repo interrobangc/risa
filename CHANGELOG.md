@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.68.0
+
 ### Changes a project may need to act on
 
 - **Your phone rings for four things only, all sent by risa-console:** a question the backlog session judged `now`, a ping you asked an agent for, an alarm for an outage, and the usage notice. A question nobody judged never rings, whether or not a backlog session runs. No session sends Claude's own push: a hook refuses `PushNotification`, and the dispatcher's fallback push is gone. After installing, run `risa db migrate` on the hub's machine (a new table and the view `fleet_read.phone_notices`; no stored row changes), then move risa-console's own pin to this release: until then pings and usage notices wait, and alarms come from a machine's own sender alone. A `sessions.tenderTools` list that names PushNotification can drop it. A console reads the view by `phone_notices()` of `HubReader` (`PhoneNoticeRow`, `types/hub-read.d.mts`), and claims with `risa fleet push --notice <id>` (RISA-6310, RISA-6311)
