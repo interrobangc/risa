@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.69.0
+
 ### Changes a project may need to act on
 
 - **A topic can say what it needs of a machine,** and only a machine that offers it starts it: `ios-build`, `iphone`, `safari`, `android` or `local-ai`, marked on its row (`risa backlog prd set <topic> flags+=needs-safari`; only once every machine is on this release). A machine finds Xcode, Safari's driver and the Android emulator by itself; `tags` in its `machine.json` adds one (`iphone`, `local-ai`) or takes one off (`-safari`). `risa backlog prd list` says which machines a topic waits for. `risa start`, `risa plan <topic>` and a hotfix check too, and a start by hand now claims its topic first, so it is refused while the hub is down or another machine has it. `risa start <topic> --on <machine>` keeps a topic for that machine (RISA-6299)
