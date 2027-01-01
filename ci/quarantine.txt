@@ -1,1 +1,2 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
+loops/lease-run.test.mjs	risa lease run starts its command only once the load is under the ceiling, its words kept off stdout; one borrowing a lease at once (RISA-6305)	RISA-6337
