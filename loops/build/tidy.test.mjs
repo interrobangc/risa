@@ -1,7 +1,7 @@
 // The cleanup sorter (tidy.ts): every safe, ask and never case, with a dirty,
 // live or young case beside each safe one. Pure: facts in, lists out.
 import { describe, expect, it } from "vitest";
-import { DEAD_RECORD_SECS, HANG_LOG_DAYS, TICKET_GRACE_SECS } from "./tidy-facts.ts";
+import { DEAD_RECORD_SECS, HANG_LOG_DAYS, REVIVABLE_SECS, TICKET_GRACE_SECS } from "./tidy-facts.ts";
 import { formatTidy, reportText } from "./tidy-text.ts";
 import { sliceHeld } from "./tidy-work.ts";
 import { tidy } from "./tidy.ts";
@@ -178,6 +178,27 @@ describe("sessions", () => {
       { ...rec, live: false, rotating: true },
     ])
       expect(one({ sessions: [s] })).toEqual({ safe: [], ask: [], kept: [] });
+  });
+
+  it("a background one with no worktree that died without an end keeps its record while it may be brought back, and isn't marked ended (RISA-6327)", () => {
+    const died = {
+      name: "researcher-moss",
+      worktree: null,
+      worktreeless: true,
+      live: false,
+      state: /** @type {const} */ ("dead"),
+      headless: true,
+      ended: false,
+      pid: 4242,
+      ageSecs: REVIVABLE_SECS,
+    };
+    expect(one({ sessions: [died] })).toEqual({ safe: [], ask: [], kept: [] });
+    for (const s of [
+      { ...died, ageSecs: REVIVABLE_SECS + 1 },
+      { ...died, ended: true },
+      { ...died, headless: false },
+    ])
+      expect(one({ sessions: [s] }).safe.map((f) => f.kind)).toEqual(["record"]);
   });
 
   it("an ended record whose worktree is gone is safe; a live, rotating or still-housed one isn't", () => {

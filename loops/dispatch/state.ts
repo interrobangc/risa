@@ -145,8 +145,10 @@ export type DispatchState = PauseState & {
   parkedLanes?: string[];
   /** Those of parkedLanes that held a lane at that tick, as it couldn't tell (lanesNow's `unsure`). */
   parkedUnsure?: string[];
-  /** Each session outside a lane that no service keeps, seen up and not known to have ended since, by its process (step-side-down.ts). */
+  /** Each session outside a lane seen up and not known to have ended since, by its process (step-side-down.ts). */
   sideUp?: Record<string, string>;
+  /** Since when each of sideUp that its program's service may still bring back was seen down (ms). */
+  sideGone?: Record<string, number>;
   /** The messages on those that went down since, each by its id, till it is sent. */
   sideDown?: Record<string, string>;
   /** Since when nobody is at work and nothing may start, with work left, and whether that was told (idle-queue.ts). */

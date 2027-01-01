@@ -7,6 +7,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **Each live session now says which model it is really running:** a new field `liveModel` in `risa activity --json` and `risa context --all --json`, and a last column `live_model` in the view `fleet_read.session_list`, hold the full id (`claude-opus-5-6`, a Codex model's own). It follows a switch made in the session from the next answer on (a conversation reopened on another model shows the former one until then), and is null when not known: before the first answer, from a machine on an older release, or for a Codex session an older release started. `model` stays as it was: what the session was started with, often an alias. After installing, run `risa db migrate` on the hub's machine; a project does nothing else (RISA-6329)
+- **A background session that died can be brought back whole:** Risa deleted the record of a researcher, a task or an extra backlog session within the hour it died, so one revived with `claude respawn` ran unknown to Risa: no mail, no wait, no hand-off. The record of one that died without signing off now stays 7 days, and the revived session has it again by itself. The project's coordinator gets one message once such a session, or a background hotfix, has been down for 10 minutes, with the line that goes on with its conversation. A session whose record is already gone stays unknown: open a fresh one. A project does nothing (RISA-6327, RISA-6328)
+- **A reply to a session that isn't live says so:** `risa message --reply` sends it and adds "no session … is live here: nothing reads this until it starts", as `--to` does. A project does nothing (RISA-6328)
 
 ## v0.68.0
 
