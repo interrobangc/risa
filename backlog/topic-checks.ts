@@ -5,10 +5,11 @@
 import { BacklogError } from "./items.ts";
 import { isCheckpoint } from "./questions.ts";
 import {
-  FLAGS,
+  FLAG_LIST,
   NONE,
   WAITING,
   canReopen,
+  knownFlag,
   parseRegistry,
   renderTable,
   rowsOf,
@@ -203,7 +204,7 @@ export function findings(
     else if (inArchive.has(r.topic)) add(r.topic, `has a row in the PRD table and in ${form.archive}`);
     seen.add(r.topic);
     for (const f of r.flags)
-      if (!FLAGS.includes(f)) add(r.topic, `has an unknown flag "${f}" (flags: ${FLAGS.join(", ")})`);
+      if (!knownFlag(f)) add(r.topic, `has an unknown flag "${f}" (flags: ${FLAG_LIST})`);
     for (const a of r.after)
       if (!topics.has(a)) add(r.topic, `comes after "${a}", which has no row in the PRD table`);
   }

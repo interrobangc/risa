@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // What `risa backlog` runs (RISA-4799), and what every other program runs for it: each command
 // goes to the area that has it. The backlog's own command runs its words, handed what it can't
-// know: which topics have a plan in the store, the repo's areas, and which release each machine runs. The words of other
+// know: which topics have a plan in the store, the repo's areas, what the machines offer, and which release each machine runs. The words of other
 // areas are added here: `plans` (planning's), `prefs` (agent roles') and `memory` (providers'),
 // `to-store`, half the backlog's and half planning's (backlog-moves.ts), `unblock`, whose states
 // dispatch gathers (backlog-unblock.ts), and `ci-file` (testing's); each is run once the backlog's
@@ -246,6 +246,8 @@ const ran = await runBacklog({
   waitRefusal,
   // Loaded only where an item meets a hold: every `risa backlog` call loads this file.
   orderItems: (at) => (require("./order-facts.ts") as typeof import("./order-facts.ts")).orderItems(at),
+  offering: (at) =>
+    (require("./project-machines.ts") as typeof import("./project-machines.ts")).offeringPort(at),
   words: {
     plans: word(plans),
     prefs: word(prefs),

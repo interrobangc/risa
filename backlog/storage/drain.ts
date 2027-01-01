@@ -71,6 +71,7 @@ function fileEntry(
     today: () => e.date,
     myBranch: () => e.branch,
     waitRefusal: null,
+    offering: null,
   };
   const [cmd = "", ...rest] = e.argv;
   const { pos, opts } = parseArgs(rest);

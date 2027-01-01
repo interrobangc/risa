@@ -31,6 +31,7 @@
 // once, by hand-run tooling since removed).
 
 import { liveHot } from "../loops/config/config.ts";
+import { NEEDS, isOnFlag, needFlag } from "../loops/config/machine-needs.ts";
 import { planHash } from "../loops/shared/plan-hash.ts";
 import { BacklogError } from "./items.ts";
 import { heldText } from "./questions.ts";
@@ -50,7 +51,13 @@ export { heldText, planHash };
  * no-card-wait: the topic's card is asked but its plan does not wait on the answer (the user's word only; changes no state);
  * builder: one session builds the whole topic from a plan in parts, with no slices, set by the topic's start unless a setting or the row says otherwise (commands/builder-default.ts); on a fix topic's row, one builder takes each batch of its waiting fixes, set or taken off by hand only while the topic isn't running;
  * slices: the topic stays with an orchestrator and slices while builders are the default, never beside builder;
- * hold-pushes: the dispatcher pushes none of the topic's branches to origin until it is taken off (RISA-6231); a landing still pushes.
+ * hold-pushes: the dispatcher pushes none of the topic's branches to origin until it is taken off (RISA-6231); a landing still pushes;
+ * needs-ios-build: only a machine that offers native iPhone builds starts it (RISA-6299); a topic none covers waits;
+ * needs-iphone: the same for the user's phone;
+ * needs-safari: the same for Safari checks;
+ * needs-android: the same for the Android emulator;
+ * needs-local-ai: the same for local AI models.
+ * Beside these a row may carry one `on-<machine>` (knownFlag): that machine alone starts it, and its start takes the mark off.
  */
 export const FLAGS = [
   "hold",
@@ -69,7 +76,12 @@ export const FLAGS = [
   "builder",
   "slices",
   "hold-pushes",
+  ...NEEDS.map((n) => needFlag(n.id)),
 ];
+/** Whether F may stand on a row: one of FLAGS, or the mark that keeps its topic for one machine. */
+export const knownFlag = (f: string): boolean => FLAGS.includes(f) || isOnFlag(f);
+/** What may stand on a row, for a refusal. */
+export const FLAG_LIST = `${FLAGS.join(", ")}, on-<machine>`;
 /** Flags no longer set or read; `flags-=` still removes them (design, RISA-2677). */
 export const RETIRED_FLAGS = ["design"];
 /** The refusal of `lander` on a row without `standing` (setRow, wherever the table is kept). */
@@ -358,7 +370,7 @@ const localDate = (d = new Date()): string =>
  * the row held once the pairs are applied, or held before them: on a lift it is
  * the lift's word, kept by the caller, not the row. A hold that stays keeps its reason;
  * clearing the hold clears it. `lander` needs `standing` once the pairs are applied,
- * and `builder` refuses `lander` and `slices`.
+ * `builder` refuses `lander` and `slices`, and only one `on-<machine>` may stand.
  */
 export function setRow(form: Form, row: Row, pairs: string[], opts: { today?: string } = {}): Row {
   const r = { ...row };
@@ -378,9 +390,8 @@ export function setRow(form: Form, row: Row, pairs: string[], opts: { today?: st
     else if (key === "flags") {
       const flags = [...new Set(parseList(value))];
       // Removing also takes a retired flag, so a leftover one can be cleared.
-      const known = op === "-" ? [...FLAGS, ...RETIRED_FLAGS] : FLAGS;
-      const bad = flags.filter((f) => !known.includes(f));
-      if (bad.length) throw new BacklogError(`unknown flag ${bad.join(", ")} (flags: ${FLAGS.join(", ")})`);
+      const bad = flags.filter((f) => !knownFlag(f) && !(op === "-" && RETIRED_FLAGS.includes(f)));
+      if (bad.length) throw new BacklogError(`unknown flag ${bad.join(", ")} (flags: ${FLAG_LIST})`);
       if (op === "+") r.flags = [...new Set([...r.flags, ...flags])];
       else if (op === "-") r.flags = r.flags.filter((f) => !flags.includes(f));
       else r.flags = flags;
@@ -411,6 +422,9 @@ export function setRow(form: Form, row: Row, pairs: string[], opts: { today?: st
     throw new BacklogError(`${BUILDER_LANDER}: take one of the two flags off ${r.topic}`);
   if (r.flags.includes("builder") && r.flags.includes("slices"))
     throw new BacklogError(`${BUILDER_SLICES}: take builder or slices off ${r.topic}`);
+  const kept = r.flags.filter(isOnFlag);
+  if (kept.length > 1)
+    throw new BacklogError(`${r.topic} can be kept for one machine only: take one of ${kept.join(", ")} off`);
   if (!r.flags.includes("hold")) {
     // On a lift, why= is the lift's word: the caller's commit carries it, the row doesn't (RISA-1876).
     if (why && !row.flags.includes("hold"))
