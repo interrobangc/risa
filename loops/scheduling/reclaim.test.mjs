@@ -334,7 +334,9 @@ describe("laneTick's re-claim", () => {
     /** @type {any[]} */
     const dropped = [];
     fleet.dropIn = (/** @type {any} */ _store, /** @type {any} */ a) => (dropped.push(a), { written: 1 });
-    const own = { ...claims.claims[0], machine: "mac-a", ...claim };
+    // Claimed long ago: a claim just made is a start's (RISA-6299).
+    const at = new Date(T - 3_600_000).toISOString();
+    const own = { ...claims.claims[0], machine: "mac-a", at, ...claim };
     const lines = laneTick(p, {
       fleet,
       target: { project: "bakery", store },
@@ -370,6 +372,19 @@ describe("laneTick's re-claim", () => {
     expect(restingTick({ none: true })).toEqual({ dropped: [], got: [], lines: [] });
     // Another machine has it by now: the folder here changes nothing.
     expect(restingTick({ claim: { machine: "mac-b" } })).toEqual({ dropped: [], got: [], lines: [] });
+  });
+
+  it("keeps a standing lane's claim while its start by hand waits for its session, a day at most (RISA-6299)", () => {
+    const aged = (/** @type {number} */ ms) => ({ claim: { at: new Date(T - ms).toISOString() } });
+    const unopened = { read: { sessions: [] } };
+    const HOUR = 3_600_000;
+    // Just started, with an older session's record here or none; then the start whose session nobody opened yet.
+    expect(restingTick(aged(60_000)).dropped).toEqual([]);
+    expect(restingTick({ ...aged(60_000), ...unopened }).dropped).toEqual([]);
+    expect(restingTick({ ...aged(HOUR), ...unopened }).dropped).toEqual([]);
+    expect(restingTick({ ...aged(25 * HOUR), ...unopened }).dropped).toHaveLength(1);
+    // One that ran and ended is empty again after the first minutes.
+    expect(restingTick(aged(HOUR)).dropped).toHaveLength(1);
   });
 
   it("keeps the claim of a lane with anything in hand, or that can't be read", () => {

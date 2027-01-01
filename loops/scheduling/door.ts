@@ -147,6 +147,7 @@ export const applyClaims = onCall(claimStepsModule, "applyClaims");
 export const claimStep = onCall(claimStepsModule, "claimStep");
 export const claimsFirst = onCall(claimStepsModule, "claimsFirst");
 export const laneStep = onCall(claimStepsModule, "laneStep");
+export const stillStarting = onCall(claimStepsModule, "stillStarting");
 export const runningHere = onCall(claimStepsModule, "runningHere");
 
 const claimReleaseModule = (): typeof import("./claim-release.ts") => require("./claim-release.ts");
@@ -175,7 +176,6 @@ export const mayStartHere = onCall(startHereModule, "mayStartHere");
 export const needsOf = onCall(startHereModule, "needsOf");
 export const offering = onCall(startHereModule, "offering");
 export const offeredBy = onCall(startHereModule, "offeredBy");
-export const keptFor = onCall(startHereModule, "keptFor");
 
 const offersModule = (): typeof import("./offers.ts") => require("./offers.ts");
 export const queueNow = onCall(offersModule, "queueNow");

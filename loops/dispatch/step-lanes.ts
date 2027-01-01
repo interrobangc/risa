@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds, loadConfig } from "../config/config.ts";
-import { emptyLanes, laneAccounts, lanesNow } from "../scheduling/door.ts";
+import { emptyLanes, laneAccounts, lanesNow, stillStarting } from "../scheduling/door.ts";
 import type { Claims, PickFacts } from "../scheduling/door.ts";
 import { readRecord, writeRecord } from "../sessions/door.ts";
 import type { AccountsNow } from "./drain-reading.ts";
@@ -259,15 +259,25 @@ type Earlier = {
 
 /**
  * The topics of emptyLanes whose folder here holds nothing either, which need no claim of this machine's (RISA-6336).
- * One that can't be read is said, and keeps its claim.
+ * One that can't be read is said, and keeps its claim; so does one just started, or started by hand and its session
+ * not opened yet (RISA-6299).
  */
 function laneless(
   facts: Parameters<typeof inHand>[1],
-  { read, claimed, handsIn = inHand }: Earlier,
+  { read, claimed, claims, target, machine, handsIn = inHand }: Earlier,
   say: Say,
 ) {
+  const { now } = facts.g.facts;
+  const starting = (topic: string) =>
+    claims.claims.some(
+      (c) =>
+        c.project === target.project &&
+        c.topic === topic &&
+        c.machine === machine &&
+        stillStarting(c, { opened: !!read.sessions?.some((s) => s.name === `prd-${topic}`), now }),
+    );
   return [...emptyLanes(read)].filter((topic) => {
-    if (topic === claimed) return false;
+    if (topic === claimed || starting(topic)) return false;
     try {
       return handsIn(topic, facts) === null;
     } catch (e) {

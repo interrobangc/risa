@@ -92,6 +92,14 @@ describe("the lines under a marked row", () => {
     expect(asked).toBe(1);
   });
 
+  it("say that a topic waits whose needs no one machine offers together", async () => {
+    const apart = await run(["prd", "list"], { galley: ["iphone"], pantry: ["ios-build"] });
+    expect(under(apart, "jam")).toHaveLength(3);
+    expect(under(apart, "jam")[2]).toContain("waits");
+    const both = await run(["prd", "list"], { galley: ["iphone", "ios-build"], pantry: ["ios-build"] });
+    expect(under(both, "jam")).toHaveLength(2);
+  });
+
   it("say that it can't be told while the machines can't be read", async () => {
     const out = await run(["prd", "list"], {}, "the hub is out");
     const lines = [...under(out, "jam"), ...under(out, "tea")];

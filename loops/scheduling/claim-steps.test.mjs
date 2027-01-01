@@ -82,6 +82,19 @@ describe("applyClaims", () => {
     expect(own.facts.rows.find((x) => x.topic === "own-lane")?.state).toBe("running");
   });
 
+  it("reads a topic this machine just claimed by hand as running until its worktree is there (RISA-6299)", () => {
+    const own = claimTopic(none, { ...one, machine: "mac-a", at: AT }).claims;
+    const rows = [{ topic: "oven-timer", state: "planned" }];
+    const state = (/** @type {number} */ age, /** @type {any[]} */ worktrees = []) =>
+      applyClaims({ rows, worktrees, now: Date.parse(AT) + age }, own, {
+        project: "bakery",
+        machine: "mac-a",
+      }).facts.rows[0]?.state;
+    expect(state(60_000)).toBe("running");
+    expect(state(CLAIM_GRACE_MS)).toBe("planned");
+    expect(state(60_000, [{ name: "oven-timer", branch: "prd/oven-timer" }])).toBe("planned");
+  });
+
   it("a standing topic whose claim landed claims again", () => {
     const r = claimTopic(c, {
       project: "bakery",

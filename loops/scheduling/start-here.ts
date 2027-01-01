@@ -42,7 +42,7 @@ export function offeredBy({ machines, unread }: Offering): string {
 export type OnlyOn = { machine: string; works: () => boolean | { unread: string } };
 
 /** The machine that TOPIC is kept for, whether it works on the project, and the command that lets another take it. */
-export function keptFor(topic: string, { machine, works }: OnlyOn): string {
+function keptFor(topic: string, { machine, works }: OnlyOn): string {
   const on = works();
   const now =
     on === true
