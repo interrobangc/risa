@@ -565,6 +565,18 @@ describe("tick", () => {
     }
   });
 
+  it("ends a silent machine's alarm though it leads no project now, and leaves one heard from its own (RISA-6320)", async () => {
+    for (const isEnded of [false, true]) {
+      const machines = isEnded ? ["galley"] : ["galley", "cellar"];
+      const { w, go, over15 } = galley({ leads: { beta: "pantry" }, machines });
+      w.alarms.push({ id: "theirs", tag: "machine:pantry", machine: "cellar" });
+      await over15();
+      w.machines.push("pantry");
+      await go(20);
+      expect(Boolean(w.alarms[0].over)).toBe(isEnded);
+    }
+  });
+
   it("rings for no backlog session the user stopped keeping", async () => {
     const g = galley({ beta: { chat: false } });
     g.mark("beta", { keepAlive: { backlog: { stopped: true } } });

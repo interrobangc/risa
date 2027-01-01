@@ -161,8 +161,16 @@ function projectThings(repo: string, { env, now, leads, out }: Asked): Watched[]
   ];
 }
 
-/** Everything watched, and the leads to keep for a tick that can't read them. WHOLE: no project was left out as unread. */
-export function watchedNow(asked: Asked): { watched: Watched[]; whole: boolean; leads?: Lead[] } {
+/**
+ * Everything watched, and the leads to keep for a tick that can't read them. WHOLE: no project was left out as unread.
+ * HEARD: the machines heard from, whatever they lead; absent: not read.
+ */
+export function watchedNow(asked: Asked): {
+  watched: Watched[];
+  whole: boolean;
+  leads?: Lead[];
+  heard?: Set<string>;
+} {
   const { env, now, repos, open, hub, out } = asked;
   const reading = hubReading({ env, now });
   const asks = reading.state === "up" && hubConfigured(env);
@@ -188,5 +196,5 @@ export function watchedNow(asked: Asked): { watched: Watched[]; whole: boolean; 
       lasting: true,
     });
   }
-  return { watched, whole, leads };
+  return { watched, whole, leads, heard };
 }

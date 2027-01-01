@@ -39,7 +39,7 @@ import type { RingBy } from "../attention/door.ts";
 import { configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { cacheDir, defaultHub, thisMachine } from "../store/live-backend.ts";
 import { INTERVAL_SECS } from "../fleet/door.ts";
-import { HUB, MACHINE_TAG, watchedNow } from "./incident-facts.ts";
+import { HUB, watchedNow } from "./incident-facts.ts";
 import type { Lead, Watched } from "./incident-facts.ts";
 import { pathsOf as watchdogPaths } from "./watchdog-facts.ts";
 import { CAP_SESSION } from "./watchdog-rules.ts";
@@ -355,19 +355,19 @@ function ringFor(alarm: Due, inc: Incident, project: string, by: RingBy, out: (l
 
 /**
  * Tells the ends OVERS: those still to be told. Another machine's alarm is its own to end, as it may have named more
- * than is seen here; only for one that WATCHED says is silent is it ended from here.
+ * than is seen here; only for one not HEARD from is it ended from here. Asked of the machines themselves, not of what is
+ * watched: one that filed it may lead no project any more (RISA-6320). HEARD undefined: not read, tried again.
  */
 function tellOvers(
   overs: Over[],
-  watched: Watched[],
+  heard: Set<string> | undefined,
   by: RingBy,
   now: number,
   out: (l: string) => void,
 ): Over[] {
   return overs.filter((over) => {
-    const filer = over.of && (watched.find((w) => w.tag === `${MACHINE_TAG}${over.of}`)?.state ?? "up");
-    if (filer === "up") return false;
-    if (filer === "unknown") return now - (ms(over.at) ?? 0) < OVER_MS;
+    if (over.of && heard?.has(over.of)) return false;
+    if (over.of && !heard) return now - (ms(over.at) ?? 0) < OVER_MS;
     const ended = endAlarm(over, by);
     if (ended.how !== "failed") {
       out(`incident: alarm ${over.id} is over`);
@@ -411,7 +411,7 @@ export async function tick({
     const open = Object.values(record.incident?.things ?? {}).flatMap((t) =>
       t.back === null && t.tag ? [t.tag] : [],
     );
-    const { leads, ...seen } = watchedNow({ env, now, repos, leads: record.leads, open, hub, out });
+    const { leads, heard, ...seen } = watchedNow({ env, now, repos, leads: record.leads, open, hub, out });
     const n = Number(env.RISA_STILL_DOWN_MIN);
     const s = step({
       now,
@@ -425,7 +425,7 @@ export async function tick({
     const by: RingBy = { phone: phoneOf(machine), env, now, hub, ...(send ? { send } : {}) };
     // Written before anything rings too: a run cut off meanwhile never forgets what is down.
     writeRecord(env, next);
-    if (next.overs) next.overs = tellOvers(next.overs, seen.watched, by, now, out);
+    if (next.overs) next.overs = tellOvers(next.overs, heard, by, now, out);
     if (!next.overs?.length) delete next.overs;
     if (s.alarm && next.incident) ringFor(s.alarm, next.incident, projectAt(main, env), by, out);
     if (s.report) {
