@@ -65,7 +65,8 @@ repo's main checkout (absolute); `work` says whether sessions may start work the
 
 Unknown keys are errors, so a typo can't hide. With no machine config, every repo may
 start work. Optional keys: `flavor` (the voice of the sessions you talk to, backlog,
-inbox and your hotfixes: `starfleet`, the default, or `none`), a repo's `claudeConfigDir`, `accounts` (below), and `hub` (the fleet hub's
+inbox and your hotfixes: `starfleet`, the default, or `none`), a repo's `claudeConfigDir`, `accounts` (below), `tags`
+(what this machine offers beside what Risa finds by itself: `iphone`, `local-ai`, or `-ios-build` to take one off; _More than one machine_), and `hub` (the fleet hub's
 database, `{ "url": "postgres://…" }`; `RISA_HUB_URL` overrides it, empty for none;
 `risa db status` shows it and `risa db migrate` brings its schema up to date), and
 `sessions` (`{ "permissionMode": "acceptEdits" }`: the mode every session Risa opens
@@ -268,8 +269,7 @@ session. A machine with a project's work switched off never leads it.
 Every machine with the work switch on takes topics: its dispatcher fetches origin's trunk (a checkout that
 is behind is fast-forwarded; one that is dirty, ahead, diverged or off the trunk takes no new work and says
 so, and nothing is repaired for you), writes the topic's claim on the hub, and only then starts it, cut from
-origin's trunk. Two machines picking one topic: one claim wins, the other picks again. A topic that needs
-a tag (`needs`) waits for a machine with it only while one such machine is ready. Mail for a topic goes to
+origin's trunk. Two machines picking one topic: one claim wins, the other picks again. Mail for a topic goes to
 the machine that holds its claim; mail for the backlog or coordinator waits on the hub for the machine
 where that session is live. A project whose claims aren't on the hub has no lease: keep it on one machine.
 
@@ -279,6 +279,22 @@ reported once and left for you. A topic whose row has the flag `hold-pushes` has
 and while the rows can't be read (the hub down) no branch is. Nothing resumes a lost machine's topic elsewhere by itself: its claim
 stays until that machine returns. A worktree made for a branch that is on origin and not on the machine
 starts from origin's branch.
+
+**Work only some machines can do:** mark its topic's row with what it needs, and only a machine that offers it
+starts the topic, by itself or by hand. A topic no machine covers waits, and `risa backlog prd list` says what
+for; an unmarked one starts anywhere.
+
+| Flag on the row   | What it needs        | How a machine offers it                       |
+| ----------------- | -------------------- | --------------------------------------------- |
+| `needs-ios-build` | native iPhone builds | found: an Xcode app                           |
+| `needs-iphone`    | your phone           | `"tags": ["iphone"]` in its machine config    |
+| `needs-safari`    | Safari checks        | found: Safari's driver                        |
+| `needs-android`   | an Android emulator  | found: the emulator in the SDK's usual folder |
+| `needs-local-ai`  | local AI models      | `"tags": ["local-ai"]` in its machine config  |
+
+`"tags": ["-ios-build"]` takes off what a machine was found to offer. `risa start <topic> --on <machine>` keeps a
+topic for one machine, which starts it in its turn. A plan whose slices read `Stack: yes` needs the tag `stack`,
+and waits only while another machine that is ready has it.
 
 ## Accounts
 

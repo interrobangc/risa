@@ -140,6 +140,15 @@ describe("the loader", () => {
   });
 });
 
+describe("the tags (RISA-6299)", () => {
+  const repos = [{ path: "/Users/me/git/app" }];
+  it("takes a tag off with a -, and refuses one named both with and without it", () => {
+    expect(machineProblems({ repos, tags: ["iphone", "-ios-build"] })).toEqual([]);
+    expect(machineProblems({ repos, tags: ["iphone", "-iphone"] })).toEqual([lineWith("tags.1: ", "iphone")]);
+    expect(machineProblems({ repos, tags: ["-iphone", "iphone"] })).toEqual([lineWith("tags.1: ", "iphone")]);
+  });
+});
+
 describe("the usage lines (RISA-1402)", () => {
   const repos = [{ path: "/a" }];
 

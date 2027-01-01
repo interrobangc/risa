@@ -68,7 +68,7 @@ export const machineRecordStep: Step<Earlier, void, Facts> = {
         load: g.gate,
         lanes: { cap: laneCapOf(m), running: runningLanes(m, { now }) },
         accounts: accountsRead(facts, m),
-        tags: tagsOf(m),
+        tags: tagsOf(m, env),
         projects: readyAll({ env, fetch: false, machine: m }).map(({ main: _main, ...r }) => r),
       });
     };

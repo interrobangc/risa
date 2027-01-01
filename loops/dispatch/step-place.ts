@@ -352,7 +352,7 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
             cap,
             running: running(),
             needs: () => (action === "start" ? needs(topic) : []),
-            has: tagsOf(m),
+            has: tagsOf(m, env),
             othersHave,
             account: action === "start" ? room(topic) : null,
           });
