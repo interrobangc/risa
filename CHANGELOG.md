@@ -6,7 +6,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Each live session now says which model it is really running:** a new field `liveModel` in `risa activity --json` and `risa context --all --json`, and a last column `live_model` in the view `fleet_read.session_list`, hold the full id (`claude-opus-5-6`, a Codex model's own). It follows a switch made in the session from the next answer on, and is null when not known: before the first answer, from a machine on an older release, or for a Codex session an older release started. `model` stays as it was: what the session was started with, often an alias. After installing, run `risa db migrate` on the hub's machine; a project does nothing else (RISA-6329)
+- **Each live session now says which model it is really running:** a new field `liveModel` in `risa activity --json` and `risa context --all --json`, and a last column `live_model` in the view `fleet_read.session_list`, hold the full id (`claude-opus-5-6`, a Codex model's own). It follows a switch made in the session from the next answer on (a conversation reopened on another model shows the former one until then), and is null when not known: before the first answer, from a machine on an older release, or for a Codex session an older release started. `model` stays as it was: what the session was started with, often an alias. After installing, run `risa db migrate` on the hub's machine; a project does nothing else (RISA-6329)
 
 ## v0.68.0
 
