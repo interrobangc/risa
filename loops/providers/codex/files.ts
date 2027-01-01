@@ -78,6 +78,8 @@ export interface DriverState {
   threadId: string | null;
   turnId: string | null;
   status: DriverStatus;
+  /** The model the thread runs on, by app-server's own word; none before it said so. */
+  model?: string;
   /** Why the driver ended, or the last request that failed. */
   error?: string;
   /** The next turn number `n` per run (thread id), kept across relaunches; a run with none begins at 0, or by the clock (turns.ts). */

@@ -332,6 +332,7 @@ const GOLDEN = {
     ["presence", TEXT],
     ["since", TEXT],
     ["seen_at", TIME],
+    ["live_model", TEXT],
   ],
   session_records: [
     ["machine", TEXT],

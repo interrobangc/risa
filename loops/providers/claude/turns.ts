@@ -202,7 +202,7 @@ export const turnsAfter = (file: string, opts: TurnsOptions = {}) => {
   return linesAfter(file, opts, (line) => claudeTurns(line, run));
 };
 
-/** How much of a log's end is read first for its size; it doubles until a usage is found. */
+/** How much of a log's end is read first for its size or model; it doubles until one is found. */
 const SIZE_BYTES = 256 * 1024;
 
 /**
@@ -241,20 +241,50 @@ function readText(fd: number, at: number, count: number) {
   return buf.toString("utf8");
 }
 
-/** The size from a log, reading only as much of its end as it takes. */
-export function sizeOf(file: string, opts: { agent?: boolean } = {}) {
+/**
+ * The model of transcript text's last answer: its full id. Null when no line has one. Subagents' lines are
+ * skipped, and messages the client made itself (`<synthetic>`, an API error's).
+ */
+function modelIn(text: string): string | null {
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i] as string;
+    if (!line.includes('"assistant"')) continue;
+    let row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      // fallback: a torn or foreign line of the transcript
+      continue;
+    }
+    if (row?.type !== "assistant" || row.isSidechain || row.isApiErrorMessage) continue;
+    const model = row.message?.model;
+    if (typeof model === "string" && model && model !== "<synthetic>") return model;
+  }
+  return null;
+}
+
+/** What FIND gives of a log's end, reading only as much of it as it takes; null when the whole log has none. */
+function lastOf<T>(file: string, find: (text: string) => T | null): T | null {
   const fd = openSync(file, "r");
   try {
     const total = fstatSync(fd).size;
     for (let want = SIZE_BYTES; ; want *= 2) {
       const n = Math.min(want, total);
-      const size = sizeIn(readText(fd, total - n, n), opts);
-      if (size !== null || n === total) return size;
+      const found = find(readText(fd, total - n, n));
+      if (found !== null || n === total) return found;
     }
   } finally {
     closeSync(fd);
   }
 }
+
+/** The size from a log. */
+export const sizeOf = (file: string, opts: { agent?: boolean } = {}) =>
+  lastOf(file, (text) => sizeIn(text, opts));
+
+/** The model a log's last answer came from. */
+export const modelOf = (file: string) => lastOf(file, modelIn);
 
 /** A notification's text: a task notification, or a message from another session or an agent. */
 const NOTE =

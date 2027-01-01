@@ -85,9 +85,10 @@ function run() {
       case "initialize":
         return { userAgent: "fake-codex/0", codexHome: "/fake" };
       case "thread/start":
-        return { thread: { id: threadId } };
+        // As codex 0.177.4: the model the thread runs on, its own default when asked for none.
+        return { thread: { id: threadId }, model: params?.model ?? "gpt-fake-default" };
       case "thread/resume":
-        return { thread: { id: params?.threadId ?? threadId } };
+        return { thread: { id: params?.threadId ?? threadId }, model: params?.model ?? "gpt-fake-default" };
       case "turn/start":
         return { turn: { id: `turn-${++turns}`, status: "inProgress" } };
       case "turn/steer":

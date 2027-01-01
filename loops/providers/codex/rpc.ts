@@ -96,6 +96,23 @@ export interface AgentMessageDeltaNotification {
   itemId: string;
   delta: string;
 }
+/** What `thread/start` and `thread/resume` answer; `model` is the one the thread runs on, Codex's own default too. */
+export interface ThreadOpened {
+  thread: { id: string };
+  model?: string;
+}
+/** `thread/settings/updated`: the thread's settings changed, its model among them. */
+export interface ThreadSettingsUpdatedNotification {
+  threadId: string;
+  threadSettings: { model?: string };
+}
+/** `model/rerouted`: Codex ran a turn on another model than the thread's. */
+export interface ModelReroutedNotification {
+  threadId: string;
+  turnId: string;
+  fromModel: string;
+  toModel: string;
+}
 export interface ThreadTokenUsageUpdatedNotification {
   threadId: string;
   turnId: string;

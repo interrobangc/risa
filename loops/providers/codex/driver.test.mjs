@@ -90,6 +90,42 @@ describe("codex-driver", CASE, () => {
     expect(d.state().status).toBe("ended");
   });
 
+  it("says which model the thread runs on: Codex's own word, a switch and one turn's reroute (RISA-6329)", async () => {
+    const told = (/** @type {string} */ method, /** @type {object} */ params) => ({
+      method,
+      params: { threadId: "thread-fake-1", ...params },
+    });
+    const d = start([], { model: "" });
+    await d.running();
+    expect(d.state().model).toBe("gpt-fake-default");
+    d.cue([
+      {
+        on: "turn/steer",
+        send: [
+          told("thread/settings/updated", { threadSettings: { model: "gpt-fake-next" } }),
+          completed("turn-1"),
+        ],
+      },
+    ]);
+    await d.ask({ op: "input", text: "mail is waiting" });
+    await wait(() => d.state()?.status === "idle");
+    expect(d.state().model).toBe("gpt-fake-next");
+
+    const reroute = told("model/rerouted", {
+      turnId: "turn-2",
+      fromModel: "gpt-fake-next",
+      toModel: "gpt-fake-safe",
+    });
+    // Told ahead of the turn's own answer, it is still that turn's.
+    d.cue([{ on: "turn/start", before: [reroute], send: [completed("turn-2")] }]);
+    await d.ask({ op: "input", text: "carry on" });
+    await wait(() => d.state()?.status === "idle");
+    expect(d.state().model).toBe("gpt-fake-safe");
+    d.cue([]);
+    await d.ask({ op: "input", text: "and on" });
+    expect(d.state()).toMatchObject({ turnId: "turn-3", model: "gpt-fake-next" });
+  });
+
   it("starts a turn when the steer is refused because the turn just ended", async () => {
     const d = start([{ on: "turn/steer", error: { code: -32600, message: "no active turn" } }]);
     await d.running();

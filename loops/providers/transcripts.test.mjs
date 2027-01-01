@@ -64,6 +64,31 @@ describe("a log's size", () => {
   });
 });
 
+describe("the model a log's last answer came from", () => {
+  const by = (/** @type {string} */ model, more = {}) => ({ type: "assistant", message: { model }, ...more });
+  it.each([
+    [
+      "the last answer's, after a switch",
+      [by("claude-sonnet-5-6"), by("claude-opus-5-6")],
+      "claude-opus-5-6",
+    ],
+    ["none before an answer", [{ type: "user", message: { content: "bake" } }], null],
+    ["a client-made message skipped", [by("claude-opus-5-6"), by("<synthetic>")], "claude-opus-5-6"],
+    [
+      "a subagent's skipped",
+      [by("claude-opus-5-6"), by("claude-haiku-5-5", { isSidechain: true })],
+      "claude-opus-5-6",
+    ],
+    [
+      "found far from the end",
+      [by("claude-opus-5-6"), { type: "user", text: "x".repeat(700_000) }],
+      "claude-opus-5-6",
+    ],
+  ])("%s", (_, lines, model) => {
+    expect(wrote.model({ transcript: logOf(...lines) })).toBe(model);
+  });
+});
+
 describe("a log that ends on a notification", () => {
   const NOTE = "<task-notification>\n<task-id>b1</task-id>";
   const reply = (/** @type {number} */ min) => ({

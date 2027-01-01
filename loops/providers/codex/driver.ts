@@ -55,8 +55,11 @@ import type {
   CodexRpc,
   GetAccountRateLimitsResponse,
   ItemCompletedNotification,
+  ModelReroutedNotification,
   RateLimitSnapshot,
   SandboxPolicy,
+  ThreadOpened,
+  ThreadSettingsUpdatedNotification,
   ThreadTokenUsageUpdatedNotification,
   TurnCompletedNotification,
   TurnStartParams,
@@ -285,6 +288,12 @@ export async function drive(spec: DriverSpec): Promise<void> {
     // None of the account's own: another meter's snapshot, or none at all.
     if (Object.keys(limits).length) companion?.tell({ tell: "usage", limits, at: Date.now() });
   };
+  /** The thread's own model; a turn Codex rerouted ran on another, which the state says until the next turn. */
+  let ownModel: string | undefined;
+  let rerouted: string | null = null;
+  const runsOn = (model: string | undefined) => {
+    if (model) save({ model: (ownModel = model) });
+  };
   let denied = false;
   const tellDenial = (p: ItemCompletedNotification) => {
     const line = sandboxDenial(p?.item);
@@ -338,7 +347,8 @@ export async function drive(spec: DriverSpec): Promise<void> {
       else if (id) owed.inTurn(of.id, id);
       else owed.untaken(of.id);
     }
-    save({ turnId: id, status: "running" });
+    // A reroute told before the answer is this turn's.
+    save({ turnId: id, status: "running", ...(rerouted === id ? {} : { model: ownModel }) });
     wake.clear();
     companion?.tell({ tell: "turn-start", turnId: id });
     if (completed.has(id)) toIdle();
@@ -450,6 +460,14 @@ export async function drive(spec: DriverSpec): Promise<void> {
     });
     rpc.on<AgentMessageDeltaNotification>("item/agentMessage/delta", turns.delta);
     rpc.on<ThreadTokenUsageUpdatedNotification>("thread/tokenUsage/updated", tellSize);
+    rpc.on<ThreadSettingsUpdatedNotification>("thread/settings/updated", (p) =>
+      runsOn(p?.threadSettings?.model),
+    );
+    rpc.on<ModelReroutedNotification>("model/rerouted", (p) => {
+      if (!p?.toModel) return;
+      rerouted = p.turnId;
+      save({ model: p.toModel });
+    });
     rpc.on<AccountRateLimitsUpdatedNotification>("account/rateLimits/updated", (p) =>
       tellLimits(p?.rateLimits),
     );
@@ -470,11 +488,12 @@ export async function drive(spec: DriverSpec): Promise<void> {
       },
     };
     const r = spec.threadId
-      ? await req<{ thread: { id: string } }>("thread/resume", { threadId: spec.threadId, ...threadParams })
-      : await req<{ thread: { id: string } }>("thread/start", threadParams);
+      ? await req<ThreadOpened>("thread/resume", { threadId: spec.threadId, ...threadParams })
+      : await req<ThreadOpened>("thread/start", threadParams);
     if (existsSync(spec.socket)) unlinkSync(spec.socket);
     server = await serveControl(spec.socket, answer, log);
     save({ threadId: r.thread.id, status: "idle" });
+    runsOn(r.model);
     wake.set();
     log(spec.threadId ? "thread resumed" : "thread started", {
       session: spec.session,
