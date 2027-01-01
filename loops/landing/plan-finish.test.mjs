@@ -46,7 +46,7 @@ else if (a[0] === "prd" && a[1] === "set") appendFileSync(process.env.PRD_SET_LO
 else console.log("[]");
 `;
 const PLAN =
-  "# Plan: The store's plan\n\n## Status\n\n| Slice | Wave | State | Merge |\n| ----- | ---- | ----- | ----- |\n| 1 | 1 | not started | |\n";
+  "# Plan: The store's plan\n\n## Status\n\n| Slice | Wave | State | Merge |\n| ----- | ---- | ----- | ----- |\n| 1 | 1 | not started | |\n\nNeeds: none\n";
 const MIN = 60_000;
 
 let env, skeptics;
@@ -245,8 +245,9 @@ describe("the card gate at a plan's finish", () => {
       config: CONFIG,
       skepticDir: sk,
       rows: () => [{ topic: "demo", flags }],
-      prdSet: (t, change) => sets.push(`${t} ${change}`),
+      prdSet: (t, ...changes) => sets.push(`${t} ${changes.join(" ")}`),
       planText: () => text,
+      plan: () => "# Plan: demo\n\nNeeds: none\n",
       asks: () => askPort(asks),
       waitLine: askWaitCommand,
       now: T0 + 30 * MIN,
@@ -259,6 +260,45 @@ describe("the card gate at a plan's finish", () => {
     expect(sets).toEqual([]);
   };
   const fileOf = (id, archived = false) => join(asks, ...(archived ? ["archive"] : []), `${id}.json`);
+
+  describe("what its plan needs of a machine (RISA-6299)", () => {
+    const gateOff = { ...CONFIG, planning: { card: false } };
+    const needing = (/** @type {string[]} */ flags, /** @type {string} */ line, extra = {}) =>
+      finish(flags, PRD, { config: gateOff, plan: () => `# Plan: demo\n\n${line}\n`, ...extra });
+
+    it("refuses a draft and a replan whose plan doesn't say, or names no need it knows, writing nothing", () => {
+      for (const flags of [["draft"], ["replan"]])
+        for (const line of ["", "Needs: toaster"])
+          expect(needing(flags, line)).toMatchObject({ ok: false, code: "needs-unsaid" });
+      expect(finish(["draft"], PRD, { config: gateOff, plan: () => null }).code).toBe("needs-unsaid");
+      expect(sets).toEqual([]);
+    });
+
+    it("lands a draft that needs nothing unmarked, and one with two needs marked as draft goes", () => {
+      expect(needing(["draft"], "Needs: none")).toMatchObject({ ok: true, cleared: true });
+      expect(needing(["draft"], "Needs: ios-build, safari")).toMatchObject({ ok: true, cleared: true });
+      expect(sets).toEqual(["demo flags-=draft", "demo flags-=draft flags+=needs-ios-build,needs-safari"]);
+    });
+
+    it("leaves a mark set by hand, adding only the new ones", () => {
+      needing(["draft", "needs-android", "needs-safari"], "Needs: safari, iphone");
+      expect(sets).toEqual(["demo flags-=draft flags+=needs-iphone"]);
+    });
+
+    it("marks a replan row in a write of its own, whose check isn't idle; with nothing new the check is", () => {
+      const check = { check: true };
+      expect(needing(["replan"], "Needs: safari", check).idle).toBe(false);
+      expect(sets).toEqual([]);
+      needing(["replan"], "Needs: safari");
+      expect(sets).toEqual(["demo flags+=needs-safari"]);
+      expect(needing(["replan", "needs-safari"], "Needs: safari", check).idle).toBe(true);
+    });
+
+    it("asks nothing of a row that is neither", () => {
+      expect(needing([], "").ok).toBe(true);
+      expect(sets).toEqual([]);
+    });
+  });
 
   it("refuses a draft with no card, naming risa card, after the skeptic's verdict passes", () => {
     refusedCard(finish(["draft"], PRD), "card demo");
@@ -465,6 +505,7 @@ describe("the plan pass at a plan's finish", () => {
       rows: () => [{ topic: "demo", flags }],
       prdSet: (t, change) => sets.push(`${t} ${change}`),
       planText: () => null,
+      plan: () => "Needs: none\n",
       asks: () => askPort("/nowhere"),
       waitLine: askWaitCommand,
     });

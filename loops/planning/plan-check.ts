@@ -25,6 +25,7 @@ import {
   sliceSections,
 } from "./slice-fields.ts";
 import type { UnitKind } from "./slice-fields.ts";
+import { planNeeds } from "./plan-needs.ts";
 
 /** A slice's fields, those read here (slice-fields.ts's sliceFields). */
 type SliceFields = {
@@ -562,7 +563,10 @@ export function planCli(file: string, runningTopics: (repo: string, own: string)
   );
   for (const w of flagged) console.error(`${kind} ${w.slice}: ${w.text}`);
   for (const e of errors) console.error(fieldsErrorLine(e, kind));
-  const count = flagged.length + errors.length + (hot.ok ? 0 : 1);
+  // Its landing refuses a plan without the line (RISA-6299).
+  const needs = planNeeds(text);
+  if (needs.ok === false) console.error(`needs: ${needs.why}`);
+  const count = flagged.length + errors.length + (needs.ok ? 0 : 1) + (hot.ok ? 0 : 1);
   const verdict = count === 1 && !hot.ok ? "hot files unchecked" : count ? `${count} to fix` : "plan ok";
   const parts = openSlices(text, merged).length;
   console.log(

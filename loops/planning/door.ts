@@ -77,6 +77,7 @@ export type { PrdRow, RunningHot } from "./hot-topics.ts";
 export { fileLater, laterOf } from "./card-later.ts";
 export { AS_CARDED, CARD_BUILDS, isLateCard, ownWords } from "./card-answer.ts";
 export { anchorsRun } from "./anchors.ts";
+export { planNeeds } from "./plan-needs.ts";
 export { planCli } from "./plan-check.ts";
 export type { RunningRead } from "./plan-check.ts";
 export { builderDefault, markBuilder } from "./builder-default.ts";

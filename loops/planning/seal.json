@@ -59,6 +59,7 @@
     "planFileIn",
     "planHome",
     "planKind",
+    "planNeeds",
     "planPath",
     "planText",
     "publishedPlan",

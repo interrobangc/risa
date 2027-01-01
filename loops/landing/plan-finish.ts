@@ -24,12 +24,17 @@
 // the two is simply run again. A card refusal, the hub unreachable included, has its own
 // cause (`cause: "card"`, exit CARD_EXIT).
 //
+// What it needs of a machine (RISA-6299): a `draft` or `replan` row's saved plan must carry its `Needs:` line
+// (planning's planNeeds). The needs it names are marked on the row in the write that clears `draft`, or in one of
+// their own on a `replan` row; no mark is ever taken off.
+//
 // The command is commands/plan-finish-front.ts, which hands in the asks and the command that waits on one.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { planningStore, toolCmd } from "../config/config.ts";
+import { needFlag } from "../config/machine-needs.ts";
 import {
   type AskPort,
   NO_CARD_WAIT,
@@ -38,6 +43,7 @@ import {
   localPath,
   planFile,
   planHome,
+  planNeeds,
   planPath,
   planText as savedPlanText,
   stampCard,
@@ -99,9 +105,10 @@ export type FinishInput = {
   skepticDir: string;
   check?: boolean;
   rows?: () => { topic: string; flags?: string[] }[];
-  prdSet?: (topic: string, change: string) => void;
+  prdSet?: (topic: string, ...changes: string[]) => void;
   home?: () => string;
   planText?: () => string | null;
+  plan?: () => string | null;
   /** the asks, as the card gate's port */
   asks: () => AskPort;
   /** the command that waits for an ask's answer, as a refusal names it */
@@ -115,8 +122,8 @@ export type FinishInput = {
  */
 export type DraftRefusal = "draft-redesign" | "draft-no-verdict";
 
-/** Any non-card refusal's code: a draft's, no registry row and no branch, or plan files leaked. */
-export type RefusalCode = DraftRefusal | "no-row" | "plans-leak";
+/** Any non-card refusal's code: a draft's, no registry row and no branch, plan files leaked, or a plan that doesn't say what it needs of a machine. */
+export type RefusalCode = DraftRefusal | "no-row" | "plans-leak" | "needs-unsaid";
 
 /** A check's last stdout line when the finish would change nothing (FinishResult's idle). */
 export const IDLE_LINE = "finish: nothing to change";
@@ -128,9 +135,11 @@ export const REFUSAL_CODE_PREFIX = "refusal-code: ";
 export type FinishResult = {
   ok: boolean;
   cleared?: boolean;
+  /** the needs the finish marked on the row, or a check would have it mark */
+  marked?: string[];
   verdict?: Record<string, any> | null;
   card?: Record<string, any> | null;
-  /** A check's: the finish would change nothing (no draft, no card, no leak to judge), so it needn't run (RISA-3465). */
+  /** A check's: the finish would change nothing (no draft, no card, no leak to judge, no mark to add), so it needn't run (RISA-3465). */
   idle?: boolean;
   reason?: string;
   code?: RefusalCode;
@@ -141,7 +150,8 @@ export type FinishResult = {
  * Judge, and unless CHECK finish, TOPIC's plan.
  * rows and prdSet default to the backlog's `prd list --json` and `prd set` in REPO; home
  * to plan-home.ts's planHome (the leak check is only a store topic's); planText to the
- * PRD as saved (plan-home.ts's planText: the store's copy, or BRANCH's for a repo topic).
+ * PRD as saved (plan-home.ts's planText: the store's copy, or BRANCH's for a repo topic), and plan to the plan
+ * from the same place.
  */
 export function finishPlan({
   topic,
@@ -152,9 +162,10 @@ export function finishPlan({
   skepticDir,
   check = false,
   rows = () => JSON.parse(backlog(repo, ["prd", "list", "--json"])),
-  prdSet = (t, change) => backlog(repo, ["prd", "set", t, change]),
+  prdSet = (t, ...changes) => backlog(repo, ["prd", "set", t, ...changes]),
   home = () => planHome(config, topic),
   planText = () => savedPlanText(config, repo, topic, "prd", branch ? { ref: branch } : {}),
+  plan = () => savedPlanText(config, repo, topic, "plan", branch ? { ref: branch } : {}),
   asks,
   waitLine,
   now = Date.now(),
@@ -197,6 +208,13 @@ export function finishPlan({
       reason: `${topic}'s plan is a draft: ${said}. Run the plan pass (\`${toolCmd.prd} prompt skeptic plan\`) and record its verdict, then land`,
     };
   }
+  const marked: string[] = [];
+  if (row && (draft || flags.includes("replan"))) {
+    const said = planNeeds(plan());
+    if (said.ok === false)
+      return { ok: false, code: "needs-unsaid", reason: `${topic}'s plan can't be finished: ${said.why}` };
+    marked.push(...said.needs.map(needFlag).filter((flag) => !flags.includes(flag)));
+  }
   const gate = row && config.planning?.card !== false && (draft || flags.includes("replan"));
   const required = gate && draft && !flags.includes("standing") && !flags.includes("replan");
   const refuse = (reason: string) => ({
@@ -234,9 +252,10 @@ export function finishPlan({
     return {
       ok: true,
       cleared: false,
+      marked,
       verdict,
       card: card?.ask ?? null,
-      idle: !draft && !card && !leakJudged,
+      idle: !draft && !card && !leakJudged && !marked.length,
     };
   if (card) {
     try {
@@ -247,9 +266,13 @@ export function finishPlan({
       throw e;
     }
   }
-  if (!draft) return { ok: true, cleared: false, verdict: null, card: card?.ask ?? null };
-  prdSet(topic, "flags-=draft");
-  return { ok: true, cleared: true, verdict, card: card?.ask ?? null };
+  // One write: a row out of draft is one a machine may start, so its marks are on it by then.
+  const changes = [
+    ...(draft ? ["flags-=draft"] : []),
+    ...(marked.length ? [`flags+=${marked.join(",")}`] : []),
+  ];
+  if (changes.length) prdSet(topic, ...changes);
+  return { ok: true, cleared: draft, marked, verdict, card: card?.ask ?? null };
 }
 
 /** What the command says of TOPIC's finish, on stdout and stderr, and its exit. */
@@ -261,6 +284,7 @@ export function finishSays(topic: string, r: FinishResult): { out: string[]; err
   const out = [
     r.verdict && `${topic}'s plan: skeptic ${r.verdict.id} said ${r.verdict.verdict}`,
     r.card && `${topic}'s card: ${r.card.id}`,
+    !r.idle && r.marked?.length && `${topic}'s needs of a machine: ${r.marked.join(", ")}`,
     r.cleared && `${topic}: no longer a draft in the PRD registry`,
     r.idle && IDLE_LINE,
   ];
