@@ -23,7 +23,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.ts";
 import { IMPORTING, ON_HUB } from "./asks-store.ts";
-import { answerAsk, createAsk, getAsk, listAsks, markMoved } from "./door.ts";
+import { answerAsk, createAsk, getAsk, listAsks, markMoved, unseenFrom } from "./door.ts";
 import { readMarker } from "./asks-store.ts";
 import { toolCmd } from "../config/config.ts";
 import { leadScene } from "../test-support/test-lead.ts";
@@ -418,6 +418,28 @@ describe("a second checkout of a project on the hub", () => {
       expect(markMoved(old)).toBe(false);
       expect(markMoved(checkout("yarrow"))).toBe(false);
       expect(existsSync(join(old, ON_HUB))).toBe(false);
+    },
+    CASE_MS,
+  );
+
+  it(
+    "with asks of its own files where nobody looks, until it is moved (RISA-6350)",
+    () => {
+      const old = second("teasel");
+      expect(unseenFrom(old)).toBe("teasel");
+      /** @type {string[]} */
+      const said = [];
+      const down = () => {
+        throw new HubDown("no answer");
+      };
+      expect(unseenFrom(old, { hub: down, say: (l) => said.push(l) })).toBeNull();
+      expect(said).toEqual([lineWith("can't tell whether teasel's asks are on the hub")]);
+      // A project whose asks were never moved is read in its files.
+      const alone = checkout("bracken");
+      createAsk(alone, { kind: "report", topic: "move", text: "Here." });
+      expect(unseenFrom(alone)).toBeNull();
+      expect(moveAsks(old, { jobRelease: noJob })).toMatchObject({ moved: true });
+      expect(unseenFrom(old)).toBeNull();
     },
     CASE_MS,
   );

@@ -18,6 +18,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { entries as queueEntries, put as queuePut } from "../attention/asks-queue.ts";
+import { moveAsks } from "../attention/asks-import.ts";
 import { ON_HUB } from "../attention/asks-store.ts";
 import {
   DISPATCHER_SESSIONS,
@@ -244,6 +245,42 @@ describe("pnpm prd ask", () => {
     expect([lines[0], lines.length]).toEqual(["a1", 2]);
     expect(JSON.parse(readFileSync(join(dir, "a1.json"), "utf8")).session).toBe("prd-demo");
   });
+
+  it(
+    "refuses in a checkout whose asks are in files while its project's are on the hub, saying where to send it (RISA-6350)",
+    async () => {
+      const { url, drop } = await freshHub(join(mkdtempSync(join(root, "unseen-hub-")), "hub"));
+      const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+      const checkout = (/** @type {string} */ name) => {
+        const main = mkdtempSync(join(root, `${name}-`));
+        writeFileSync(
+          join(main, "risa.json"),
+          JSON.stringify({ ...sample, name: "larch", inbox: undefined }),
+        );
+        mkdirSync(join(main, ".loops", ".asks"), { recursive: true });
+        return join(main, ".loops", ".asks");
+      };
+      try {
+        const [home, old] = [checkout("home"), checkout("old")];
+        for (const at of [home, old]) createAsk(at, { kind: "report", topic: "demo", text: "Old." });
+        const noJob = { jobRelease: () => null };
+        expect(moveAsks(home, { ...noJob, env: { ...env, RISA_HUB_URL: url } })).toMatchObject({
+          moved: true,
+        });
+        const r = raw(["ask", "--topic", "demo", "--report", "Landed."], {
+          RISA_ASKS_DIR: old,
+          RISA_HUB_URL: url,
+        });
+        expect(r.status).toBe(1);
+        expect(r.stdout).toBe("");
+        expect(r.stderr).toMatch(/nobody would see it.*message larch --to coordinator/);
+        expect(readdirSync(old).filter((f) => f.startsWith("a"))).toEqual(["a1.json"]);
+      } finally {
+        await drop();
+      }
+    },
+    scaledWait(60_000),
+  );
 
   it("runs RISA_ASK_NOTIFY with the id, kind, topic and text", async () => {
     const out = join(root, "hook.args");
