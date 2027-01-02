@@ -78,13 +78,13 @@ export function listLeads({ main, env }: { main: string; env: Env }): string {
   if (!leads.length) return "No open leads.";
   return leads
     .map((lead) => {
-      const { area, session, charteredAt } = lead;
+      const { area, session, charteredAt, here } = lead;
       const record = readRecord(dir, session);
       const up = record && recordLive(record) ? "up here" : "not up here";
       const chartered = charteredAt
         ? `chartered ${dayOf(new Date(charteredAt))}${charterStands(lead, env)}`
         : "not chartered yet";
-      return `${area}  ${session}, ${up}, ${chartered}`;
+      return `${area}  ${session}, ${up}${here ? `, stays on ${here}` : ""}, ${chartered}`;
     })
     .join("\n");
 }

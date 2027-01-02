@@ -327,7 +327,7 @@ describe("a served request's recheck", () => {
     const file = join(p.requests, `${r.id}.json`);
     const would = () => {
       /** @type {string[]} */ const said = [];
-      takeRequest(facts, true, [], /** @type {any} */ ({}), (l) => said.push(l));
+      takeRequest(facts, true, { opening: [] }, /** @type {any} */ ({}), (l) => said.push(l));
       return said.join();
     };
     expect(would()).toContain("would refuse");
