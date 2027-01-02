@@ -1,10 +1,12 @@
 // The record of what Codex sessions ran (RISA-6046): one append-only file for all of a folder's sessions, one JSON line
-// an event, readable while they run and after they are removed. No output is kept in it. A line says `event`:
+// an event, readable while they run and after they are removed. No command output is kept. A line says `event`:
 //   start     a command, as it starts: its `id`, `command` and folder (`cwd`)
 //   end       the same, as it ends: its `exit` (null: none told), `status` and `ms` too
 //   input     what was typed into the running command `id`: `stdin`
 //   refused   what wasn't let through, and `by` whom: Codex's own reviewer (`reviewer`, with its `status`, `risk` and
-//             `why`) or this driver, which declines what reaches it (`driver`); `action` is what was asked
+//             `why`) or this driver, which declines what reaches it (`driver`). Both give the requested `action`.
+//             A blocking PreToolUse hook (`hook`) gives its run `id`, `sourcePath` and feedback (`why`), no action.
+//             Codex 0.177.4 skips Risa's untrusted session hooks in the driver (RISA-6376).
 // Each has `at` and `session`. A command line can hold a token, so only the file's owner can read it.
 import { closeSync, openSync, writeSync } from "node:fs";
 import { join } from "node:path";
@@ -21,6 +23,13 @@ type Command = {
   status?: string;
   exitCode?: number | null;
   durationMs?: number | null;
+};
+type HookRun = {
+  id: string;
+  eventName: string;
+  status: string;
+  sourcePath: string;
+  entries: { kind: string; text: string }[];
 };
 type Review = {
   targetItemId?: string | null;
@@ -66,6 +75,15 @@ export function recordCommands(
   rpc.on<{ itemId: string; stdin: string }>("item/commandExecution/terminalInteraction", (p) => {
     // An empty one only waits for more output.
     if (p.stdin) keep("input", { id: p.itemId, stdin: p.stdin });
+  });
+  rpc.on<{ run: HookRun }>("hook/completed", ({ run }) => {
+    if (run.eventName !== "preToolUse" || run.status !== "blocked") return;
+    // Codex 0.177.4 sends permissionDecisionReason as feedback. Other entries can carry private context.
+    const why = run.entries
+      .filter((e) => e.kind === "feedback")
+      .map((e) => e.text)
+      .join("\n");
+    keep("refused", { by: "hook", id: run.id, sourcePath: run.sourcePath, why: why || null });
   });
   rpc.on<Review>("item/autoApprovalReview/completed", ({ targetItemId: id = null, action, review }) => {
     if (review.status === "approved") return;
