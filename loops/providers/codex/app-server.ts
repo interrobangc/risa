@@ -36,10 +36,9 @@ export function startAppServer({
 }): AppServer {
   const requestMs = spec.requestMs ?? 60_000;
   let rpc: CodexRpc | null = null;
-  // The trust bypass is a global option: codex takes it only before the subcommand (0.177.4 exits 2 on it
-  // after `app-server`); `-c` is app-server's own and follows it.
+  // Without the trust bypass, an exec run's: app-server exits 2 on it, and given before the subcommand it reaches no
+  // thread. The driver trusts these hooks at the thread's start (hooks.ts trustedHooks).
   const args = [
-    HOOK_TRUST_BYPASS,
     "app-server",
     ...effortArgs(spec.effort),
     ...spec.hookArgs.filter((a) => a !== HOOK_TRUST_BYPASS),

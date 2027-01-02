@@ -14,8 +14,9 @@
 //   hooks=<the table as TOML>`, and no file is written (one in a job's jobs folder would
 //   read as a job record); never a per-run CODEX_HOME, which would lose the Codex login
 //   and move the session logs the cost report and the context watch read.
-// - Hooks from a source Codex hasn't recorded as trusted are skipped unless the run passes
-//   `--dangerously-bypass-hook-trust`.
+// - Hooks from a source Codex hasn't recorded as trusted are skipped, unless a `codex exec` run passes
+//   `--dangerously-bypass-hook-trust`. That flag doesn't reach `codex app-server`'s threads (RISA-6376): a thread runs
+//   those of its `-c hooks=` table (source `sessionFlags`) whose hashes its own start names (trustedHooks).
 // - Hooks are on by default (feature `hooks`, stable); a hook's timeout is in seconds.
 // - A hook's command runs through the shell with the run's env (less Codex's auth vars), its input on stdin as
 //   Claude's (session_id, transcript_path, cwd, hook_event_name, tool_name, tool_input,
@@ -30,8 +31,26 @@ export const CODEX_HOOK_EVENTS = [
   "UserPromptSubmit",
 ] as const;
 
-/** The flag that makes Codex run hooks from a source it hasn't recorded as trusted (`-c hooks=` among them). */
+/** The flag that makes `codex exec` run hooks from a source it hasn't recorded as trusted (`-c hooks=` among them). */
 export const HOOK_TRUST_BYPASS = "--dangerously-bypass-hook-trust";
+
+/** One hook of `hooks/list`'s answer, as far as read here. */
+type ListedHook = { key?: string; source?: string; currentHash?: string };
+/** `hooks/list`'s answer: each asked folder's hooks. */
+export type HooksListed = { data?: { hooks?: ListedHook[] }[] };
+
+/**
+ * The settings that make a thread trust the hooks its own command line gave it, from what LISTED says of them: none of
+ * the user's or the project's, which stay as Codex has them, and nothing kept past the thread. Pure.
+ */
+export function trustedHooks(listed: HooksListed): Record<string, { trusted_hash: string }> {
+  const own = (listed.data ?? [])
+    .flatMap(({ hooks }) => hooks ?? [])
+    .filter((h) => h.source === "sessionFlags");
+  return Object.fromEntries(
+    own.flatMap(({ key, currentHash }) => (key && currentHash ? [[key, { trusted_hash: currentHash }]] : [])),
+  );
+}
 
 /** Seconds a hook may take, as Claude's settings give it. */
 const TIMEOUT = 10;

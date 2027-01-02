@@ -6,7 +6,6 @@
 //   refused   what wasn't let through, and `by` whom: Codex's own reviewer (`reviewer`, with its `status`, `risk` and
 //             `why`) or this driver, which declines what reaches it (`driver`). Both give the requested `action`.
 //             A blocking PreToolUse hook (`hook`) gives its run `id`, `sourcePath` and feedback (`why`), no action.
-//             Codex 0.177.4 skips Risa's untrusted session hooks in the driver (RISA-6376).
 // Each has `at` and `session`. A command line can hold a token, so only the file's owner can read it.
 import { closeSync, openSync, writeSync } from "node:fs";
 import { join } from "node:path";
