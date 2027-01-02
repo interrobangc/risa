@@ -159,6 +159,7 @@ describe("the publisher told to stop", () => {
       },
       projects: () => [{ project: "bakery", folder: "/bakery" }],
       passMs: 5_000,
+      takeFiles: () => {},
     });
     let stopped = false;
     void done.then(() => (stopped = true));

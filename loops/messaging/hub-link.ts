@@ -9,7 +9,7 @@ export const RETRY_MS = 1_000;
 const MAX_RETRY_MS = 30_000;
 const OLD_HUB_MS = 60_000;
 /** The seconds a hub call may take: far more than a take's own limit. */
-const CALL_SECONDS = "20";
+const CALL_SECONDS = 20;
 
 /** A wait that doubles each time it is asked for, until it is reset. */
 export function backoff() {
@@ -41,10 +41,13 @@ export function hubLink({
   env,
   connect,
   log,
+  seconds = 0,
 }: {
   env: NodeJS.ProcessEnv;
   connect: typeof connectHub;
   log: (line: string) => void;
+  /** The least a call may take, whatever ENV says. */
+  seconds?: number;
 }): HubLink {
   let hub: Db | null = null;
   const retry = backoff();
@@ -66,7 +69,8 @@ export function hubLink({
   /** A new connection, unless it is given up before it is there. */
   const dial = async () => {
     const url = String(hubEnv(env)[HUB_VAR] ?? "");
-    const opening = connect(url, { env: { RISA_HUB_QUERY_SECS: CALL_SECONDS, ...env } });
+    const limit = Math.max(seconds, Number(env.RISA_HUB_QUERY_SECS) || CALL_SECONDS);
+    const opening = connect(url, { env: { ...env, RISA_HUB_QUERY_SECS: String(limit) } });
     let isLeft = false;
     const left = new Promise<never>((_, fail) => {
       giveUp = () => {

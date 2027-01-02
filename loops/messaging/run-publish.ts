@@ -6,7 +6,7 @@
 // what is kept here is only what a restart asks for again. A conversation is one append after another, each from where
 // the hub is; one that got no answer is simply made again, and where it was made after all the hub says so.
 import { statSync } from "node:fs";
-import type { LogEntries, LogEntry, SaidAsk } from "../providers/door.ts";
+import type { LogEntries, LogEntry, SaidAsk, SentFiles } from "../providers/door.ts";
 import { isUsedUp } from "../shared/used-up.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import type { Db, connect as connectHub } from "../store/hub-db.ts";
@@ -14,6 +14,7 @@ import { readTakeMark } from "./console-envelope.ts";
 import type { CourierFacts, CourierOp, TakeId } from "./courier.ts";
 import type { Owner } from "./hub-console.ts";
 import { RETRY_MS, backoff, hubLink } from "./hub-link.ts";
+import type { Sender } from "./sent-file-store.ts";
 import type { AppendAnswer, LogPosition, RunTurnEntry } from "./hub-run-turns.ts";
 import { KEEP_DAYS, KEEP_MS } from "./hub-turns.ts";
 
@@ -127,6 +128,7 @@ export function startPublisher(
     call: hubCall,
     projects,
     passMs,
+    takeFiles,
     tickMs = TICK_MS,
     now = Date.now,
   }: {
@@ -139,6 +141,8 @@ export function startPublisher(
     projects: () => Project[];
     /** How often the courier passes: by then a project switched off is out of PROJECTS. */
     passMs: number;
+    /** The files SENT in what was read of WHO's conversation, if any: taken before its place moves. */
+    takeFiles: (who: Sender, sent: SentFiles[] | undefined) => void;
     tickMs?: number;
     now?: () => number;
   },
@@ -338,6 +342,7 @@ export function startPublisher(
         all = false;
         continue;
       }
+      filesOf(p, log, got);
       const entries = published(got.entries);
       const a = { to: f.stored, end: false, entries, run: run.launch, beside: true };
       if (entries.length && !(await append(p, log, f, a))) return { more: true, all: false };
@@ -349,6 +354,13 @@ export function startPublisher(
     }
     return { more, all };
   }
+
+  /** GOT, read of LOG: the files sent in it are taken, before its texts are stored and it is read no more. */
+  const filesOf = ({ project }: Project, log: OwnLog, got: LogEntries) =>
+    takeFiles(
+      { project, name: log.read.name, machine: facts.machine, conversation: log.conversation },
+      got.sent,
+    );
 
   /** One append for LOG, of RUN's file where it is one BESIDE the one read, up to TO, whose answer F takes in; false where the hub had it otherwise. */
   async function append(
@@ -467,10 +479,12 @@ export function startPublisher(
    * it is all there will be. False: later. A torn line of a live run is left, as its next one ends it.
    */
   async function takeTail(p: Project, log: OwnLog, f: Followed): Promise<boolean> {
-    const { entries, end } = log.read.entries({ from: f.read, maxBytes: READ_BYTES, tail: true });
+    const got = log.read.entries({ from: f.read, maxBytes: READ_BYTES, tail: true });
+    const { entries, end } = got;
     const { size, mtimeMs } = statSync(log.read.transcript);
     if (size !== end || now() - mtimeMs < SETTLE_MS) return false;
     if (log.held && entries.some((e) => e.role === "unreadable")) return true;
+    filesOf(p, log, got);
     if (!(await append(p, log, f, { to: end, end: true, entries: published(entries) }))) return false;
     f.read = end;
     return true;
@@ -507,6 +521,7 @@ export function startPublisher(
       f.read = 0;
       got = log.read.entries({ from: 0, maxBytes: READ_BYTES });
     }
+    filesOf(p, log, got);
     const entries = published(got.entries);
     const more = got.end > f.read && got.end < got.size;
     if (entries.length) {
