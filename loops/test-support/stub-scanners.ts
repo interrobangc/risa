@@ -22,6 +22,7 @@ export const stubScanners = (over: Partial<Scanners> = {}): Scanners => ({
   turns: async () => {},
   ranked: async () => [],
   usage: async () => {},
+  seats: () => [],
   call: async () => [],
   nightly: async () => {},
   ...over,

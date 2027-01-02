@@ -17,6 +17,7 @@
     "jobs",
     "loops/store/hub-db.ts",
     "loops/store/hub-records.ts",
+    "loops/store/hub.ts",
     "loops/store/hub-rotate.ts",
     "loops/store/live-backend.ts",
     "loops/store/private-store-read.ts",

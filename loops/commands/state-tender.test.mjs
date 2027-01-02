@@ -12,6 +12,7 @@ import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { dispatcherLaunch, seatScan } from "./seat-scan.ts";
 import { tellStuck } from "./stuck-turns.ts";
 
 const FRONT = join(import.meta.dirname, "state-tender.ts");
@@ -144,4 +145,63 @@ it("turns that stay off the hub are one report a day from each machine in their 
   const asks = readdirSync(join(repo, ".loops", ".asks")).filter((f) => /^a\d+\.json$/.test(f));
   expect(asks).toHaveLength(3);
   expect(await tellStuck({ ...what, project: "gone" }, { repos, env, now: day })).toBe(false);
+});
+
+/** A bakery with an inbox store, its sessions' RECORDS and its dispatcher's STATE, run by this very process. */
+function seated(/** @type {any[]} */ records, /** @type {object} */ state) {
+  const { home, env } = world();
+  const repo = join(home, "bakery");
+  const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+  writeFileSync(
+    join(repo, "risa.json"),
+    JSON.stringify({ ...config, name: "bakery", inbox: { repo: "git@example.test:bakery/plans.git" } }),
+  );
+  writeFileSync(join(repo, ".loops", ".dispatch.lock"), String(process.pid));
+  writeFileSync(join(repo, ".loops", ".dispatch.json"), JSON.stringify(state));
+  /** @type {string[]} */
+  const lines = [];
+  const now = Date.now();
+  const given = {
+    checkouts: /** @type {[string, string][]} */ ([["bakery", repo]]),
+    ...{ now, env, log: (/** @type {string} */ l) => lines.push(l) },
+  };
+  return { repo, env, now, lines, scan: () => seatScan(given, () => records) };
+}
+const startedAt = () => new Date(Date.now() - process.uptime() * 1000).toISOString();
+const sitting = (/** @type {string} */ name, over = {}) => ({
+  name,
+  record: { pid: process.pid, kind: name, started: startedAt(), launchId: `${name}-1`, ...over },
+});
+
+it("lists the standing sessions whose launch is live: none that ended, started elsewhere or has no launch", () => {
+  const { scan, lines } = seated(
+    [
+      sitting("coordinator"),
+      sitting("tender", { ended: startedAt() }),
+      sitting("backlog", { launchId: undefined }),
+      sitting("oven"),
+    ],
+    {},
+  );
+  expect(scan()).toEqual([{ project: "bakery", role: "coordinator", launch: "coordinator-1" }]);
+  expect(lines).toEqual([]);
+  expect(seated([sitting("tender", { started: "2026-12-01T08:00:00.000Z" })], {}).scan()).toEqual([]);
+});
+
+it("counts a dispatcher inside a long bounded start as working, and no stuck one or another's launch", () => {
+  const now = Date.now();
+  const launch = { pid: process.pid, id: "d1" };
+  const long = { lastTickAt: now - 60 * 60_000, launch };
+  const busy = seated([], { ...long, busy: { until: now + 60_000 } });
+  expect(busy.scan()).toEqual([{ project: "bakery", role: "dispatcher", launch: "d1" }]);
+  expect(seated([], long).scan()).toEqual([]);
+  const other = seated([], { lastTickAt: now, launch: { pid: process.pid + 1, id: "d0" } });
+  expect(dispatcherLaunch(other.repo, other)).toBeNull();
+});
+
+it("tells of a checkout it can't read, and leaves it out", () => {
+  const { repo, scan, lines } = seated([sitting("coordinator")], {});
+  writeFileSync(join(repo, "risa.json"), "{ torn");
+  expect(scan()).toEqual([]);
+  expect(lines[0]).toMatch(/^who works in the seats of bakery/);
 });

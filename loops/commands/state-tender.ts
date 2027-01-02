@@ -30,6 +30,7 @@ import { OPS } from "../store/hub-ops.ts";
 import { readAccounts, staleMsOf, usageFolder } from "../usage/door.ts";
 import { rankScan } from "./ask-rank-scan.ts";
 import { providerUsageScan } from "./provider-usage-scan.ts";
+import { seatScan } from "./seat-scan.ts";
 import { tryArgs, tryRanked } from "./state-tender-try.ts";
 import { tellStuck } from "./stuck-turns.ts";
 
@@ -75,6 +76,7 @@ export function scanners({ keep = true } = {}): Scanners {
         tellStuck: (what) => tellStuck(what, { repos }),
       }),
     ranked: rankScan,
+    seats: (o) => seatScan(o, (main) => readRecords(sessionsDirOf(main), undefined, { kept: sessionFiles })),
     usage: keep ? providerUsageScan() : async () => {},
     call: (db, op, args) => (OPS as Record<string, (db: any, args: any) => Promise<any>>)[op](db, args),
     nightly: (o) => nightlyIfDue(o),
