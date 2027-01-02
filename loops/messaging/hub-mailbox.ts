@@ -226,7 +226,10 @@ async function boxesRead(t: any, project: string, role: string): Promise<string[
   return atWork.some((r: any) => aboveOf(role).includes(r.role)) ? own : [...own, ""];
 }
 
-/** ROLE's open mail on any machine but MACHINE, which just took its seat or beats in it again, unfiled: its next pickup files it there. */
+/**
+ * ROLE's open mail on any machine but MACHINE, which just took its seat or beats in it again, unfiled: its next pickup
+ * files it there. What lies with a reader above ROLE who only went quiet, its seat still its own, stays there.
+ */
 export async function returnMail(
   t: any,
   { project, role, machine }: { project: string; role: string; machine: string },
@@ -236,8 +239,10 @@ export async function returnMail(
        shown_at = null, shown_to = '[]', shown = 0, taken_at = null
      where to_project = $1 and box in (select jsonb_array_elements_text($2::text::jsonb)) and box_machine <> $3
        and read_at is null and dropped_at is null
+       and not (box = '' and box_machine in (select s.machine from seats s where s.project = $1 and s.machine is not null
+         and s.role in (select jsonb_array_elements_text($4::text::jsonb))))
      returning id`,
-    [project, JSON.stringify(await boxesRead(t, project, role)), machine],
+    [project, JSON.stringify(await boxesRead(t, project, role)), machine, JSON.stringify(aboveOf(role))],
   );
   // As new mail is told of (hub-messages.ts), to the machine that has the seat once this commits.
   if (rows.length) await t.query("select pg_notify('messages', $1)", [project]);

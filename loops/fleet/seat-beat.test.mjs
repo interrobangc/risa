@@ -3,6 +3,7 @@
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it, onTestFinished } from "vitest";
 import { connect } from "../store/hub-db.ts";
+import { hubCallHere } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { sit } from "../test-support/test-seats.ts";
@@ -75,6 +76,22 @@ onServer("beats on while the main thread stands still, and marks that it runs", 
   expect((await beatAt()) - before).toBeGreaterThan(300);
 });
 
+onServer("brings a coordinator that was quiet the mail another machine stood in for", async () => {
+  await sit(url, { role: "coordinator", machine: "galley", launch: "c1" });
+  await db.query("update seats set beat_at = beat_at - interval '9 minutes'");
+  const call = (/** @type {string} */ op, /** @type {any} */ args) =>
+    hubCallHere(op, args, { env: { RISA_HUB_URL: url } });
+  const from = { project: "mill", machine: "pantry" };
+  const sentAt = "2027-01-05T09:00:00.000Z";
+  await call("messages.sync", { entries: [{ id: "m-1", from, to: "bakery", text: "is it hot?", sentAt }] });
+  const entries = [{ id: "m-1", box: "", verified: true, role: "dispatcher" }];
+  const filed = await call("mailbox.file", { project: "bakery", machine: "pantry", entries });
+  expect(filed.filed).toHaveLength(1);
+  const { beats } = beating();
+  beats.give({ at: Date.now(), working: [{ project: "bakery", role: "coordinator", launch: "c1" }] });
+  await until(async () => (await call("messages.untaken", { project: "bakery" })).records.length === 1);
+});
+
 onServer("stops once the scan is too old", async () => {
   await sit(url, { role: "tender", machine: "galley", launch: "t1" });
   const { beats } = beating();
@@ -88,16 +105,28 @@ onServer("stops once the scan is too old", async () => {
   expect(await beatAt()).toBe(last);
 });
 
-onServer("connects again after its connection was cut, and says both", async () => {
+onServer("connects again once the hub is back, and says each once", async () => {
   await sit(url, { role: "tender", machine: "galley", launch: "t1" });
   const { beats, lines } = beating();
   beats.give({ at: Date.now(), working: WORKING });
   await until(() => lines.length === 1);
-  await db.query(
-    "select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()",
-  );
+  const [{ name }] = await db.query("select current_database() as name");
+  // From the server's own database: one can't shut itself.
+  const server = await connect(String(process.env.RISA_TEST_PG_URL));
+  onTestFinished(() => server.end());
+  const open = (/** @type {boolean} */ may) =>
+    server.query(`alter database "${name}" allow_connections ${may}`);
+  await open(false);
+  try {
+    await db.query(
+      "select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()",
+    );
+    await until(() => lines.length === 2);
+  } finally {
+    await open(true);
+  }
   const cut = await beatAt();
   await until(async () => (await beatAt()) > cut);
-  await until(() => lines.length >= 3);
+  await until(() => lines.length === 3);
   expect(lines.map((l) => /doesn't reach/.test(l))).toEqual([false, true, false]);
 });

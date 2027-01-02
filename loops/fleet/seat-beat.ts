@@ -1,19 +1,15 @@
 // The beat that keeps this machine's seats (lead-handover, RISA-6352): a thread of the state tender with a hub
 // connection of its own, so neither a slow scan nor the dispatcher's long round holds one up. Every BEAT_MS it beats
-// (seat-hub.ts seats.beat) for the launches the last scan found at work, while that scan is under SCAN_TRUST_MS old: a
+// (the hub's own seats.beat, so what the hub does as a lapsed seat beats again happens too) for the launches the last scan found at work, while that scan is under SCAN_TRUST_MS old: a
 // tender that stands still stops beating, and its seats go to a machine that works.
 //
 // startBeats(...).give(scan) hands it each scan's answer; end() stops it. It opens no connection while nobody works
 // here. A hub error closes the connection, and the next beat makes another. Once it runs it is marked
 // (seat-beat-mark.ts): only then does this machine take a seat. One that died is started again at the next scan.
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
-import { HUB_VAR } from "../config/machine.ts";
-import { connect } from "../store/hub-db.ts";
-import type { Db } from "../store/hub-db.ts";
-import { hookArgs } from "../store/hub.ts";
+import { hookArgs, hubCallHere } from "../store/hub.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { markBeats } from "./seat-beat-mark.ts";
-import { seatOps } from "./seat-hub.ts";
 import type { SeatRole } from "./seat-rules.ts";
 import { message } from "./tender-text.ts";
 
@@ -92,9 +88,8 @@ export function startBeats({
 
 /** The thread's own life: a beat every EVERY ms, one after the other. */
 async function beatOn({ env, machine, every }: Given, port: NonNullable<typeof parentPort>) {
-  const beatSeats = seatOps(async () => {})["seats.beat"];
   let scan: SeatScan | null = null;
-  let db: Db | null = null;
+  const keep: NonNullable<Parameters<typeof hubCallHere>[2]>["keep"] = {};
   let said = "";
   const tell = (state: string, line: string) => {
     if (said !== state) port.postMessage({ line });
@@ -107,9 +102,12 @@ async function beatOn({ env, machine, every }: Given, port: NonNullable<typeof p
     const seats = beatable(scan, began);
     try {
       if (seats.length) {
-        // Read afresh at each connect: a rotation changes `hub.url`.
-        db ??= await connect(String(hubEnv(env as NodeJS.ProcessEnv)[HUB_VAR] ?? ""), { env });
-        const { ready } = await beatSeats(db, { machine, seats });
+        // Its URL read afresh at each beat, as a rotation changes `hub.url`: another one is connected to anew.
+        const { ready } = await hubCallHere(
+          "seats.beat",
+          { machine, seats },
+          { env: hubEnv(env as NodeJS.ProcessEnv), keep },
+        );
         if (ready) tell("up", "the seats' beat reaches the hub");
         else tell("old", "the hub has no seats table yet: no seat is beaten until risa db migrate");
       }
@@ -118,8 +116,8 @@ async function beatOn({ env, machine, every }: Given, port: NonNullable<typeof p
         "down",
         `the seats' beat doesn't reach the hub, trying again every ${every / 1000} s: ${message(e)}`,
       );
-      const broken = db;
-      db = null;
+      const broken = keep.db;
+      keep.db = undefined;
       await broken?.end().catch(() => {});
     }
     await new Promise((r) => setTimeout(r, Math.max(0, began + every - Date.now())));

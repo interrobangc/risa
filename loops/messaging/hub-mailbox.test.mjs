@@ -398,6 +398,20 @@ describe("mail nobody is named for while the coordinator only went quiet (lead-h
     await beat();
     expect(await a.on("beta").list("")).toHaveLength(1);
   });
+
+  it("stays in its box while it is quiet, whoever below it beats again first", async () => {
+    const a = boxes();
+    const p = a.project;
+    const below = { project: p, role: "backlog", launch: `${p}-b` };
+    await OPS["seats.take"](db, { project: p, role: "coordinator", machine: "beta", launch: `${p}-c` });
+    await OPS["seats.take"](db, { ...below, machine: "alpha" });
+    await send(p, [`${p}-1`]);
+    const entries = [{ id: `${p}-1`, box: "", verified: true, role: "coordinator" }];
+    await a.on("beta").call("file", { entries });
+    await quiet(p);
+    await OPS["seats.beat"](db, { machine: "alpha", seats: [below] });
+    expect(await a.on("beta").list("")).toHaveLength(1);
+  });
 });
 
 describe("a hub below the mailbox migration", () => {
