@@ -49,24 +49,19 @@ function save(name: string, bytes: Bytes | string, env: NodeJS.ProcessEnv) {
   renameSync(half, path);
 }
 
-/** BYTES: the copy, null where STATE says why there is none. SIZE: what it has now, null when that isn't known. */
-type Copied = { state: NoCopy | null; bytes: Bytes | null; size: number | null };
-const UNREADABLE: Copied = { state: "unreadable", bytes: null, size: null };
+/** BYTES: the copy, null where STATE says why there is none, and FAULT what stood in its way. SIZE: what it has now, null when that isn't known. */
+type Copied = { state: NoCopy | null; bytes: Bytes | null; size: number | null; fault?: string };
+const unreadable = (fault: string): Copied => ({ state: "unreadable", bytes: null, size: null, fault });
 
 /** The file as it was sent, or why it has no copy. */
 function copyOf({ path, sha256 }: SentFiles["files"][number]): Copied {
-  if (!isAbsolute(path)) return UNREADABLE;
-  let fd: number;
+  if (!isAbsolute(path)) return unreadable("its path isn't a full one");
+  let fd: number | null = null;
   try {
     // A pipe would be waited for.
     fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
-  } catch {
-    // fallback: the user is told that it couldn't be read
-    return UNREADABLE;
-  }
-  try {
     const stat = fstatSync(fd);
-    if (!stat.isFile()) return UNREADABLE;
+    if (!stat.isFile()) return unreadable("it isn't a file");
     if (stat.size > MAX_FILE_BYTES) return { state: "too-big", bytes: null, size: stat.size };
     // One byte more than it has: one that grows meanwhile is told by it.
     const buffer = Buffer.alloc(stat.size + 1);
@@ -75,36 +70,46 @@ function copyOf({ path, sha256 }: SentFiles["files"][number]): Copied {
       got = readSync(fd, buffer, length, buffer.length - length, null);
     const bytes = buffer.subarray(0, length);
     const isAsSent = length === stat.size && (sha256 === null || hashOf(bytes) === sha256);
-    return isAsSent ? { state: null, bytes, size: length } : UNREADABLE;
-  } catch {
-    // fallback: as above
-    return UNREADABLE;
+    return isAsSent ? { state: null, bytes, size: length } : unreadable("it changed since it was sent");
+  } catch (e) {
+    // fallback: the user is told that it couldn't be read, and the log why
+    return unreadable(why(e));
   } finally {
-    closeSync(fd);
+    if (fd !== null) closeSync(fd);
   }
 }
 
-/** The files of SENT, a send in WHO's conversation, copied here but for those that are: for each that couldn't be, its name and why. */
+/** The files of SENT, a send in WHO's conversation, copied here but for those that are: for each that couldn't be read or saved, its name and why. */
 export function stage(who: Sender, sent: SentFiles, env: NodeJS.ProcessEnv = process.env): string[] {
+  const { project, name, machine, conversation } = who;
+  const { entry, at, caption } = sent;
   return sent.files.flatMap((of, n) => {
     const file = basename(of.path);
-    try {
-      const { project, name, machine, conversation } = who;
-      const { entry, at, caption } = sent;
-      const id = sentFileId({ project, name, entry, n });
-      if (existsSync(join(sentFilesDir(env), `${id}.json`))) return [];
-      const copied = copyOf(of);
-      if (copied.bytes) save(`${id}.data`, copied.bytes, env);
+    const id = sentFileId({ project, name, entry, n });
+    if (existsSync(join(sentFilesDir(env), `${id}.json`))) return [];
+    const say = ({ state, size }: Copied) => {
       const ask: SentFileAsk = {
-        ...{ project, name, machine, conversation, entry, n, at, file, caption },
-        size: copied.size ?? of.size,
-        state: copied.state,
+        ...{ project, name, machine, conversation, entry, n, at, file, caption, state },
+        size: size ?? of.size,
       };
       save(`${id}.json`, JSON.stringify(ask), env);
-      return [];
+    };
+    const faults: string[] = [];
+    try {
+      const copied = copyOf(of);
+      if (copied.fault) faults.push(copied.fault);
+      if (copied.bytes) save(`${id}.data`, copied.bytes, env);
+      say(copied);
     } catch (e) {
-      return [`${file}: ${why(e)}`];
+      faults.push(why(e));
+      try {
+        // A full disk may still have room for its name.
+        say(unreadable(why(e)));
+      } catch (again) {
+        faults.push(`its name is lost too: ${why(again)}`);
+      }
     }
+    return faults.map((fault) => `${file}: ${fault}`);
   });
 }
 

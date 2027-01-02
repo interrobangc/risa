@@ -53,7 +53,10 @@ export function startFiles({
 
   let isNudged = false;
   let wakeUp = () => {};
+  /** The hub is out: a file sent meanwhile doesn't shorten the wait for it. */
+  let isOut = false;
   const nudge = () => {
+    if (isOut) return;
     isNudged = true;
     wakeUp();
   };
@@ -163,10 +166,13 @@ export function startFiles({
     });
     while (!signal.aborted) {
       let restMs = EACH_MS;
+      isOut = false;
       try {
         await round();
       } catch (e) {
         if (!signal.aborted) say("hub", `sent files can't be put on the hub: ${why(e)}`);
+        isOut = true;
+        isNudged = false;
         restMs = (await link.lost(e)) ?? EACH_MS;
       }
       await rest(restMs);

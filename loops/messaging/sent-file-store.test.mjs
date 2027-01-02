@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { childEnv } from "../test-support/test-env.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { hashOf } from "./hub-pictures.ts";
-import { MAX_FILE_BYTES } from "./hub-sent-files.ts";
+import { MAX_FILE_BYTES, sentFileId } from "./hub-sent-files.ts";
 import {
   dropStaged,
   dropStaleStaged,
@@ -104,6 +104,17 @@ describe("a staged file", () => {
     ]);
     expect(staged().find((s) => s?.file === "big")?.size).toBe(MAX_FILE_BYTES + 1);
     expect(names().filter((n) => !n.endsWith(".json"))).toEqual([]);
+  });
+
+  it("whose copy can't be saved still has its name told, as unreadable", () => {
+    const { env, file, send, staged } = home();
+    const loaf = file("loaf", "a loaf");
+    const id = sentFileId({ ...WHO, entry: "e1", n: 0 });
+    // A folder in the copy's place: it can't be put there.
+    mkdirSync(join(sentFilesDir(env), `${id}.data`, "x"), { recursive: true });
+    expect(send([loaf])).toEqual([expect.stringContaining("loaf: ")]);
+    rmSync(join(sentFilesDir(env), `${id}.data`), { recursive: true });
+    expect(staged()).toMatchObject([{ file: "loaf", state: "unreadable", size: 6 }]);
   });
 
   it("whose copy is gone asks for none past its days, and is unreadable before", () => {
