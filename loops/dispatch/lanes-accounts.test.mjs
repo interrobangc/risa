@@ -14,7 +14,7 @@ import { pick } from "../scheduling/pick.ts";
 import { accountsNow } from "./drain-reading.ts";
 import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import { pathsOf } from "./state.ts";
-import { machineTick } from "./step-calls-fixture.ts";
+import { machineTick, resumePrep } from "./step-calls-fixture.ts";
 import { markBehind } from "./lane-places.ts";
 import { laneAccountsStep } from "./step-lanes.ts";
 import { limitsOf, modelHoldStep, programsInUse, startAccountStep } from "./step-limits.ts";
@@ -289,6 +289,77 @@ describe("a start's account by the mode in force (RISA-2660)", () => {
     // The locked account itself unusable: the lane stays where it is.
     w.put(0, "s2", 99.5, "/acct/personal");
     expect(w.moves(locked).changes).toEqual([]);
+  });
+});
+
+describe("a lane a limit stopped (RISA-6378)", () => {
+  const at = Date.now();
+  const hours = (/** @type {number} */ n) => at + n * 3_600_000;
+  /** Lane first, dead, stopped on personal hours before its reset; MORE of its record. */
+  const stopped = (/** @type {object} */ more = {}) => {
+    const w = world(TWO);
+    const file = join(w.p.sessions, "prd-first.json");
+    const record = { kind: "prd", topic: "first", managed: true, pid: 1, started: iso(hours(-3)), ended: iso(at), account: "personal", ...more }; // prettier-ignore
+    writeFileSync(file, JSON.stringify(record));
+    markStalled(w.p.usage, "prd-first", { error: "limited", resetsAt: hours(2), pid: 1, now: at, account: "/acct/personal" }); // prettier-ignore
+    const use = (/** @type {number} */ percent) =>
+      writeFileSync(
+        join(w.p.usage, "s2.json"),
+        JSON.stringify({
+          session: "s2",
+          account: "/acct/work",
+          windows: { fiveHour: { percent, at: iso(at), resetsAt: iso(hours(2)) } },
+        }),
+      );
+    const moves = () => w.moves({ now: at }).changes;
+    /** What the resume claims of it, with the machine's current account CURRENT. */
+    const claimed = (/** @type {Record<string, unknown>} */ acct = { account: "/acct/personal" }) => {
+      const records = [{ name: "prd-first", live: false, record: JSON.parse(readFileSync(file, "utf8")) }];
+      const facts = { now: at, worktrees: [{ name: "first", branch: "prd/first" }], rows: [], sessions: [], ownKinds: {}, paused: false }; // prettier-ignore
+      const g = /** @type {any} */ ({ facts, records, processes: () => new Map() });
+      const p = { ...w.p, landing: join(w.env.HOME, "landing"), allow: join(w.env.HOME, "allow") };
+      const limited = /** @type {any} */ ({ state: "limited", why: "personal is at its stop line" });
+      const how = {
+        dryRun: true,
+        env: /** @type {any} */ (w.env),
+        out: () => {},
+        journal: { list: () => [] },
+      };
+      const got = resumePrep(p, g, limited, { ...how, acct: /** @type {any} */ (acct) });
+      return got?.decision.acts.map((a) => a.session);
+    };
+    const move = (/** @type {any} */ [{ account, accountAt }]) =>
+      writeFileSync(file, JSON.stringify({ ...record, account, accountAt }));
+    return { use, moves, claimed, move };
+  };
+
+  it("moves to the account with room and goes on there at once, not at its own account's reset", () => {
+    const w = stopped();
+    w.use(40);
+    expect(w.claimed()).toEqual([]);
+    const moved = w.moves();
+    expect(moved.map((c) => [c.name, c.from, c.account])).toEqual([["prd-first", "personal", "work"]]);
+    w.move(moved);
+    expect(w.claimed()).toEqual(["prd-first"]);
+    expect(w.moves()).toEqual([]);
+  });
+
+  it("waits where it is while no other account has room, or the fleet's lock is unread", () => {
+    const w = stopped();
+    w.use(99.9);
+    expect(w.moves()).toEqual([]);
+    w.use(40);
+    w.move(w.moves());
+    expect(w.claimed({ account: "/acct/personal", lockUnread: true })).toEqual([]);
+    w.use(99.9);
+    expect(w.claimed()).toEqual([]);
+  });
+
+  it("leaves one that names no account to the current one: it goes on once that has changed", () => {
+    const w = stopped({ account: undefined });
+    w.use(40);
+    expect(w.moves()).toEqual([]);
+    expect(w.claimed()).toEqual([]);
   });
 });
 

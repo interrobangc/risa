@@ -20,7 +20,7 @@ Read this opening, the section your task names and _This project's steps_. **You
 
 ## Catch up
 
-**Collect:** `risa asks --relay` (the questions waiting on the user, ranked and in full: judge each first, `risa:asking`, then a count of the reports, which `--relay --reports` reads), `risa messages` (the peers'), `risa backlog ingest`, `risa backlog list`, `risa status --short` (what is running), the dispatcher, `risa backlog prd list` (the registry: order, after, hot files, flags) and `git log` since the last landing.
+**Collect:** `risa asks --relay` (the questions waiting on the user, ranked and in full: judge each first, `risa:relaying`, then a count of the reports, which `--relay --reports` reads), `risa messages` (the peers'), `risa backlog ingest`, `risa backlog list`, `risa status --short` (what is running), the dispatcher, `risa backlog prd list` (the registry: order, after, hot files, flags) and `git log` since the last landing.
 
 **The dispatcher:** running, it plans and starts topics itself, one at a time, in the registry's row order. `risa status --short` shows whether it is paused and its last line; `risa dispatch --dry-run` shows what it would do next and why it passes each topic over. Name it in your report. With none, nothing starts a topic unless the user does.
 

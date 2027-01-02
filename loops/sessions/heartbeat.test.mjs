@@ -9,6 +9,8 @@ import { applyHeartbeat, heartbeatEvent, worktreeOfCwd, worktreesIn } from "./he
 import { claudeTag, lastPrompt, readHeartbeats } from "./heartbeat.ts";
 import { inboxText } from "./inbox-post.ts";
 import { promptMark } from "./prompt-mark.ts";
+import { owedTexts } from "../providers/codex/owed-texts.ts";
+import { CARRY_ON_TEXT } from "../providers/codex/wake.ts";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 
 const CONTEXT = new URL("./context.ts", import.meta.url).pathname;
@@ -379,6 +381,16 @@ describe("the user's prompts", () => {
     ])
       expect(prompt(inboxText([m], {}, NOW, { box })), box).toMatchObject({ type: "wake", prompted: false });
     expect(prompt("Messages from other people: where are they?")?.type).toBe("prompt");
+  });
+
+  it("what a driver puts in by itself is a wake: its carry-on turn, and what an earlier turn still owes (RISA-6383)", () => {
+    const owed = owedTexts();
+    owed.give("t1", { own: "land the fix", opens: true, named: true });
+    owed.inTurn("t1", "turn-1");
+    owed.ended("turn-1", "refused");
+    for (const text of [CARRY_ON_TEXT, owed.opening()])
+      expect(prompt(text), text).toMatchObject({ type: "wake", prompted: false });
+    expect(prompt("No new messages arrived? Look again.")?.type).toBe("prompt");
   });
 
   it("the prompt the session was opened with is a wake, words before it or not; the next one is typed (RISA-6286)", () => {

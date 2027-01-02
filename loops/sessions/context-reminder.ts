@@ -81,18 +81,18 @@ function sessionHandOff(inbox: string) {
 }
 
 /** How a session told to ask the user asks, and what it does when nobody answers (RISA-4949). */
-const AWAY =
-  "Ask as the skill risa:asking says: in plain text, never in a dialog. If away mode is on, or they are gone: say the size once in plain text, keep going, and answer the sessions that wait on you before anything else.";
+const ASKING =
+  "Ask as the skill risa:asking says: in plain text, never in a dialog. If they don't answer: say the size once in plain text, keep going, and answer the sessions that wait on you before anything else.";
 
 /** What a backlog or inbox session does past urgent: ask at each pause if talking with the user, else hand off unasked. */
 function urgentSteps(inbox: string) {
   const steps = sessionHandOff(inbox);
-  return `If you are talking with the user: from now on ask them at each pause in the talk, at the end of your message, whether to hand off now or keep going, until they allow the reset; on their word, hand off: ${steps}. ${AWAY} If no one is talking with you: hand off without asking at the next pause, never in the middle of a question: ${steps}. But with only a wait left (no work in hand, just an answer or mail to come), keep waiting and hand off when it brings work: a fresh session would pay its whole start just to go on waiting.`;
+  return `If you are talking with the user: from now on ask them at each pause in the talk, at the end of your message, whether to hand off now or keep going, until they allow the reset; on their word, hand off: ${steps}. ${ASKING} If no one is talking with you: hand off without asking at the next pause, never in the middle of a question: ${steps}. But with only a wait left (no work in hand, just an answer or mail to come), keep waiting and hand off when it brings work: a fresh session would pay its whole start just to go on waiting.`;
 }
 
 /** A backlog or inbox session (`inbox`: its rotate command) past soft: tell the user and let them choose. */
 export function backlogReminder(size: number, soft: number, inbox = "") {
-  return `Context watch: this session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)}. This limit is soft: never hand off on your own. At the next pause in the talk with the user, never in the middle of a question, tell them the size and ask whether to hand off or keep going; if they don't answer, keep going. ${AWAY} Only on their word to hand off: ${sessionHandOff(inbox)}. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
+  return `Context watch: this session is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)}. This limit is soft: never hand off on your own. At the next pause in the talk with the user, never in the middle of a question, tell them the size and ask whether to hand off or keep going; if they don't answer, keep going. ${ASKING} Only on their word to hand off: ${sessionHandOff(inbox)}. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
 }
 
 /** A backlog or inbox session past urgent (it has no hard limit). */
@@ -104,7 +104,7 @@ export function backlogUrgentReminder(size: number, urgent: number, inbox = "") 
 export function backlogNudge(size: number, soft: number, urgent: number | undefined = undefined, inbox = "") {
   if (urgent !== undefined && size > urgent)
     return `Context watch, second notice: this session is still at ${kilo(size)} tokens, past the urgent limit of ${kilo(urgent)}, and hasn't handed off. ${urgentSteps(inbox)}`;
-  return `Context watch, second notice: this session is still at ${kilo(size)} tokens, well past the soft limit of ${kilo(soft)}. Never hand off on your own: at the next pause in the talk, never in the middle of a question, tell the user the size and ask whether to hand off or keep going; if they don't answer, keep going. ${AWAY} The dispatcher also asks the user, and with no answer it leaves the session running. Only on the user's word to hand off: ${sessionHandOff(inbox)}.`;
+  return `Context watch, second notice: this session is still at ${kilo(size)} tokens, well past the soft limit of ${kilo(soft)}. Never hand off on your own: at the next pause in the talk, never in the middle of a question, tell the user the size and ask whether to hand off or keep going; if they don't answer, keep going. ${ASKING} The dispatcher also asks the user, and with no answer it leaves the session running. Only on the user's word to hand off: ${sessionHandOff(inbox)}.`;
 }
 
 /** How an area's lead hands off: its notes brought up to date, a brief only for what they don't hold. */

@@ -262,25 +262,14 @@ describe("the hand", () => {
 });
 
 describe("the guard on question dialogs", () => {
-  const AWAY = {
-    on: true,
-    since: "2026-12-29T22:00:00.000Z",
-    why: null,
-    cards: null,
-    by: { machine: "galley" },
-  };
   /** A port nobody listens on: the hub is down at once. */
   const DOWN = "postgres://u:p@127.0.0.1:1/none";
 
-  /** scout, a session of KIND (null: no record), by the copy AWAY; its dialog at the real script: whether it was denied. */
-  async function dialog(
-    /** @type {string | null} */ kind,
-    { away = /** @type {any} */ (null), input = {}, name = "scout", fault = false } = {},
-  ) {
+  /** scout, a session of KIND (null: no record); its dialog at the real script: whether it was denied. */
+  async function dialog(/** @type {string | null} */ kind, { input = {}, name = "scout" } = {}) {
     const root = testTempDir("dialog-guard");
     const sessions = join(root, ".loops", ".sessions");
     mkdirSync(sessions, { recursive: true });
-    mkdirSync(join(root, ".risa"));
     const run = { sessions, name, launch: "launch-1" };
     chat.reserveRun(run);
     if (kind)
@@ -288,10 +277,6 @@ describe("the guard on question dialogs", () => {
         join(sessions, `${name}.json`),
         JSON.stringify({ kind, pid: 1, headless: true, launchId: "launch-1" }),
       );
-    if (away) {
-      const text = typeof away === "string" ? away : JSON.stringify({ ...away, at: away.since });
-      writeFileSync(join(root, ".risa", "away.json"), text);
-    }
     const r = await runAsync("sh", [HAND, "ask"], {
       env: childEnv({
         HOME: root,
@@ -314,8 +299,7 @@ describe("the guard on question dialogs", () => {
       }),
     });
     expect(r.status).toBe(0);
-    const { hookSpecificOutput: out, systemMessage = "" } = JSON.parse(r.stdout || "{}");
-    if (fault) expect(systemMessage).toContain("refused a call");
+    const { hookSpecificOutput: out } = JSON.parse(r.stdout || "{}");
     const denied = out?.permissionDecision === "deny";
     if (denied) expect(out.permissionDecisionReason).toContain("ask");
     // A refused one is never open.
@@ -323,33 +307,15 @@ describe("the guard on question dialogs", () => {
     return denied;
   }
 
-  it("refuses everyone while away mode is on", async () => {
-    const at = (/** @type {string | null} */ kind, more = {}) => dialog(kind, { away: AWAY, ...more });
+  it("refuses everyone, the user's own chats included, with the hub down (RISA-6062)", async () => {
     const all = [
-      at("backlog", { name: "backlog" }),
-      at("inbox"),
-      at("plan"),
-      at(null),
-      at("backlog", { name: "backlog", input: { agent_id: "ab12" } }),
+      dialog("backlog", { name: "backlog" }),
+      dialog("inbox"),
+      dialog("plan"),
+      dialog("slice"),
+      dialog(null),
+      dialog("backlog", { name: "backlog", input: { agent_id: "ab12" } }),
     ];
-    expect(await Promise.all(all)).toEqual([true, true, true, true, true]);
-  });
-
-  it("by day refuses everyone too, the user's own chats included (RISA-6062)", async () => {
-    const off = { ...AWAY, on: false };
-    const refused = [
-      dialog("plan", { away: off }),
-      dialog("slice", { away: off }),
-      dialog("backlog", { name: "backlog", away: off, input: { agent_id: "ab12" } }),
-    ];
-    expect(await Promise.all(refused)).toEqual([true, true, true]);
-    const own = [dialog("backlog", { name: "backlog", away: off }), dialog(null, { away: off })];
-    expect(await Promise.all(own)).toEqual([true, true]);
-  });
-
-  it("refuses the user's own chat, saying so, with the hub down and no copy that can be read", async () => {
-    const backlog = { name: "backlog", fault: true };
-    const refused = [dialog("backlog", backlog), dialog("backlog", { ...backlog, away: "{" })];
-    expect(await Promise.all(refused)).toEqual([true, true]);
+    expect(await Promise.all(all)).toEqual([true, true, true, true, true, true]);
   });
 });

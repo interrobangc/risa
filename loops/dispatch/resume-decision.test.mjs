@@ -89,6 +89,23 @@ describe("resumeDecision", () => {
     expect(held.acts).toEqual([]);
   });
 
+  it("a limit met on another account than the one it opens on holds nothing, whose own drain alone does (RISA-6378)", () => {
+    const marks = [{ ...mark("prd-a", { resetsAt: iso(NOW + 120 * MIN) }), account: "/acct/tern" }];
+    const on = (/** @type {object} */ more, drain = normal) =>
+      decide({ marks, sessions: [dead("prd-a", more)], drain });
+    const limited = { state: /** @type {const} */ ("limited"), why: "over the stop line" };
+    const went = on({ opensOn: "/acct/heron", drain: normal }, limited);
+    expect(went.acts.map((a) => [a.type, a.session])).toEqual([["open", "prd-a"]]);
+    expect(went.claim[0].claim.left).toBe(true);
+    expect(on({ opensOn: null }).acts).toHaveLength(1);
+    // The same account, one that isn't known, or one with no room either: it waits.
+    expect(on({ opensOn: "/acct/tern" }).claim).toEqual([]);
+    expect(on({}).claim).toEqual([]);
+    expect(on({ opensOn: "/acct/heron", drain: limited }).claim).toEqual([]);
+    const draining = { state: /** @type {const} */ ("draining"), why: "at the drain line" };
+    expect(on({ opensOn: "/acct/heron", drain: draining }).acts).toEqual([]);
+  });
+
   it("after the reset: claims a stalled managed session and resumes it, with --continue and the carry-on prompt", () => {
     const d = decide({ marks: [mark("prd-a")], sessions: [dead("prd-a")] });
     expect(d.claim).toEqual([

@@ -24,6 +24,7 @@
     "conversationOf",
     "currentAccount",
     "currentAccountOf",
+    "driverWrote",
     "failureTold",
     "findLaunch",
     "findUnhosted",

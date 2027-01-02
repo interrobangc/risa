@@ -49,6 +49,8 @@ export const SKILLS = [
   "leading",
   // RISA-6280: a picture or a mock shown by a link.
   "preview",
+  // RISA-6317: what the asking skill held besides a session's own question.
+  ...["relaying", "orders", "writing", "ringing"],
 ];
 
 /**
