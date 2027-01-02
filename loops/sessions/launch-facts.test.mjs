@@ -4,14 +4,16 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adapterFor } from "../providers/door.ts";
 import { launchSettings } from "../providers/claude/settings.ts";
-import { keepFleetMode } from "../providers/fleet-mode.ts";
+import { keepFleetMode, setFleetMode } from "../providers/fleet-mode.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { swapNotice } from "./context-hook.ts";
 import { hookDecision } from "./context-reminder.ts";
 import { inboxEvent } from "./inbox-socket.ts";
-import { launchOf, launchRefusal } from "./launch-facts.ts";
+import { followLock, launchOf, launchRefusal } from "./launch-facts.ts";
 
 /** @type {string} */ let root;
 /** @type {Record<string, string | undefined>} */ let env;
@@ -313,6 +315,76 @@ describe("a session's launch", () => {
     const real = { RISA_SESSIONS_DIR: "/checkout/.loops/.sessions", RISA_CLAUDE_BIN: "/x/stub" };
     expect(refused("plan-cove", { ...listed, PATH: bin, ...real })).toMatch(/stand-in/);
   });
+
+  it("moves a fresh session's record onto the fleet's locked account, and refuses it where that isn't listed (RISA-6345)", () => {
+    const file = join(root, "prd-skiff.json");
+    const keep = { kind: "prd", topic: "skiff", account: "harbor", accountAt: "2026-12-01T09:00:00Z" };
+    const under = (/** @type {any} */ row, /** @type {string} */ hub) => {
+      const e = { ...env, RISA_HUB_URL: `postgres://fictional.invalid/${hub}` };
+      keepFleetMode(/** @type {any} */ (e), row);
+      writeFileSync(file, JSON.stringify(keep));
+      return e;
+    };
+    const follow = (/** @type {any} */ e) => {
+      followLock("prd", root, "prd-skiff", root, e);
+      return JSON.parse(readFileSync(file, "utf8"));
+    };
+    const row = { mode: "fleet-locked", account: "lantern", why: "drain it", at: "2026-12-01T09:00:00Z" };
+    const locked = under(row, "follow-locked");
+    const moved = follow(locked);
+    expect(moved).toMatchObject({ account: "lantern", accountLock: true });
+    expect(Date.parse(moved.accountAt)).toBeGreaterThan(Date.parse(keep.accountAt));
+    expect(gather("prd", { name: "prd-skiff", env: locked }).account?.dir).toBe("/acct/lantern");
+    // No lock, one that can't be read, and one shell's own folder leave it.
+    expect(follow(under(null, "follow-none"))).toEqual(keep);
+    expect(follow(under("unread", "follow-unread"))).toEqual(keep);
+    expect(follow({ ...under(row, "follow-own"), RISA_CLAUDE_CONFIG_DIR: "/acct/own" })).toEqual(keep);
+    const unlisted = under({ ...row, account: "pantry" }, "follow-unlisted");
+    expect(() => follow(unlisted)).toThrow(/pantry.*doesn't list/);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(keep);
+    // A hand-over asks it before it ends the session.
+    const at = { cli: "claude", kind: "prd", name: "prd-skiff", main: root };
+    const e = /** @type {any} */ ({ ...unlisted, RISA_LOGIN_CHECK: "off", RISA_CLAUDE_BIN: "/x/stub" });
+    expect(launchRefusal({ ...at, env: e })).toMatch(/pantry.*doesn't list/);
+  });
+
+  it(
+    "a start follows the lock when fresh, and stays on its account when its conversation goes on (RISA-6345)",
+    async () => {
+      const { url, drop } = await freshHub(join(root, "start-hub"));
+      try {
+        const e = { ...env, PATH: process.env.PATH, RISA_HUB_URL: url, RISA_CLAUDE_BIN: "/x/stub" };
+        setFleetMode(
+          { mode: "fleet-locked", account: "lantern", why: "drain it", at: "2026-12-01T09:00:00Z" },
+          { env: /** @type {any} */ (e) },
+        );
+        const start = (/** @type {string} */ name, /** @type {string[]} */ words) => {
+          const out = join(root, `out-${name}`);
+          mkdirSync(out);
+          writeFileSync(join(root, `${name}.json`), JSON.stringify({ kind: "prd", account: "harbor" }));
+          const own = ["--out", out, "--claim", name, String(process.pid), "--how", "background"];
+          const about = ["--kind", "prd", "--main", root, "--project", "quay", "--", ...words, "the work"];
+          const script = new URL("./session-start.ts", import.meta.url).pathname;
+          const r = runGroup(process.execPath, [script, ...own, ...about], { env: e, encoding: "utf8" });
+          expect(r.stderr).not.toMatch(/launch:/);
+          const set = readFileSync(join(out, "env"), "utf8").split("\0");
+          const { account } = JSON.parse(readFileSync(join(root, `${name}.json`), "utf8"));
+          return { account, dir: set.find((w) => w.startsWith("CLAUDE_CONFIG_DIR=")) };
+        };
+        expect(start("prd-fresh", [])).toEqual({
+          account: "lantern",
+          dir: "CLAUDE_CONFIG_DIR=/acct/lantern",
+        });
+        expect(start("prd-kept", ["--resume", "0f0f0f0f-1111-4222-8333-444444444444"])).toEqual({
+          account: "harbor",
+          dir: "CLAUDE_CONFIG_DIR=/acct/harbor",
+        });
+      } finally {
+        await drop();
+      }
+    },
+    scaledWait(60_000),
+  );
 
   it("trusts a session's folder, and hands it no agent definitions", () => {
     const session = gather("plan", { background: true });

@@ -7,7 +7,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../config/config.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
-import { adapterFor, launchChoice, startEnv, withoutSession } from "../providers/door.ts";
+import {
+  CONFIG_DIR_VAR,
+  adapterFor,
+  fleetLock,
+  launchChoice,
+  startEnv,
+  withoutSession,
+} from "../providers/door.ts";
 import type { Launch, LaunchWords } from "../providers/door.ts";
 import { countsAs, describe, roleOfSession } from "../roles/door.ts";
 import type { RoleFacts } from "../roles/door.ts";
@@ -16,7 +23,14 @@ import { CONTEXT_LINK, LONG_RUN_TURN_LINE, homeFolders } from "./agent-cli.ts";
 import { programFor, startRefusal } from "./program-choice.ts";
 import { CONTEXT_SETTINGS, INBOX_MARK, RECORDER, takesPosts } from "./posts.ts";
 import { isSessionName } from "../shared/session-name.ts";
-import { launchFolder, readRecord, recordedAccount, sessionsDirOf, standInRefusal } from "./record.ts";
+import {
+  launchFolder,
+  readRecord,
+  recordedAccount,
+  sessionsDirOf,
+  standInRefusal,
+  writeRecord,
+} from "./record.ts";
 import { SWAP_SEEN, swapsSeen } from "./swap-seen.ts";
 
 type Env = Record<string, string | undefined>;
@@ -93,9 +107,38 @@ export const onAccount = (env: NodeJS.ProcessEnv, kind: string, main: string, na
   startEnv(env, { main, pin: countsAs(kind).login, account: recordedAccount(main, name, env) });
 
 /**
- * Why a background start of NAME, a session of KIND in MAIN, on the program CLI would be refused, or null; nothing
+ * The account a fresh session under NAME opens on, as its record would name it: the one the fleet is locked to
+ * where the record names another, which was its former session's (RISA-6345); else the record's own.
+ */
+function freshAccount(main: string, name: string, env: Env): string | null {
+  const recorded = recordedAccount(main, name, env);
+  if (!recorded || env[CONFIG_DIR_VAR]) return recorded;
+  let lock: ReturnType<typeof fleetLock>;
+  try {
+    lock = fleetLock(env as NodeJS.ProcessEnv);
+  } catch {
+    // fallback: a lock that can't be read counts as none, as in the launch's own choice, which says so
+    return recorded;
+  }
+  return lock && lock !== "unread" ? lock : recorded;
+}
+
+/**
+ * NAME's record moved to the account the fleet is locked to, before a fresh session of KIND opens under it: the
+ * launch, and all that later asks where the session runs, read it there. Never for a conversation that goes on: it
+ * stays where it is kept. Throws, the record as it was, where this machine doesn't list the locked account.
+ */
+export function followLock(kind: string, main: string, name: string, sessions: string, env: Env): void {
+  const account = freshAccount(main, name, env);
+  if (account === recordedAccount(main, name, env)) return;
+  launchChoice({ main, pin: countsAs(kind).login, account, env });
+  writeRecord(sessions, name, { account, accountAt: new Date().toISOString(), accountLock: true });
+}
+
+/**
+ * Why a fresh background start of NAME, a session of KIND in MAIN, on the program CLI would be refused, or null; nothing
  * is launched. It asks what the launch itself does, in the environment the launch gets: the account's folder and
- * the fleet's lock (onAccount), whatever the program, then the program's version, the shape and the login.
+ * the fleet's lock (freshAccount), whatever the program, then the program's version, the shape and the login.
  */
 export function launchRefusal({
   cli,
@@ -114,7 +157,8 @@ export function launchRefusal({
   const standIn = standInRefusal(env.RISA_SESSIONS_DIR || sessionsDirOf(main), env);
   if (standIn) return standIn;
   try {
-    const on = onAccount(withoutSession(env), kind, main, name);
+    const own = withoutSession(env);
+    const on = startEnv(own, { main, pin: countsAs(kind).login, account: freshAccount(main, name, own) });
     return (
       version(on).problem ?? startRefusal({ cli, kind }) ?? account.refusal(account.home(on), { env: on })
     );
