@@ -103,17 +103,25 @@ describe("a commit: wait's ids are the work awaited, not a waiting item (RISA-25
     expect(pick(facts(cmdWait("RISA-2560")))).not.toMatchObject({ action: "start", topic: "fixes-tooling" });
   });
 
-  it("a wait that tells somebody else of an item doesn't hold it, by label or by note (RISA-6359)", () => {
+  /** The pick with RISA-2560 alone waiting, its topic told to go, and wait W live. */
+  const pickWith = (w) => {
     const rows = [fixes(["RISA-2560"])];
-    for (const told of ["coordinator", "backlog", "orchestrator:fixes-ui"]) {
-      const w = {
-        ...cmdWait("once RISA-2560 is in"),
-        label: "RISA-2560 started",
-      };
-      w.data.watch.tell = told;
-      const waited = waitedItems([w], undefined, rows);
-      const facts = { now: NOW, rows, worktrees: [], waveGo: { "fixes-tooling": userGo }, waited };
-      expect(pick(facts), told).toMatchObject({ action: "start", topic: "fixes-tooling" });
-    }
+    const waited = waitedItems([w], undefined, rows);
+    return pick({ now: NOW, rows, worktrees: [], waveGo: { "fixes-tooling": userGo }, waited });
+  };
+  const noting = (to) => ({
+    ...cmdWait("once RISA-2560 is in"),
+    data: { watch: { tell: to, note: "once RISA-2560 is in" } },
+  });
+  const starts = { action: "start", topic: "fixes-tooling" };
+
+  it("a wait that only tells somebody of an item doesn't hold it (RISA-6359)", () => {
+    expect(pickWith(noting("coordinator"))).toMatchObject(starts);
+    expect(pickWith(noting("orchestrator:fixes-ui"))).toMatchObject(starts);
+    expect(pickWith({ ...cmdWait(""), label: "RISA-2560 started" })).toMatchObject(starts);
+  });
+
+  it("the hold an orchestrator leaves for after its close, which tells the backlog session, holds it", () => {
+    expect(pickWith(noting("backlog"))).not.toMatchObject(starts);
   });
 });

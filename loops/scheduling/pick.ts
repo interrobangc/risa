@@ -96,8 +96,8 @@
 //      parked while every topic that held hot files at its start still runs and no new item is filed; its reason names those topics. One that closed with
 //      nothing runnable while no topic held hot files (its items waiting on the user or a CI
 //      diagnostic no declared wait names, RISA-2630) stays parked until a new item or a wave go. Nor does one whose waiting
-//      items all wait outside it (RISA-1972): each named by a live declared wait that tells its own
-//      orchestrator (facts.waited, a CI run's or a command's: `job watch --tell orchestrator:<topic> --note <id>`); the wave minimum counts only the rest.
+//      items all wait outside it (RISA-1972): each named by a live declared wait (facts.waited, a
+//      CI run's or a command's: `job watch --tell backlog --note <id>`); the wave minimum counts only the rest.
 //      Nor does one whose waiting items the project files in another topic (its row's `redirect`,
 //      from backlog.redirects, RISA-4233): they count for nothing here without a wave go.
 //   6. A `to-write` topic with waiting items, a `replan` one (flagged
