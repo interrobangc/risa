@@ -270,7 +270,7 @@ export function denyDialog({ subagent, env }: { subagent: boolean; env: NodeJS.P
 /** A hook's deny decision for Claude's own push (PushNotification), in any session and any subagent of one. */
 export const denyPush = (): string =>
   denyCall(
-    `No session sends its own push. For one the user asked for, run \`${toolCmd.prd} ping "<text>" --said "<their words>"\`. When the fleet or a project can't go on and no session can put it right soon, run \`${toolCmd.prd} alarm "<text>"\`. A question goes through \`${toolCmd.prd} ask\`: their phone rings once the backlog session judges it (the skill risa:asking).`,
+    `No session sends its own push. For one the user asked for, run \`${toolCmd.prd} ping "<text>" --said "<their words>"\`. When the fleet or a project can't go on and no session can put it right soon, run \`${toolCmd.prd} alarm "<text>"\` (the skill risa:ringing has both). A question goes through \`${toolCmd.prd} ask\`: their phone rings once the backlog session judges it (the skill risa:asking).`,
   );
 
 /** A hook's deny decision for the call about to run, for WHY. */

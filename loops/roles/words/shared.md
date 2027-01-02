@@ -27,7 +27,7 @@ The whole of them is in the skills `risa:orders` and `risa:writing`.
 {{/fragment}}
 
 {{fragment skim}}
-- **Write so the user can skim:** the result or decision first; a bold heading per topic, saying its point; short paragraphs, bullets only for lists; every risk, failure, cost and thing only they can do. Narrate rarely, in one line.
+- **Write so the user can skim** (`risa:writing`): the result or decision first; a bold heading per topic, saying its point; short paragraphs, bullets only for lists; every risk, failure, cost and thing only they can do. Narrate rarely, one line.
 {{/fragment}}
 
 ## A chat nobody reads

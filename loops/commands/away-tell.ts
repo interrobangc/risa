@@ -19,7 +19,9 @@ export const wordsOf = (e: unknown) =>
 function flipText({ on, at }: Pick<AwayMode, "on" | "at">, name: string): string {
   const head = `The user turned away mode ${on ? "on" : "off"} in the console at ${at}, for every project. Run \`${toolCmd.prd} away\` before you act on this: it may have changed since.`;
   if (on)
-    return `${head} While it is on, file every question (\`${toolCmd.prd} ask\`) and go on with other work. Cards wait for the user.`;
+    return name === COORDINATOR
+      ? `${head} While it is on, keep the lanes going: file what needs the user and work round it. Cards wait for them.`
+      : `${head} Cards wait for the user, and the coordinator keeps the lanes going. You ask as ever.`;
   const back =
     name === COORDINATOR
       ? "the backlog session shows them what waited, so leave that to it."

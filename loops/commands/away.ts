@@ -1,5 +1,5 @@
-// `risa away`: away mode, the fleet's one switch (sessions' away.ts keeps it). While it is on, no session in any
-// project opens a question dialog.
+// `risa away`: away mode, the fleet's one switch (sessions' away.ts keeps it). While it is on, the user is
+// away: cards wait or go to the session named, and the coordinator keeps the lanes going.
 //
 //   node away.ts --main <main checkout> [--json]     whether it is on, since when, who set it, what happens to cards
 //   node away.ts --main <main> on [--why "<words>"] [--cards [<project>/]<session>]
@@ -68,6 +68,7 @@ export function awayText({ row, unread }: AwayRead, now = Date.now()): string {
   return [
     `Away mode is on${from}, since ${row.since} (${span(Math.max(0, now - Date.parse(row.since)))}), set by ${byText(row.by)}${why}; ${cardsText(row)}.`,
     "No session opens a question dialog, for anything: a question is text, and files itself when nobody answers.",
+    `If the user writes to you, they are back: have it turned off (\`${toolCmd.prd} away off\`; a session that may not tells its backlog session).`,
   ].join("\n");
 }
 
