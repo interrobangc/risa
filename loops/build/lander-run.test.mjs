@@ -57,6 +57,9 @@ function bakery(
     const main = join(at, "bakery");
     mkdirSync(main);
     git(main, ["init", "-q", "-b", "main"]);
+    // Detached maintenance can remove .git/objects/maintenance.lock while copyFixture
+    // is copying the template immediately after the last commit (RISA-6364).
+    gitOut(main, ["config", "maintenance.auto", "false"]);
     writeFileSync(join(main, "README.md"), "bakery\n");
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, ["add", "-A"]);
