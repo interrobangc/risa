@@ -259,19 +259,22 @@ They live in `loops/docs/`; a project extends one with its config's
 
 ## More than one machine
 
-No machine is a project's home. With the claims on the hub, each project has one **lead**: the machine
-holding its lease on the hub, renewed on every dispatcher tick and free for another machine to take ten
-minutes after its holder stops (`risa lead` lists them; `risa lead take [<project>|inbox]` moves one here).
-The lead does what happens once per project (the release cycle, the word of a new Risa release, tag proposals, the digest, old
-mail) and keeps the backlog, coordinator and tender sessions; the `inbox` lease does the same for the inbox
-session. A machine with a project's work switched off never leads it.
+No machine is a project's home, and none leads it. Each thing a project has one of has a **seat** of its own on
+the hub: the coordinator, the tender, the backlog chat, and the dispatcher's once-per-project chores (the release
+cycle, the word of a new Risa release, tag proposals, the digest, old mail). Any machine that can do the work takes
+an empty seat, so they may sit on different machines. A machine that stops loses its seats after ten minutes; one
+whose account is at its limit or logged out gives its session's seat up after five. Each takeover has a higher number:
+what the machine before sends, lands or ships from then on is refused, its session there is closed, and its unread
+mail goes to the new one. `risa seats` lists them; `risa seats retire <role>` frees one by hand. The `inbox` session
+has a lease of its own (`risa lead`; `risa lead take inbox` moves it here). A machine with a project's work switched
+off takes none of its seats.
 
 Every machine with the work switch on takes topics: its dispatcher fetches origin's trunk (a checkout that
 is behind is fast-forwarded; one that is dirty, ahead, diverged or off the trunk takes no new work and says
 so, and nothing is repaired for you), writes the topic's claim on the hub, and only then starts it, cut from
 origin's trunk. Two machines picking one topic: one claim wins, the other picks again. Mail for a topic goes to
-the machine that holds its claim; mail for the backlog or coordinator waits on the hub for the machine
-where that session is live. A project whose claims aren't on the hub has no lease: keep it on one machine.
+the machine that holds its claim; mail for the backlog, coordinator or tender goes to the machine in that seat.
+A project with no hub has no seats: keep it on one machine.
 
 Each dispatcher pushes its lanes' `prd/` and `slice/` branches to origin within a tick of a commit or a
 merge, never forced, so a machine that is lost takes little work with it; a branch origin has moved past is

@@ -100,6 +100,19 @@ const leadsBy = (call: HubCall, out: Out) =>
       .map(({ project, machine }: Lead) => ({ project, machine })) as Lead[];
   });
 
+/** The machine whose backlog chat beats in its seat, by project, by CALL; undefined: not read. */
+const chatsBy = (call: HubCall, out: Out) =>
+  tried("the seats", out, () => {
+    const { ready, seats } = call("seats.list", {});
+    // A hub from before the seats: nobody sits, so each is its lead's.
+    const sat = (ready ? seats : []) as { project: string; role: string; machine: string; lapsed: boolean }[];
+    return Object.fromEntries(
+      sat
+        .filter((s) => s.role === CAPTAIN_SESSION && s.machine && !s.lapsed)
+        .map((s) => [s.project, s.machine]),
+    );
+  });
+
 /** The machines whose state tender published within its facts' life, by CALL; undefined: not read. */
 const heardBy = (call: HubCall, out: Out) =>
   tried("the machines' facts", out, () => {
@@ -115,6 +128,8 @@ type Asked = {
   repos: string[];
   /** The leads as last read. */
   leads?: Lead[];
+  /** The machine each project's backlog chat beats on, as last read. */
+  chats?: Record<string, string>;
   /** The tags of what is down in the open incident. */
   open: string[];
   hub: HubCall;
@@ -122,7 +137,7 @@ type Asked = {
 };
 
 /** REPO's dispatcher and, where one is to be kept here, its backlog session. */
-function projectThings(repo: string, { env, now, leads, out }: Asked): Watched[] {
+function projectThings(repo: string, { env, now, leads, chats, out }: Asked): Watched[] {
   const path = configIn(repo);
   if (!path) throw new Error(`no project config in ${repo}`);
   const project = storeNameOf(loadConfig({ path, env, peer: true }).config);
@@ -138,9 +153,9 @@ function projectThings(repo: string, { env, now, leads, out }: Asked): Watched[]
   };
   // Stopped by the user: its backlog session is nobody's to keep.
   if (state === "stopped" || !sessionsKept(env)) return [dispatcher];
-  const lead = leads?.find((l) => l.project === project)?.machine;
-  // No lead, as with no store: it is this machine's.
-  if (lead && lead !== here) return [dispatcher];
+  // Its seat's machine; with nobody at work there, the one that does the chores. No lead, as with no store: it is this machine's.
+  const home = chats?.[project] ?? leads?.find((l) => l.project === project)?.machine;
+  if (home && home !== here) return [dispatcher];
   // Stopped by the user's answer to the keep-alive's question, until the dispatcher starts anew.
   if (readState(pathsOf(repo).state).keepAlive?.[CAPTAIN_SESSION]?.stopped) return [dispatcher];
   const chat = tried(`${project}'s backlog session`, out, () =>
@@ -162,24 +177,28 @@ function projectThings(repo: string, { env, now, leads, out }: Asked): Watched[]
 }
 
 /**
- * Everything watched, and the leads to keep for a tick that can't read them. WHOLE: no project was left out as unread.
+ * Everything watched, and the leads and the chats' machines to keep for a tick that can't read them. WHOLE: no project was left out as unread.
  * HEARD: the machines heard from, whatever they lead; absent: not read.
  */
 export function watchedNow(asked: Asked): {
   watched: Watched[];
   whole: boolean;
   leads?: Lead[];
+  chats?: Record<string, string>;
   heard?: Set<string>;
 } {
   const { env, now, repos, open, hub, out } = asked;
   const reading = hubReading({ env, now });
   const asks = reading.state === "up" && hubConfigured(env);
   const leads = (asks ? leadsBy(hub, out) : undefined) ?? asked.leads;
+  const chats = (asks ? chatsBy(hub, out) : undefined) ?? asked.chats;
   const heard = asks ? heardBy(hub, out) : undefined;
   const watched: Watched[] = [{ name: HUB, tag: "hub", ...reading }];
   let whole = true;
   for (const repo of repos) {
-    const things = tried(`the project in ${repo}`, out, () => projectThings(repo, { ...asked, leads }));
+    const things = tried(`the project in ${repo}`, out, () =>
+      projectThings(repo, { ...asked, leads, chats }),
+    );
     if (things) watched.push(...things);
     else whole = false;
   }
@@ -196,5 +215,5 @@ export function watchedNow(asked: Asked): {
       lasting: true,
     });
   }
-  return { watched, whole, leads, heard };
+  return { watched, whole, leads, chats, heard };
 }

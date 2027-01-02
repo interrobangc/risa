@@ -4,7 +4,7 @@
 // recover, so while an incident is open (or a reboot or a tick gap is about to open one) no recover
 // files a report of its own.
 //
-//   ~/.risa/incident.json   { lastTick, incident?, overs?, leads? }: the leader's last tick (ISO); while an
+//   ~/.risa/incident.json   { lastTick, incident?, overs?, leads?, chats? }: the leader's last tick (ISO); while an
 //                           incident is open, { start, cause, things, alarms }, each thing { down, back, tag, for,
 //                           lasting } (ISO; back null while it is down; for: how long it counts as down, in ms) and
 //                           each open alarm { id, tag, title, waits }, the things it named that aren't back yet; the
@@ -72,6 +72,8 @@ export type IncidentRecord = {
   incident?: Incident | null;
   overs?: Over[];
   leads?: Lead[];
+  /** The machine each project's backlog chat last beat on. */
+  chats?: Record<string, string>;
 };
 /** An alarm to ring, on the outage TAG, for the things NAMES, the one of that tag first. */
 export type Due = { names: string[]; tag: string; project?: string; title: string; text: string };
@@ -411,13 +413,14 @@ export async function tick({
     const open = Object.values(record.incident?.things ?? {}).flatMap((t) =>
       t.back === null && t.tag ? [t.tag] : [],
     );
-    const { leads, heard, ...seen } = watchedNow({ env, now, repos, leads: record.leads, open, hub, out });
+    const last = { leads: record.leads, chats: record.chats };
+    const { leads, chats, heard, ...seen } = watchedNow({ env, now, repos, ...last, open, hub, out });
     const n = Number(env.RISA_STILL_DOWN_MIN);
     const s = step({
       now,
       bootAt,
       ...seen,
-      record: { ...record, ...(leads ? { leads } : {}) },
+      record: { ...record, ...(leads ? { leads } : {}), ...(chats ? { chats } : {}) },
       stillDownMin: env.RISA_STILL_DOWN_MIN && Number.isFinite(n) && n >= 0 ? n : STILL_DOWN_MIN,
     });
     const next = s.record;
