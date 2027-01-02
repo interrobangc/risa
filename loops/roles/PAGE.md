@@ -52,7 +52,7 @@ One rule for a start, a restart and a hand-over (model-override, the user, 2026-
 
 1. **The model asked for** at the start (`asked`), kept through every later start of the session.
 2. **The model its topic's row sets** (`flagged`, `flags`): a lander row's setting, `builder-fable`, `builder-codex`, `planner-codex`, `design-fable`; of two that count for one role, the first in the table.
-3. **The model it last ran on** (`recorded`), unless the row put it there and, read now, no longer does. A row that can't be read (`flags: null`) takes nothing off.
+3. **The model it last ran on** (`recorded`), unless the row put it there and, read now, no longer does, or the machine's `agents` setting now names another program for its role. A row that can't be read (`flags: null`) takes nothing off.
 4. **Its role's usual one.**
 
 The tender, the coordinator and the inbox have neither 1 nor 3, a slice only 4, a recovery session only 3. On a program Risa names no models for, the machine's entry comes before 3. The answer names who chose the model (`modelBy`: `asked`, `row` or none); the session's record keeps that and hands it back as `recorded.by`, and nothing but `describe` judges it. A conversation that is resumed keeps its own model.
@@ -114,5 +114,5 @@ Agent roles imports only the base: the config context, the shared helpers and, f
 
 - **The door's names:** it exports only the listed ones, and temporary ones, each kept until the part it names.
 - **The imports:** none but the base, and none past the door.
-- **The words:** no module names a lease, a slot, a pid, a record, a mailbox, `risa backlog`, a provider's program or a flag of one. Two things pass: TypeScript's `Record<` type, and a provider's id as a key of the role table's data. The check reads the modules and not the Markdown: a prompt's words name commands.
+- **The words:** no module names a lease, a slot, a pid, a record, a mailbox, `risa backlog`, a provider's program or a flag of one. Two things pass: TypeScript's `Record<` type, and a provider's id as a key of the role table's data, alone or ending a row's flag (`builder-codex`). The check reads the modules and not the Markdown: a prompt's words name commands.
 - **A model's name** in quotes outside the table and providers fails the build, but for a short written list (prices, checks of a typed model): `pnpm models:check`, `loops/checks/model-names.ts`.

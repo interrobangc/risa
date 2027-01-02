@@ -65,10 +65,10 @@ describe("agent roles' page", () => {
     const modules = readdirSync(HERE, { recursive: true, withFileTypes: true })
       .filter((f) => f.isFile() && !/\.test\.mjs$|\.md$|-fixture\.ts$/.test(f.name))
       .map((f) => relative(HERE, join(f.parentPath, f.name)));
-    // A provider's id is a key of the role table's data, and nowhere else.
+    // A provider's id is a key of the role table's data, alone or ending a row's flag, and nowhere else.
     const textOf = (/** @type {string} */ f) => {
       const text = readFileSync(join(HERE, f), "utf8");
-      return f === "table.ts" ? text.replace(/\b(?:claude|codex): /g, "") : text;
+      return f === "table.ts" ? text.replace(/\b(?:claude|codex)"?: /g, "") : text;
     };
     const found = modules.flatMap((f) => neverWords(textOf(f)).map((w) => `${f}: ${w}`));
     expect(modules).toEqual(expect.arrayContaining(["docs.ts", "kinds/backlog.ts"]));

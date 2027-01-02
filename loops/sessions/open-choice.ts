@@ -50,14 +50,12 @@
 // with any `lander` mark (fix-lander, PRD _The switch_): the closer after a lander wave, or a
 // restart of it, starts fresh with the resume prompt, never the conversation the start ended.
 //
-// The model and program of a fresh session are the one choice every start asks (start-choice.ts), by the record
-// and what its topic's row says; a resumed conversation keeps its record's.
+// A fresh session's model and program are the one choice every start asks (start-choice.ts); a resumed conversation
+// keeps its record's. A dead one whose role moved to another program (programMoved) is never resumed: fresh, there.
 //
-// session.sh is named by absolute path from the checkout running the opener, so
-// a worktree older than the wrapper (not yet synced with dev) still reopens.
+// session.sh is named by absolute path from the opener's checkout, so a worktree older than it still reopens.
 //
-// The session names stay prd-<topic> and plan-<topic>, so Remote Control still
-// reaches them.
+// The session names stay prd-<topic> and plan-<topic>, so Remote Control still reaches them.
 //
 // A resumed session always gets a first message (a background resume takes one): a prd or
 // plan one with --carry-on (the dispatcher's resume after a usage limit,
@@ -99,7 +97,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { modelByWords, scriptLoops } from "./release-script.ts";
 import { isHeadless, readRecord } from "./record.ts";
-import { adapterFor } from "../providers/door.ts";
+import { adapterFor, programOf } from "../providers/door.ts";
 import { AGENT_CLI_VAR } from "./agent-cli.ts";
 import { keptStart } from "./kept-model.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
@@ -112,7 +110,7 @@ import type { SavedFacts } from "./saved-conversation.ts";
 import { pendingPid } from "./start-claim.ts";
 import { recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
-import { startChoice } from "./start-choice.ts";
+import { programMoved, startChoice } from "./start-choice.ts";
 import type { RowAsk, RowFacts, StartChoice } from "./start-choice.ts";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";
 import {
@@ -196,7 +194,7 @@ export type Choice = {
 
 /**
  * CHOOSE: what a fresh session runs on (start-choice.ts), asked only for one; not given, by the record alone.
- * FRESH: never the saved conversation (a model named now, which a resume can't take).
+ * FRESH: never the saved conversation (a model named now, or a role moved to another program: a resume can take neither).
  */
 export function chooseCommand({
   dir,
@@ -255,7 +253,7 @@ export function chooseCommand({
       : kind === "hotfix"
         ? `${ps} hotfix ${sh(topic)}`
         : `${ps} plan ${sh(topic)}${auto ? " --auto" : ""}`;
-  // A model named: never the old conversation, nor where its record says so.
+  // Asked to be fresh: never the old conversation, nor where its record says so.
   const saved = !fresh && goesOn(record, () => headless);
   const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
   const base = { session, kind, topic, auto, managed };
@@ -430,10 +428,7 @@ function refuseLive(name: string, r: SessionRecord | null) {
   if (r && recordLive(r)) throw new Error(`open: ${name} is already live (pid ${r.pid})`);
 }
 
-/**
- * Refuses a session whose wrapper is still starting (session.sh's start claim, RISA-1961): its
- * record shows nothing live until claude is exec'd, which a stalled wrapper may take minutes to reach.
- */
+/** Refuses a session whose wrapper still starts (its start claim, RISA-1961): its record shows nothing live until the exec. */
 export function refusePending(name: string, sessions: string, pending = pendingPid) {
   const pid = pending(sessions, name);
   if (pid)
@@ -581,19 +576,24 @@ export function chooseFor(
   if (kind && !isHeadless(record)) refuseLive(session, record);
   const main = mainOf(dir);
   const machine = loadMachineConfig();
+  const choose = () =>
+    startChoice({
+      ...{ kind, when: "reopen", asked, machine },
+      ...facts.rowFacts({ kind, topic, main, record, asked }),
+    });
+  const headless = headlessFacts(session, record, dir, kind, main, sessions, projects);
+  // A live one stays: its program takes the prompt, or is attached to.
+  const moves =
+    !headless.live && programMoved({ kind, record, machine }) && choose().cli !== programOf(record);
   return chooseCommand({
     dir,
     branch,
     runThrough: facts.runsThrough(dir, topic),
     record,
-    fresh: !!asked,
-    choose: () =>
-      startChoice({
-        ...{ kind, when: "reopen", asked, machine },
-        ...facts.rowFacts({ kind, topic, main, record, asked }),
-      }),
+    fresh: !!asked || moves,
+    choose,
     carryOn,
     permissionMode: permissionModeOf(machine),
-    headless: headlessFacts(session, record, dir, kind, main, sessions, projects),
+    headless,
   });
 }

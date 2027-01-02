@@ -93,12 +93,12 @@ export type Reviewer = { model: string; effort?: Effort };
 const OPUS = "opus";
 const SONNET = "sonnet";
 const FABLE = "fable";
-/** The model of a topic or a review that is put on Codex. */
+/** The other provider's model, for a review and for the topic whose row asks for it. */
 const ASTRA = "gpt-6.3-astra";
 
 /**
  * Which flags put a planner, a plan's review and a wave's code review on another model (RISA-2674, RISA-2677). Of
- * two on one row the first here counts: `planner-codex` beside `design-fable` leaves that the reviews (RISA-6374).
+ * two on one row the first here counts: the planner's own flag beside `design-fable` leaves that the reviews (RISA-6374).
  */
 const PLANNER_FLAGS = { "planner-codex": ASTRA, "design-fable": FABLE };
 const PLAN_REVIEW_FLAGS = { "plan-skeptic-fable": FABLE, "skeptic-fable": FABLE, "design-fable": FABLE };

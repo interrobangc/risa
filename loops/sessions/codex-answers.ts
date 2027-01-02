@@ -105,13 +105,19 @@ export function codexAnswers({
   const lookOnce = async () => {
     const turn = turns;
     const dir = asksDirOf(main, env);
+    // The queue first: a question filed between the two reads is then in one of them at least.
+    const queued = queueEntries(dir).filter((e) => !e.hubId && inOneWait(e.doc, session));
     const mine = (await listStored(dir, { archived: readAll, env }))
       .map(({ ask }) => ask)
       .filter((a) => inOneWait(a, session));
-    const queued = queueEntries(dir).filter((e) => !e.hubId && inOneWait(e.doc, session));
     const since = started();
     if (!idle || over || turn !== turns || !since) return;
-    record(since);
+    try {
+      record(since);
+    } catch (e) {
+      // fallback: still kept as told, so it isn't told again; a later look writes it
+      log("answers not recorded", { error: errorOf(e) });
+    }
     const known = readHeard(file);
     const from = Math.max(ms(known?.since ?? since), Date.now() - HEARD_MS);
     const isNews = (id: string, end: unknown) =>
@@ -194,6 +200,8 @@ export function codexAnswers({
           : text.state === "taken"
             ? { via: text.via }
             : { error: "never handed over" };
+      // Left out of each look meanwhile: one that wasn't taken is to be looked for again.
+      if ("error" in outcome) wanted = readAll = true;
       try {
         settle(text.id, text.note as Note, outcome);
       } catch (e) {

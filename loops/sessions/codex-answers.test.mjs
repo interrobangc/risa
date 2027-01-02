@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { put as putQueued } from "../attention/asks-queue.ts";
 import { answerAsk, createAsk, dismissAsk } from "../attention/door.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -141,6 +142,27 @@ describe("the answers' look", () => {
     void a.recover({ id: "t", note: { answers: [id], since: "2026-01-01T00:00:00Z" }, state: "taking" });
     a.idle();
     expect(await look()).toEqual([]);
+    a.heard("t", { error: "refused" });
+    await sleep(20);
+    expect(await look()).toHaveLength(1);
+  });
+
+  it("tells once that the hub refused a question queued here", async () => {
+    const { main, asks, a, look } = open();
+    const doc = { kind: "question", topic: "demo", text: "Which green?", options: [], asker: NAME };
+    const { id } = putQueued(asks, doc, { machine: "fake-machine" });
+    const file = join(asks, ".queue", `${id}.json`);
+    const entry = JSON.parse(readFileSync(file, "utf8"));
+    const refused = { refused: "no such topic", refusedAt: new Date().toISOString() };
+    writeFileSync(file, JSON.stringify({ ...entry, ...refused }));
+    a.idle();
+    const [take] = await look();
+    expect(take.text).toContain("no such topic");
+    a.heard(take.id, { via: "turn/start" });
+    await sleep(20);
+    expect(heardIn(main)).toEqual([id]);
+    a.idle();
+    expect(await look()).toHaveLength(1);
   });
 
   it("hands over once an answer whose record couldn't be written, and writes it later", async () => {
