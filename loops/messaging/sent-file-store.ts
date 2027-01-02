@@ -45,8 +45,14 @@ function save(name: string, bytes: Bytes | string, env: NodeJS.ProcessEnv) {
   const path = join(sentFilesDir(env), name);
   const half = `${path}.${randomBytes(4).toString("hex")}.part`;
   mkdirSync(sentFilesDir(env), { recursive: true, mode: 0o700 });
-  writeFileSync(half, bytes, { mode: 0o600 });
-  renameSync(half, path);
+  try {
+    writeFileSync(half, bytes, { mode: 0o600 });
+    renameSync(half, path);
+  } catch (e) {
+    // On a full disk it would take the room of what is saved next.
+    rmSync(half, { force: true });
+    throw e;
+  }
 }
 
 /** BYTES: the copy, null where STATE says why there is none, and FAULT what stood in its way. SIZE: what it has now, null when that isn't known. */

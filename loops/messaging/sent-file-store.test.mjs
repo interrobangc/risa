@@ -107,12 +107,13 @@ describe("a staged file", () => {
   });
 
   it("whose copy can't be saved still has its name told, as unreadable", () => {
-    const { env, file, send, staged } = home();
+    const { env, file, send, names, staged } = home();
     const loaf = file("loaf", "a loaf");
     const id = sentFileId({ ...WHO, entry: "e1", n: 0 });
     // A folder in the copy's place: it can't be put there.
     mkdirSync(join(sentFilesDir(env), `${id}.data`, "x"), { recursive: true });
     expect(send([loaf])).toEqual([expect.stringContaining("loaf: ")]);
+    expect(names()).toEqual([`${id}.data`, `${id}.json`]);
     rmSync(join(sentFilesDir(env), `${id}.data`), { recursive: true });
     expect(staged()).toMatchObject([{ file: "loaf", state: "unreadable", size: 6 }]);
   });
