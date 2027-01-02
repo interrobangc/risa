@@ -82,7 +82,7 @@ describe("the pick's drain hold by CLI", () => {
 
 describe("the resume's drain by CLI", () => {
   const worktrees = [{ name: "a", branch: "prd/a" }];
-  const decide = ({ cli, kind, ...over }) =>
+  const decide = ({ cli, kind, moved, ...over }) =>
     resumeDecision({
       marks: [
         {
@@ -104,6 +104,7 @@ describe("the resume's drain by CLI", () => {
           started: new Date(NOW - 180 * MIN).toISOString(),
           ...(cli ? { cli } : {}),
           ...(kind ? { kind } : {}),
+          ...(moved ? { moved } : {}),
         },
       ],
       worktrees,
@@ -118,6 +119,18 @@ describe("the resume's drain by CLI", () => {
   it("leaves a Codex orchestrator while Codex is limited", () => {
     const d = decide({ cli: "codex", drain: normal, ownDrains: { codex: limited } });
     expect(d.claim).toEqual([]);
+  });
+  it("takes a session whose role moved before the old program's reset, by the new one's drain (RISA-4383)", () => {
+    const stalled = { at: new Date(NOW - MIN).toISOString(), error: "rate_limit", pid: 99_999_999 };
+    const marks = [
+      { session: "prd-a", stalled: { ...stalled, resetsAt: new Date(NOW + 60 * MIN).toISOString() } },
+    ];
+    const ownDrains = { codex: limited };
+    expect(decide({ marks, cli: "codex", drain: normal, ownDrains: { codex: normal } }).claim).toEqual([]);
+    const moved = decide({ marks, moved: true, drain: normal, ownDrains });
+    expect(moved.claim.map((c) => c.session)).toEqual(["prd-a"]);
+    expect(moved.acts).toMatchObject([{ type: "open", why: expect.stringContaining("another program") }]);
+    expect(decide({ marks, moved: true, cli: "codex", drain: normal, ownDrains }).claim).toEqual([]);
   });
   it("judges by the record's CLI, not the machine config's kinds", () => {
     // A record with no cli started on Claude: Claude's limit holds it whatever Codex reads.

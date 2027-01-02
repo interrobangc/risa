@@ -389,12 +389,14 @@ describe("a Codex planner's rotation and reopen", { timeout: scaledWait(60_000) 
     expect(existsSync(brief)).toBe(false);
   });
 
-  it("rotates a Claude orchestrator as before: a tab session with its Remote Control name, no Codex run", async () => {
+  it("rotates a Claude orchestrator as before where the machine names no other program for its role: its Remote Control name, no Codex run", async () => {
     const { s, pid } = await liveSession();
+    const claude = join(root, "machine-claude.json");
+    writeFileSync(claude, JSON.stringify({ repos: [{ path: main }], agents: {} }));
     const r = run(
       "sessions/rotate-into.sh",
       ["prd-w", String(pid)],
-      { ...cxEnv, STUB_MODE: "exit", STUB_NAME: "prd-w" },
+      { ...cxEnv, RISA_MACHINE_CONFIG: claude, STUB_MODE: "exit", STUB_NAME: "prd-w" },
       wt,
     );
     expect(r.status, r.stdout + r.stderr).toBe(0);

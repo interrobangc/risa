@@ -163,6 +163,7 @@
     "processCwds",
     "processIdOf",
     "programFor",
+    "programMoved",
     "projectRoles",
     "putLead",
     "readAllRequests",

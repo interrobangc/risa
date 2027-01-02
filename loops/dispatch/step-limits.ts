@@ -81,7 +81,7 @@ function readPrograms(g: Gathered, env: NodeJS.ProcessEnv, say: Say) {
 
 /**
  * The programs whose login a start or a reopen here may need, by FACTS: the kinds', the topics' that start on
- * another, and those recorded for the sessions of a worktree here, which stay on theirs when opened again.
+ * another, and those recorded for the sessions of a worktree here, which go on there unless their role moved.
  */
 export function programsInUse(
   facts: Pick<Gathered["facts"], "ownKinds" | "ownTopics" | "worktrees" | "sessions">,
