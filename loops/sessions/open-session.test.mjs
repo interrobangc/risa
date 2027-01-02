@@ -432,6 +432,35 @@ describe("backlog, recovery and hotfix sessions", () => {
     expect(out).not.toContain("--continue");
   });
 
+  it("opens a dead orchestrator afresh on the program the machine's setting now names, never for one its row or a --model set (RISA-4383)", () => {
+    const machine = join(root, "moved-machine.json");
+    const on = (/** @type {object} */ agents, /** @type {object} */ more = {}) => {
+      writeFileSync(machine, JSON.stringify({ repos: [], agents }));
+      const codex = { cli: "codex", model: "gpt-old", headless: "true", sessionId: "s-1" };
+      writeRecord("prd-auto", {
+        kind: "prd",
+        topic: "auto",
+        ended: "2026-01-01T00:00:00Z",
+        ...codex,
+        ...more,
+      });
+      return choose("auto", { machine });
+    };
+    try {
+      const moved = on({});
+      expect(moved.mode).toBe("fresh");
+      expect(moved.command).toContain("--headless -- --model opus ");
+      expect(moved.command).not.toContain("codex");
+      expect(on({ orchestrator: { cli: "codex", model: "gpt-role" } }).mode).toBe("resume");
+      expect(on({}, { modelBy: "asked" }).mode).toBe("resume");
+      expect(on({}, { pid: process.pid, started: new Date().toISOString(), ended: undefined }).mode).toBe(
+        "resume",
+      );
+    } finally {
+      rmSync(join(loops, ".sessions", "prd-auto.json"), { force: true });
+    }
+  });
+
   it("refuses a live backlog or hotfix session, and a name with no worktree or record", () => {
     const live = spawn("sleep", ["30"], { stdio: "ignore" });
     try {

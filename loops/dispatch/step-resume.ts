@@ -6,7 +6,8 @@ import { JournalDown, journalOf, landingPids } from "../landing/door.ts";
 import type { Journal } from "../landing/door.ts";
 import { readReadings } from "../usage/door.ts";
 import { commandUnder } from "./dispatch-context.ts";
-import { SWAP_ERROR, landingUnder } from "../scheduling/door.ts";
+import { onOwnAccount } from "../providers/door.ts";
+import { SWAP_ERROR, landingUnder, ownProgram } from "../scheduling/door.ts";
 import type { Drain, PickFacts } from "../scheduling/door.ts";
 import { DRAIN_SESSION } from "./step-end.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
@@ -80,6 +81,15 @@ function landingsOf(
   return { landing, journals: ours, pids: landingPids(journals) };
 }
 
+/** The program R's session is opened again on, null for one on the accounts, and whether the machine's setting moved it there. */
+function programAgain({ facts }: DoorFacts["g"], r: DoorFacts["g"]["records"][number]) {
+  const ran = onOwnAccount(r.record.cli)?.id ?? null;
+  if (!facts.sessions.find((s) => s.name === r.name)?.moved) return { cli: ran };
+  // Its topic's row may still name the program it ran on.
+  const cli = ownProgram(facts, String(r.record.kind), r.record.topic);
+  return { cli, moved: cli !== ran };
+}
+
 /** What the decision is made from, for the sessions MINE takes. */
 function readResume(
   facts: DoorFacts,
@@ -115,7 +125,7 @@ function readResume(
         started: r.record.started ?? null,
         rotating: r.record.rotating === true,
         rotatingAt: r.rotatingAt,
-        cli: r.record.cli ?? null,
+        ...programAgain(g, r),
         kind: r.record.kind ?? null,
       })),
     worktrees: g.facts.worktrees,
@@ -136,7 +146,8 @@ function readResume(
 
 /** Says what D's claims, drops and reports would do. */
 function sayWould(d: ResumeDecision, say: Say) {
-  for (const c of d.claim) say(`resume: would claim ${c.session} (stalled on a limit; its reset has passed)`);
+  for (const c of d.claim)
+    say(`resume: would claim ${c.session} (stalled on a limit that holds it no longer)`);
   for (const session of d.wake) say(`resume: would tell ${session} its limit has reset`);
   for (const x of d.drop) say(`resume: would drop ${x.session} (${x.why})`);
   if (d.report) say(`resume: would report ${d.report.sessions.join(", ")} (opened by hand, never resumed)`);
@@ -175,7 +186,7 @@ export function claimResumes(d: ResumeDecision, door: StepDoor, say: Say) {
     say(
       x.claim.error === SWAP_ERROR
         ? `resume: claimed ${x.session} (ended by the account swap: resumed at once on the current account)`
-        : `resume: claimed ${x.session} (stalled on a limit, ${x.claim.error}; its reset has passed)`,
+        : `resume: claimed ${x.session} (stalled on a limit, ${x.claim.error}, that holds it no longer)`,
     );
   }
   for (const x of d.drop) say(`resume: dropped ${x.session} (${x.why})`);

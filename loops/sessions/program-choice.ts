@@ -19,7 +19,7 @@ export type ProgramAsk = {
   role: string | null;
   /** The model named for this one start. */
   asked?: string | null;
-  /** The session's record, opened again or rotated: it stays on its program. */
+  /** The record of a session that stays on its program: start-choice.ts hands none for one that leaves it. */
   recorded?: { cli?: unknown } | null;
   machine?: Machine | null;
 };

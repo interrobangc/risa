@@ -434,6 +434,23 @@ describe("what the keep-alive hands on of each session (RISA-5515)", () => {
       expect(own(mark), JSON.stringify(mark)).toBeUndefined();
     expect(own({ rotating: true }, true)).toBe("codex");
   });
+
+  it("names no program for a dead session whose role the machine's setting moved, and says a live one's moved (RISA-4383)", () => {
+    const main = testTempDir("moved-program-");
+    const of = (/** @type {any} */ agents, /** @type {object} */ more = {}, live = false) => {
+      const record = { kind: "prd", topic: "dawn", cli: "codex", sessionId: "s-1", ...more };
+      const rows = /** @type {any} */ ([{ name: "prd-dawn", record, live }]);
+      const machine = () => /** @type {any} */ (agents && { repos: [], path: "", agents });
+      const { own, moved } = sessionFacts(main, rows, false, main, {}, machine)[0];
+      return { own, moved };
+    };
+    const stays = { own: "codex", moved: undefined };
+    expect(of({})).toEqual({ own: undefined, moved: true });
+    expect(of({}, {}, true)).toEqual({ own: "codex", moved: true });
+    expect(of({ orchestrator: { cli: "codex", model: "gpt-role" } })).toEqual(stays);
+    expect(of({}, { modelBy: "asked" })).toEqual(stays);
+    expect(of(null)).toEqual(stays);
+  });
 });
 
 describe("a project that shares the main backlog chat (RISA-1426)", () => {

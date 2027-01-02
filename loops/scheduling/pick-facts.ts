@@ -90,6 +90,8 @@ export type PickSession = {
   loginHeld?: string | null;
   /** The program with an account of its own it is recorded on, null for one on the accounts; unset: no record says. */
   own?: string | null;
+  /** Up or not, the machine's `agents` setting names another program for its role than the one it is recorded on (RISA-4383). */
+  moved?: true;
 };
 
 /**

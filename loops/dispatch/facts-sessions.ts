@@ -1,6 +1,8 @@
 // The session records as the tick's facts have them (cut from facts.ts, RISA-5129): what each says of its
 // session's life, and what the pick is told of it.
 import { join } from "node:path";
+import { loadMachineConfig } from "../config/machine.ts";
+import type { Machine } from "../config/machine.ts";
 import { onOwnAccount } from "../providers/door.ts";
 import type { PickSession } from "../scheduling/door.ts";
 import {
@@ -8,6 +10,7 @@ import {
   idleEndOf,
   liveState,
   pendingPid,
+  programMoved,
   readRecords,
   recordChangedAt,
   recordNames,
@@ -51,12 +54,37 @@ export function recordsNow(dir: string) {
   });
 }
 
+/** The machine config of ENV, read once when first asked for; null when there is none or it doesn't load. */
+export function machineOnce(env: NodeJS.ProcessEnv): () => Machine | null {
+  let read: Machine | null | undefined;
+  return () => {
+    if (read !== undefined) return read;
+    try {
+      read = loadMachineConfig({ env }) ?? null;
+    } catch (e) {
+      // fallback: every session stays on its record's program; the opener meets the same fault and says it
+      console.error(`warning: facts: the machine config didn't load: ${(e as Error).message}`);
+      read = null;
+    }
+    return read;
+  };
+}
+
+/** Whether the setting of MACHINE moved the role of R's session, an orchestrator's or a planner's, to another program. */
+const movedOf = ({ record }: ReturnType<typeof recordsNow>[number], machine: () => Machine | null) =>
+  (record.kind === "prd" || record.kind === "plan") && programMoved({ kind: record.kind, record, machine });
+
 /**
  * Whether R's session of MAIN's repo, dead, gets a new conversation when it is opened again, as the opener judges it.
- * Only an orchestrator's or a planner's is looked for: no other kind is judged by its program.
+ * Only an orchestrator's or a planner's is looked for: no other kind is judged by its program. MOVED: movedOf's.
  */
-function opensAfresh({ name, record, live, starting }: ReturnType<typeof recordsNow>[number], main: string) {
+function opensAfresh(
+  { name, record, live, starting }: ReturnType<typeof recordsNow>[number],
+  main: string,
+  moved: boolean,
+) {
   if (live || starting) return false;
+  if (moved) return true;
   const { kind } = record;
   if (kind !== "prd" && kind !== "plan") return startsAfresh(record);
   const dir = join(main, ".loops", kind === "plan" ? name : String(record.topic ?? name));
@@ -78,7 +106,7 @@ const removingOf = (
 
 /**
  * What the pick is told of RECORDS, of MAIN's repo, and of the sessions still starting. PSFAILED: `ps` couldn't be run.
- * REMOVALS: those the dispatcher has under way, by session.
+ * REMOVALS: those the dispatcher has under way, by session. MACHINE: the machine config, null for none.
  */
 export const sessionFacts = (
   dir: string,
@@ -86,6 +114,7 @@ export const sessionFacts = (
   psFailed: boolean,
   main: string,
   removals: Record<string, { at: number }> = {},
+  machine: () => Machine | null = () => null,
 ): PickSession[] => {
   const known = new Set(records.map((r) => r.name));
   const starting = startingNames(dir, known);
@@ -95,25 +124,28 @@ export const sessionFacts = (
     (name) => /^(prd|plan)-/.test(name) && !known.has(name) && !starting.includes(name),
   );
   return [
-    ...records.map((r) => ({
-      name: r.name,
-      live: r.live || r.starting,
-      ...(r.starting ? { starting: true } : {}),
-      managed: r.record.managed === true,
-      rotating: r.record.rotating === true,
-      rotatingAt: r.rotatingAt,
-      // One sure to start afresh may start on another program than its record's: its topic's says which (ownTopics).
-      ...(opensAfresh(r, main) ? {} : { own: onOwnAccount(r.record.cli)?.id ?? null }),
-      ...(r.record.bye ? { bye: r.record.bye } : {}),
-      // From its removal's start: rm marks the record only once past its checks.
-      ...(removingOf(r, removals) ? { removing: removingOf(r, removals) } : {}),
-      ...(r.record.lander ? { lander: String(r.record.lander) } : {}),
-      ...(selfEndedOf(r.record)
-        ? { selfEnded: String(r.record.selfEnded), ...selfEndItemsOf(r.record) }
-        : {}),
-      ...(idleEndOf(r.record) ? { idleEnd: idleEndOf(r.record) } : {}),
-      ...(psFailed || r.unknown ? { unknown: true } : {}),
-    })),
+    ...records
+      .map((r) => ({ r, moved: movedOf(r, machine) }))
+      .map(({ r, moved }) => ({
+        name: r.name,
+        live: r.live || r.starting,
+        ...(r.starting ? { starting: true } : {}),
+        managed: r.record.managed === true,
+        rotating: r.record.rotating === true,
+        rotatingAt: r.rotatingAt,
+        // One sure to start afresh may start on another program than its record's: its topic's says which (ownTopics).
+        ...(opensAfresh(r, main, moved) ? {} : { own: onOwnAccount(r.record.cli)?.id ?? null }),
+        ...(moved ? { moved: true } : {}),
+        ...(r.record.bye ? { bye: r.record.bye } : {}),
+        // From its removal's start: rm marks the record only once past its checks.
+        ...(removingOf(r, removals) ? { removing: removingOf(r, removals) } : {}),
+        ...(r.record.lander ? { lander: String(r.record.lander) } : {}),
+        ...(selfEndedOf(r.record)
+          ? { selfEnded: String(r.record.selfEnded), ...selfEndItemsOf(r.record) }
+          : {}),
+        ...(idleEndOf(r.record) ? { idleEnd: idleEndOf(r.record) } : {}),
+        ...(psFailed || r.unknown ? { unknown: true } : {}),
+      })),
     // A name whose first session.sh is still starting: a start claim, no record yet (RISA-1961).
     ...starting.map((name) => ({
       name,

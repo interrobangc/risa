@@ -52,7 +52,7 @@ One rule for a start, a restart and a hand-over (model-override, the user, 2026-
 
 1. **The model asked for** at the start (`asked`), kept through every later start of the session.
 2. **The model its topic's row sets** (`flagged`, `flags`): a lander row's setting, `builder-fable`, `design-fable`.
-3. **The model it last ran on** (`recorded`), unless the row put it there and, read now, no longer does. A row that can't be read (`flags: null`) takes nothing off.
+3. **The model it last ran on** (`recorded`), unless the row put it there and, read now, no longer does, or the machine's `agents` setting now names another program for its role. A row that can't be read (`flags: null`) takes nothing off.
 4. **Its role's usual one.**
 
 The tender, the coordinator and the inbox have neither 1 nor 3, a slice only 4, a recovery session only 3. On a program Risa names no models for, the machine's entry comes before 3. The answer names who chose the model (`modelBy`: `asked`, `row` or none); the session's record keeps that and hands it back as `recorded.by`, and nothing but `describe` judges it. A conversation that is resumed keeps its own model.

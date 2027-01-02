@@ -41,7 +41,7 @@ import { backlogIds, configPath, loadConfig, toolCmd } from "../config/config.ts
 import { positive, prdCapOf, readState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { endSession } from "./end-session.ts";
-import { recordsNow, sessionFacts } from "./facts-sessions.ts";
+import { machineOnce, recordsNow, sessionFacts } from "./facts-sessions.ts";
 import type { BacklogHanded } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
 import { machineHere } from "./machine-load.ts";
@@ -427,7 +427,7 @@ export function gather(
       unlanded: unlandedOf(p.main, rows, worktrees, landedUnread),
       landed: readBacklog ? landedNow(p.main, { rows, worktrees, items: narrow, bounds }) : {},
       landedUnread,
-      sessions: sessionFacts(p.sessions, records, psFailed, p.main, state.removals),
+      sessions: sessionFacts(p.sessions, records, psFailed, p.main, state.removals, machineOnce(env)),
       asks: asks ? listAsks(p.asks, { owed: isLateCard }) : [],
       machine: thisMachine(env),
       reopens: state.reopens ?? {},

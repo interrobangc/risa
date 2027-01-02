@@ -119,6 +119,7 @@ export function startChoice({
   // The row's of an earlier start, and the row wasn't read: nothing says it was taken off.
   if (ran && flags === null && record?.modelBy === "row") return on(ran);
   // It stays on its program, unless the row had moved it there and no longer does, or the machine's entry moved its role.
-  if (ran && record?.modelBy !== "row" && !programMoved({ kind, record, machine })) return ran === home ? on(home) : entry(record);
+  if (ran && record?.modelBy !== "row" && !programMoved({ kind, record, machine }))
+    return ran === home ? on(home) : entry(record);
   return entry(null);
 }
