@@ -56,7 +56,7 @@ Unsure between two urgencies, take the lower.
 
 1. `risa backlog similar "<title>"`: a note on the item it already is (`risa backlog note <id> "<text>"`), or `risa backlog reopen <id> --why "<text>"` for a finished one (`--prd <topic>` when its own takes no more work), beats a second item.
 2. Else `risa backlog add <type> "<title>" --prd <topic> --status triaged --note "<why>"`. It stops at a look-alike; `--anyway` only once you have read it.
-3. **On the user's words,** first `risa:asking`, _An order that isn't finished_. Then the `add` also takes all three of `--said "<their words>"`, `--filled "<what you filled in>"` and `--open <a<n>>`, the last two `nothing` where there is none. `--open` is the question you filed with `risa ask`: the item is blocked on it, and no builder starts before the answer. On an item that exists already, note the three, and block it on an open one: `risa backlog set <id> waits=a<n>`.
+3. **On the user's words,** first `risa:orders`, _An order that isn't finished_. Then the `add` also takes all three of `--said "<their words>"`, `--filled "<what you filled in>"` and `--open <a<n>>`, the last two `nothing` where there is none. `--open` is the question you filed with `risa ask`: the item is blocked on it, and no builder starts before the answer. On an item that exists already, note the three, and block it on an open one: `risa backlog set <id> waits=a<n>`.
 
 ## This project's steps
 
