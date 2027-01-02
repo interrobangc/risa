@@ -71,13 +71,13 @@ echo "rm $?" >> "$STUB_STATE/log"
     return dir;
   };
   /** Its session (session.sh prd-<topic>) running rm from inside; the stub's log and rm's output. */
-  const rmFromInside = (topic, args = "", extra = {}) => {
+  const rmFromInside = (topic, args = "", extra = {}, session = `prd-${topic}`) => {
     const bin = testTempDir("rm-self-");
     const stub = join(bin, "claude-stub");
     writeFileSync(stub, SELF_STUB);
     chmodSync(stub, 0o755);
     const state = join(root, "state");
-    runGroup("bash", [join(main, "loops/sessions/session.sh"), `prd-${topic}`, "--", "x"], {
+    runGroup("bash", [join(main, "loops/sessions/session.sh"), session, "--", "x"], {
       cwd: join(loops, topic),
       encoding: "utf8",
       env: {
@@ -128,6 +128,26 @@ echo "rm $?" >> "$STUB_STATE/log"
     expect(flagsOf("ins")).toContain("done");
     expect(r.log).toContain("ended");
     expect(stackCalls()).toContain("stack down ins (record)");
+  });
+
+  // RISA-6400: a Codex session runs nothing once its folder is gone, so it couldn't sign off after its own rm.
+  it("ends a hotfix an agent started with its worktree, and refuses one the user talks to", () => {
+    const hotfix = (/** @type {string} */ name, /** @type {string} */ by) => {
+      const dir = join(loops, name);
+      git(main, "worktree", "add", "-q", "-b", name.replace("-", "/"), dir, "dev");
+      mkdirSync(sessions, { recursive: true });
+      writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ kind: "hotfix", by }));
+      rmSync(join(root, "state"), { recursive: true, force: true });
+      return { dir, ...rmFromInside(name, "", {}, name) };
+    };
+    const own = hotfix("hotfix-drip", "agent");
+    expect(own.stderr).toBe("");
+    expect(existsSync(own.dir)).toBe(false);
+    expect(own.log).toContain("ended");
+    const theirs = hotfix("hotfix-hail", "user");
+    expect(theirs.stderr).toContain(`cd ${main} && `);
+    expect(existsSync(theirs.dir)).toBe(true);
+    expect(theirs.log).not.toContain("ended");
   });
 
   // RISA-4081: a stack down that fails stops rm non-zero, the worktree and the session kept.

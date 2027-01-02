@@ -300,6 +300,31 @@ function numberedTo(spec: DriverSpec, thread: string): number {
 }
 
 /**
+ * What of LAUNCH's spec is worked out at each start, a resume's too: what it may do, its hooks, and the environment
+ * a replacement driver has from the spec alone, with its Codex HOME.
+ */
+function factsOf(launch: Launch, home: string | undefined) {
+  const { tmp, hooks } = launch;
+  // Codex protects a worktree's own gitdir unless it is named, and refuses a missing root (RISA-4381).
+  const gitdir = worktreeGitdir(launch.cwd);
+  const writable = [...(launch.writable ?? []), ...(gitdir ? [gitdir] : [])];
+  for (const d of writable) mkdirSync(d, { recursive: true });
+  const env: Record<string, string> = {
+    ...launch.kept,
+    ...(tmp ? { TMPDIR: tmp } : {}),
+    ...(home ? { CODEX_HOME: home } : {}),
+  };
+  return {
+    env,
+    effort: launch.effort as Effort | undefined,
+    hookArgs: hooks ? codexHooks({ hook: hooks.script, link: hooks.link, stop: hooks.stop }).args : [],
+    writable,
+    fullAccess: launch.fullAccess === true,
+    companion: launch.companion,
+  } satisfies Partial<DriverSpec>;
+}
+
+/**
  * SPEC written to SPECFILE, the driver started from it detached in its own process group (its
  * output appended to the spec's log), until its state file names the thread. A driver that names
  * none in RISA_HEADLESS_WAIT, or ends first, is refused, its process tree signalled.
@@ -420,35 +445,21 @@ export const adapter: Adapter = {
    * RISA_HEADLESS_WAIT, or ends first, is refused, its process tree signalled.
    */
   launch(launch) {
-    const { name, launchId, cwd, prompt = "", model, effort, turnLine = "", hooks, companion, tmp } = launch;
+    const { name, launchId, cwd, prompt = "", model, turnLine = "" } = launch;
     const interactive = launch.interactive === true;
     refuseOthers(launch);
     const out = account.refusal(null);
     if (out) throw new Refusal(out);
-    // A replacement driver has only the spec: the Codex home goes with what is kept.
-    const kept = {
-      ...launch.kept,
-      ...(tmp ? { TMPDIR: tmp } : {}),
-      ...(launch.env.CODEX_HOME ? { CODEX_HOME: launch.env.CODEX_HOME } : {}),
-    };
-    const env = { ...launch.env, ...kept };
-    // Codex protects a worktree's own gitdir unless it is named, and refuses a missing root (RISA-4381).
-    const gitdir = worktreeGitdir(cwd);
-    const writable = [...(launch.writable ?? []), ...(gitdir ? [gitdir] : [])];
-    for (const d of writable) mkdirSync(d, { recursive: true });
+    const facts = factsOf(launch, launch.env.CODEX_HOME);
+    const env = { ...launch.env, ...facts.env };
     const { specFile, ...files } = codexFiles(launch.files, name, launchId);
     const spec: DriverSpec = {
       session: name,
       cwd,
-      env: kept,
       model,
-      effort: effort as Effort | undefined,
       prompt: `${codexPreface(turnLine, interactive)}\n\n${prompt}`,
-      hookArgs: hooks ? codexHooks({ hook: hooks.script, link: hooks.link, stop: hooks.stop }).args : [],
-      writable,
-      fullAccess: launch.fullAccess === true,
+      ...facts,
       commands: commandsFile(launch.files),
-      companion,
       chatFile: codexChatFile(launch.files, name, launchId),
       ...files,
     };
@@ -479,14 +490,13 @@ export const adapter: Adapter = {
       throw new Refusal(`${name}'s codex driver (pid ${record.pid}) took no input: ${r.error}`);
   },
   /**
-   * A new driver in place of a dead one: the spec rewritten with only the thread to resume (the
-   * record's sessionId) and the prompt changed, its env (RISA_SESSION_ID the record's launchId)
-   * kept, and the companion the caller names and that id's conversation file (a spec an older release wrote has
-   * neither), started as
-   * `launch` does, the log appended to. Whether the old one is dead is the
+   * A new driver in place of a dead one, on the thread to resume (the record's sessionId). Of the old spec it keeps
+   * the conversation's own: its model, its Codex home (the thread is there), its files and the variables ANEW names
+   * (`keeps`). The rest, its access and its hooks among it, is ANEW's, as a launch now would have it: the spec may be
+   * an older release's (RISA-6394). Started as `launch` does, the log appended to. Whether the old one is dead is the
    * caller's to know (its pid and start), as a dead driver's pid may be another process's by now.
    */
-  resume(record, prompt) {
+  resume(record, prompt, anew) {
     const name = record.name ?? String(record.sessionId);
     if (!record.sessionId) throw new Refusal(`${name} has no Codex thread to resume`);
     let spec: DriverSpec;
@@ -495,20 +505,24 @@ export const adapter: Adapter = {
     } catch (e) {
       throw new Refusal(`${name}: ${(e as Error).message}`);
     }
-    const env = { ...process.env, ...(spec.env ?? {}) };
+    const had = spec.env ?? {};
+    const facts = anew && factsOf(anew, had.CODEX_HOME);
+    if (facts) for (const k of anew.keeps ?? []) if (had[k] !== undefined) facts.env[k] = had[k];
+    const env = { ...(anew?.env ?? process.env), ...(facts?.env ?? had) };
     // The login of the Codex home the driver runs on, the spec's (RISA-4269).
     const out = account.refusal(null, { env });
     if (out) throw new Refusal(out);
     const files = record.files as string;
-    const launchId = spec.env?.RISA_SESSION_ID;
+    const launchId = had.RISA_SESSION_ID;
     const next: DriverSpec = {
       ...spec,
+      ...facts,
       chatFile: launchId ? codexChatFile(files, name, launchId) : undefined,
       commands: commandsFile(files),
       threadId: record.sessionId,
       nextN: numberedTo(spec, record.sessionId),
       prompt,
-      companion: record.companion ?? spec.companion,
+      companion: facts?.companion ?? record.companion ?? spec.companion,
     };
     return startDriver(name, next, launchFiles(files, name).specFile, env);
   },

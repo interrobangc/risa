@@ -12,7 +12,7 @@
 //       the session's RISA_SESSION_ID, which the heartbeat keys on, RISA-2577); the program picks the session's
 //       (sessionId, bgId). The files a launch writes go in <sessions dir>/.headless: not beside the records,
 //       which every *.json there is taken for.
-//   node headless.ts launch <name> --resume -- "<prompt>"
+//   node headless.ts launch <name> --resume [--builder true] -- "<prompt>"
 //       a dead headless record woken on its conversation, under its own account; its launchId, account and
 //       settings file are kept. Refused for a record that isn't headless. A live one takes the prompt as input
 //       where its program can (`can.liveInput`), and is refused elsewhere: that prints the record's own
@@ -137,7 +137,7 @@ const asLaunched = (name: string, record: Record<string, any>) => ({
 });
 
 /** A headless record woken on its conversation with one prompt, or, live, sent it where its program takes one. */
-function resume(name: string, words: string[]) {
+function resume(name: string, words: string[], builder = false) {
   const [prompt] = words;
   if (words.length !== 1 || !prompt) throw new Refusal(`launch ${name} --resume: one claude arg, the prompt`);
   const record = readRecord(defaultDir(), name) as Record<string, any> | null;
@@ -200,7 +200,28 @@ function resume(name: string, words: string[]) {
   // With no service to refuse it, a second process on one conversation is worse than none started.
   if (now.state === "unknown" && !program.can.hosted)
     throw new Refusal(`${name}: can't tell whether it is live: ${now.cause}`);
-  const fields = program.resume(launched, prompt);
+  // What it may do and runs with is worked out anew, as at a launch: its last may be an older release's (RISA-6394).
+  // A program with a service of its own keeps its sessions' options there.
+  const anew = program.can.hosted
+    ? undefined
+    : launchOf({
+        name,
+        kind: String(record.kind ?? ""),
+        role: record.role,
+        interactive: record.interactive === true || record.interactive === "true",
+        builder,
+        cli: program.id,
+        background: true,
+        words: program.words([prompt]),
+        display: name,
+        launchId: String(record.launchId ?? record.sessionId),
+        sessions: defaultDir(),
+        main: mainOf(cwd),
+        cwd,
+        env: process.env,
+        goesOn: true,
+      });
+  const fields = program.resume(launched, prompt, anew);
   // The one it had may have gone with its former process.
   if (fields.chat)
     try {
@@ -407,7 +428,7 @@ function recordEnd(name: string, record: SessionRecord | null) {
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--interactive true|false] [--builder true] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> [--if-live] [<process> [<pid> [--judged]]] | stop <name> --as <record> | attach-line <name>";
+    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--interactive true|false] [--builder true] [--cli <program>] -- <its words…> | launch <name> --resume [--builder true] -- <prompt> | stop <name> [--if-live] [<process> [<pid> [--judged]]] | stop <name> --as <record> | attach-line <name>";
   try {
     if (!name) throw new Refusal(usage);
     if (cmd === "launch") {
@@ -419,7 +440,9 @@ if (isMain(import.meta.url)) {
       const refusal = liveDirRefusal(defaultDir());
       if (refusal) throw new Error(refusal);
       const held = <T>(run: () => T) => whileLaunching(defaultDir(), name, process.cwd(), run);
-      if (opts[0] === "--resume" && opts.length === 1) fields = held(() => resume(name, claudeArgs));
+      const builds = opts.length === 3 && opts[1] === "--builder" && opts[2] === "true";
+      if (opts[0] === "--resume" && (opts.length === 1 || builds))
+        fields = held(() => resume(name, claudeArgs, builds));
       else {
         const [kind = "", ...flags] = opts;
         const given = Object.fromEntries(
@@ -429,7 +452,7 @@ if (isMain(import.meta.url)) {
           "--display": display,
           "--role": role,
           "--interactive": mark,
-          "--builder": builds,
+          "--builder": mayBuild,
           "--cli": cli,
           ...unknown
         } = given;
@@ -438,7 +461,7 @@ if (isMain(import.meta.url)) {
           launch(
             name,
             kind,
-            { display, role, interactive: mark === "true", builder: builds === "true", cli },
+            { display, role, interactive: mark === "true", builder: mayBuild === "true", cli },
             claudeArgs,
           ),
         );

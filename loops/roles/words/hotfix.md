@@ -39,7 +39,7 @@ You are the hotfix agent for "{{topic}}": one contained fix, landed in {{trunk}}
 {{> temp-files}}
 {{> bye}}
 {{> stop-yours}}{{#close}}
-- **Once `{{prd}} rm` has removed this hotfix**, run `{{prd}} bye` at once, asking no one: the removal took your mailbox. With nothing to fix and so no removal, check in with {{#to-orchestrator}}that orchestrator{{/to-orchestrator}}{{^to-orchestrator}}the coordinator{{/to-orchestrator}}, and run it on its go.{{/close}}
+- **`{{prd}} rm hotfix-{{topic}}` is your last step**, asking no one: run in this worktree, it removes it and ends this session, so send every message and report first. With nothing to fix and so no removal, check in with {{#to-orchestrator}}that orchestrator{{/to-orchestrator}}{{^to-orchestrator}}the coordinator{{/to-orchestrator}}, and run `{{prd}} bye` on its go.{{/close}}
 
 **Commands** (your most used):
 - `{{prd}} land`: the landing

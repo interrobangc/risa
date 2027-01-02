@@ -76,8 +76,8 @@ function repo(dir, name) {
     if (existsSync(join(FIXTURE_CONFIG, "..", f))) copyFileSync(join(FIXTURE_CONFIG, "..", f), join(dir, f));
 }
 
-const session = (args, more = {}) =>
-  runShort("bash", [join(tool, "loops/sessions/session.sh"), NAME, "--headless", "--cli", "codex", ...args], {
+const session = (args, more = {}, name = NAME) =>
+  runShort("bash", [join(tool, "loops/sessions/session.sh"), name, "--headless", "--cli", "codex", ...args], {
     cwd: project,
     encoding: "utf8",
     env: { ...env, RISA_HEADLESS_WAIT: String(WAIT), ...more },
@@ -234,6 +234,47 @@ describe("session.sh --headless --cli codex --resume", () => {
     expect(after.chat).toBe("1");
     expect(spec.chatFile).toBe(headlessFile(`chat-${before.launchId}.jsonl`));
     expect(spec.threadId).toBe(THREAD);
+  });
+
+  // RISA-6394: a hotfix begun in the sandbox stayed there when it was opened again on a release that gives it full access.
+  it("works out access, hooks and the rest of a launch anew for an older release's spec, and keeps the thread, the model, the account and what the conversation knows by", async () => {
+    const name = "hotfix-leak";
+    const specFile = join(sessions, ".headless", `${name}.codex.spec.json`);
+    const spec = () => JSON.parse(readFileSync(specFile, "utf8"));
+    const pidNow = () => JSON.parse(readFileSync(join(sessions, `${name}.json`), "utf8")).pid;
+    const run = (...args) => {
+      const r = session(args, {}, name);
+      expect(r.status, r.stderr).toBe(0);
+    };
+    run("--", "--model", "gpt-test", "a prompt");
+    try {
+      const now = spec();
+      expect(now.fullAccess).toBe(true);
+      await endRun(pidNow());
+      const { fullAccess: _, ...old } = now;
+      const home = join(root, "other-codex");
+      mkdirSync(home, { recursive: true });
+      const had = {
+        RISA_SESSION_ID: now.env.RISA_SESSION_ID,
+        RISA_SWAP_SEEN: "machine:before",
+        CODEX_HOME: home,
+      };
+      const env = { ...had, RISA_CONTEXT_HOOK: "/gone/context.ts" };
+      writeFileSync(specFile, JSON.stringify({ ...old, env, hookArgs: ["--gone"], writable: ["/gone"] }));
+
+      run("--resume", "--", "carry on");
+      const after = spec();
+      expect(after).toMatchObject({ fullAccess: true, threadId: THREAD, model: "gpt-test", env: had });
+      expect(after.hookArgs).toEqual(now.hookArgs);
+      expect(after.writable).toEqual(now.writable);
+      expect(after.env.RISA_CONTEXT_HOOK).toBe(now.env.RISA_CONTEXT_HOOK);
+      expect(sent("thread/resume").at(-1).params).toMatchObject({
+        threadId: THREAD,
+        sandbox: "danger-full-access",
+      });
+    } finally {
+      await endRun(pidNow());
+    }
   });
 
   it("resumes a record from before launchId's on its thread, that id standing in", async () => {
