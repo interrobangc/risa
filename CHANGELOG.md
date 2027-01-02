@@ -6,9 +6,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **Risa's hooks run in Codex sessions:** Codex held them as untrusted, so in a background Codex session the guards on kills, stdin and heavy checks stopped nothing, and no heartbeat or context size was read. Each session now trusts the hooks Risa started it with, and no others: your own and the project's stay as Codex has them. A session already open gets them at its next start. A project does nothing (RISA-6376)
 - **A change to `agents` in `machine.json` moves the sessions already there:** an orchestrator or a planner kept the program it was recorded on through every hand-over and reopening. Once the setting names another program for its role, or none, it goes there in a fresh conversation, at its next hand-over or when it is opened again after it ended, and at once where it waits on the old program's usage limit. One started on a `--model`, or on a model its topic's row sets, stays. A project does nothing (RISA-4383)
 - **A session on Codex may use Codex's own helper agents:** its prompt told it to do a subagent's work itself. Now it names Codex's helpers, and what a helper says stays out of the session's chat, size and turns; the commands it runs are on record as before. They spend Codex usage of their own. A project does nothing (RISA-6373)
+- **Risa's hooks run in Codex sessions:** Codex held them as untrusted, so in a background Codex session the guards on kills, stdin and heavy checks stopped nothing, and no heartbeat or context size was read. Each session now trusts the hooks Risa started it with, and no others: your own and the project's stay as Codex has them. A session already open gets them at its next start. A project does nothing (RISA-6376)
 
 ## v0.70.2
 
