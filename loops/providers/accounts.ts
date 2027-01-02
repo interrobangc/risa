@@ -139,7 +139,7 @@ export const accountEnv = <E extends Env>(env: E, dir: string | null | undefined
 export const CONFIG_DIR_VAR = "RISA_CLAUDE_CONFIG_DIR";
 
 /** A folder value: absolute, or `~/…` from the home; else null. */
-const folderOf = (v: unknown, env = process.env) => {
+export const folderOf = (v: unknown, env: Env = process.env) => {
   if (typeof v !== "string" || !v.trim()) return null;
   const p = v.startsWith("~/") ? join(env.HOME || homedir(), v.slice(2)) : v;
   return isAbsolute(p) && !/[\n\r\t]/.test(p) ? resolve(p) : null;

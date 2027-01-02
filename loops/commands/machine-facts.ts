@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_NAME, configIn, loadConfig } from "../config/config.ts";
 import { ghRun, lingers } from "../config/host.ts";
@@ -20,7 +20,14 @@ import {
 } from "../config/machine.ts";
 import { nodeBin, unitTools, type UnitTool } from "../config/unit-path.ts";
 import { digestsNow, maskSecrets, reasonsAll, targetOf, type ReasonId, type Reasons } from "../fleet/door.ts";
-import { accountKey, accountsProgram, trySession, type Adapter, type Tried } from "../providers/door.ts";
+import {
+  accountKey,
+  accountsProgram,
+  folderOf,
+  trySession,
+  type Adapter,
+  type Tried,
+} from "../providers/door.ts";
 import { hereHub } from "../store/live-backend.ts";
 import { foreignDirs } from "./launch.ts";
 
@@ -147,8 +154,7 @@ function fleetNames(machine: Machine, env: Env): string[] | null {
 /** The folder the config of the checkout at MAIN names for its sessions (`claude.configDir`), as the launch takes it; null: none. */
 function projectFolder(main: string, env: Env): string | null {
   try {
-    const dir: unknown = configAt(main, env).claude?.configDir;
-    return typeof dir === "string" && (isAbsolute(dir) || dir.startsWith("~/")) ? dir : null;
+    return folderOf(configAt(main, env).claude?.configDir, env);
   } catch {
     // fallback: a project that doesn't load opens no session, and its own reasons say why
     return null;

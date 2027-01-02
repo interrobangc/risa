@@ -29,6 +29,7 @@
     "findUnhosted",
     "fleetLock",
     "fleetModeNow",
+    "folderOf",
     "followsCurrent",
     "hookInput",
     "isOurs",
