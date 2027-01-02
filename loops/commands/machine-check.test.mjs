@@ -260,6 +260,19 @@ describe("what is read", () => {
       machine({ repos: [{ path: main(), work: false }] });
     });
 
+    it("asks for the login of the folder a project's own config names, only where sessions would open on it", async () => {
+      const file = join(main(), "risa.json");
+      const config = JSON.parse(readFileSync(file, "utf8"));
+      writeFileSync(file, JSON.stringify({ ...config, claude: { configDir: "~/out" } }));
+      const loginsOf = async () => (await read()).found.logins?.map((l) => l.loggedIn);
+      expect(await loginsOf()).toEqual([true, false]);
+      machine({ repos: [{ path: main(), claudeConfigDir: join(home, "spare") }] });
+      expect(await loginsOf()).toEqual([true, true]);
+      const accounts = ["main", "spare"].map((name) => ({ name, dir: join(home, name) }));
+      machine({ accounts, repos: [{ path: main() }] });
+      expect(await loginsOf()).toEqual([true, true]);
+    });
+
     it("asks no release that isn't there whether the project starts again", async () => {
       const { found, findings } = await read({ reasons: reasons(reason("release")) });
       expect(statusAsked()).toEqual([]);

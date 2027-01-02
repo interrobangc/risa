@@ -11,25 +11,34 @@ import type { PickFacts, PickRow, SelfEnd, StandingRun } from "./pick-facts.ts";
 
 /**
  * The items the live declared waits name (RISA-1972): item id → `wait <job id> (<condition>)`,
- * for each id-shaped word (B-12, RISA-1552) in a wait's note, condition or label. WAITS: the
+ * for each id-shaped word (B-12, RISA-1552) in a wait's note or condition. WAITS: the
  * live waits only (jobs' liveWait); the first wait naming an id wins.
  * NORMALIZE (config.ts backlogIds' normalize) keys each id as the backlog row names it, so a
  * wait naming a former id (B-772) matches its row's RISA-772; none: as written. A `commit:`
  * condition's ids are the work awaited, not the waiting item (RISA-2569): the topic holding that
- * item lands the commit, so they're skipped; its note and label still name items.
+ * item lands the commit, so they're skipped; its note still names items.
+ * A wait that only tells somebody of an item holds it not, or a coordinator's watch for a topic's own start would
+ * keep that topic from starting for ever (RISA-6359): its label is only its name, one that tells the coordinator
+ * holds nothing, and one that tells a topic's session holds nothing that waits in another topic of ROWS. One that
+ * tells the backlog session holds: it is the hold that outlasts its topic's close, which stops those telling it.
  */
 export function waitedItems(
   waits: JobRecord[],
   normalize: (id: string) => string = (id) => id,
+  rows: Pick<PickRow, "topic" | "waitingIds">[] = [],
 ): Record<string, string> {
+  const topicOf = new Map(rows.flatMap((r) => (r.waitingIds ?? []).map((id) => [id, r.topic] as const)));
   const out: Record<string, string> = {};
   for (const w of waits) {
+    const { tell = "", note = "" } = toldOf(w);
+    if (tell === "coordinator") continue;
+    const topic = /^(?:orchestrator|planner):(.+)$/.exec(tell)?.[1];
     const waited = w.watch?.condition ?? "";
     const condition = waited.startsWith("commit:") ? "" : waited;
-    for (const [id] of `${toldOf(w).note ?? ""} ${condition} ${w.label ?? ""}`.matchAll(
-      /\b[A-Z][A-Z0-9]*-\d+\b/g,
-    ))
-      out[normalize(id)] ??= `wait ${w.id} (${waited})`;
+    for (const [named] of `${note} ${condition}`.matchAll(/\b[A-Z][A-Z0-9]*-\d+\b/g)) {
+      const id = normalize(named);
+      if (!topic || (topicOf.get(id) ?? topic) === topic) out[id] ??= `wait ${w.id} (${waited})`;
+    }
   }
   return out;
 }

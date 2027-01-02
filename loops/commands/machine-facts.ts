@@ -20,7 +20,14 @@ import {
 } from "../config/machine.ts";
 import { nodeBin, unitTools, type UnitTool } from "../config/unit-path.ts";
 import { digestsNow, maskSecrets, reasonsAll, targetOf, type ReasonId, type Reasons } from "../fleet/door.ts";
-import { accountKey, accountsProgram, trySession, type Adapter, type Tried } from "../providers/door.ts";
+import {
+  accountKey,
+  accountsProgram,
+  folderOf,
+  trySession,
+  type Adapter,
+  type Tried,
+} from "../providers/door.ts";
 import { hereHub } from "../store/live-backend.ts";
 import { foreignDirs } from "./launch.ts";
 
@@ -144,14 +151,32 @@ function fleetNames(machine: Machine, env: Env): string[] | null {
   return [...stores.values()].flatMap((store) => Object.keys(digestsNow({ store, env })));
 }
 
-/** The accounts' folders sessions may open on, each real folder once: the listed ones (none: the default), then the repos' own. */
+/** The folder the config of the checkout at MAIN names for its sessions (`claude.configDir`), as the launch takes it; null: none. */
+function projectFolder(main: string, env: Env): string | null {
+  try {
+    return folderOf(configAt(main, env).claude?.configDir, env);
+  } catch {
+    // fallback: a project that doesn't load opens no session, and its own reasons say why
+    return null;
+  }
+}
+
+/**
+ * The accounts' folders sessions may open on, each real folder once: the listed ones (none: the default), then the
+ * repos' own. A project's config names one only where the machine lists no account and its entry pins none (accountChoice).
+ */
 function accountFolders(machine: Machine, env: Env): { name: string; dir: string | null }[] {
   const listed = accountsOf(machine).map((a) => ({
     name: `${a.name} (${a.dir})`,
     dir: a.dir as string | null,
   }));
+  const foldersOf = (path: string, pin: Machine["repos"][number]["claudeConfigDir"]) => {
+    if (pin) return typeof pin === "string" ? [pin] : Object.values(pin);
+    const own = listed.length ? null : projectFolder(path, env);
+    return own ? [own] : [];
+  };
   const pinned = machine.repos.flatMap(({ path, claudeConfigDir: c }) =>
-    (typeof c === "string" ? [c] : Object.values(c ?? {})).map((dir) => ({
+    foldersOf(path, c).map((dir) => ({
       name: `${dir}, which ${basename(path)} uses`,
       dir: dir as string | null,
     })),

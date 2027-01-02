@@ -46,6 +46,7 @@ export {
   accountStatePath,
   currentAccount,
   currentAccountOf,
+  folderOf,
   followsCurrent,
   recordFirst,
   launchChoice,
