@@ -239,6 +239,8 @@ describe("one-shot", () => {
       s.record({ role, at: cwd });
       // Run from elsewhere: the folders come from the job's cwd.
       expect(run(s).status).toBe(0);
+      // Neither ever gets the full access a builder's session has (RISA-6046).
+      expect(s.args()[s.args().indexOf("--sandbox") + 1], role).toBe("workspace-write");
       return s.args().filter((_, i, all) => all[i - 1] === "--add-dir");
     };
     const home = join(s.root, ".risa");

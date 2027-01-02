@@ -266,6 +266,8 @@ export type Launch = {
   interactive?: boolean;
   /** Folders it may write beside CWD, for a program with a sandbox. */
   writable?: string[];
+  /** It runs with no sandbox, for a program with one. */
+  fullAccess?: boolean;
   /** The companion's command (PAGE.md), for a program that takes one. */
   companion?: string[];
 };

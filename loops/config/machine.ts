@@ -82,7 +82,8 @@
 // wins, type by type (landing/codex-types.ts). The same caveat as hub's.
 // `builder` (optional, top level; RISA-4691): `{ "default": false }`, whether new topics and fix
 // topics get a builder, on when left out; a project's own `builder.default` wins
-// (commands/builder-default.ts). The same caveat as hub's.
+// (commands/builder-default.ts). Its `sandbox` (RISA-6046): true keeps a builder's and a hotfix's session in its
+// program's sandbox, where it has one (sessions/launch-facts.ts). The same caveat as hub's.
 // `phone` (optional, top level; RISA-6312): `{ "sender": ["<command>", "<arg>", …], "devices": "<file>" }`, how this
 // machine rings the user's phone by itself: `sender` the command line that sends one notice (attention's
 // phone-send.ts), `devices` (optional) an absolute path, a file the watchdog keeps with the devices signed up and hands
@@ -405,10 +406,10 @@ function codexReviewProblems(v: unknown): string[] {
 function builderProblems(v: unknown): string[] {
   if (!isObject(v)) return ['builder: must be an object ({ "default": false })'];
   return Object.entries(v).flatMap(([key, on]) =>
-    key !== "default"
-      ? [`builder.${key}: unknown key (only default)`]
+    key !== "default" && key !== "sandbox"
+      ? [`builder.${key}: unknown key (default or sandbox)`]
       : typeof on !== "boolean"
-        ? ["builder.default: must be true or false"]
+        ? [`builder.${key}: must be true or false`]
         : [],
   );
 }
@@ -598,7 +599,7 @@ export type Machine = {
   sessions?: { permissionMode?: string; inboxModel?: string; landerModel?: string; tenderTools?: string };
   agents?: Partial<Record<string, { cli?: AgentCli; model?: string; effort?: Effort }>>;
   codexReview?: Partial<Record<CodexReviewType, boolean>>;
-  builder?: { default?: boolean };
+  builder?: { default?: boolean; sandbox?: boolean };
   phone?: MachinePhone;
   /** The settings areas declare (settings.ts), by area; setting.ts reads one. */
   settings?: Record<string, unknown>;

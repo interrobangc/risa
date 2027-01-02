@@ -712,6 +712,7 @@ if $headless; then
     kept=(reopened="$(now)")
   else
     launch=(launch "$name" "$kind" --display "${display:-$name}" ${role:+--role "$role"} --interactive "$interactive")
+    [[ $builder_field != builder=true ]] || launch+=(--builder true)
     [[ -z $cli ]] || launch+=(--cli "$cli")
     # cli= first: the default program's launch clears another's, any other prints its own.
     kept=(model="$model" "$model_by_field" remote="$remote" reopened= handedOff= markUntold= cli= "$role_field" "$interactive_field" cameUnmarked="$came_unmarked" ${persona_field:+"$persona_field"})

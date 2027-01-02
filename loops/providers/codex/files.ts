@@ -48,6 +48,10 @@ export interface DriverSpec {
   hookArgs: string[];
   /** Every folder the thread may write beside CWD (the outbox among them). */
   writable: string[];
+  /** No sandbox: its commands run as the user's own, those Codex flags judged by its own reviewer first (RISA-6046). */
+  fullAccess?: boolean;
+  /** The record of what it runs (commands.ts). None: a spec an older release wrote. */
+  commands?: string;
   log: string;
   state: string;
   socket: string;

@@ -232,12 +232,14 @@ describe("followReleases", () => {
 });
 
 describe("builder.default (RISA-4691)", () => {
-  it("is true or false, the only key, and the loader keeps it", () => {
+  it("is true or false, as is `sandbox` beside it, and the loader keeps it", () => {
     const file = join(tempDir("machine-builder-"), "machine.json");
     writeFileSync(file, JSON.stringify({ repos: [], builder: { default: false } }));
     expect(loadMachineConfig({ path: file })?.builder).toEqual({ default: false });
     expect(machineProblems({ repos: [], builder: { default: "no" } })).toHaveLength(1);
     expect(machineProblems({ repos: [], builder: { default: true, fixes: true } })).toHaveLength(1);
+    expect(machineProblems({ repos: [], builder: { sandbox: true } })).toEqual([]);
+    expect(machineProblems({ repos: [], builder: { sandbox: "on" } })).toHaveLength(1);
     expect(machineProblems({ repos: [], builder: false })).toHaveLength(1);
   });
 });

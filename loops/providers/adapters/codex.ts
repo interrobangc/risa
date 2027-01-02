@@ -29,6 +29,7 @@ import {
   readDriverState,
   type DriverSpec,
 } from "../codex/files.ts";
+import { commandsFile } from "../codex/commands.ts";
 import { CODEX } from "../codex/home.ts";
 import { codexHooks } from "../codex/hooks.ts";
 import { account } from "../codex/login.ts";
@@ -445,6 +446,8 @@ export const adapter: Adapter = {
       prompt: `${codexPreface(turnLine, interactive)}\n\n${prompt}`,
       hookArgs: hooks ? codexHooks({ hook: hooks.script, link: hooks.link, stop: hooks.stop }).args : [],
       writable,
+      fullAccess: launch.fullAccess === true,
+      commands: commandsFile(launch.files),
       companion,
       chatFile: codexChatFile(launch.files, name, launchId),
       ...files,
@@ -501,6 +504,7 @@ export const adapter: Adapter = {
     const next: DriverSpec = {
       ...spec,
       chatFile: launchId ? codexChatFile(files, name, launchId) : undefined,
+      commands: commandsFile(files),
       threadId: record.sessionId,
       nextN: numberedTo(spec, record.sessionId),
       prompt,

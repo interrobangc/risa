@@ -41,6 +41,7 @@ import {
 import { isMain } from "../../shared/is-main.mjs";
 import { Deadline, sleep, startAppServer, type AppServer } from "./app-server.ts";
 import { chatFileOf } from "./chat-file.ts";
+import { recordCommands } from "./commands.ts";
 import { NotSent, companionOf, type Companion } from "./companion.ts";
 import { answers, serveControl, type Answer, type DriverRequest } from "./control.ts";
 import { SOCKET_PATH_MAX, readDriverState, type DriverSpec, type DriverState } from "./files.ts";
@@ -296,7 +297,8 @@ export async function drive(spec: DriverSpec): Promise<void> {
   };
   let denied = false;
   const tellDenial = (p: ItemCompletedNotification) => {
-    const line = sandboxDenial(p?.item);
+    // With no sandbox, such a line is the system's own.
+    const line = spec.fullAccess ? null : sandboxDenial(p?.item);
     if (!line || denied) return;
     denied = true;
     const command = String((p.item as { command?: unknown }).command ?? "");
@@ -305,11 +307,13 @@ export async function drive(spec: DriverSpec): Promise<void> {
     companion?.tell({ tell: "denial", line, command, thread, log: spec.log, cwd: spec.cwd });
   };
 
-  const sandboxPolicy: SandboxPolicy = {
-    type: "workspaceWrite",
-    writableRoots: spec.writable,
-    networkAccess: true,
-  };
+  const sandboxPolicy: SandboxPolicy = spec.fullAccess
+    ? { type: "dangerFullAccess" }
+    : { type: "workspaceWrite", writableRoots: spec.writable, networkAccess: true };
+  // With no sandbox, `never` refuses outright each command Codex flags (an `rm -f`): its own reviewer judges those.
+  const approvals = spec.fullAccess
+    ? { approvalPolicy: "on-request", approvalsReviewer: "auto_review" }
+    : { approvalPolicy: "never" };
   const completed = new Set<string>();
   const owed = owedTexts();
   let idleWaiters: (() => void)[] = [];
@@ -336,7 +340,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
     // A once text goes as it is: what is owed waits for the next turn.
     const opening = of.once ? null : owed.opening();
     const words = [opening, text].filter((t) => t !== null).join("\n\n") || CARRY_ON_TEXT;
-    const params: TurnStartParams = { ...inputOf(words, of), approvalPolicy: "never", sandboxPolicy };
+    const params: TurnStartParams = { ...inputOf(words, of), ...approvals, sandboxPolicy };
     if (of.once) facts.start(of.id);
     else owed.give(of.id, { own: text, opens: true, named: !("own" in of) });
     let id: string | null = null;
@@ -438,6 +442,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
   process.on("SIGINT", onSignal(130, "SIGINT"));
 
   const subscribe = (rpc: CodexRpc) => {
+    if (spec.commands) recordCommands(rpc, { file: spec.commands, session: spec.session, log });
     rpc.on<TurnCompletedNotification>("turn/completed", (p) => {
       completed.add(p.turn.id);
       const { status, error } = p.turn;
@@ -480,12 +485,16 @@ export async function drive(spec: DriverSpec): Promise<void> {
     const threadParams = {
       cwd: spec.cwd,
       model: spec.model || null,
-      approvalPolicy: "never",
-      sandbox: "workspace-write",
-      config: {
-        "sandbox_workspace_write.writable_roots": spec.writable,
-        "sandbox_workspace_write.network_access": true,
-      },
+      ...approvals,
+      ...(spec.fullAccess
+        ? { sandbox: "danger-full-access" }
+        : {
+            sandbox: "workspace-write",
+            config: {
+              "sandbox_workspace_write.writable_roots": spec.writable,
+              "sandbox_workspace_write.network_access": true,
+            },
+          }),
     };
     const r = spec.threadId
       ? await req<ThreadOpened>("thread/resume", { threadId: spec.threadId, ...threadParams })
