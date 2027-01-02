@@ -21,6 +21,10 @@
 // command of a run whose output shows the sandbox refusing a write (sandboxDenial; RISA-4381: the session stalls
 // while its log stays fresh).
 //
+// Codex's own helper agents (RISA-6373) are threads of their own, told on the same connection: what one says is not
+// the session's, so its size, messages, drafts and turn ends are left out. The record of commands (commands.ts) has
+// what it runs, and a sandbox denial or a refused login it meets is told, as the session meets them too.
+//
 // A text the companion hands over goes to `input`, in the control requests' order, under an id Codex gives back
 // once the text is in the thread. One marked ONCE starts a turn after a failed steer only where app-server itself
 // refused it: after any other failure Codex may have it (turn-facts.ts keeps what became of each, by turn). An idle thread due a carry-on
@@ -441,19 +445,31 @@ export async function drive(spec: DriverSpec): Promise<void> {
   process.on("SIGTERM", onSignal(143, "SIGTERM"));
   process.on("SIGINT", onSignal(130, "SIGINT"));
 
+  /** Whether P is of a helper's thread. Before the session's own is known there is none. */
+  const ofHelper = (p: { threadId?: string } | null | undefined) =>
+    !!state.threadId && !!p?.threadId && p.threadId !== state.threadId;
+
   const subscribe = (rpc: CodexRpc) => {
     if (spec.commands) recordCommands(rpc, { file: spec.commands, session: spec.session, log });
     rpc.on<TurnCompletedNotification>("turn/completed", (p) => {
-      completed.add(p.turn.id);
       const { status, error } = p.turn;
-      log("turn completed", { turnId: p.turn.id, status, ...(error ? { error } : {}) });
       const refused = !!error && loginRefused(error);
+      const ended = { turnId: p.turn.id, status, ...(error ? { error } : {}) };
+      if (ofHelper(p)) {
+        log("helper turn completed", { threadId: p.threadId, ...ended });
+        if (refused) companion?.tell({ tell: "login", refused, at: Date.now() });
+        return;
+      }
+      completed.add(p.turn.id);
+      log("turn completed", ended);
       if (refused || status === "completed") companion?.tell({ tell: "login", refused, at: Date.now() });
       facts.completed(p.turn.id, p.turn.status, state.turnId);
       owed.ended(p.turn.id, refused ? "refused" : status === "failed" ? "failed" : "done");
       if (p.turn.id === state.turnId) toIdle();
     });
     rpc.on<ItemCompletedNotification>("item/completed", (p) => {
+      tellDenial(p);
+      if (ofHelper(p)) return;
       turns.completed(p);
       facts.item(p);
       const { clientId } = p.item as { clientId?: string | null };
@@ -461,10 +477,13 @@ export async function drive(spec: DriverSpec): Promise<void> {
       if (chatFile) chatFile.completed(p);
       else if (clientId) facts.saved(clientId, true);
       if (clientId && facts.isSaving(clientId)) companion?.confirmed(clientId);
-      tellDenial(p);
     });
-    rpc.on<AgentMessageDeltaNotification>("item/agentMessage/delta", turns.delta);
-    rpc.on<ThreadTokenUsageUpdatedNotification>("thread/tokenUsage/updated", tellSize);
+    rpc.on<AgentMessageDeltaNotification>("item/agentMessage/delta", (p) => {
+      if (!ofHelper(p)) turns.delta(p);
+    });
+    rpc.on<ThreadTokenUsageUpdatedNotification>("thread/tokenUsage/updated", (p) => {
+      if (!ofHelper(p)) tellSize(p);
+    });
     rpc.on<ThreadSettingsUpdatedNotification>("thread/settings/updated", (p) => {
       if (p?.threadId === state.threadId) runsOn(p.threadSettings?.model);
     });

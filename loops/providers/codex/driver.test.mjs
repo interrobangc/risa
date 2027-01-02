@@ -604,6 +604,46 @@ describe("codex-driver companion", CASE, () => {
     await wait(() => d.told("turn-start").some((t) => t.turnId === "turn-2"));
   });
 
+  it("keeps a helper agent's thread out of the session's: its size, messages, draft and turn end; not a denial or a refused login (RISA-6373)", async () => {
+    const say = (threadId, method, params) => ({ method, params: { threadId, turnId: "turn-1", ...params } });
+    const size = (inputTokens) => ({ tokenUsage: { last: { inputTokens, cachedInputTokens: 0 } } });
+    const said = (id, text) => ({ item: { type: "agentMessage", id, text } });
+    const item = { type: "commandExecution", id: "c1", command: "git commit", status: "failed" };
+    const denied = { item: { ...item, aggregatedOutput: "EPERM: mkdir" } };
+    const ends = (threadId, error) => {
+      const turn = { id: "turn-1", status: error ? "failed" : "completed", error };
+      return { method: "turn/completed", params: { threadId, turn } };
+    };
+    const helper = [
+      say("thread-helper", "thread/tokenUsage/updated", size(900)),
+      say("thread-helper", "item/agentMessage/delta", { itemId: "h1", delta: "helping" }),
+      say("thread-helper", "item/completed", said("h1", "helped")),
+      say("thread-helper", "item/completed", denied),
+      // Even under the session's own turn id: a helper's end is never the session's.
+      ends("thread-helper", { message: "sign in", codexErrorInfo: "unauthorized" }),
+    ];
+    const own = [
+      say("thread-fake-1", "thread/tokenUsage/updated", size(100)),
+      say("thread-fake-1", "item/completed", said("a1", "done")),
+    ];
+    const d = withCompanion([
+      { on: "turn/steer", has: "help", send: [...helper, ...own] },
+      { on: "turn/steer", has: "end", send: [ends("thread-fake-1", null)] },
+    ]);
+    await wait(() => d.told("hello").length > 0);
+    await d.ask({ op: "input", text: "help" });
+    await wait(() => d.told("size").length > 0 && turnLines(d).length > 0);
+    expect(d.state()).toMatchObject({ status: "running", threadId: "thread-fake-1" });
+    expect(d.told("denial")).toHaveLength(1);
+    expect(d.told("login").map((t) => t.refused)).toEqual([true]);
+    await d.ask({ op: "input", text: "end" });
+    await wait(() => d.told("idle").length > 0);
+    expect(d.told("size").map((t) => t.size)).toEqual([100]);
+    expect(turnLines(d).map((l) => [l.run, l.text])).toEqual([["thread-fake-1", "done"]]);
+    expect(d.told("draft")).toEqual([]);
+    expect(d.told("turn-end")).toMatchObject([{ turnId: "turn-1", status: "completed" }]);
+  });
+
   it("tells how the login did: refused, logged with why, then good; nothing for a turn that failed otherwise (RISA-4289)", async () => {
     const ended = (turnId, status, error) => {
       const said = completed(turnId, status);
@@ -907,7 +947,9 @@ describe("full access and the record (RISA-6046)", CASE, () => {
     expect(turn).toMatchObject({ sandboxPolicy: { type: "workspaceWrite" }, approvalPolicy: "never" });
     expect(thread.approvalsReviewer ?? turn.approvalsReviewer).toBeUndefined();
 
-    const free = start([{ on: "turn/start", send: [DENIED, completed("turn-1")] }], {
+    const over = completed("turn-1");
+    Object.assign(over.params, { threadId: "thread-old" });
+    const free = start([{ on: "turn/start", send: [DENIED, over] }], {
       fullAccess: true,
       threadId: "thread-old",
     });

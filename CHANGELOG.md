@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A change to `agents` in `machine.json` moves the sessions already there:** an orchestrator or a planner kept the program it was recorded on through every hand-over and reopening. Once the setting names another program for its role, or none, it goes there in a fresh conversation, at its next hand-over or when it is opened again after it ended, and at once where it waits on the old program's usage limit. One started on a `--model`, or on a model its topic's row sets, stays. A project does nothing (RISA-4383)
+- **A session on Codex may use Codex's own helper agents:** its prompt told it to do a subagent's work itself. Now it names Codex's helpers, and what a helper says stays out of the session's chat, size and turns; the commands it runs are on record as before. They spend Codex usage of their own. A project does nothing (RISA-6373)
+
 ## v0.70.1
 
 ### Changes a project may need to act on

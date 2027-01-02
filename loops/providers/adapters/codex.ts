@@ -175,7 +175,7 @@ export const codexPreface = (turnLine: string, interactive = false) =>
     interactive
       ? "- Put a question to the user in plain text, by `risa:asking`: they talk to you here."
       : "- Put a question to the user with `risa ask`, unless the prompt sends your questions elsewhere.",
-    "- Message a session with `risa message`. Do a subagent's work yourself. Run a background command, and its wait, in the foreground.",
+    "- Message a session with `risa message`. Subagents: `spawn_agent`, then `wait_agent` before your turn ends. Run a background command, and its wait, in the foreground.",
     turnLine,
   ].join("\n");
 
