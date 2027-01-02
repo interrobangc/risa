@@ -1,4 +1,4 @@
-// Away mode (RISA-5788): while it is on, no session opens a question dialog. One row on the hub (kind
+// Away mode (RISA-5788): the user is away, so cards wait or go to the session they named. One row on the hub (kind
 // `away-mode`, key `fleet`) for the whole fleet, and this machine's copy of the last one it saw
 // (`away.json` in the machine folder), which stands in while the hub can't be read. The only reader and
 // writer of either; commands, hooks and the dispatcher ask it, through sessions' door where they are outside.
@@ -14,8 +14,7 @@
 //   denyPush()           a hook's deny decision for Claude's own push to the phone
 //   cardAnswer(…)        whose answer a card's is, while it is on
 //
-// Every hook loads this, so the store's modules load on a call. The guard is the one hook that asks the hub,
-// only as a dialog is about to open, and for LIMIT_MS at most.
+// Every hook loads this, for the dialog's guard, so the store's modules load on a call; the guard asks no hub.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -224,73 +223,46 @@ export function consoleFlip(
 export const mayFlip = (session: Talker | null): boolean =>
   session === null || isMainBacklog(session) || session.kind === COORDINATOR_KIND || session.kind === "inbox";
 
-/** What to do in place of a dialog, for a session. */
+/** What to do in place of a dialog, in a session nobody watches. */
 const INSTEAD = () =>
   `File the question instead (the skill risa:asking, \`${toolCmd.prd} ask\`), and go on with other work.`;
 const SUBAGENT = () =>
   `Put the question in what you hand back to the session that started you, which files it (\`${toolCmd.prd} ask\`), and go on with what doesn't depend on it.`;
 
-/** The same by day, where the user may be reading along. */
+/** The same in one the user may be reading along in. */
 const IN_TEXT = () =>
   `Ask in plain text instead, at the end of your reply, and with no answer in 30 seconds, or 10 minutes while the user talks with you, file it (the skill risa:asking, \`${toolCmd.prd} ask\`).`;
-
-/** What SESSION does when the user has written to it: they are back. */
-function whenBack(session: Talker | null): string {
-  if (session && isMainBacklog(session))
-    return `If the user has just written to you, they are back: answer them in plain text and have the coordinator turn it off (with none live, run \`${toolCmd.prd} away off\`).`;
-  if (mayFlip(session))
-    return `If the user has just written to you, they are back: run \`${toolCmd.prd} away off\`, then ask in plain text.`;
-  return "If the user has just written to you, answer them in plain text, and tell your project's backlog session by message that they are back.";
-}
 
 /**
  * Why a question dialog doesn't open, in any session, and what to do instead (RISA-6062): the console doesn't show
  * one, nothing outside the session can close it, and the session takes no message until it is answered in its own tab.
- * SESSION: the recorded one it would open in; null: none. SUBAGENT: a subagent's call. AWAY: the row.
+ * SESSION: the recorded one it would open in; null: none. SUBAGENT: a subagent's call. Away mode changes none of it
+ * (RISA-6317): a question in text is filed by itself when nobody answers.
  */
-export function dialogRefusal({
-  session,
-  subagent,
-  away,
-}: {
-  session: Talker | null;
-  subagent: boolean;
-  away: AwayMode | null;
-}): string {
-  const instead = () => (subagent ? SUBAGENT() : INSTEAD());
-  if (away?.on) {
-    const back = subagent ? "" : ` ${whenBack(session)}`;
-    return `Away mode is on since ${away.since}${away.why ? ` ("${away.why}")` : ""}: no session opens a question dialog, for anything. ${instead()}${back}`;
-  }
-  if (subagent) return `Nobody watches a subagent, so it opens no question dialog. ${instead()}`;
+export function dialogRefusal({ session, subagent }: { session: Talker | null; subagent: boolean }): string {
+  if (subagent) return `Nobody watches a subagent, so it opens no question dialog. ${SUBAGENT()}`;
   if (session && !userFacing(session))
-    return `Nobody watches this session, so it opens no question dialog. ${instead()}`;
+    return `Nobody watches this session, so it opens no question dialog. ${INSTEAD()}`;
   return `No session opens a question dialog: the console doesn't show it, and this session would take no message until it was answered here. ${IN_TEXT()}`;
 }
 
 /**
  * A hook's answer to a question dialog about to open in ENV's session: the deny decision, always. SUBAGENT as
- * dialogRefusal's. Away mode, and a failure to read it, only change the reason given.
+ * dialogRefusal's. A session's record that can't be read only changes the reason given.
  */
-export function denyDialog(
-  { subagent, env }: { subagent: boolean; env: NodeJS.ProcessEnv },
-  opts: Omit<AwayOpts, "env"> = {},
-): string {
+export function denyDialog({ subagent, env }: { subagent: boolean; env: NodeJS.ProcessEnv }): string {
   let why: string;
   try {
     const { RISA_SESSIONS_DIR: dir, RISA_SESSION_NAME: name } = env;
     const record: SessionRecord | null = dir && name ? readRecord(dir, name) : null;
-    const { row, unread } = awayNow({ ...opts, env });
-    // No copy here either: this machine may have missed the switch.
-    if (!row && unread !== null) throw new Error(unread);
-    why = dialogRefusal({ session: record && name ? { ...record, name } : null, subagent, away: row });
+    why = dialogRefusal({ session: record && name ? { ...record, name } : null, subagent });
   } catch (e) {
-    say("whether away mode is on couldn't be checked, so the question dialog is refused", e);
+    say("which session a question dialog opens in couldn't be read, so the dialog is refused", e);
     // Names no command: what they are called is in the project's config, which may be what can't be read.
     const instead = subagent
       ? "Put the question in what you hand back to the session that started you."
       : "File the question instead, as the skill risa:asking says; if the user is writing to you now, ask them in plain text.";
-    why = `Whether away mode is on couldn't be checked (${e instanceof Error ? e.message : String(e)}), so no question dialog opens. ${instead}`;
+    why = `No session opens a question dialog. ${instead}`;
   }
   return denyCall(why);
 }

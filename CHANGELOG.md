@@ -8,6 +8,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **A card shows in the console as soon as it arrives:** outside away mode the backlog session judges every complete card `now`, urgent or not, so Risa Console shows it with its options to tap. The user's phone may ring for it once they have written nothing to that session for 10 minutes. A project does nothing (RISA-6330)
 - **Risa's hooks run in Codex sessions:** Codex held them as untrusted, so in a background Codex session the guards on kills, stdin and heavy checks stopped nothing, and no heartbeat or context size was read. Each session now trusts the hooks Risa started it with, and no others: your own and the project's stay as Codex has them. A session already open gets them at its next start. A project does nothing (RISA-6376)
+- **The asking skill is now five:** `asking` (a session's own question), and the new `relaying` (the backlog session, other sessions' questions), `orders` (an order to question, or not finished), `writing` (to the user, and reports) and `ringing` (a ping, an alarm). A project with steps of its own in `roles.asking.additions` moves those of a new skill's moment to `roles.<skill>.additions`; one that names a section of `risa:asking` which moved names the new skill. Without either it does nothing (RISA-6317)
+- **Away mode no longer changes how a session asks:** a question is text, and files itself when nobody answers, away or not. While it is on, the coordinator keeps the lanes going, files what needs the user and works round it; cards still wait for the user, or the session they named. A project does nothing (RISA-6317)
 
 ## v0.70.2
 

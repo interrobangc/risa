@@ -14,7 +14,7 @@
 //                   finished, is questioned before it is carried out, and a thought is no order: every
 //                   kind (the user, 2026-12-29, RISA-5877; 2026-12-30, RISA-6021).
 //   skim            how to write what the user reads: every kind but the slice, which writes to its
-//                   orchestrator (the user, 2026-12-29, p599). risa:asking has both in full.
+//                   orchestrator (the user, 2026-12-29, p599). risa:orders and risa:writing have them in full.
 //   temp-files      the one folder a session may write temp files in: a write to /tmp waits on a
 //                   permission prompt nobody sees, all night (RISA-2522).
 //   bye             a message of just "bye": the role doc's own checks (bye_checks), then the command.

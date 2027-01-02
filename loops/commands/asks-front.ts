@@ -289,7 +289,7 @@ function sayAway() {
     const { row } = awayNow();
     if (row?.on)
       console.log(
-        `Away mode is on since ${row.since}: show none of these in a dialog, judge each, and leave them for the user's return.\n`,
+        `Away mode is on since ${row.since}: judge each of these, and leave them for the user's return.\n`,
       );
   } catch (e) {
     console.error(`warning: away mode couldn't be read: ${e instanceof Error ? e.message : String(e)}`);

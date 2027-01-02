@@ -129,25 +129,17 @@ describe("who may do what", () => {
       expect(mayFlip(s), s.name).toBe(false);
   });
 
-  it("refuses every dialog, and by day tells the user's own chats to ask in text, a subagent and a session nobody watches to file it (RISA-6062)", () => {
+  it("refuses every dialog, and tells the user's own chats to ask in text, a subagent and a session nobody watches to file it (RISA-6062)", () => {
     const backlog = { name: "backlog", kind: "backlog" };
     const planner = { name: "plan-tarts", kind: "plan" };
     const lead = { name: "lead-ovens", kind: "backlog", role: "lead", interactive: false };
-    const inText = (/** @type {any} */ session, /** @type {boolean} */ subagent, /** @type {any} */ away) => {
-      const why = dialogRefusal({ session, subagent, away });
+    const inText = (/** @type {any} */ session, /** @type {boolean} */ subagent) => {
+      const why = dialogRefusal({ session, subagent });
       expect(why).toContain("question dialog");
       return why.includes("no answer in 30 seconds");
     };
-    for (const session of [backlog, lead, planner, null])
-      for (const subagent of [true, false]) expect(inText(session, subagent, on(T0))).toBe(false);
-    const off = nextAway(on(T0), { on: false, by }, T0);
-    expect([backlog, lead, planner, null].map((s) => inText(s, false, off))).toEqual([
-      true,
-      true,
-      false,
-      true,
-    ]);
-    expect([backlog, null].map((s) => inText(s, true, null))).toEqual([false, false]);
+    expect([backlog, lead, planner, null].map((s) => inText(s, false))).toEqual([true, true, false, true]);
+    expect([backlog, null].map((s) => inText(s, true))).toEqual([false, false]);
   });
 
   it("takes a card's answer from the session named for it alone, and only to build it", () => {
@@ -204,7 +196,7 @@ it("asks the hub though another call found it down a moment ago", async () => {
   }
 });
 
-it("the guard goes by the copy, inside its hook's own time limit, with a hub that never answers", async () => {
+it("the guard answers inside its hook's own time limit, with a hub that never answers", async () => {
   const silent = createServer(() => {});
   await new Promise((done) => silent.listen(0, "127.0.0.1", () => done(null)));
   try {
@@ -212,7 +204,7 @@ it("the guard goes by the copy, inside its hook's own time limit, with a hub tha
     const port = /** @type {import("node:net").AddressInfo} */ (silent.address()).port;
     const RISA_HUB_URL = `postgres://u:p@127.0.0.1:${port}/none`;
     const dir = join(home, ".risa");
-    refreshAway({ hub: () => [{ key: "fleet", record: on(T0) }], dir });
+    mkdirSync(dir);
     const sessions = join(home, ".sessions");
     mkdirSync(sessions);
     const RISA_SESSION_PID = String(process.pid);
@@ -237,43 +229,27 @@ it("the guard goes by the copy, inside its hook's own time limit, with a hub tha
     expect([r.status, r.signal], String(r.stderr)).toEqual([0, null]);
     const said = JSON.parse(String(r.stdout)).hookSpecificOutput;
     expect(said.permissionDecision).toBe("deny");
-    // The copy's own reason: a guard that couldn't check refuses too, and gives another.
-    expect(said.permissionDecisionReason).toContain(on(T0).why);
+    // The session's own reason: a guard that couldn't read its record refuses too, and gives another.
+    expect(said.permissionDecisionReason).toContain("no answer in 30 seconds");
   } finally {
     silent.close();
   }
-});
-
-it("the guard refuses a dialog, and says so, when neither the hub nor the copy can say whether it is on", () => {
-  const dir = testTempDir("away-broken-");
-  const down = () => {
-    throw new Error("the oven is out");
-  };
-  const asked = () => denyDialog({ subagent: false, env: {} }, { hub: down, dir });
-  // No copy: this machine may have missed the switch.
-  expect(JSON.parse(asked()).hookSpecificOutput.permissionDecision).toBe("deny");
-  writeFileSync(join(dir, AWAY_COPY), "{");
-  expect(JSON.parse(asked()).hookSpecificOutput.permissionDecision).toBe("deny");
-  expect(asked()).toContain("couldn't be checked");
-  const never = denyDialog({ subagent: false, env: {} }, { hub: () => [], dir: testTempDir("away-never-") });
-  expect(never).toContain("No session opens a question dialog");
 });
 
 it("the guard refuses where a config can't be read: the machine's, or the project's, which names the commands", () => {
   const home = testTempDir("away-config-");
   mkdirSync(join(home, ".risa"));
   const { RISA_HUB_URL: _hub, RISA_MACHINE_CONFIG: _machine, ...bare } = process.env;
-  const denied = (/** @type {boolean} */ subagent, /** @type {any} */ opts = {}) =>
-    JSON.parse(denyDialog({ subagent, env: { ...bare, HOME: home } }, opts) || "null")?.hookSpecificOutput
+  const denied = (/** @type {boolean} */ subagent) =>
+    JSON.parse(denyDialog({ subagent, env: { ...bare, HOME: home } }) || "null")?.hookSpecificOutput
       .permissionDecision === "deny";
-  expect(denied(false)).toBe(true); // no machine config: no hub, so no away mode
+  expect(denied(false)).toBe(true);
   writeFileSync(join(home, ".risa", "machine.json"), "{");
   expect(denied(false)).toBe(true);
   const project = process.env.RISA_CONFIG;
   process.env.RISA_CONFIG = join(home, "gone.json");
   try {
-    const hub = () => [{ key: "fleet", record: on(T0) }];
-    expect([true, false].map((subagent) => denied(subagent, { hub, dir: home }))).toEqual([true, true]);
+    expect([true, false].map(denied)).toEqual([true, true]);
   } finally {
     if (project === undefined) delete process.env.RISA_CONFIG;
     else process.env.RISA_CONFIG = project;

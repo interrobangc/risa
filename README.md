@@ -330,12 +330,12 @@ other machines' claims; unread while the hub can't serve), and the repos pinned 
 `accounts`, nothing changes.
 
 Away mode is one switch for the whole fleet, for when nobody is there to answer: `risa away on [--why "<text>"]
-[--cards <session>]`, `risa away off`, and `risa away` to see it. While it is on, every session files its
-questions with `risa ask`, and they wait. Topics' cards wait too, unless `--cards` names a session, which may
+[--cards <session>]`, `risa away off`, and `risa away` to see it. While it is on, the
+coordinator keeps the lanes going, files what needs you and works round it. Topics' cards wait, unless `--cards` names a session, which may
 accept them and nothing else; an accepted card shows who accepted it. Turning it on lists the sessions already
-stopped on an open dialog, which it can't close. No session opens a question dialog at other times either: a
+stopped on an open dialog, which it can't close. No session opens a question dialog, away mode or not: a
 hook refuses each, in every project, as the console can't show one and its session takes no message until it is
-answered. By day a question comes as text, and is filed after 30 seconds' silence. Away mode never turns itself
+answered. A question comes as text, and is filed after 30 seconds' silence. Away mode never turns itself
 on or off, and it changes nothing about what always waits for you (releases, going live, money, data, holds). It
 doesn't cover a Claude you open outside Risa; a machine that can't reach the hub goes by the last setting it
 saw. Tell the backlog session that you go or are back: the coordinator turns it on and off. You can also do it with
