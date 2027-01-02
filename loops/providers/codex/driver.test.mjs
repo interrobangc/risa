@@ -950,7 +950,7 @@ describe("full access and the record (RISA-6046)", CASE, () => {
       ...[review("approved"), review("denied"), asked, completed("turn-1")],
     ];
     const d = start([{ on: "turn/start", send }], { commands, fullAccess: true });
-    await wait(() => d.state()?.status === "idle" && d.sent("turn/start").length);
+    await wait(() => wholeLines(commands).length >= 6); // The earlier line and all five new events.
     const [earlier, ...lines] = wholeLines(commands).map((l) => JSON.parse(l));
     expect(earlier).toEqual({ event: "earlier" });
     expect(lines).toMatchObject([
@@ -967,6 +967,41 @@ describe("full access and the record (RISA-6046)", CASE, () => {
     }
     // The request that reached the driver was answered, never left waiting.
     await wait(() => fakeRecord(d.record).some((m) => m.id === 900 && m.result?.decision === "decline"));
+  });
+
+  it("records a blocking PreToolUse hook and its reason without copying private context", async () => {
+    const commands = join(testTempDir("cmds-"), "codex-commands.jsonl");
+    const sourcePath = "/<session-flags>/config.toml";
+    const id = `pre-tool-use:0:${sourcePath}:call_demo`;
+    const hook = (eventName, status, entries = []) => ({
+      method: "hook/completed",
+      params: { run: { id, eventName, status, sourcePath, entries } },
+    });
+    const send = [
+      hook("postToolUse", "blocked"),
+      hook("preToolUse", "completed"),
+      hook("preToolUse", "failed"),
+      hook("preToolUse", "blocked", [
+        { kind: "context", text: "private" },
+        { kind: "feedback", text: "kill by pid" },
+      ]),
+      item("item/started"),
+    ];
+    start([{ on: "turn/start", send }], { commands });
+    await wait(() => wholeLines(commands).some((line) => JSON.parse(line).event === "start"));
+    const lines = wholeLines(commands).map((line) => JSON.parse(line));
+    expect(lines).toEqual([
+      {
+        at: expect.any(String),
+        session: "slice-fable-1",
+        event: "refused",
+        by: "hook",
+        id,
+        sourcePath,
+        why: "kill by pid",
+      },
+      expect.objectContaining({ event: "start" }),
+    ]);
   });
 
   it("makes the record readable by its owner alone", async () => {

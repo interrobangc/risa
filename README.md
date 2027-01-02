@@ -119,7 +119,10 @@ starts; Codex's own reviewer judges the commands Codex flags (an `rm -f`). Every
 job keeps its sandbox. `"builder": { "sandbox": true }` puts it back for those two, from each session's next fresh
 start. What a project's Codex sessions run is on record in
 `.loops/.sessions/.headless/codex-commands.jsonl` of its main checkout: each command's start and end with its
-folder, time and exit, what was typed into it, and what was refused. It stays when a session is removed.
+folder, time and exit, what was typed into it, and refusals by the reviewer, driver or a PreToolUse hook.
+For a blocked tool call, Codex reports the hook's source, run id and reason, without the command.
+Codex 0.177.4 skips Risa's untrusted hooks in driver sessions (RISA-6376), so those guards offer
+no protection there. The record stays when a session is removed.
 
 `usage` sets the dispatcher's usage lines, in percent of each plan window, the same on
 every plan: at a `drain` line nothing new starts, plans or reopens; at a `stop` line the
