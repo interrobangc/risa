@@ -84,14 +84,14 @@ describe("a session's launch", () => {
     expect(gather("hotfix").drops).toEqual([]);
   });
 
-  it("gives full access to a topic's builder, a hotfix and a lead alone, and to none where the machine keeps the sandbox (RISA-6046)", () => {
+  it("gives full access to a topic's builder, a hotfix, a planner and a lead alone, and to none where the machine keeps the sandbox (RISA-6046)", () => {
     const full = (/** @type {any} */ over = {}) =>
       names.kinds.filter((kind) => gather(kind, { background: true, cli: "codex", ...over }).fullAccess);
-    expect(full()).toEqual(["hotfix"]);
+    expect(full()).toEqual(["hotfix", "plan"]);
     // The mark counts on a topic's own session alone.
-    expect(full({ builder: true })).toEqual(["hotfix", "prd"]);
-    expect(full({ role: "lead" })).toEqual(["backlog", "hotfix"]);
-    expect(full({ role: "researcher" })).toEqual(["hotfix"]);
+    expect(full({ builder: true })).toEqual(["hotfix", "plan", "prd"]);
+    expect(full({ role: "lead" })).toEqual(["backlog", "hotfix", "plan"]);
+    expect(full({ role: "researcher" })).toEqual(["hotfix", "plan"]);
     const machine = join(root, "sandboxed.json");
     writeFileSync(machine, JSON.stringify({ repos: [], builder: { sandbox: true } }));
     const kept = { env: { ...env, RISA_MACHINE_CONFIG: machine } };

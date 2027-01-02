@@ -51,7 +51,7 @@ It came from backlog (`backlog/PAGE.md`, RISA-4799): its home in the private sto
 One rule for a start, a restart and a hand-over (model-override, the user, 2026-12-29); the first that names one wins:
 
 1. **The model asked for** at the start (`asked`), kept through every later start of the session.
-2. **The model its topic's row sets** (`flagged`, `flags`): a lander row's setting, `builder-fable`, `design-fable`.
+2. **The model its topic's row sets** (`flagged`, `flags`): a lander row's setting, `builder-fable`, `builder-codex`, `planner-codex`, `design-fable`; of two that count for one role, the first in the table.
 3. **The model it last ran on** (`recorded`), unless the row put it there and, read now, no longer does. A row that can't be read (`flags: null`) takes nothing off.
 4. **Its role's usual one.**
 

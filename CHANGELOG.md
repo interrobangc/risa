@@ -8,6 +8,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **Risa's hooks run in Codex sessions:** Codex held them as untrusted, so in a background Codex session the guards on kills, stdin and heavy checks stopped nothing, and no heartbeat or context size was read. Each session now trusts the hooks Risa started it with, and no others: your own and the project's stay as Codex has them. A session already open gets them at its next start. A project does nothing (RISA-6376)
 
+- **One topic's builder or planner can run on Codex:** the row flags `builder-codex` and `planner-codex` (`risa backlog prd set <topic> flags+=builder-codex`) put that topic's session on `gpt-6.3-astra` from its next fresh start or hand-over, whatever the machine's setting; take the flag off to go back. `builder-codex` is refused beside `builder-fable`; `planner-codex` beside `design-fable` leaves the reviews on Fable. A planner on Codex runs without Codex's sandbox, as a builder does; `"builder": { "sandbox": true }` puts it back. Set a flag only once every machine that works on the project runs this release: an older one refuses it (RISA-6374)
 - **A question with options from a Codex session the user talks to is a card** they can answer in Risa Console: the session files it at once instead of writing it in its reply, and the answer, wherever it is given, starts its next turn. An open question stays in its reply. A session already open gets this at its next start. A project does nothing (RISA-6042)
 
 ## v0.70.2
