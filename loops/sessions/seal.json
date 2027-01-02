@@ -181,6 +181,7 @@
     "recordLimits",
     "recordLive",
     "recordNames",
+    "recordAnswered",
     "recordSeen",
     "refreshAway",
     "releaseAsk",

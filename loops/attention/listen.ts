@@ -28,10 +28,9 @@ import { join } from "node:path";
 import { connect as connectHub, HubDown } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
-import { span } from "../shared/span.ts";
 import { awaitingAsks, getAsk, settleAsk } from "./asks.ts";
 import { AskError, isDue } from "./ask-record.ts";
-import { clock } from "./ask-text.ts";
+import { answerLines } from "./ask-text.ts";
 import { askNamed, asksProjectOf, drainQueue, storeFor } from "./asks-store.ts";
 import { ALL_THERE, heldFor, relayOverdue } from "./reach.ts";
 import type { Ask } from "./ask-record.ts";
@@ -274,21 +273,7 @@ export async function waitAsk(
           }
         }
         if (a.answeredAt) {
-          print(a.answer);
-          if (a.defaulted && a.skeptic?.verdict === "decide")
-            print(`(decided by skeptic ${a.skeptic.id}: ${a.skeptic.why}; listed under "decided for you")`);
-          else if (a.defaulted)
-            print(
-              `(defaulted: no answer in ${span(Date.parse(a.defaultAt) - Date.parse(a.askedAt))}, so it took the recommendation at ${clock(a.answeredAt)}; the user sees it under "decided for you")`,
-            );
-          else if (a.settled && !a.onOrder)
-            print(
-              `(settled: a triager answered it at ${clock(a.answeredAt)}, not the user; the user sees it under "decided for you")`,
-            );
-          else if (a.onOrder)
-            print(
-              `(answered on the user's order ${a.onOrder} at ${clock(a.answeredAt)}, not by the user; they see it under "decided for you")`,
-            );
+          for (const line of answerLines(a)) print(line);
           return 0;
         }
         if (a.doneAt) fail(`${id} was dismissed without an answer`);

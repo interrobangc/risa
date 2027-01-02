@@ -34,13 +34,20 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 The question is text. One the user doesn't answer goes to the list of asks, which the console shows; their phone rings for it once it is judged `now`.
 
 1. **Explain it first, in full:** the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off, the options in words and your pick. A relayed card goes in word for word.
-2. **Ask in plain text, at the end of that message.** Start a background `sleep 30` before you send it, because nothing else wakes you. **On Codex,** with no background runs, send the question as a message while your turn is still open, then run `sleep 30` in the foreground, and only then end the turn or go on to step 3.
+2. **Ask in plain text, at the end of that message.** Start a background `sleep 30` before you send it, because nothing else wakes you. **On Codex** this step is another: _On Codex_, below.
 3. **No answer when it wakes you:** file it at once, with no evidence file and no skeptic: `risa ask --unanswered --topic <t> --question "<text>" --option "<a>" --option "<b>" --recommend "<a>" --waits` (or `--defaults`: _What silence means_, below). Make it stand alone, because they may see only that. Then go on with _Once it is filed_. One that is filed already (another session's, that you relay) needs no second filing.
 4. **A message from them in between cancels the filing:** answer that instead, and ask again at the end of your answer if the question still stands.
 5. **"Step me through these"** (or the like) gets one question at a time, in text, the next as soon as they answer.
 6. **In away mode, file it at once,** unless they are talking with you.
 
-**While they talk with you,** file nothing, away mode or not: they are reading your reply, on the console or the phone too. They are, from their first message to you until 10 minutes pass with none. A question then stays in your text, and the wait of step 2 is `sleep 600`, not 30 seconds. No message by then: they have gone quiet, so file it at once. **On Codex,** hold no turn open for it: end the turn with the question in your text. The carry-on turn that starts after 15 idle minutes wakes you: file it there, or in any turn before it that finds them quiet for 10.
+**While they talk with you,** file nothing, away mode or not: they are reading your reply, on the console or the phone too. They are, from their first message to you until 10 minutes pass with none. A question then stays in your text, and the wait of step 2 is `sleep 600`, not 30 seconds. No message by then: they have gone quiet, so file it at once.
+
+### On Codex
+
+Nothing wakes you there but a message, a filed question's answer or 15 idle minutes, so never hold a turn open for an answer.
+
+- **A question with options** is filed at once, whether or not they talk with you: step 1's text in your reply, then step 3's `risa ask --unanswered …`, then end your turn. The console shows it as a card with a button for each option. The answer starts your next turn; if they answer in your chat instead, record it (_Once it is filed_, 3).
+- **An open question,** with no options to pick from, stays in plain text at the end of your reply. File it only when a later turn finds them quiet for 10 minutes.
 
 ## Through `risa ask`
 
@@ -68,7 +75,7 @@ The question is text. One the user doesn't answer goes to the list of asks, whic
 ## Once it is filed
 
 1. **It rings by itself, or not:** the backlog session judges it, and the user's phone rings only for one it judges `now`. You send no push.
-2. **Your one wait brings the answer:** keep `risa wait any` running in the background, with no `--timeout`, and go on with what doesn't depend on the answer. A slice, a task or a helper agent waits on the question alone: `risa ask --wait <id>`, in the background.
+2. **Your one wait brings the answer:** keep `risa wait any` running in the background, with no `--timeout`, and go on with what doesn't depend on the answer. On Codex, in a session the user talks to, run no wait: the answer starts your next turn. A slice, a task or a helper agent waits on the question alone: `risa ask --wait <id>`, in the background.
 3. **The user answers in your session instead:** record it with `risa answer <id> "<reply>" --said "<their words>"`.
 
 ## An order you should question

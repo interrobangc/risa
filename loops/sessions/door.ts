@@ -98,7 +98,7 @@ export { modelByWords, releaseAsk, releaseCommand, releaseScript, scriptLoops } 
 export { sweepMain } from "./tabs.ts";
 export { byHere } from "./written-by.ts";
 export { keepsOneWait, oneWaiter, waitCommand } from "./wait-words.ts";
-export { foregroundWait, recordSeen } from "./heard.ts";
+export { foregroundWait, recordAnswered, recordSeen } from "./heard.ts";
 export { PromptRefusal, STANDING_KINDS } from "./prompt-kinds.ts";
 export { DEFAULT_MAX_BACKLOG_SESSIONS, isRequestError } from "./request-error.ts";
 export {

@@ -25,6 +25,7 @@
 // says alone. Codex may have had that text; twice is better than never.
 //
 // Phone chat is codex-chat.ts's: the turns, a text it handed over, and a text whose held note is its own go there.
+// So are the answers to the questions the session filed codex-answers.ts's: an idle thread is told them (RISA-6042).
 //
 // Before each hand-over, and before it lets an idle thread that is due carry on, it reads the session's record:
 // ended, or past the start's slack gone or naming another pid (within it the start's own write may still be to
@@ -52,6 +53,7 @@ import { wakeTender } from "../fleet/door.ts";
 import { adapterFor, adapters, noteLogin } from "../providers/door.ts";
 import type { CompanionSay, DriverTell, HandedText } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { codexAnswers } from "./codex-answers.ts";
 import { codexChat, type CodexChat } from "./codex-chat.ts";
 import { writeCodexSize } from "./context-size.ts";
 import { inboxText } from "./inbox-post.ts";
@@ -332,6 +334,7 @@ export function companion({
   const sessions = env.RISA_SESSIONS_DIR || "";
   let driver: Hello | null = null;
   let chat: CodexChat | null = null;
+  let answers: ReturnType<typeof codexAnswers> | null = null;
   let idle = false;
   let due = false;
   let ended = false;
@@ -406,7 +409,10 @@ export function companion({
     say({ say: "wake" });
   };
   const startLook = () => {
-    if (looking || ended || !driver || !sessions) return;
+    if (ended || !driver || !sessions) return;
+    // Beside the mail's look: a hub that is slow to list the asks holds up no message.
+    answers?.look();
+    if (looking) return;
     looking = true;
     look = lookOnce()
       // A later look tries again; thrown on, it would end the companion.
@@ -485,12 +491,31 @@ export function companion({
           idle = t.idle;
           due = t.due;
           chat = codexChat({ hello: t, env, cli, mine: isMine, say, log });
-          recovered = Promise.all(t.texts.filter((x) => !chat?.owns(x)).map((text) => mail.recover(text)));
+          if (sessions)
+            answers = codexAnswers({
+              main: dirname(dirname(sessions)),
+              session: t.session,
+              env,
+              started: () => {
+                const says = recordSays();
+                return says !== "unsure" && "mine" in says ? (says.mine?.started ?? null) : null;
+              },
+              say,
+              log,
+              retryMs: (failures) => mailRetryMs(failures, pollMs),
+            });
+          if (idle) answers?.idle();
+          recovered = Promise.all(
+            t.texts
+              .filter((x) => !chat?.owns(x))
+              .map((text) => (answers?.owns(text) ? answers.recover(text) : mail.recover(text))),
+          );
           timer = setInterval(startLook, pollMs);
           return startLook();
         case "turn-start":
           idle = false;
           due = false;
+          answers?.turnStart();
           return chat?.turnStart(t.turnId);
         case "turn-end":
           return chat?.turnEnd(t);
@@ -499,6 +524,7 @@ export function companion({
         case "idle":
           idle = true;
           due = t.due;
+          answers?.idle();
           if (due) startLook();
           return;
         case "draft":
@@ -513,9 +539,11 @@ export function companion({
           return report(t);
         case "taken":
           chat?.heard(t.id, "taken");
+          answers?.heard(t.id, { via: t.via });
           return mail.heard(t.id, { via: t.via });
         case "refused":
           chat?.heard(t.id, "refused");
+          answers?.heard(t.id, { error: t.error });
           return mail.heard(t.id, { error: t.error });
         case "unsure":
         case "confirmed":
@@ -527,6 +555,7 @@ export function companion({
       ended = true;
       if (timer) clearInterval(timer);
       mail.driverGone();
+      answers?.end();
       // Not a recovery that waits to try again: the look, and what is settled at once.
       await Promise.all([
         chat?.end(),

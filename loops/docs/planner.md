@@ -17,7 +17,7 @@ For a planning agent: writing a PRD and its plan on `plan/<topic>` in `.loops/pl
 
 **The card** (_The card_) comes before step 3: write nothing of the PRD before its answer. No card for a `standing` row, a hotfix or a replan of unchanged scope; a topic talked through gets one too, or the `no-card-wait` flag. A reopened planner plans to its answered card, never a second. A waiting card holds a planner slot for 15 minutes; the lookahead always counts it. A project's planner additions may change the card or turn it off.
 
-**A topic's models:** its planner runs on Opus, its plan pass and code reviews on another program's model than their author's; `plan-skeptic-fable` puts its plan pass on Fable, `code-skeptic-fable` its code reviews, `skeptic-fable` both, and `design-fable` all three. The plan pass is its one review: it starts on its landed plan.
+**A topic's models:** its planner runs on Opus, its plan pass and code reviews on another program's model than their author's; `plan-skeptic-fable` puts its plan pass on Fable, `code-skeptic-fable` its code reviews, `skeptic-fable` both, and `design-fable` all three; `planner-codex` puts the planner, `builder-codex` the builder, on Codex. The plan pass is its one review: it starts on its landed plan.
 
 ## What to ask
 

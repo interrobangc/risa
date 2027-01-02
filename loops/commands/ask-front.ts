@@ -179,6 +179,7 @@ import {
   askNamed,
   getAsk,
   hubOut,
+  inOneWait,
   noOrderOn,
   queueEntries,
   resolveReply,
@@ -187,7 +188,7 @@ import {
 import type { Ask, AsksAt, Word } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { kindOfName } from "../roles/door.ts";
-import { COORDINATOR, callerIdentity, factsPaths } from "../sessions/door.ts";
+import { COORDINATOR, callerIdentity, callerSession, factsPaths, recordAnswered } from "../sessions/door.ts";
 import type { ProjectSession } from "../sessions/door.ts";
 import { WordRefusal, checkOrder, noOrderThere, wordIn } from "./answer-word.ts";
 import { dirOf, fail, nowOf } from "./ask-args.ts";
@@ -280,6 +281,15 @@ async function answer(argv: string[]) {
     closeOut: session !== null && kindOfName(session) === "tender" && (await endsIdleLane(picked)),
     ...(settled ? { settled, by, coordinated } : {}),
   });
+  const own = project === null ? callerSession(main, process.env) : null;
+  if (own && inOneWait(a, own)) {
+    try {
+      recordAnswered(process.env, process.cwd(), a.id);
+    } catch (e) {
+      // The answer stands: at worst the session is told its own words.
+      console.error(`warning: ${a.id}'s answer may be told to this session again: ${(e as Error).message}`);
+    }
+  }
   const how = settled ? "settled" : marks.acceptedBy ? "accepted" : "answered";
   console.log(`${askNamed(at, a.id)} ${how}: ${a.answer}`);
 }

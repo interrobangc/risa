@@ -81,7 +81,7 @@ Arrived (RISA-4803):
 
 ## Receiving from providers
 
-Arrived (RISA-4804): the Codex companion, `codex-companion.ts`, the command a Codex session's driver starts and talks with (`loops/providers/PAGE.md`). It reads the session's mail and its record, and passes on what the driver tells: a reading, a size, a draft, a denial. `companion-gone.ts` reports one that kept dying, from the session's hook.
+Arrived (RISA-4804): the Codex companion, `codex-companion.ts`, the command a Codex session's driver starts and talks with (`loops/providers/PAGE.md`). It reads the session's mail and its record, and passes on what the driver tells: a reading, a size, a draft, a denial. `codex-answers.ts` tells its idle thread the answers to the questions the session filed, as no background wait does there; what it told is in the one wait's heard file. `companion-gone.ts` reports one that kept dying, from the session's hook.
 
 Not here yet:
 

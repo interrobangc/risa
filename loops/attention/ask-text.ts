@@ -223,3 +223,16 @@ export function formatAsks(asks: Ask[], owed: Owed, now: number = Date.now()): s
   }
   return parts.join("\n\n");
 }
+
+/** What whoever asked is told of ASK's answer: it, then who gave it where the user didn't. */
+export function answerLines(ask: Ask): string[] {
+  const at = clock(ask.answeredAt);
+  const listed = `under "decided for you"`;
+  const how = {
+    skeptic: `(decided by skeptic ${ask.skeptic?.id}: ${ask.skeptic?.why}; listed ${listed})`,
+    unanswered: `(defaulted: no answer in ${span(Date.parse(ask.defaultAt ?? "") - Date.parse(ask.askedAt))}, so it took the recommendation at ${at}; the user sees it ${listed})`,
+    triager: `(settled: a triager answered it at ${at}, not the user; the user sees it ${listed})`,
+    order: `(answered on the user's order ${ask.onOrder} at ${at}, not by the user; they see it ${listed})`,
+  };
+  return [String(ask.answer), ...(decidedForYou(ask) ? [how[decidedHow(ask)]] : [])];
+}
