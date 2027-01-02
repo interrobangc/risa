@@ -20,7 +20,8 @@
     "loops/store/hub-rotate.ts",
     "loops/store/live-backend.ts",
     "loops/store/private-store-read.ts",
-    "loops/store/private-store-write.ts"
+    "loops/store/private-store-write.ts",
+    "loops/store/seat-launch.ts"
   ],
   "leaving": {},
   "entering": {},
@@ -28,6 +29,8 @@
     "DigestError",
     "INBOX_LEAD",
     "INTERVAL_SECS",
+    "SEAT_ROLES",
+    "SESSION_SEATS",
     "LEAD_LAPSE_MS",
     "LEAD_RENEW_MS",
     "MACHINE_STALE_MS",
@@ -60,6 +63,7 @@
     "factOps",
     "inboxKeeper",
     "install",
+    "isSessionSeat",
     "jobLabel",
     "jobMainOf",
     "jobToolOf",
@@ -99,13 +103,20 @@
     "relink",
     "renderState",
     "repoPeers",
+    "retireSeat",
     "risaBin",
     "runTender",
     "runningRelease",
     "runsRelease",
+    "seatLost",
+    "seatMine",
+    "seatOps",
+    "seatsNow",
+    "seatsUsed",
     "stateView",
     "statusFileFor",
     "takeLead",
+    "takeSeat",
     "targetOf",
     "tenderFacts",
     "tenderFault",
@@ -124,7 +135,8 @@
     "where",
     "workspaceMain",
     "writeCloneTries",
-    "xml"
+    "xml",
+    "yieldSeat"
   ],
   "temporary": {}
 }

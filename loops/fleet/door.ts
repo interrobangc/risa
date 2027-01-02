@@ -12,6 +12,10 @@ import { createRequire } from "node:module";
 export { INBOX_LEAD, LAPSE_MS as LEAD_LAPSE_MS, RENEW_MS as LEAD_RENEW_MS } from "./lead-rules.ts";
 export type { Lead } from "./lead-rules.ts";
 export { leadOps, leadsSchema } from "./lead-hub.ts";
+export { SEAT_ROLES, SESSION_SEATS, isSessionSeat } from "./seat-rules.ts";
+export type { Seat, SeatRole, SessionSeat } from "./seat-rules.ts";
+export { seatOps } from "./seat-hub.ts";
+export type { SeatRow, SeatTaken } from "./seats.ts";
 export {
   cloneConfigured,
   cloneDue,
@@ -68,6 +72,15 @@ export const leadOf = onCall(leads, "leadOf");
 export const leadsNow = onCall(leads, "leadsNow");
 export const leadsUnready = onCall(leads, "leadsUnready");
 export const takeLead = onCall(leads, "take");
+
+const seats = (): typeof import("./seats.ts") => require("./seats.ts");
+export const retireSeat = onCall(seats, "retireSeat");
+export const seatLost = onCall(seats, "seatLost");
+export const seatMine = onCall(seats, "seatMine");
+export const seatsNow = onCall(seats, "seatsNow");
+export const seatsUsed = onCall(seats, "seatsUsed");
+export const takeSeat = onCall(seats, "takeSeat");
+export const yieldSeat = onCall(seats, "yieldSeat");
 
 const keepers = (): typeof import("./inbox-keeper.ts") => require("./inbox-keeper.ts");
 export const inboxKeeper = onCall(keepers, "inboxKeeper");
