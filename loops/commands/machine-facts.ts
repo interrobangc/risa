@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_NAME, configIn, loadConfig } from "../config/config.ts";
 import { ghRun, lingers } from "../config/host.ts";
@@ -144,14 +144,33 @@ function fleetNames(machine: Machine, env: Env): string[] | null {
   return [...stores.values()].flatMap((store) => Object.keys(digestsNow({ store, env })));
 }
 
-/** The accounts' folders sessions may open on, each real folder once: the listed ones (none: the default), then the repos' own. */
+/** The folder the config of the checkout at MAIN names for its sessions (`claude.configDir`), as the launch takes it; null: none. */
+function projectFolder(main: string, env: Env): string | null {
+  try {
+    const dir: unknown = configAt(main, env).claude?.configDir;
+    return typeof dir === "string" && (isAbsolute(dir) || dir.startsWith("~/")) ? dir : null;
+  } catch {
+    // fallback: a project that doesn't load opens no session, and its own reasons say why
+    return null;
+  }
+}
+
+/**
+ * The accounts' folders sessions may open on, each real folder once: the listed ones (none: the default), then the
+ * repos' own. A project's config names one only where the machine lists no account and its entry pins none (accountChoice).
+ */
 function accountFolders(machine: Machine, env: Env): { name: string; dir: string | null }[] {
   const listed = accountsOf(machine).map((a) => ({
     name: `${a.name} (${a.dir})`,
     dir: a.dir as string | null,
   }));
+  const foldersOf = (path: string, pin: Machine["repos"][number]["claudeConfigDir"]) => {
+    if (pin) return typeof pin === "string" ? [pin] : Object.values(pin);
+    const own = listed.length ? null : projectFolder(path, env);
+    return own ? [own] : [];
+  };
   const pinned = machine.repos.flatMap(({ path, claudeConfigDir: c }) =>
-    (typeof c === "string" ? [c] : Object.values(c ?? {})).map((dir) => ({
+    foldersOf(path, c).map((dir) => ({
       name: `${dir}, which ${basename(path)} uses`,
       dir: dir as string | null,
     })),
