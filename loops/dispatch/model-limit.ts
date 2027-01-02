@@ -32,10 +32,16 @@ type Where = {
   now: number;
 };
 
-/** The folder, as readings name it, of the account a session opens on. */
-export function opensAt({ main, kind, recorded, current, env }: Opens): string | null {
+/** The folder, as readings name it, of the account chosen for a session; undefined: nothing chooses one. */
+export function chosenAt({ main, kind, recorded, env }: Omit<Opens, "current">): string | null | undefined {
   const choice = accountChoice({ main, pin: countsAs(kind).login, account: recorded, env });
-  return choice ? accountKey(choice.dir, env) : current;
+  return choice ? accountKey(choice.dir, env) : undefined;
+}
+
+/** The same of the account a session opens on. */
+export function opensAt({ current, ...opens }: Opens): string | null {
+  const chosen = chosenAt(opens);
+  return chosen === undefined ? current : chosen;
 }
 
 const foldersOf = ({ p, env }: Where) => usageFolders(p.usage, loadMachineConfig({ env })?.repos);

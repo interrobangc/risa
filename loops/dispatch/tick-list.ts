@@ -324,6 +324,7 @@ const PICK: Line<Taken, Results>[] = [
     step: resumeStep,
     takes: (t) => ({
       drain: need(t, "limits").resumeDrain,
+      acct: need(t, "limits").acct,
       rows: rowsByClaims(t),
       leads: t.results.areaLeads?.open ?? null,
     }),

@@ -9,10 +9,13 @@ import { commandUnder } from "./dispatch-context.ts";
 import { onOwnAccount } from "../providers/door.ts";
 import { SWAP_ERROR, landingUnder, ownProgram } from "../scheduling/door.ts";
 import type { Drain, PickFacts } from "../scheduling/door.ts";
+import { drainOf } from "./drain-reading.ts";
+import type { AccountsNow } from "./drain-reading.ts";
 import { DRAIN_SESSION } from "./step-end.ts";
 import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
-import type { Claim, ResumeAct, ResumeDecision, ResumeJournal } from "./resume-decision.ts";
+import type { Claim, ResumeAct, ResumeDecision, ResumeJournal, ResumeSession } from "./resume-decision.ts";
 import { headlessNames } from "./end-session.ts";
+import { chosenAt } from "./model-limit.ts";
 import { alive, readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { DoorFacts, StepDoor } from "./step-door.ts";
@@ -26,6 +29,8 @@ export type ResumeFacts = DoorFacts & { mode: Pick<Mode, "dryRun"> };
  */
 type Earlier = {
   drain: Drain;
+  /** The machine's current account; unset, or the fleet's lock unread: a mark holds wherever its session opens. */
+  acct?: Pick<AccountsNow, "account" | "lockUnread">;
   /** The rows the pick reads, the other machines' claims applied; unset: the tick's own. */
   rows?: PickFacts["rows"];
   /** The sessions of the open leads of areas; null: not read. */
@@ -90,10 +95,37 @@ function programAgain({ facts }: DoorFacts["g"], r: DoorFacts["g"]["records"][nu
   return { cli, moved: cli !== ran };
 }
 
+/**
+ * The account R's session is opened again on, and that account's drain where it isn't the current one (ACCT). Nothing
+ * for a program with an account of its own, where no account is chosen, or where that can't be read (said): it then
+ * waits for its reset, as before.
+ */
+function accountAgain(
+  { p, g, env }: DoorFacts,
+  r: DoorFacts["g"]["records"][number],
+  acct: Earlier["acct"],
+  say: Say,
+): Pick<ResumeSession, "opensOn" | "drain"> {
+  const { kind, account } = r.record;
+  if (!acct || acct.lockUnread || r.record.managed !== true || onOwnAccount(r.record.cli)) return {};
+  if (kind !== "prd" && kind !== "plan") return {};
+  try {
+    const recorded = typeof account === "string" ? account : null;
+    const opensOn = chosenAt({ main: p.main, kind, recorded, env });
+    if (opensOn === undefined) return {};
+    if (opensOn === acct.account) return { opensOn };
+    const { state, why, allow = null } = drainOf(p, g, env, opensOn);
+    return { opensOn, drain: { state, why, allow } };
+  } catch (e) {
+    say(`resume: which account ${r.name} opens on couldn't be read: ${messageOf(e)}`);
+    return {};
+  }
+}
+
 /** What the decision is made from, for the sessions MINE takes. */
 function readResume(
   facts: DoorFacts,
-  { drain, rows, journal, leads }: Earlier,
+  { drain, acct, rows, journal, leads }: Earlier,
   { claimed, marks, mine }: { claimed: Record<string, Claim>; marks: Mark[]; mine: (s: string) => boolean },
   say: Say,
 ): Parameters<typeof resumeDecision>[0] {
@@ -126,6 +158,7 @@ function readResume(
         rotating: r.record.rotating === true,
         rotatingAt: r.rotatingAt,
         ...programAgain(g, r),
+        ...(held.includes(r.name) ? accountAgain(facts, r, acct, say) : {}),
         kind: r.record.kind ?? null,
       })),
     worktrees: g.facts.worktrees,
@@ -231,7 +264,7 @@ export const resumeStep: Step<Earlier, Resumed, ResumeFacts> = {
     const claimed = Object.fromEntries(Object.entries(all).filter(([s]) => mine(s)));
     const marks = readReadings(p.usage)
       .filter((r) => r?.stalled && typeof r.stalled === "object" && mine(String(r.session)))
-      .map((r) => ({ session: String(r.session), stalled: r.stalled! }));
+      .map((r) => ({ session: String(r.session), account: r.account ?? null, stalled: r.stalled! }));
     if (!marks.length && !Object.keys(claimed).length) return nothingResumed(Object.keys(all));
     const decision = resumeDecision(readResume(facts, earlier, { claimed, marks, mine }, say));
     if (mode.dryRun) sayWould(decision, say);

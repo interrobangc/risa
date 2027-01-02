@@ -450,17 +450,17 @@ export async function drive(spec: DriverSpec): Promise<void> {
   const ofHelper = (p: { threadId?: string } | null | undefined) =>
     !!state.threadId && !!p?.threadId && p.threadId !== state.threadId;
 
-  /** The trust this launch's own hooks need to run in its thread; null, logged, where Codex lists none: it goes on without them. */
+  /** The trust this launch's own hooks need to run in its thread; null for a launch with none. Throws where Codex lists none of them: no session runs without its guards (RISA-6389). */
   const trustOwnHooks = async () => {
     if (!spec.hookArgs.length) return null;
-    try {
-      const trusted = trustedHooks(await req<HooksListed>("hooks/list", { cwds: [spec.cwd] }));
-      if (Object.keys(trusted).length) return trusted;
-      log("no hooks to trust", { error: "hooks/list names none of this launch's: its guards don't run" });
-    } catch (e) {
-      log("hooks not trusted", { error: (e as Error).message });
-    }
-    return null;
+    const unguarded = (why: string) =>
+      new Error(`Codex can't run Risa's hooks (${why}), so the session would have no guards: not started`);
+    const listed = await req<HooksListed>("hooks/list", { cwds: [spec.cwd] }).catch((e: unknown) => {
+      throw unguarded((e as Error).message);
+    });
+    const trusted = trustedHooks(listed);
+    if (!Object.keys(trusted).length) throw unguarded("hooks/list names none of this launch's");
+    return trusted;
   };
 
   const subscribe = (rpc: CodexRpc) => {
