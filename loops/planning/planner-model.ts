@@ -2,14 +2,18 @@
 // start, which goes on when they can't be.
 import { rowFlags } from "./builder-topic.ts";
 
-/** TOPIC's row's flags in MAIN's live registry (CONFIG: default loadConfig's); null, said on stderr, when it can't be read. */
+/** TOPIC's row's flags in MAIN's live registry (CONFIG: default loadConfig's; FINISHED: else its archived row's); null, said on stderr, when it can't be read. */
 export function flagsOrNull(
   topic: string,
   main: string,
-  { config, env = process.env }: { config?: Record<string, any>; env?: NodeJS.ProcessEnv } = {},
+  {
+    config,
+    env = process.env,
+    finished,
+  }: { config?: Record<string, any>; env?: NodeJS.ProcessEnv; finished?: boolean } = {},
 ): string[] | null {
   try {
-    return rowFlags(topic, main, env, config);
+    return rowFlags(topic, main, env, config, { finished });
   } catch (e) {
     // fallback: an unread row is told apart from one with no flags, and leaves the model as it is
     console.error(

@@ -52,7 +52,10 @@ function bakery({ tags = [], flags = {}, claims = [], machines = [], hub = "up",
       RISA_MACHINE_CONFIG: machineFile,
       RISA_INBOX_STORE: join(root, "clones"),
     }),
-    flags: (/** @type {string} */ topic) => (topic in flags ? (flags[topic] ?? null) : []),
+    flags: (/** @type {string} */ topic, /** @type {boolean} */ finished) => {
+      const key = finished && !(topic in flags) ? `${topic} (archived)` : topic;
+      return key in flags ? (flags[key] ?? null) : [];
+    },
     hub: (/** @type {string} */ op, /** @type {any} */ args) => {
       if (hub === "down") throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
       if (op === "claims.list") return held;
@@ -209,5 +212,13 @@ describe("needsRefusal, a hotfix's check", () => {
     expect(needsRefusal(["rye"], b.at, { free: true })).toBeNull();
     expect(needsRefusal(["rye", "oat"], b.at, { free: true })).toContain("android");
     expect(needsRefusal([], b.at)).toBeNull();
+  });
+
+  it("counts a finished topic's needs where asked to, and refuses when they can't be read (RISA-6346)", () => {
+    const b = bakery({ flags: { "rye (archived)": ["done", "needs-android"], "oat (archived)": null } });
+    const after = { free: true, finished: true };
+    expect(needsRefusal(["rye"], b.at, after)).toContain("android");
+    expect(needsRefusal(["oat"], b.at, after)).toContain("can't be read");
+    expect(needsRefusal(["rye"], b.at, { free: true })).toBeNull();
   });
 });
