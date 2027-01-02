@@ -634,7 +634,7 @@ describe("codex-driver companion", CASE, () => {
     await d.ask({ op: "input", text: "help" });
     await wait(() => d.told("size").length > 0 && turnLines(d).length > 0);
     expect(d.state()).toMatchObject({ status: "running", threadId: "thread-fake-1" });
-    expect(d.told("denial")).toHaveLength(1);
+    expect(d.told("denial")).toMatchObject([{ thread: "thread-helper" }]);
     expect(d.told("login").map((t) => t.refused)).toEqual([true]);
     await d.ask({ op: "input", text: "end" });
     await wait(() => d.told("idle").length > 0);

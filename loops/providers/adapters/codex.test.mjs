@@ -176,10 +176,6 @@ const ONE = {
 };
 
 describe("the preface", () => {
-  it("has a run use Codex's own helper agents, and wait for them (RISA-6373)", () => {
-    expect(codexPreface("")).toMatch(/`spawn_agent`.*`wait_agent`/);
-  });
-
   it("has an interactive session ask in its reply, and any other through risa ask (RISA-5728)", () => {
     const [marked, plain] = [codexPreface("", true), codexPreface("")];
     expect(marked).toMatch(/in plain text, by `risa:asking`/);

@@ -307,7 +307,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
     denied = true;
     const command = String((p.item as { command?: unknown }).command ?? "");
     log("sandbox denial", { line, command });
-    const thread = state.threadId ?? "";
+    const thread = p.threadId ?? state.threadId ?? "";
     companion?.tell({ tell: "denial", line, command, thread, log: spec.log, cwd: spec.cwd });
   };
 
