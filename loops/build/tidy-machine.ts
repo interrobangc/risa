@@ -1,5 +1,5 @@
 // Tidy's findings about the machine: tickets, test databases, the stack's leftovers, logs, loose files, releases,
-// messages' pictures, previews, simulators.
+// messages' pictures, sent files, previews, simulators.
 import {
   HANG_LOG_DAYS,
   LOOSE_FILE_DAYS,
@@ -117,6 +117,30 @@ export function pictures(facts: TidyFacts): Lists {
     });
   for (const { what, why } of unread)
     kept.push({ kind: "picture", target: what, why: `not checked: ${why}` });
+  return lists;
+}
+
+/** The files agents sent the user: what waits here past its days or is half-written, and the hub's copies past theirs. */
+export function sentFiles(facts: TidyFacts): Lists {
+  const lists = none();
+  const { safe, kept } = lists;
+  const { files = [], copies = 0, unread = [] } = facts.sentFiles ?? {};
+  for (const f of files) {
+    const why =
+      f.kind === "half"
+        ? `a half-written copy of a sent file, ${Math.floor(f.ageSecs / 3600)} hours old`
+        : `a sent file that has waited ${Math.floor(f.ageSecs / 86400)} days for the hub`;
+    safe.push({ kind: "sent-file", target: f.path, why, how: "delete it" });
+  }
+  if (copies)
+    safe.push({
+      kind: "sent-file-copies",
+      target: `${copies} cop${copies === 1 ? "y" : "ies"} of sent files on the hub`,
+      why: "past their days",
+      how: "delete them",
+    });
+  for (const { what, why } of unread)
+    kept.push({ kind: "sent-file", target: what, why: `not checked: ${why}` });
   return lists;
 }
 

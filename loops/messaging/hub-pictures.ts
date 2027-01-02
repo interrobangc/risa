@@ -51,6 +51,9 @@ export type Picture = { type: PictureType; sha256: string };
 
 export const isPictureType = (v: unknown): v is PictureType =>
   typeof v === "string" && Object.hasOwn(STARTS, v);
+/** The picture type BYTES start as, or null: none of these. */
+export const pictureTypeOf = (bytes: Bytes): PictureType | null =>
+  (Object.keys(STARTS) as PictureType[]).find((type) => STARTS[type](bytes)) ?? null;
 export const hashOf = (bytes: Bytes | string) => createHash("sha256").update(bytes).digest("hex");
 
 /** Whether A and B name the same pictures in the same order. */
@@ -71,7 +74,7 @@ export function pictureFault({ type, sha256 }: Picture, bytes: Bytes): string | 
  * (its digest), a machine by its state tender's, and a checkout or a worktree there by its own pin, and the
  * machine's `risa` link by what it runs. The link counts beside the pins: a command outside every checkout runs it.
  */
-async function olderRelease(t: Tx): Promise<string | null> {
+export async function olderRelease(t: Tx): Promise<string | null> {
   const rows = await t.query(
     `select 'project ' || key as who, record->>'release' as release from records where kind = 'digest'
      union all

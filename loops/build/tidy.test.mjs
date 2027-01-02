@@ -398,6 +398,24 @@ describe("the messages' pictures", () => {
   });
 });
 
+describe("the files agents sent", () => {
+  it("that are stale here or past their days on the hub are safe; a side that couldn't be read is kept", () => {
+    const file = (/** @type {"data" | "json" | "half"} */ kind) => ({
+      path: `/s/${kind}`,
+      kind,
+      ageSecs: 9e6,
+    });
+    const files = [file("data"), file("json"), file("half")];
+    const { safe, kept } = one({ sentFiles: { files, copies: 3, unread: [] } });
+    expect(safe.map((f) => f.kind)).toEqual(["sent-file", "sent-file", "sent-file", "sent-file-copies"]);
+    expect(targets(safe)).toEqual([...files.map((f) => f.path), expect.stringContaining("3")]);
+    expect(kept).toEqual([]);
+    const unread = [{ what: "the hub's", why: "nobody answers" }];
+    const none = one({ sentFiles: { files: [], copies: 0, unread } });
+    expect([none.safe, targets(none.kept)]).toEqual([[], ["the hub's"]]);
+  });
+});
+
 describe("the backlog and the registry", () => {
   it("finished items are safe to archive, never an ask; none when nothing is finished", () => {
     const { safe, ask } = one({

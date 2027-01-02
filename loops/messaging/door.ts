@@ -84,7 +84,9 @@ type Wait = typeof import("./wait.ts");
 type Watcher = typeof import("./watcher.ts");
 type Courier = typeof import("./courier.ts");
 type RunTurnsOps = (typeof import("./hub-run-turns.ts"))["runTurnsOps"];
+type SentFilesOps = (typeof import("./hub-sent-files.ts"))["sentFilesOps"];
 type PictureFiles = typeof import("./picture-files.ts");
+type SentFileStore = typeof import("./sent-file-store.ts");
 type TopicMail = typeof import("./topic-mail.ts");
 /** The operations of phone chat's published conversations, which the courier alone calls. */
 export const runTurnsOps: RunTurnsOps = {
@@ -92,6 +94,12 @@ export const runTurnsOps: RunTurnsOps = {
     (await import("./hub-run-turns.ts")).runTurnsOps["run_turns.append"](...a),
   "run_turns.positions": async (...a) =>
     (await import("./hub-run-turns.ts")).runTurnsOps["run_turns.positions"](...a),
+};
+/** The operations of the files agents sent the user: the courier's, and tidy's. */
+export const sentFilesOps: SentFilesOps = {
+  "files.put": async (...a) => (await import("./hub-sent-files.ts")).sentFilesOps["files.put"](...a),
+  "files.expire": async (...a) => (await import("./hub-sent-files.ts")).sentFilesOps["files.expire"](...a),
+  "files.stale": async (...a) => (await import("./hub-sent-files.ts")).sentFilesOps["files.stale"](...a),
 };
 /** A checkout's mailboxes moved to the hub, and what that did, as lines and an exit code. */
 export const moveMail: Move["moveMail"] = async (...a) => (await import("./mailbox-move.ts")).moveMail(...a);
@@ -123,6 +131,11 @@ export const stalePictures: PictureFiles["stalePictures"] = (...a) =>
   (require("./picture-files.ts") as PictureFiles).stalePictures(...a);
 export const dropStalePictures: PictureFiles["dropStalePictures"] = (...a) =>
   (require("./picture-files.ts") as PictureFiles).dropStalePictures(...a);
+/** The files agents sent the user that are kept here and may go now, and their removal: how many went. */
+export const staleStaged: SentFileStore["staleStaged"] = (...a) =>
+  (require("./sent-file-store.ts") as SentFileStore).staleStaged(...a);
+export const dropStaleStaged: SentFileStore["dropStaleStaged"] = (...a) =>
+  (require("./sent-file-store.ts") as SentFileStore).dropStaleStaged(...a);
 /** The pickup's loop, until it is stopped. */
 export const watch: Watcher["watch"] = async (...a) => (await import("./watcher.ts")).watch(...a);
 /** The courier's loop, until it is stopped. */

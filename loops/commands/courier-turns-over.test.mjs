@@ -580,12 +580,16 @@ it("a connection still opening at the stop is waited for no longer than its time
   let connects = 0;
   let closed = 0;
   const { stop, called } = await m.start({
-    // The courier's own first, then the publisher's.
-    connectTo: async () => {
-      const late = ++connects > 1;
-      if (late) await held;
-      return { ...db, end: async () => void (closed += late ? 1 : 0), abort: undefined };
-    },
+    // The sent files' (told by its longer limit) is there at once; of the others the courier's own is first, then the
+    // publisher's.
+    connectTo: /** @type {any} */ (
+      async (/** @type {any[]} */ ...[, { env }]) => {
+        if (env.RISA_HUB_QUERY_SECS === "120") return { ...db, end: async () => {}, abort: undefined };
+        const late = ++connects > 1;
+        if (late) await held;
+        return { ...db, end: async () => void (closed += late ? 1 : 0), abort: undefined };
+      }
+    ),
   });
   await soon(() => connects).toBe(2);
   await stop();

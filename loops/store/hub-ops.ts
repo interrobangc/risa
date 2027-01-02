@@ -24,6 +24,7 @@
 //   migration (session-turns; turns.draft session-drafts).
 // - run_turns.append, run_turns.positions: the agents' conversations as each machine's courier publishes them
 //   (loops/messaging/hub-run-turns.ts).
+// - files.put, files.expire, files.stale: the files agents sent the user (loops/messaging/hub-sent-files.ts).
 // - facts.publish, facts.list: the machines' facts (fleet's factOps, loops/fleet/state-facts.ts).
 // - seats.take, beat, yield, retire, list, mine: who sits in each role of a project (fleet's seatOps,
 //   loops/fleet/seat-hub.ts).
@@ -122,7 +123,7 @@ import { dbFor } from "./seat-fence.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
 import { SKEPTIC_OPS } from "../review/hub-skeptics.ts";
 import { answersOps, asksOps, phoneOps } from "../attention/door.ts";
-import { consoleOps, mailOps, returnMail, runTurnsOps, turnsOps } from "../messaging/door.ts";
+import { consoleOps, mailOps, returnMail, runTurnsOps, sentFilesOps, turnsOps } from "../messaging/door.ts";
 import { JOURNAL_OPS } from "../landing/hub-journal.ts";
 import { LINE_RULES, NOTE_MAX, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
@@ -658,6 +659,7 @@ export const OPS = {
   ...turnsOps,
   ...consoleOps,
   ...runTurnsOps,
+  ...sentFilesOps,
   ...factOps,
   ...leadOps,
   // Whoever takes a role's seat gets its open mail, in the same transaction.

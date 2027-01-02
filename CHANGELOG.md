@@ -8,6 +8,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **The asking skill is now five:** `asking` (a session's own question), and the new `relaying` (the backlog session, other sessions' questions), `orders` (an order to question, or not finished), `writing` (to the user, and reports) and `ringing` (a ping, an alarm). A project with steps of its own in `roles.asking.additions` moves those of a new skill's moment to `roles.<skill>.additions`; one that names a section of `risa:asking` which moved names the new skill. Without either it does nothing (RISA-6317)
 - **Away mode no longer changes how a session asks:** a question is text, and files itself when nobody answers, away or not. While it is on, the coordinator keeps the lanes going, files what needs the user and works round it; cards still wait for the user, or the session they named. A project does nothing (RISA-6317)
+- **Files an agent sends you are copied to the hub:** a file sent with Claude Code's own send-a-file tool, in a project switched on to phone chat, has its copy on the hub for 14 days, at most 10 MB a file and 500 MB in all, left out of every dump, so Risa Console can show it while that Mac sleeps. Its name and what became of it stay 30 days. The hub needs migration 044 (`risa ship` runs it; else `risa db migrate`): until then files wait on their Mac. `HubReader` (`types/hub-read`) gains `sent_files()`, so a project with a fake reader of its own adds it; nothing else to do (RISA-6387)
 
 ## v0.70.3
 

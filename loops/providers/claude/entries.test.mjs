@@ -123,6 +123,89 @@ describe("a log's entries", () => {
   });
 });
 
+describe("the files sent", () => {
+  const send = (/** @type {string} */ id, input = {}, more = {}) =>
+    line({
+      type: "assistant",
+      message: {
+        id: "m1",
+        content: [
+          {
+            type: "tool_use",
+            id,
+            name: "SendUserFile",
+            input: { files: ["a.png"], status: "normal", ...input },
+          },
+        ],
+      },
+      ...more,
+    });
+  const files = [
+    { path: "/mill/tmp/a.png", size: 7, isImage: true, media_type: "image/png", content_sha256: "0A1B" },
+    { path: "/mill/tmp/b.pdf", size: 9, isImage: false },
+  ];
+  const sentBy = (/** @type {string} */ id, block = {}, more = {}) =>
+    user([{ type: "tool_result", tool_use_id: id, content: "2 files delivered to user.", ...block }], {
+      promptId: "p1",
+      toolUseResult: { display: "render", attachments: files },
+      ...more,
+    });
+  const both = [
+    { path: "/mill/tmp/a.png", size: 7, sha256: "0a1b" },
+    { path: "/mill/tmp/b.pdf", size: 9, sha256: null },
+  ];
+  const sentIn = (/** @type {any[]} */ ...lines) => entriesAfter(log(...lines)).sent;
+
+  it("are a call's, in order, with its line, id and time, once its result is there", () => {
+    const call = send("t1", { caption: "the loaf \u0000and the bill" });
+    expect(sentIn(call, sentBy("t1"))).toEqual([
+      { entry: call.uuid, at, caption: "the loaf and the bill", files: both },
+    ]);
+    expect(sentIn(send("t1", { caption: " " }), sentBy("t1"))).toMatchObject([{ caption: null }]);
+    expect(sentIn(call)).toBeUndefined();
+  });
+
+  it.each([
+    ["right before it", 0],
+    ["over 1 MB before it", 1_200_000],
+  ])("are found when a read ended between the call and its result, the call %s", (_, length) => {
+    const call = send("t1");
+    const file = log(prompt("show me", "p1"), call, assistant("m2", text("x".repeat(length))));
+    const { end } = entriesAfter(file);
+    appendFileSync(file, jsonl([sentBy("t1")]));
+    expect(entriesAfter(file, { from: end }).sent).toEqual([
+      { entry: call.uuid, at, caption: null, files: both },
+    ]);
+  });
+
+  it("are none of a failed call, another tool's, a subagent's, one only named, or one on a line with no id", () => {
+    const { uuid: _, ...copy } = send("t1");
+    const other = assistant("m1", { ...tool, id: "t1" });
+    for (const lines of [
+      [send("t1"), sentBy("t1", { is_error: true })],
+      [send("t1"), sentBy("t1", {}, { toolUseResult: "Error: no such file" })],
+      [other, sentBy("t1")],
+      [sentBy("t1")],
+      [send("t1"), assistant("m2", text("it is in /mill/tmp/a.png"))],
+      [send("t1", {}, { isSidechain: true }), sentBy("t1", {}, { isSidechain: true })],
+      [copy, sentBy("t1")],
+    ])
+      expect(sentIn(...lines)).toBeUndefined();
+    const file = log(other);
+    const { end } = entriesAfter(file);
+    appendFileSync(file, jsonl([sentBy("t1")]));
+    expect(entriesAfter(file, { from: end }).sent).toBeUndefined();
+  });
+
+  it("change nothing of the texts read", () => {
+    const shown = assistant("m2", text("there"));
+    expect(read(prompt("show me", "p1"), send("t1"), sentBy("t1"), shown)).toEqual([
+      ["user", 0, "show me"],
+      ["assistant", 0, "there"],
+    ]);
+  });
+});
+
 describe("a finished answer", () => {
   const find = (
     /** @type {string} */ file,

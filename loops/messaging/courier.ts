@@ -12,7 +12,8 @@
 // have a bad signature is noted there too, before the hub is asked to reject it.
 // A message's pictures are fetched before it may be taken, by a third loop (courier-pictures.ts), and named in its text;
 // old ones are removed here each hour, with the hub or without.
-// It keeps nothing of its own: started again, it reads all this from the run files and the hub.
+// The files an agent sent the user go out by a fourth loop (courier-files.ts), which the publisher hands them.
+// It keeps nothing of its own but those, until the hub has them: started again, it reads all this from the run files and the hub.
 import { createHash, randomUUID } from "node:crypto";
 import { isSessionName } from "../shared/session-name.ts";
 import { releaseOf } from "../shared/this-release.ts";
@@ -20,6 +21,7 @@ import { HubDown, HubOld, connect as connectHub } from "../store/hub-db.ts";
 import type { Db } from "../store/hub-db.ts";
 import { verifyConsoleEnvelope } from "./console-envelope.ts";
 import { beatRun, courierPass } from "./courier-pass.ts";
+import { startFiles } from "./courier-files.ts";
 import { startPictures, withPictures } from "./courier-pictures.ts";
 import type { RunHere, SeenRun, Waiting } from "./courier-pass.ts";
 import { listenCourier } from "./courier-socket.ts";
@@ -28,6 +30,7 @@ import { consoleOps } from "./hub-console.ts";
 import type { Owner, Queued, TakeAnswer } from "./hub-console.ts";
 import { hubLink } from "./hub-link.ts";
 import { runTurnsOps } from "./hub-run-turns.ts";
+import { sentFilesOps } from "./hub-sent-files.ts";
 import type { PostResult } from "./inbox-sweep.ts";
 import { readConsoleKey } from "./messages.ts";
 import { dropStalePictures } from "./picture-files.ts";
@@ -106,7 +109,7 @@ export type CourierFacts = {
   forgetLogs(folder: string): void;
 };
 
-const OPS = { ...consoleOps, ...runTurnsOps };
+const OPS = { ...consoleOps, ...runTurnsOps, ...sentFilesOps };
 /** The hub's operations the courier calls. */
 export type CourierOp = keyof typeof OPS;
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -407,6 +410,7 @@ export async function runCourier(
     const ours = (project: string) => facts.projects().some((p) => p.project === project);
     return db.listen("console", (project) => ours(project) && nudge(), nudge);
   };
+  const files = startFiles({ env, signal, log, connect, call: hubCall });
   const publisher = startPublisher(facts, {
     env,
     signal,
@@ -415,6 +419,7 @@ export async function runCourier(
     call: hubCall,
     projects: () => switched,
     passMs,
+    takeFiles: files.take,
     ...(now ? { now } : {}),
   });
   const pictures = startPictures({ env, signal, log, connect, call: hubCall, nudge });
@@ -449,6 +454,7 @@ export async function runCourier(
   await door.close();
   await pictures.stop();
   await publisher.done;
+  await files.done;
   await link.close();
   log(`stopped, pid ${process.pid}`);
 }

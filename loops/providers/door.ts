@@ -86,6 +86,7 @@ export type {
   Reply,
   RunTurn,
   SaidAsk,
+  SentFiles,
   SessionLog,
   Turn,
   UsageLog,

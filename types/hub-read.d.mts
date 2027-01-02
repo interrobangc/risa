@@ -449,6 +449,45 @@ export interface RunLogRow {
 }
 
 /**
+ * A file an agent sent the user with its program's send-a-file tool (`fleet_read.sent_files`), in projects of
+ * `console_projects` alone, kept 30 days from AT, when it was sent: a new one notifies channel `run_turns` with the
+ * project. ENTRY is the program's id for the message that sent it and N its place in that send, from 0. ENTRY matches no
+ * row of `run_turns`: to place a file in its chat, go by CONVERSATION and AT, then ENTRY and N. NAME is its base name,
+ * TYPE what its first bytes say it is, one of four picture types, else null (never the name's word for it), SIZE its
+ * bytes, null when unknown, CAPTION what the agent wrote of it, the same on each file of one send.
+ *
+ * STATE `kept`: its bytes are in `sent_file_bytes`, exactly SIZE of them. Every other has none: `too-big`, over 10 MB;
+ * `no-room`, the 500 MB for all files were full; `unreadable`, it was gone, changed or not a file when it was to be
+ * copied; `expired`, over 14 days old; `lost`, the database crashed and its copy went.
+ */
+export interface SentFileRow {
+  id: string;
+  project: string;
+  session: string;
+  conversation: string;
+  entry: string;
+  n: number;
+  at: string;
+  machine: string;
+  name: string;
+  type: "image/png" | "image/jpeg" | "image/webp" | "image/gif" | null;
+  size: number | null;
+  caption: string | null;
+  state: "kept" | "too-big" | "no-room" | "unreadable" | "expired" | "lost";
+  added_at: string;
+}
+
+/**
+ * A `kept` file's bytes (`fleet_read.sent_file_bytes`, a `bytea`), for 14 days from when it was sent. No reader function:
+ * read one file, by its ID alone, in pieces of 1 MB, `substring(bytes from … for 1048576)`, as the role's 5-second limit
+ * counts the sending of a statement's answer too. The pieces together are as long as its row's SIZE, or it has just gone.
+ */
+export interface SentFileBytesRow {
+  id: string;
+  bytes: string;
+}
+
+/**
  * One limit of one account on one machine (`fleet_read.provider_usage`), a row whether or not it was ever read. NAME:
  * `five_hour` and `weekly` of either provider, `weekly:fable` (Fable's own weekly limit) of Claude. ACCOUNT is the
  * name in the machine's config, `default` for the default folder where none is given, or the account's folder. An
@@ -587,6 +626,7 @@ export interface HubReader {
   couriers(): Promise<CourierRow[]>;
   run_turns(filter?: ConsoleFilter): Promise<RunTurnRow[]>;
   run_logs(filter?: ConsoleFilter): Promise<RunLogRow[]>;
+  sent_files(filter?: ConsoleFilter): Promise<SentFileRow[]>;
   provider_usage(): Promise<ProviderUsageRow[]>;
   provider_usage_history(): Promise<ProviderUsageHistoryRow[]>;
   away_mode(): Promise<AwayModeRow[]>;

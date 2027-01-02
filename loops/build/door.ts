@@ -23,6 +23,7 @@ export type {
   TidyBranch,
   TidyLoose,
   TidyPictures,
+  TidySentFiles,
   TidyPreviews,
   TidySimulator,
   TidyRelease,

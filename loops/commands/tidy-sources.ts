@@ -26,6 +26,7 @@ import {
 } from "./tidy-sources-rows.ts";
 import {
   collectPictures,
+  collectSentFiles,
   collectPreviews,
   collectReleases,
   collectLooseFiles,
@@ -88,6 +89,13 @@ function checkouts(main: string) {
     : null;
   return { listedWorktrees, checkedOut, prdWorktrees };
 }
+
+/** The copies kept of what the user and the agents show each other, each for its days. */
+const shownCopies = (of: { env: NodeJS.ProcessEnv; now: number }) => ({
+  pictures: collectPictures(of),
+  sentFiles: collectSentFiles(of),
+  previews: collectPreviews(of),
+});
 
 /**
  * The facts tidy() sorts, for the main checkout MAIN. BASE: collectFacts' for
@@ -168,8 +176,7 @@ export function collectTidyFacts({
     ...(sentAsks ? { sentAsks } : {}),
     sessionTmp: collectSessionTmp({ main, env, now, probe, pass }),
     ...(releases ? { releases } : {}),
-    pictures: collectPictures({ env, now }),
-    previews: collectPreviews({ env, now }),
+    ...shownCopies({ env, now }),
     simulators: simulatorsUp(procs, read, { env, now }),
   };
 }

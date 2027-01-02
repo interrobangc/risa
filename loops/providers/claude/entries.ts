@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { clean, linesAfter } from "../log-lines.ts";
 import { saidHash } from "../said.ts";
-import type { LogEntries, LogEntry, SaidAsk } from "../transcripts.ts";
+import type { LogEntries, LogEntry, SaidAsk, SentFiles } from "../transcripts.ts";
 import { keptText, keptValue, textBlocksOf } from "./turns.ts";
 
 const NEWLINE = 0x0a;
@@ -41,19 +41,54 @@ const unreadable = (line: string, at: string | null = null): LogEntry[] => [
   { id: createHash("sha256").update(line).digest("hex"), block: 0, role: "unreadable", text: "", at },
 ];
 
-function entriesOf(line: string): LogEntry[] {
-  let value: any;
-  try {
-    value = JSON.parse(line);
-  } catch {
-    // fallback: a whole line that isn't JSON is told as one that can't be read
-    return unreadable(line);
-  }
+/** The entries of LINE, which VALUE was parsed from. */
+function entriesOf(line: string, value: any): LogEntry[] {
   const texts = textsIn(value);
   if (!texts.length) return [];
   const at = Number.isNaN(Date.parse(value.timestamp)) ? null : value.timestamp;
   if (typeof value.uuid !== "string" || !value.uuid) return unreadable(line, at);
   return texts.map((t) => ({ id: value.uuid, ...t, text: clean(t.text), at }));
+}
+
+/** The tool whose files are the user's to see, and what its result holds, seen on Claude Code 2.1.358. */
+const SEND_TOOL = "SendUserFile";
+type Call = Pick<SentFiles, "entry" | "at" | "caption">;
+
+/** The tool calls in VALUE, a line parsed, by their ids: null for another tool's. A copy of a call, on a line with no id, is none. */
+function callsIn(value: any): [string, Call | null][] {
+  if (value?.type !== "assistant" || value.isSidechain || typeof value.uuid !== "string" || !value.uuid)
+    return [];
+  const { uuid: entry, timestamp: at } = value;
+  const blocks: any[] = Array.isArray(value.message?.content) ? value.message.content : [];
+  return blocks.flatMap((b): [string, Call | null][] => {
+    if (b?.type !== "tool_use" || typeof b.id !== "string") return [];
+    if (b.name !== SEND_TOOL || Number.isNaN(Date.parse(at))) return [[b.id, null]];
+    const caption = typeof b.input?.caption === "string" ? clean(b.input.caption) : "";
+    return [[b.id, { entry, at, caption: caption.trim() ? caption : null }]];
+  });
+}
+
+/** The files VALUE, a line parsed, says were sent, and the id of the call it answers; null: it says so of none. */
+function resultIn(value: any): { call: string; files: SentFiles["files"] } | null {
+  const attachments = value?.type === "user" && !value.isSidechain && value.toolUseResult?.attachments;
+  if (!Array.isArray(attachments) || !Array.isArray(value.message?.content)) return null;
+  const block = value.message.content.find((b: any) => b?.type === "tool_result");
+  if (!block || block.is_error || typeof block.tool_use_id !== "string") return null;
+  const files = attachments
+    .filter((a) => typeof a?.path === "string" && a.path)
+    .map((a) => ({
+      path: a.path as string,
+      size: Number.isSafeInteger(a.size) ? (a.size as number) : null,
+      sha256: typeof a.content_sha256 === "string" ? a.content_sha256.toLowerCase() : null,
+    }));
+  return files.length ? { call: block.tool_use_id, files } : null;
+}
+
+/** The call ID in FILE before byte END, looked for from there back; null: it is another tool's, or isn't there. */
+function callBefore(file: string, id: string, end: number): Call | null {
+  for (const { lines } of linesBack(file, end, id))
+    for (const value of lines) for (const [its, call] of callsIn(value)) if (its === id) return call;
+  return null;
 }
 
 /** FILE's entries after byte FROM, of its whole lines alone, and with TAIL of a last one cut off. Throws when it can't be read. */
@@ -62,12 +97,31 @@ export function entriesAfter(
   opts: { from?: number; maxBytes?: number; tail?: boolean } = {},
 ): LogEntries {
   const { size } = statSync(file);
-  const { turns, end } = linesAfter(file, opts, entriesOf);
-  return { entries: turns, end, size };
+  const calls = new Map<string, Call | null>();
+  const sent: SentFiles[] = [];
+  const { turns, end } = linesAfter(file, opts, (line) => {
+    let value: any;
+    try {
+      value = JSON.parse(line);
+    } catch {
+      // fallback: a whole line that isn't JSON is told as one that can't be read
+      return unreadable(line);
+    }
+    for (const [id, call] of callsIn(value)) calls.set(id, call);
+    const result = resultIn(value);
+    if (result) {
+      // A call and its result mostly come in two reads.
+      const { call: id, files } = result;
+      const call = calls.has(id) ? calls.get(id) : callBefore(file, id, opts.from ?? 0);
+      if (call) sent.push({ ...call, files });
+    }
+    return entriesOf(line, value);
+  });
+  return { entries: turns, end, size, ...(sent.length ? { sent } : {}) };
 }
 
-/** How much of a log's end is read first for an answer; it doubles until its turn's first line is in it. */
-const SAID_BYTES = 256 * 1024;
+/** How much of a log is read back first for what is before its end; it doubles until that is found. */
+const BACK_BYTES = 256 * 1024;
 
 /** One message of a turn: its texts, and whether it calls a tool. */
 type Message = { id: string; texts: string[]; works: boolean };
@@ -94,13 +148,14 @@ function turnIn(lines: any[], turn: string | null): { messages: Message[]; begun
   return { messages, begun };
 }
 
-/** The whole lines in BUFFER, parsed, but for a subagent's; CUT: its first one may be torn. */
-function linesIn(buffer: ReturnType<typeof Buffer.alloc>, cut: boolean): any[] {
+/** The whole lines in BUFFER that hold the text HAVING, parsed, but for a subagent's; CUT: its first one may be torn. */
+function linesIn(buffer: ReturnType<typeof Buffer.alloc>, cut: boolean, having: string): any[] {
   return buffer
     .subarray(cut ? buffer.indexOf(NEWLINE) + 1 : 0)
     .toString("utf8")
     .split("\n")
     .flatMap((line: string) => {
+      if (!line.includes(having)) return [];
       try {
         const v = JSON.parse(line);
         return v && typeof v === "object" && !v.isSidechain ? [v] : [];
@@ -111,30 +166,39 @@ function linesIn(buffer: ReturnType<typeof Buffer.alloc>, cut: boolean): any[] {
     });
 }
 
+/** FILE's lines before byte END that hold HAVING, from ever further back, for as long as they are asked for; ALL: that is its start. */
+function* linesBack(file: string, end: number, having = ""): Generator<{ lines: any[]; all: boolean }> {
+  const fd = openSync(file, "r");
+  try {
+    const size = Math.min(fstatSync(fd).size, end);
+    for (let want = BACK_BYTES, all = false; !all; want *= 2) {
+      const n = Math.min(want, size);
+      all = n === size;
+      const buffer = Buffer.alloc(n);
+      const got = readSync(fd, buffer, 0, n, size - n);
+      yield { lines: linesIn(buffer.subarray(0, got), !all, having), all };
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /**
  * The first message of the turn that ended a run of work, isn't settled yet, and says what HASH does, in its last
  * text or in all of them together. A message that calls a tool ends none. Only what is before END is looked at.
  */
 export function saidIn(file: string, { hash, turn, settled, end }: SaidAsk): string | null {
-  const fd = openSync(file, "r");
-  try {
-    const size = Math.min(fstatSync(fd).size, end);
-    for (let want = SAID_BYTES; ; want *= 2) {
-      const n = Math.min(want, size);
-      const buffer = Buffer.alloc(n);
-      const got = readSync(fd, buffer, 0, n, size - n);
-      const { messages, begun } = turnIn(linesIn(buffer.subarray(0, got), n < size), turn);
-      if (!begun && n < size) continue;
-      const found = messages.find(
-        (m) =>
-          !m.works &&
-          m.texts.length > 0 &&
-          !settled.includes(m.id) &&
-          [m.texts.at(-1) as string, m.texts.join("")].some((text) => saidHash(text) === hash),
-      );
-      return found?.id ?? null;
-    }
-  } finally {
-    closeSync(fd);
+  for (const { lines, all } of linesBack(file, end)) {
+    const { messages, begun } = turnIn(lines, turn);
+    if (!begun && !all) continue;
+    const found = messages.find(
+      (m) =>
+        !m.works &&
+        m.texts.length > 0 &&
+        !settled.includes(m.id) &&
+        [m.texts.at(-1) as string, m.texts.join("")].some((text) => saidHash(text) === hash),
+    );
+    return found?.id ?? null;
   }
+  return null;
 }
