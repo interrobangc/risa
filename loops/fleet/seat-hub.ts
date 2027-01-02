@@ -40,7 +40,10 @@ const LISTED = "1 year";
 type Query = (sql: string, params?: unknown[]) => Promise<any[]>;
 type SeatsDb = { query: Query };
 type SeatsTxDb = SeatsDb & { tx: <T>(run: (t: SeatsDb) => Promise<T>) => Promise<T> };
-/** What else happens as MACHINE, not there before, takes a seat: in the take's own transaction. */
+/**
+ * What else happens as MACHINE, not there before, takes a seat, or beats again in one that had lapsed (others may have
+ * stood in for its role meanwhile): in the take's or the beat's own transaction.
+ */
 export type OnTaken = (
   t: SeatsDb,
   seat: { project: string; role: SeatRole; machine: string },
@@ -180,7 +183,7 @@ const take = (onTaken: OnTaken) => async (db: SeatsTxDb, a: any) => {
   });
 };
 
-async function beat(db: SeatsTxDb, a: any) {
+const beat = (onTaken: OnTaken) => async (db: SeatsTxDb, a: any) => {
   checked("seats.beat", a, ["machine"]);
   const asked: any[] = Array.isArray(a.seats) ? a.seats : [];
   for (const s of asked) checked("seats.beat", s, ["project", "role", "launch"]);
@@ -197,10 +200,11 @@ async function beat(db: SeatsTxDb, a: any) {
       const r = row?.machine === a.machine ? beatSeat(row, launch, h.now) : null;
       if (!r?.changed) return 0;
       await settle(h, r);
+      if (row && seatLapsed(row, h.now)) await onTaken(h.t, { project, role, machine: a.machine });
       return 1;
     });
   return { ready: true, beaten };
-}
+};
 
 async function yields(db: SeatsTxDb, a: any) {
   checked("seats.yield", a, ["project", "role", "launch"]);
@@ -257,7 +261,7 @@ async function mine(db: SeatsDb, a: any) {
 /** The operations the hub serves (its hub-ops.ts), by name; ONTAKEN is what the hub does as a seat changes machine. */
 export const seatOps = (onTaken: OnTaken) => ({
   "seats.take": take(onTaken),
-  "seats.beat": beat,
+  "seats.beat": beat(onTaken),
   "seats.yield": yields,
   "seats.retire": retire,
   "seats.list": list,

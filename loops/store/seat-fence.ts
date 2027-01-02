@@ -199,8 +199,12 @@ export function fencedDb(db: Db, launch: string): Db {
   };
 }
 
-/** DB for operation OP called by LAUNCH: fenced when OP is an act and the launch has sat in a seat. */
-export const dbFor = async (db: Db, op: string, launch: unknown): Promise<Db> =>
-  typeof launch === "string" && launch && FENCED.has(op) && (await everSat(db, launch))
+/** Whether OP with ARGS only says what a merge already in did: a landing was asked for its seat before it merged. */
+const settles = (op: string, args: unknown): boolean =>
+  op === "claims.edit" && (args as { edit?: unknown } | null)?.edit === "land";
+
+/** DB for operation OP with ARGS called by LAUNCH: fenced when OP is an act and the launch has sat in a seat. */
+export const dbFor = async (db: Db, op: string, launch: unknown, args?: unknown): Promise<Db> =>
+  typeof launch === "string" && launch && FENCED.has(op) && !settles(op, args) && (await everSat(db, launch))
     ? fencedDb(db, launch)
     : db;

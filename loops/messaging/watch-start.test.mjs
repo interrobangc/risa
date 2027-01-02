@@ -50,7 +50,7 @@ function recorder() {
 describe("startWatch", () => {
   const T = Date.parse("2026-12-17T09:00:00.000Z");
 
-  it("starts one, its env without the mailbox folder or the session's own name and socket", () => {
+  it("starts one, its env without the mailbox folder or the session's own name, socket and launch", () => {
     const main = checkout();
     const { calls, launch } = recorder();
     const env = {
@@ -58,6 +58,9 @@ describe("startWatch", () => {
       RISA_MESSAGES_DIR: join(main, "elsewhere"),
       RISA_SESSION_NAME: "backlog",
       CLAUDE_CODE_MESSAGING_SOCKET: "/fictional/inbox.sock",
+      RISA_SEAT_LAUNCH: "l1",
+      RISA_OPEN_LAUNCH: "l2",
+      RISA_SESSION_ID: "l1",
     };
     expect(startWatch(main, env, T, { launch })).toBe(4242);
     expect(calls).toEqual([{ main, env }]);

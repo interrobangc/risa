@@ -4,7 +4,8 @@
 // are pure, `(row, asked, now) → { row, changed, refused }`, never changing their input; NOW is the hub's own time in
 // milliseconds (seat-hub.ts).
 //
-// Imports nothing: the hub's child loads it on every call, so it stays light.
+// Imports one constant: the hub's child loads it on every call, so it stays light.
+import { SEAT_LAPSE_MS } from "../store/seat-launch.ts";
 
 /** What a project has one of. */
 export const SEAT_ROLES = ["coordinator", "tender", "dispatcher", "backlog"] as const;
@@ -16,8 +17,7 @@ export type SessionSeat = (typeof SESSION_SEATS)[number];
 export const isSessionSeat = (name: unknown): name is SessionSeat =>
   (SESSION_SEATS as readonly unknown[]).includes(name);
 
-/** A seat unbeaten this long may be asked for by another machine. */
-export const SEAT_LAPSE_MS = 8 * 60_000;
+export { SEAT_LAPSE_MS };
 /** Asked for, it has this long to beat again before it is taken: a hub that was away moves nothing. */
 export const DOUBT_MS = 2 * 60_000;
 /** A seat whose holder has said this long that it can't work is taken. */

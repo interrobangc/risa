@@ -67,6 +67,16 @@ it("goes by the launch it is handed, its seat taken already, and a woken one by 
   expect(await seat()).toMatchObject({ launch: "l5" });
 });
 
+it("asks nothing for one that runs already, so it takes a prompt with the hub out", () => {
+  vi.stubEnv("RISA_SESSIONS_DIR", env.RISA_SESSIONS_DIR);
+  onTestFinished(() => void vi.unstubAllEnvs());
+  const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+  const live = { launchId: "l6", kind: "backlog", pid: process.pid, started };
+  writeRecord(/** @type {string} */ (env.RISA_SESSIONS_DIR), "backlog", live);
+  const out = { ...env, RISA_HUB_URL: "postgres://127.0.0.1:1/none" };
+  expect(seatFor("backlog", { resume: true, env: out })).toEqual({ launch: "l6" });
+});
+
 it("isn't refused on a machine with no hub, and is where nothing would keep the seat or the hub is out", () => {
   const launch = { launch: expect.any(String) };
   expect(seatFor("backlog", { resume: false, env: { ...env, RISA_HUB_URL: "" } })).toEqual(launch);

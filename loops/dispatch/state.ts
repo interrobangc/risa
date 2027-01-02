@@ -171,9 +171,9 @@ export type DispatchState = PauseState & {
 /** Who asked PID to stop. ID: a --restart's, by which it and PID settle who starts the next one (restart-left.ts). */
 export type StopRequest = { pid: number; by: string; id?: string };
 
-/** What the lead step keeps between ticks (step-lead.ts): the digest's prebuild and its lines read it. */
 /** The launch this dispatcher sits in its seat by, and the process it is of: a re-exec keeps both. */
 export type OwnLaunch = { pid: number; id: string };
+/** What the lead step keeps between ticks (step-lead.ts): the digest's prebuild and its lines read it. */
 export type LeadState = { pid?: number; holds?: boolean | null; said?: string };
 
 export const readState = (file: string): DispatchState => readStateFile<DispatchState>(file);

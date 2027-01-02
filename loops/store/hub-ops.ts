@@ -745,7 +745,7 @@ export async function runOp(
       }
       keeping = keep !== undefined && !url.startsWith("pglite:");
       const act = (OPS as Record<string, (db: Db, args?: any) => unknown>)[op];
-      const result = (await act(await dbFor(db, op, launch), args)) ?? null;
+      const result = (await act(await dbFor(db, op, launch, args), args)) ?? null;
       return { ok: true, result };
     } catch (e) {
       if (e instanceof HubDown) keeping = false;

@@ -262,6 +262,8 @@ describe("a role's mail goes by its seat (lead-handover)", () => {
       "leave",
     ]);
     expect(steps({}, { coordinator })).toEqual(["copy", "leave", "leave"]);
+    // Quiet, with no backlog chat: the lead stands in, and gives the mail back when it beats again (hub-mailbox).
+    expect(steps({}, { coordinator: { ...coordinator, beats: false } })).toEqual(["leave", "leave", "copy"]);
     expect(steps({}, {})).toEqual(["leave", "leave", "copy"]);
     expect(steps({}, { coordinator: null, backlog })).toEqual(["leave", "leave", "leave"]);
   });

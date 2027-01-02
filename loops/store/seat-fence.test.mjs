@@ -83,6 +83,15 @@ describe("a launch replaced in its seat", () => {
     expect(left).toEqual([]);
   });
 
+  it("still marks the claim of a landing that merged before it was replaced", async () => {
+    const env = envOf({ RISA_SEAT_LAUNCH: "g1" });
+    const args = { topic: "ovens", machine: "galley" };
+    const edit = (/** @type {string} */ what) =>
+      hubCallHere("claims.edit", { project: "bakery", edit: what, args }, { env }).catch((e) => e);
+    expect(await edit("land")).not.toBeInstanceOf(SeatLost);
+    expect(await edit("drop")).toBeInstanceOf(SeatLost);
+  });
+
   it("is refused by its session's id too, through a child and through the held hub, and still reads", async () => {
     const env = { ...process.env, ...envOf({ RISA_SESSION_ID: "g1" }) };
     const held = heldHub();

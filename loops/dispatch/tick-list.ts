@@ -189,11 +189,9 @@ const backOnFor = (t: Taken) =>
   t.results.opens?.backOn ?? (() => accountNameOf(need(t, "limits").acct.account, t.env));
 /** Whether TOPIC's start has an account with room here; with no start to come, it has. */
 const roomFor = (t: Taken) => t.results.opens?.room ?? (() => ({ ok: true, why: null }));
-/** Whether a kept kind's own model has its limit spent where it opens, one that can't be read not. */
-const spentHere = (t: Taken) => {
-  const limit = spentOf({ p: t.p, g: t.g, env: t.env }, [], () => {});
-  return (kind: string) => limit(kind) !== null;
-};
+/** Whether a kept kind's own model has its limit spent where it opens, one that can't be read not, which is SAID. */
+const spentHere = (t: Taken) => (kind: string, say: (line: string) => void) =>
+  spentOf({ p: t.p, g: t.g, env: t.env }, [], say)(kind) !== null;
 /** The keep-alive is on, and the inbox's home here. */
 const keepsInbox = (t: Taken) => sessionsKept(t.env) && !need(t, "lead").inboxWhy;
 

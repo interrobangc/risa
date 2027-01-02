@@ -185,7 +185,12 @@ function giveWay(kind: SessionSeat, row: SeatRow | undefined, why: string | null
   );
 }
 
-type Seated = { home: typeof homeModule; hub: HubCall | null; lead: LeadNow; seats: SeatsNow } & Able;
+type Seated = { home: typeof homeModule; hub: HubCall | null; lead: LeadNow; seats: SeatsNow } & Omit<
+  Able,
+  "spent"
+> & {
+    spent: (kind: string, say: Say) => boolean;
+  };
 
 /** Each standing session here, and each seat of this machine's, brought level through DOOR. */
 export function actOnSeats(
@@ -199,9 +204,10 @@ export function actOnSeats(
   if (!home || !rows || !lead.target) return;
   const opts = { env: facts.env, log: say, ...(hub ? { hub } : {}) };
   const act = { home, project: lead.target.project, me: lead.me, opts, told, door };
+  const can = { ...able, spent: (kind: string) => able.spent(kind, say) };
   for (const s of sittingHere(facts)) level(s, rows[s.kind], act, say);
   for (const kind of SESSION_SEATS)
-    giveWay(kind, rows[kind], cantWork(kind, facts.g.facts.work, able), act, say);
+    giveWay(kind, rows[kind], cantWork(kind, facts.g.facts.work, can), act, say);
 }
 
 /** Every machine's own sessions, each tick. Seats that weren't read give, take and close nothing. */

@@ -374,6 +374,32 @@ describe("the mail of a role whose seat moves (lead-handover)", () => {
   });
 });
 
+describe("mail nobody is named for while the coordinator only went quiet (lead-handover)", () => {
+  const quiet = (/** @type {string} */ project) =>
+    db.query("update seats set beat_at = beat_at - interval '9 minutes' where project = $1", [project]);
+
+  it("comes back to it from whoever stood in, once it beats again with no takeover", async () => {
+    const a = boxes();
+    const p = a.project;
+    const launch = `${p}-c`;
+    await OPS["seats.take"](db, { project: p, role: "coordinator", machine: "beta", launch });
+    const beat = () =>
+      OPS["seats.beat"](db, { machine: "beta", seats: [{ project: p, role: "coordinator", launch }] });
+    await quiet(p);
+    await send(p, [`${p}-1`]);
+    const entries = [{ id: `${p}-1`, box: "", verified: true, role: "dispatcher" }];
+    expect((await a.call("file", { entries })).filed).toHaveLength(1);
+    await beat();
+    expect(await a.list("")).toEqual([]);
+    // Judged before the beat and filed after it: refused, as it reads that box first again.
+    expect(await a.call("file", { entries })).toEqual({ filed: [], elsewhere: [`${p}-1`] });
+    expect((await a.on("beta").call("file", { entries })).filed).toHaveLength(1);
+    // A beat in time moves nothing.
+    await beat();
+    expect(await a.on("beta").list("")).toHaveLength(1);
+  });
+});
+
 describe("a hub below the mailbox migration", () => {
   it("answers HubOld to every mailbox operation, and still prunes and reports sent mail", async () => {
     const old = join(dir, "migrations");

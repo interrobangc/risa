@@ -6,6 +6,7 @@ import { loadConfig, toolCmd } from "../config/config.ts";
 import { seatsUsed, takeSeat, targetOf } from "../fleet/door.ts";
 import type { SessionSeat } from "../fleet/door.ts";
 import { OPEN_LAUNCH_VAR } from "../store/seat-launch.ts";
+import { liveState } from "./liveness.ts";
 import { defaultDir, readRecord } from "./record.ts";
 
 /** The launch NAME's session goes by, its seat taken; else why it may not start here. RESUME: the one in its record. */
@@ -18,6 +19,8 @@ export function seatFor(
   const record = resume ? readRecord(defaultDir(), name) : null;
   const had = record?.launchId ?? record?.sessionId;
   const launch = typeof had === "string" && had ? had : randomUUID();
+  // Handed a prompt while it runs: it sits already, or the dispatcher closes it.
+  if (launch === had && liveState(record).state === "live") return { launch };
   const { config } = loadConfig({ env });
   const target = targetOf(config, env);
   if (!target || !seatsUsed(config, env)) return { launch };

@@ -5,6 +5,9 @@
 export const SEAT_LAUNCH_VAR = "RISA_SEAT_LAUNCH";
 export const OPEN_LAUNCH_VAR = "RISA_OPEN_LAUNCH";
 
+/** A seat unbeaten this long, by the hub's clock, may be asked for by another machine (fleet's seat-rules.ts). */
+export const SEAT_LAPSE_MS = 8 * 60_000;
+
 /** The launch ENV's process acts as; null: none. */
 export const seatLaunchOf = (env: Record<string, string | undefined>): string | null =>
   env[SEAT_LAUNCH_VAR] || env.RISA_SESSION_ID || null;
