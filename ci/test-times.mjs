@@ -324,13 +324,32 @@ export function settle(
 }
 
 /**
+ * The tier totals a breach is judged on: TIMES with the noise out (settle), but a file under
+ * its row as run. Rows here are often one slow run's seconds, which no run within the noise
+ * lowers: core:unit's summed to 11.3 s, over its 10 s ceiling, while 17 runs of 2027-01-01
+ * and 02 took a median 9.9 s, so raising each file to its row cleared no run (RISA-6351).
+ */
+function judgedTotals(
+  /** @type {Table} */ table,
+  /** @type {Record<string, string>} */ map,
+  /** @type {Record<string, number>} */ times,
+  /** @type {Record<string, number>} */ speeds,
+) {
+  const settled = settle(table, map, times, speeds);
+  return tierTotals(
+    Object.fromEntries(Object.entries(times).map(([path, s]) => [path, Math.min(s, settled[path])])),
+    map,
+  );
+}
+
+/**
  * Each tier of TABLE whose total in TIMES (a run's per-file seconds, tiers from MAP) is
  * over its ceiling, with the total and the files that grew most against the table's
  * seconds (a file the table lacks grew by all of it), all at the table's speed, so a slow
  * run isn't read as grown tests (RISA-3897). A run faster than the table is compared as
  * run: its speed can't tell a fast runner from tests that got faster, and dividing an
  * uneven speedup by its median read every file that sped up less as grown (RISA-3999). A
- * tier with no speed is one only when its total with the noise out (settle) is over too
+ * tier with no speed is one only when its total with the noise out (judgedTotals) is over too
  * (RISA-3899). SCALEDBY: the run's speeds (runSpeeds), given when TIMES is already divided
  * by the slower ones (slowerSpeeds), as the refresh divides it. A table without tiers: none.
  * @returns {Breach[]}
@@ -347,12 +366,12 @@ export function tierBreaches(
   const divisors = slowerSpeeds(speeds);
   const scaled = scaledBy ? times : atTableSpeed(times, map, divisors);
   const totals = tierTotals(scaled, map);
-  const settled = tierTotals(settle(table, map, scaled, speeds), map);
+  const judged = judgedTotals(table, map, scaled, speeds);
   /** @type {Breach[]} */
   const out = [];
   for (const [tier, { ceiling }] of Object.entries(table.tiers)) {
     const total = totals[tier] ?? 0;
-    if (ceiling === undefined || total <= ceiling || settled[tier] <= ceiling) continue;
+    if (ceiling === undefined || total <= ceiling || judged[tier] <= ceiling) continue;
     const speed = divisors[tier];
     const grew = Object.entries(scaled)
       .filter(([path]) => map[path] === tier)
@@ -514,7 +533,7 @@ export function readTable(/** @type {string} */ path) {
 /**
  * Prints the table's total, slowest and over-ceiling files, and with TIERS each tier's
  * total and ceiling (and the run's speed, SPEEDS, or why a total over it is no breach, from
- * SETTLED, the totals with the noise out) and BREACHES' grown files, a warning for each
+ * JUDGED, judgedTotals) and BREACHES' grown files, a warning for each
  * file over and each breach; 0.
  */
 function report(
@@ -523,7 +542,7 @@ function report(
   /** @type {Record<string, number>} */ totals = {},
   /** @type {Breach[]} */ breaches = [],
   /** @type {Record<string, number>} */ speeds = {},
-  /** @type {Record<string, number>} */ settled = {},
+  /** @type {Record<string, number>} */ judged = {},
 ) {
   const all = slowest(table);
   const total = all.reduce((sum, [, s]) => sum + s, 0);
@@ -544,7 +563,7 @@ function report(
       speed !== undefined
         ? ` (${speedText(speed)})`
         : noise
-          ? ` (over on runner noise, no breach: ${settled[tier]}s with each file within ${NOISE_SECONDS}s or ${NOISE_SHARE * 100}% of its row read at its row)`
+          ? ` (over on runner noise, no breach: ${judged[tier]}s with each file over its row by at most ${NOISE_SECONDS}s or ${NOISE_SHARE * 100}% read at its row)`
           : "";
     log(`tier ${tier}: ${total}s of a ${ceiling ?? "unset"}s ceiling${why}`);
   }
@@ -615,10 +634,10 @@ function refresh(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
     /** @type {Table} */ next,
     /** @type {Record<string, number>} */ totals = {},
     /** @type {Breach[]} */ breaches = [],
-    /** @type {Record<string, number>} */ settled = {},
+    /** @type {Record<string, number>} */ judged = {},
   ) => {
     if (!check) writeFileSync(tablePath, `${JSON.stringify(next, null, 2)}\n`);
-    const code = report(next, deps.log, totals, breaches, speeds, settled);
+    const code = report(next, deps.log, totals, breaches, speeds, judged);
     if (check || next.ceiling !== table.ceiling)
       deps.log(`per-file ceiling: ${table.ceiling} → ${next.ceiling} s`);
     return code;
@@ -628,7 +647,8 @@ function refresh(/** @type {string[]} */ argv, /** @type {Deps} */ deps) {
   const asRun = mergeTimes(table, scaled, exists).files;
   const settled = tierTotals(merged.files, map);
   const breaches = tierBreaches(table, map, asRun, speeds);
-  return finish(ratchetCeiling(ratchet(merged, settled)), tierTotals(asRun, map), breaches, settled);
+  const judged = judgedTotals(table, map, asRun, speeds);
+  return finish(ratchetCeiling(ratchet(merged, settled)), tierTotals(asRun, map), breaches, judged);
 }
 
 /** Warns on the file-to-tier map's test files without a row in the table; 0. */

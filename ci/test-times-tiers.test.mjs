@@ -251,6 +251,17 @@ describe("a tier with no speed of its own", () => {
     }
   });
 
+  it("is no breach when the rows alone sum over the ceiling but the run is over it only on noise; a run at those rows is one (RISA-6351)", () => {
+    const high = { ...table, files: Object.fromEntries(paths.map((p) => [p, 0.8])) };
+    /** Three files 0.8 s over their rows, the rest under: 11.6 s as run, 9.2 s without that noise. */
+    const ran = Object.fromEntries(paths.map((p, i) => [p, i < 3 ? 1.6 : 0.4]));
+    const map = Object.fromEntries(paths.map((p) => [p, "core:unit"]));
+    expect(tierBreaches(high, map, ran)).toEqual([]);
+    expect(refresh(ran, high).lines).not.toContain("warning");
+    const atRows = Object.fromEntries(paths.map((p) => [p, 0.8]));
+    expect(tierBreaches(high, map, atRows)).toMatchObject([{ tier: "core:unit", total: 16 }]);
+  });
+
   it("is a breach when one file grew by 3 s, naming it first", () => {
     const { lines } = refresh({ ...noisy, [first]: 3.5 });
     expect(lines).toMatch(
