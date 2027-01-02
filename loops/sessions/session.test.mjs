@@ -616,11 +616,10 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     }
   });
 
-  // Its other kinds' (expectSkills): an inbox's in the first case, a prd session's in the hand-off's, a hotfix's in the node starts'.
   it("in a terminal, one that sits in a seat has its launch in its record and its environment, never its opener's (RISA-6352)", () => {
     const from = { RISA_SEAT_LAUNCH: "opener", RISA_SESSION_ID: "opener" };
     const started = (/** @type {string} */ name) => {
-      const r = spawnSync("bash", [join(tool, "loops/sessions/session.sh"), name, "--", "a prompt"], {
+      const r = runGroup("bash", [join(tool, "loops/sessions/session.sh"), name, "--", "a prompt"], {
         ...{ cwd: project, encoding: "utf8" },
         env: { ...env, ...from },
       });
@@ -634,6 +633,7 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     expect(started("backlog-notes")).toEqual([undefined, undefined]);
   });
 
+  // Its other kinds' (expectSkills): an inbox's in the first case, a prd session's in the hand-off's, a hotfix's in the node starts'.
   it("a backlog session gets this release's skills folder, and the allow rules for Risa's and read-only git's commands", () => {
     expect(start("backlog-quay", project, env).status).toBe(0);
     expectSkills("backlog-quay");
