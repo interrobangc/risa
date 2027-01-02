@@ -33,7 +33,8 @@ import {
   validName,
   RequestsDown,
 } from "./request-store.ts";
-import { pendingPart, requestLine, requestNotice } from "./request-text.ts";
+import { pendingPart, requestLine, requestNotice, retryCommand } from "./request-text.ts";
+import { thisMachine } from "../store/live-backend.ts";
 import { sessionCommand, waitLoop } from "./session-command.ts";
 import { RequestError, isRequestError } from "./request-error.ts";
 import { HubDown } from "../store/hub-db.ts";
@@ -1329,4 +1330,20 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
     expect(stored).toMatchObject({ state: "refused" });
     expect(stored.tellFailed).toBeTruthy();
   });
+});
+
+it("a lead's effort and machine are kept with its request, and refused where they mean nothing (RISA-6379)", () => {
+  const dir = testTempDir("lead-asked-");
+  const lead = { name: "tides", role: "lead", model: "gpt-test", effort: "high", here: true };
+  const r = createRequest(dir, lead);
+  expect(r).toMatchObject({ effort: "high", here: thisMachine(process.env) });
+  expect(retryCommand(r)).toMatch(/--model gpt-test --effort high --here$/);
+  for (const odd of [
+    { ...lead, effort: "huge" },
+    { ...lead, model: "opus" },
+    { ...lead, model: null },
+    { ...lead, role: "researcher", here: false },
+    { ...lead, role: "researcher", effort: null },
+  ])
+    expect(() => createRequest(dir, odd), JSON.stringify(odd)).toThrow(RequestError);
 });

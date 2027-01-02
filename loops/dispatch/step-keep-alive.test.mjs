@@ -20,6 +20,7 @@ import {
   toldNow,
 } from "./step-keep-alive.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { thisMachine } from "../store/live-backend.ts";
 import { leadAgainStep, leadStep } from "./step-lead.ts";
 import { takeStep } from "./step.ts";
 import { LIST } from "./tick-list.ts";
@@ -133,6 +134,21 @@ describe("the open leads of areas (RISA-1427)", () => {
     expect(others["lead-tides"]).toMatchObject({ action: "none", why: "Galileo leads" });
     const up = decided({ leads: [lead("tides")], sessions: [{ name: "lead-tides", live: true }] });
     expect(up["lead-tides"].action).toBe("none");
+  });
+
+  it("kept on one machine are opened there though another leads, and nowhere else (RISA-6379)", () => {
+    const pinned = (/** @type {string} */ here) => {
+      const l = lead("tides");
+      return { ...l, lead: { ...l.lead, here } };
+    };
+    const notLead = "Galileo leads";
+    const here = decided({ leads: [pinned(thisMachine())], notLead });
+    expect(here["lead-tides"].action).toBe("open");
+    const other = decided({ leads: [pinned("skiff")] });
+    expect(other["lead-tides"]).toMatchObject({
+      ...{ action: "none", stands: "elsewhere" },
+      why: expect.stringContaining("skiff"),
+    });
   });
 
   it("aren't held by what is remembered of an earlier lead of the area (RISA-5971)", () => {

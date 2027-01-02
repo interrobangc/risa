@@ -15,6 +15,7 @@ import { swapNotice } from "./context-hook.ts";
 import { hookDecision } from "./context-reminder.ts";
 import { inboxEvent } from "./inbox-socket.ts";
 import { followLock, launchOf, launchRefusal } from "./launch-facts.ts";
+import { writeRecord } from "./record.ts";
 
 /** @type {string} */ let root;
 /** @type {Record<string, string | undefined>} */ let env;
@@ -83,15 +84,28 @@ describe("a session's launch", () => {
     expect(gather("hotfix").drops).toEqual([]);
   });
 
-  it("gives full access to a topic's builder and a hotfix alone, and to none where the machine keeps the sandbox (RISA-6046)", () => {
+  it("gives full access to a topic's builder, a hotfix and a lead alone, and to none where the machine keeps the sandbox (RISA-6046)", () => {
     const full = (/** @type {any} */ over = {}) =>
       names.kinds.filter((kind) => gather(kind, { background: true, cli: "codex", ...over }).fullAccess);
     expect(full()).toEqual(["hotfix"]);
     // The mark counts on a topic's own session alone.
     expect(full({ builder: true })).toEqual(["hotfix", "prd"]);
+    expect(full({ role: "lead" })).toEqual(["backlog", "hotfix"]);
+    expect(full({ role: "researcher" })).toEqual(["hotfix"]);
     const machine = join(root, "sandboxed.json");
     writeFileSync(machine, JSON.stringify({ repos: [], builder: { sandbox: true } }));
-    expect(full({ builder: true, env: { ...env, RISA_MACHINE_CONFIG: machine } })).toEqual([]);
+    const kept = { env: { ...env, RISA_MACHINE_CONFIG: machine } };
+    expect(full({ builder: true, ...kept })).toEqual([]);
+    expect(full({ role: "lead", ...kept })).toEqual([]);
+  });
+
+  it("gives a lead the reasoning effort its record holds, and no other session one left there (RISA-6379)", () => {
+    const sessions = join(root, "efforts");
+    writeRecord(sessions, "lead-tides", { kind: "backlog", role: "lead", effort: "high" });
+    writeRecord(sessions, "backlog-tides", { kind: "backlog", effort: "high" });
+    const effort = (/** @type {string} */ name, /** @type {string} */ role = "") =>
+      gather("backlog", { name, role, sessions, background: true, cli: "codex" }).effort;
+    expect([effort("lead-tides", "lead"), effort("backlog-tides")]).toEqual(["high", undefined]);
   });
 
   it("hands its program those drops as settings, over its own hooks and environment", () => {
