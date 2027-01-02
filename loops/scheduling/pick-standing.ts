@@ -17,19 +17,28 @@ import type { PickFacts, PickRow, SelfEnd, StandingRun } from "./pick-facts.ts";
  * wait naming a former id (B-772) matches its row's RISA-772; none: as written. A `commit:`
  * condition's ids are the work awaited, not the waiting item (RISA-2569): the topic holding that
  * item lands the commit, so they're skipped; its note and label still name items.
+ * Only a wait that tells the session that runs a topic (`orchestrator:<topic>`) holds items, and none waiting in
+ * another topic of ROWS: any other only tells somebody, as a coordinator's watch for that topic's own start, which
+ * would keep it from starting for ever (RISA-6359).
  */
 export function waitedItems(
   waits: JobRecord[],
   normalize: (id: string) => string = (id) => id,
+  rows: Pick<PickRow, "topic" | "waitingIds">[] = [],
 ): Record<string, string> {
+  const topicOf = new Map(rows.flatMap((r) => (r.waitingIds ?? []).map((id) => [id, r.topic] as const)));
   const out: Record<string, string> = {};
   for (const w of waits) {
+    const topic = /^orchestrator:(.+)$/.exec(toldOf(w).tell ?? "")?.[1];
+    if (!topic) continue;
     const waited = w.watch?.condition ?? "";
     const condition = waited.startsWith("commit:") ? "" : waited;
-    for (const [id] of `${toldOf(w).note ?? ""} ${condition} ${w.label ?? ""}`.matchAll(
+    for (const [named] of `${toldOf(w).note ?? ""} ${condition} ${w.label ?? ""}`.matchAll(
       /\b[A-Z][A-Z0-9]*-\d+\b/g,
-    ))
-      out[normalize(id)] ??= `wait ${w.id} (${waited})`;
+    )) {
+      const id = normalize(named);
+      if ((topicOf.get(id) ?? topic) === topic) out[id] ??= `wait ${w.id} (${waited})`;
+    }
   }
   return out;
 }

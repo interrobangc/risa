@@ -1950,7 +1950,9 @@ describe("a standing topic whose waiting items wait outside it (RISA-1972)", () 
     id: "j7",
     label: "components runs",
     watch: { condition: "cmd -- ./runs-in.sh" },
-    data: { watch: { note: "B-1552: 2-3 components runs since af0c6e2" } },
+    data: {
+      watch: { tell: "orchestrator:fixes-tooling", note: "B-1552: 2-3 components runs since af0c6e2" },
+    },
   };
   const waited = waitedItems([ciWait]);
 
@@ -1960,7 +1962,10 @@ describe("a standing topic whose waiting items wait outside it (RISA-1972)", () 
 
   it("keys a former id as the backlog row names it", () => {
     const normalize = (/** @type {string} */ id) => id.replace(/^OLD-/, "B-");
-    const w = waitedItems([{ ...ciWait, data: { watch: { note: "OLD-1552: runs" } } }], normalize);
+    const w = waitedItems(
+      [{ ...ciWait, data: { watch: { ...ciWait.data.watch, note: "OLD-1552: runs" } } }],
+      normalize,
+    );
     expect(outsideWaits(fixes(["B-1552"]), w)).toEqual([lineWith("B-1552", "j7", "./runs-in.sh")]);
   });
 

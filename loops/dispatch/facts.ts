@@ -447,7 +447,7 @@ export function gather(
       now: nowOf(env),
       // The work switch (machine.ts): off, nothing starts or is planned here.
       work: workSwitch({ main: p.main, env }),
-      ...waitsOf(p.main, env, nowOf(env)),
+      ...waitsOf(p.main, env, nowOf(env), rows),
       words: readBacklog ? wordsOf(p.main, records, env) : {},
       // The drain in force (limitsOf fills it each tick, the swap's hold included): none read yet.
       drain: undefined as
@@ -475,13 +475,19 @@ export function gather(
 
 /**
  * `waited`: the items the live declared waits in MAIN's jobs name (RISA-1972, scheduling/pick-standing.ts
- * waitedItems): a standing topic whose waiting items are all among them doesn't start.
+ * waitedItems; ROWS: the backlog's, which say whose each item is): a standing topic whose waiting items are all
+ * among them doesn't start.
  * Ids keyed as the backlog names them (a former B-772 as RISA-772). `waitHolds`: the topics a
  * named wait holds a reopen for (live-work.ts waitHolds, RISA-5225). `laneWaits`: every live
  * wait of a topic, bare or named (RISA-5240). Unreadable jobs: none, and `laneWaits` undefined. `unreadWaits`: the
  * jobs whose own record can't be read.
  */
-export function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
+export function waitsOf(
+  main: string,
+  env: NodeJS.ProcessEnv,
+  now: number,
+  rows: Parameters<typeof waitedItems>[2] = [],
+) {
   try {
     const unreadWaits: string[] = [];
     const waits = readJobRecords({ env, main }, (id) => unreadWaits.push(id)).filter((r) =>
@@ -495,7 +501,7 @@ export function waitsOf(main: string, env: NodeJS.ProcessEnv, now: number) {
       normalize = undefined;
     }
     return {
-      waited: waitedItems(waits, normalize),
+      waited: waitedItems(waits, normalize, rows),
       waitHolds: waitHolds(waits, now),
       laneWaits: laneWaits(waits, now),
       unreadWaits,

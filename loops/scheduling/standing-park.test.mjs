@@ -71,8 +71,13 @@ describe("a standing topic parked with nothing runnable (RISA-2630)", () => {
 });
 
 describe("a commit: wait's ids are the work awaited, not a waiting item (RISA-2569)", () => {
-  const commitWait = { id: "j1", watch: { condition: "commit:RISA-2560" } };
-  const cmdWait = (note) => ({ id: "j2", watch: { condition: "cmd -- ./x.sh" }, data: { watch: { note } } });
+  const tell = "orchestrator:fixes-tooling";
+  const commitWait = { id: "j1", watch: { condition: "commit:RISA-2560" }, data: { watch: { tell } } };
+  const cmdWait = (note) => ({
+    id: "j2",
+    watch: { condition: "cmd -- ./x.sh" },
+    data: { watch: { tell, note } },
+  });
 
   it("a commit:RISA-n condition names no item, so the row's startable count is unchanged", () => {
     const waited = waitedItems([commitWait]);
@@ -81,7 +86,7 @@ describe("a commit: wait's ids are the work awaited, not a waiting item (RISA-25
   });
 
   it("its note still names items, and a cmd wait's note still does (RISA-1972)", () => {
-    const noted = waitedItems([{ ...commitWait, data: { watch: { note: "RISA-2561: needs it" } } }]);
+    const noted = waitedItems([{ ...commitWait, data: { watch: { tell, note: "RISA-2561: needs it" } } }]);
     expect(Object.keys(noted)).toEqual(["RISA-2561"]);
     expect(Object.keys(waitedItems([cmdWait("RISA-2560")]))).toEqual(["RISA-2560"]);
   });
@@ -96,5 +101,19 @@ describe("a commit: wait's ids are the work awaited, not a waiting item (RISA-25
     });
     expect(pick(facts(commitWait))).toMatchObject({ action: "start", topic: "fixes-tooling" });
     expect(pick(facts(cmdWait("RISA-2560")))).not.toMatchObject({ action: "start", topic: "fixes-tooling" });
+  });
+
+  it("a wait that tells somebody else of an item doesn't hold it, by label or by note (RISA-6359)", () => {
+    const rows = [fixes(["RISA-2560"])];
+    for (const told of ["coordinator", "backlog", "orchestrator:fixes-ui"]) {
+      const w = {
+        ...cmdWait("once RISA-2560 is in"),
+        label: "RISA-2560 started",
+      };
+      w.data.watch.tell = told;
+      const waited = waitedItems([w], undefined, rows);
+      const facts = { now: NOW, rows, worktrees: [], waveGo: { "fixes-tooling": userGo }, waited };
+      expect(pick(facts), told).toMatchObject({ action: "start", topic: "fixes-tooling" });
+    }
   });
 });
