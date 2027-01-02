@@ -353,6 +353,9 @@ export function usage(n: Names): string {
                               checkout (only the user stops one); service --help: the details
     machine show              the machine config (~/.risa/machine.json) with every URL's password masked: the
                               safe way for a session to see it, never cat or a Read of the file
+    machine check [--try]     is this machine ready for work: its programs, logins, hub and projects, and whether they
+                              start again after a restart; each gap with its fix, nothing changed; --try also opens
+                              one small Claude session and closes it; exit 0 only when ready
     courier status|off|on     this machine's courier, which brings phone chat to its sessions: its unit, release and
                               last beat; off removes the unit until on; run is what the unit runs
     courier project <name> on|off|status   whether one project's phone chat goes by the couriers, on every
@@ -768,7 +771,7 @@ export function summaries(n: Names): Record<string, string> {
     coderabbit: "CodeRabbit on merged PRs: its timing, its findings filed as fix items, their counts",
     job: "a long command that outlives its session: start, run, wait, watch, list, stop",
     service: "a service the config declares: restart, stop, status",
-    machine: "the machine config, every URL's password masked",
+    machine: "the machine config, every URL's password masked (show); is this machine ready for work (check)",
     courier:
       "this machine's courier for phone chat: status, off, on; a project's phone chat: on, off, status",
     preview: "a picture or a mock shown to the user by a link, for 14 days; status, off, on",

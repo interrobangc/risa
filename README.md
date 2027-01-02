@@ -49,6 +49,12 @@ older installed release (a project pinning a release still runs its pin), and sa
 (`link=`); a newer link or one to a dev checkout is left, with the reason. `--no-link`
 leaves the link and prints the line that links it instead.
 
+**On a new machine,** once `machine.json` is written (below), run `risa machine check` from your home folder (inside a
+project the release it pins answers, and one before this command knows only `show`). It lists what is there and what
+is missing, each with the line that fixes it, changes nothing, and ends in "ready" only when nothing needed is
+missing. `risa machine check --try` also opens one small Claude session and closes it, which costs a little usage.
+"Ready" doesn't cover what a project's own scripts need of the system.
+
 ## The machine config
 
 `~/.risa/machine.json` lists the repos Risa works in on this machine. `path` is each
@@ -275,6 +281,9 @@ so, and nothing is repaired for you), writes the topic's claim on the hub, and o
 origin's trunk. Two machines picking one topic: one claim wins, the other picks again. Mail for a topic goes to
 the machine that holds its claim; mail for the backlog, coordinator or tender goes to the machine in that seat.
 A project with no hub has no seats: keep it on one machine.
+
+Before a new machine takes work, run `risa machine check` there (_Install_): it also names the fleet's projects that
+aren't on it.
 
 Each dispatcher pushes its lanes' `prd/` and `slice/` branches to origin within a tick of a commit or a
 merge, never forced, so a machine that is lost takes little work with it; a branch origin has moved past is

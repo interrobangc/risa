@@ -6,13 +6,12 @@
 // with no password is unchanged.
 //
 //   risa machine show       the file, masked, two-space indent
-//   risa machine --help     this usage
+// The command's front, with `check` beside it and its help, is commands/machine-front.ts.
 //
 // Exit 1: no machine config (none at the path, or RISA_MACHINE_CONFIG set empty); exit 2:
 // a usage error, or a file that isn't JSON (its text is never printed).
 
 import { existsSync, readFileSync } from "node:fs";
-import { isMain } from "../shared/is-main.mjs";
 import { machineConfigPath } from "../config/machine.ts";
 
 const USAGE = `usage: risa machine show   the machine config with every URL's password masked
@@ -57,11 +56,4 @@ export function machineCommand(
     return { out: "", err: `machine show: ${path} isn't JSON\n`, code: 2 };
   }
   return { out: `${JSON.stringify(maskedMachine(raw), null, 2)}\n`, err: "", code: 0 };
-}
-
-if (isMain(import.meta.url)) {
-  const { out, err, code } = machineCommand(process.argv.slice(2));
-  if (out) process.stdout.write(out);
-  if (err) process.stderr.write(err);
-  process.exitCode = code;
 }

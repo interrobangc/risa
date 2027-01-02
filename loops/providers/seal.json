@@ -66,6 +66,7 @@
     "startEnv",
     "syncMemory",
     "topPids",
+    "trySession",
     "unknownProgram",
     "withoutSession",
     "writeAccountState"

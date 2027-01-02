@@ -123,4 +123,9 @@ export const memoryStatus: Copy["status"] = (...a) => copy().status(...a);
 export const retireMemory: Retire["retire"] = (...a) => retiring().retire(...a);
 export const restoreMemory: Retire["undo"] = (...a) => retiring().undo(...a);
 export const memoryNotice: Retire["memoryNotice"] = (...a) => retiring().memoryNotice(...a);
+type Try = typeof import("./claude/try-session.ts");
+/** One small real background session, opened, heard and ended: whether they work on this machine. */
+export const trySession: Try["trySession"] = (...a) =>
+  (require("./claude/try-session.ts") as Try).trySession(...a);
+export type { Tried } from "./claude/try-session.ts";
 export type { DriverSpec, DriverState } from "./codex/files.ts";
