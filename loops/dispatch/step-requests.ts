@@ -222,7 +222,9 @@ export const requestsStep: Step<{ opening: string[] }> = {
   fails: "said",
   step(facts, { opening }, say) {
     const { dryRun, notLead, workOff } = facts.mode;
-    if (notLead && dryRun) say(`session request: waits (${notLead})`);
+    const waits = (r: Request) => r.state === "pending" && !r.here;
+    if (notLead && dryRun && readRequests(facts.p.requests).some(waits))
+      say(`session request: waits (${notLead})`);
     if (workOff && notLead) return false;
     return takeRequest(facts, dryRun, { opening, pinnedAlone: !!notLead }, stepDoor(facts), say);
   },

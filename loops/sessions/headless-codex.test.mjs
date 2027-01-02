@@ -262,8 +262,7 @@ describe("session.sh --headless --cli codex", () => {
       .filter((m) => m.argv)
       .map((m) => m.argv);
     expect(argvs.length).toBeGreaterThan(0);
-    for (const argv of argvs)
-      expect(argv.slice(0, 2)).toEqual(["--dangerously-bypass-hook-trust", "app-server"]);
+    for (const argv of argvs) expect(argv[0]).toBe("app-server");
     const [argv] = argvs;
     // The effort the machine config gives the session's role.
     expect(argv).toContain("model_reasoning_effort=high");
@@ -271,7 +270,6 @@ describe("session.sh --headless --cli codex", () => {
     const hooks = argv.find((a) => a.startsWith("hooks="));
     expect(hooks).toContain(join(tool, "loops/sessions/slice-context.ts"));
     expect(hooks).toContain(join(tool, "loops/build/handoff-hook.ts"));
-    expect(argv).toContain("--dangerously-bypass-hook-trust");
     // No Claude flag reaches Codex.
     for (const f of ["--permission-mode", "--agents", "--settings", "--bg"]) expect(argv).not.toContain(f);
 

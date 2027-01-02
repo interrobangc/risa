@@ -2,7 +2,8 @@
 // A session can't open one from its own shell, so it files a request and the dispatcher's next tick opens it.
 //
 //   session start                 what this session reads first (start-reading.ts)
-//   session request backlog|researcher|lead|task <name> [--interactive] [--for <reason>] [--brief <file>] [--model <m>] [--now]
+//   session request backlog|researcher|lead|task <name> [--interactive] [--for <reason>] [--brief <file>] [--model <m>]
+//                         [--effort <e>] [--here] [--now]
 //                                 a backlog-kind session's goes to the coordinator (hand-over.ts), which opens it:
 //                                 it is kept as `asked`, and a message brings the asker what came of it
 //                                 a lead's (<name>: its area) is checked first and its brief kept (lead-request.ts)
