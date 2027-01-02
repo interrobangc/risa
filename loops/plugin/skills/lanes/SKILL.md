@@ -1,6 +1,6 @@
 ---
 name: lanes
-description: How lanes are kept moving. For the coordinator, open it when the dispatcher or the tender writes to you, or a lane is stalled, stuck or ended. For the tender, open it before you take an item its list prints.
+description: How lanes are kept moving. For the coordinator, open it when the dispatcher or the tender writes to you, or a lane is stalled, stuck or ended, or an account nears its limit. For the tender, open it before you take an item its list prints.
 ---
 
 # Keeping lanes moving
@@ -40,6 +40,15 @@ Idle lanes are the dispatcher's (its reports come from `lane-idle`). It nudges a
 - **What brings it back,** in its worktree, first in the queue when no lane is free: its question answered, its wait's end, a message from a session or the user, or a new item. `risa dispatch --wave-go <topic>` brings it back now.
 - **A session that couldn't be ended** is reported, and is yours to heal.
 - **A small follow-up to a topic that is down or closed** never goes to its old session reopened. One for real breakage is `risa hotfix <name> --open --item <id> --follows <topic>`, which runs on that topic's builder's model; any other is an item, in that topic while it is down (which brings it back), else in its fix topic.
+
+## An account near its limit
+
+Never park work until an account's reset, by your order or by leaving it.
+
+- **What the user waits to see or try** moves at once to an account with room.
+- **Any other session** hands off at its next safe point rather than sit idle for hours: resumed after a long wait, it reads its whole context again, where a fresh one starts small.
+- **The dispatcher moves an orchestrator or a planner by itself** once its account is at its limit, and it goes on there at once. Before that, or under a lock on the full account, the move is yours to get going: a lock, and the account new sessions open on, are changed on the user's word.
+- **Only with no room on any account** does work wait. Say in your report what waits, and until when.
 
 ## The tender's items
 

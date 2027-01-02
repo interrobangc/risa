@@ -67,8 +67,12 @@ export const resumePrep = (
   p: Paths,
   g: Gathered,
   drain: Drain,
-  { journal, ...how }: Call & { journal?: Pick<Journal, "list"> },
-): Resumed | null => call(resumeStep, { p, g }, { drain, journal }, how);
+  {
+    journal,
+    acct,
+    ...how
+  }: Call & { journal?: Pick<Journal, "list"> } & Pick<Taken<typeof resumeStep>, "acct">,
+): Resumed | null => call(resumeStep, { p, g }, { drain, journal, acct }, how);
 
 export const deadLaneStep = (
   p: Paths,

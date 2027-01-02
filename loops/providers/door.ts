@@ -63,6 +63,7 @@ export { isOwnAccount, loginCheckOff } from "./login.ts";
 export type { AccountFacts, LimitName, LimitsAnswer, Login, LoginCache, LoginRun } from "./login.ts";
 export { REFUSALS, noteLogin, refusalOf } from "./login-refusals.ts";
 export { hookInput, modelFamily } from "./hook-input.ts";
+export { driverWrote } from "./codex/wake.ts";
 export type { InputWindow } from "./hook-input.ts";
 export {
   accountsProgram,

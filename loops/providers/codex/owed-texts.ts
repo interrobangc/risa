@@ -4,6 +4,9 @@
 // again; one whose item never came is said whole. They stay owed until a turn that was told of them ends well. Kept in
 // the driver alone: once it is gone, the thread it resumes still holds those that are in it.
 
+/** How what the next turn is told opens: words of the driver's own. */
+export const OWED_OPENING = "An earlier turn of yours was cut off, as its Codex login was refused.";
+
 /** How a turn ended: its login refused, another failure, or neither (completed, or interrupted by a stop). */
 export type TurnOver = "refused" | "failed" | "done";
 
@@ -47,7 +50,7 @@ export function owedTexts(): OwedTexts {
         ...(whole.length < owed.length ? ["the messages above"] : []),
         ...(whole.length ? ["what follows"] : []),
       ];
-      const line = `An earlier turn of yours was cut off, as its Codex login was refused. Go on with what it was given and you haven't done yet: ${where.join(", and ")}.`;
+      const line = `${OWED_OPENING} Go on with what it was given and you haven't done yet: ${where.join(", and ")}.`;
       return [line, ...whole].join("\n\n");
     },
     give(id, { own, opens, named }) {

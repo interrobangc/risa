@@ -81,6 +81,8 @@ function run() {
           .filter(Boolean)
           .map((l: string) => JSON.parse(l))
       : [];
+  /** A script line `{ on: "hooks/list", hooks }` names others. */
+  const listedHooks = () => cues().find((c: any) => c.on === "hooks/list" && c.hooks)?.hooks ?? FAKE_HOOKS;
   const rateLimits = {
     limitId: "codex",
     primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: 2_000_000_000 },
@@ -100,7 +102,7 @@ function run() {
       case "turn/steer":
         return { turnId: params?.expectedTurnId ?? `turn-${turns}` };
       case "hooks/list":
-        return { data: (params?.cwds ?? []).map((cwd: string) => ({ cwd, hooks: FAKE_HOOKS })) };
+        return { data: (params?.cwds ?? []).map((cwd: string) => ({ cwd, hooks: listedHooks() })) };
       case "account/rateLimits/read":
         return { rateLimits, rateLimitsByLimitId: { codex: rateLimits } };
       default:

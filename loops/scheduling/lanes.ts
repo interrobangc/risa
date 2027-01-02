@@ -18,7 +18,7 @@ import { CONFIG_DIR_VAR, accountKey, fleetModeNow } from "../providers/door.ts";
 import type { FleetModeRead } from "../providers/door.ts";
 import { countsAs } from "../roles/door.ts";
 import { readRecords, recordLive, sessionsDirOf } from "../sessions/door.ts";
-import { readAccounts, staleMsOf, usageFolders } from "../usage/door.ts";
+import { readAccounts, readReadings, staleMsOf, usageFolders } from "../usage/door.ts";
 import type { LastUse } from "../usage/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { headroomAccount, laneAccountStep, swapPercent, usableAccounts } from "./account-choice.ts";
@@ -30,6 +30,7 @@ import type { budgetsNow } from "./budgets.ts";
 import type { Claims } from "./claim-rules.ts";
 import type { claimsNow } from "./claims.ts";
 import { drainSettings, planOf } from "./drain-facts.ts";
+import { stalledSessions } from "./drain-rules.ts";
 
 /** This project's readings, its session records and its main checkout (unset: no pin of its own is read). */
 type Paths = { usage: string; sessions: string; main?: string };
@@ -241,6 +242,14 @@ function accountFactsOf(p: Paths, m: Machine | null, accounts: MachineAccount[],
       const account = typeof record.account === "string" ? record.account : current;
       if (loggedOut.has(account) && !lanes.some((l) => l.name === name)) lanes.push({ name, account });
     }
+  // One a limit stopped, dead since, on an account of its own: it goes on where there is room, never waits
+  // for the reset (RISA-6378). One that follows the current account goes with that.
+  const stopped = watch ? stalledSessions(readReadings(p.usage), now) : new Set<string>();
+  for (const { name, record } of stopped.size ? readRecords(p.sessions) : []) {
+    if (record?.managed !== true || (record.kind !== "prd" && record.kind !== "plan")) continue;
+    if (typeof record.account !== "string" || !stopped.has(name)) continue;
+    if (!lanes.some((l) => l.name === name)) lanes.push({ name, account: record.account });
+  }
   let fleetRecords = {};
   let budgets = null;
   const target = fleet ? fleet.targetOf(loadConfig({ env }).config, env) : null;
@@ -366,9 +375,9 @@ export function fleetLanesOf(p: Paths, opts: Facts): Record<string, number> | nu
 }
 
 /**
- * The lanes' accounts (laneAccountStep, RISA-1194): each of this repo's live managed lanes whose record
- * account is at the swap line, stalled or logged out moves to the best other account. The changes, for the
- * caller to write to the records (`account`, `accountAt`), and a line for each. Under a lock a lane moves
+ * The lanes' accounts (laneAccountStep, RISA-1194): each of this repo's live managed lanes, and each one a limit
+ * stopped (RISA-6378), whose record account is at the swap line, stalled or logged out moves to the best other
+ * account. The changes, for the caller to write to the records (`account`, `accountAt`), and a line for each. Under a lock a lane moves
  * only onto the locked account (the machine's current one, or the fleet's named one); with the fleet's mode
  * unread none moves, and one line says why. A move the fleet's lock made says so (`accountLock`, written to
  * the record too): its next open takes that account over a repo's pin, which the context hook can't ask the hub.
