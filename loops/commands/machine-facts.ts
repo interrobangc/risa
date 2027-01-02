@@ -141,8 +141,7 @@ function fleetNames(machine: Machine, env: Env): string[] | null {
       // fallback: a project that doesn't load is named by its own reasons; another's store may still answer
     }
   if (!stores.size) return null;
-  const quiet = () => {};
-  return [...stores.values()].flatMap((store) => Object.keys(digestsNow({ store, env, log: quiet })));
+  return [...stores.values()].flatMap((store) => Object.keys(digestsNow({ store, env })));
 }
 
 /** The accounts' folders sessions may open on, each real folder once: the listed ones (none: the default), then the repos' own. */
@@ -187,8 +186,9 @@ async function spotlightOf(
 ): Promise<Facts["spotlight"]> {
   const home = env.HOME || homedir();
   const containers = ["Library/Group Containers/group.com.docker", "Library/Containers/com.docker.docker"];
-  // Risa's temp folders and logs are all in its own.
-  const own = [...containers.map((d) => join(home, d)), machineHome(env)];
+  // Risa's logs are in its own folder, and its temp folders, unless RISA_TMP_ROOT moves those.
+  const moved = env.RISA_TMP_ROOT ? [env.RISA_TMP_ROOT] : [];
+  const own = [...containers.map((d) => join(home, d)), machineHome(env), ...moved];
   const folders = [
     ...mains.map((folder) => ({ folder, add: sharedFolder(folder, mains, home) })),
     ...own.map((folder) => ({ folder, add: folder })),

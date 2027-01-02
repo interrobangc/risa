@@ -31,6 +31,8 @@ export type Readiness = { project: string; main: string; ready: boolean; why: st
 export type Probes = {
   exists: (path: string) => boolean;
   isRepo: (main: string) => boolean;
+  /** Whether it has an origin to follow. */
+  follows: (main: string) => boolean;
   /** Fetches TRUNK; git's last line when that failed. */
   fetch: (main: string, trunk: string) => string | null | void;
   dirty: (main: string) => number;
@@ -63,6 +65,7 @@ export const realProbes: Probes = {
       return false;
     }
   },
+  follows: (main) => gitSaid(main, ["remote", "get-url", "origin"]).ok,
   fetch: (main, trunk) => {
     try {
       // No login is asked for on the terminal: a dispatcher, which has none, would get the same answer.
@@ -251,8 +254,8 @@ export function readinessOf({ fetch = true, ...opts }: ReadOpts & { fetch?: bool
 
 /**
  * The reasons of each repo MACHINE lists, in its order, for a check of the machine: origin is always fetched, and a
- * fetch that fails is a reason of its own, as a checkout it fails in takes no work (checkoutFit). A project whose
- * reading throws says so as `unread`.
+ * fetch that fails is a reason of its own, as a checkout it fails in takes no work (checkoutFit); one with no origin has
+ * nothing to follow, and is fit as it stands there too. A project whose reading throws says so as `unread`.
  */
 export function reasonsAll({
   env = process.env,
@@ -261,8 +264,10 @@ export function reasonsAll({
 }: Omit<ReadOpts, "main" | "machine"> & { machine: Machine }): Reasons[] {
   return machine.repos.map(({ path: main }) => {
     try {
-      return read({ main, env, probes, machine }, (p, trunk) => {
-        const failed = p.fetch(main, trunk);
+      let follows = true;
+      const all = read({ main, env, probes, machine }, (p, trunk) => {
+        follows = p.follows(main);
+        const failed = follows && p.fetch(main, trunk);
         return failed
           ? {
               id: "fetch",
@@ -272,6 +277,7 @@ export function reasonsAll({
             }
           : null;
       });
+      return follows ? all : { ...all, reasons: all.reasons.filter((r) => r.id !== "origin") };
     } catch (e) {
       const why = `it couldn't be read (${lastSaid(e)})`;
       const fix = `see what git says: git -C ${shWord(main)} status`;

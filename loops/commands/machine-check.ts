@@ -1,5 +1,6 @@
 // `risa machine check [--try]` (RISA-6341): whether this machine is ready for work. machine-facts.ts reads it; here
-// what was read is judged (`judge`, pure) and printed. It changes nothing: each gap names the line that fixes it.
+// what was read is judged (`judge`, pure) and printed. It changes nothing: each gap names the line that fixes it
+// (`--try` alone starts something, and has the project's checkout trusted for Claude, as any start does).
 // "ready" is a promise, so what can't be told counts against it too, in words of its own; what the user may well
 // want so (work switched off, a project not here) is a note and doesn't.
 import { LINGER_LINE, shWord } from "../config/host.ts";
@@ -243,7 +244,8 @@ export async function machineCheck(
   { env = process.env, trial: tried = false }: { env?: NodeJS.ProcessEnv; trial?: boolean } = {},
   ports: Partial<Ports> = {},
 ): Promise<number> {
-  console.log("checking this machine: a few minutes at most, and nothing is changed\n");
+  const does = tried ? "one small session is opened and closed" : "nothing is changed";
+  console.log(`checking this machine: a few minutes at most, and ${does}\n`);
   const { findings, ready, verdict } = judge(await gather({ env, trial: tried }, ports));
   for (const line of linesOf(findings)) console.log(line);
   console.log(`\n${verdict}`);

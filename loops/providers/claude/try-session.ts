@@ -101,6 +101,7 @@ export async function trySession({
   answerMs?: number;
 }): Promise<Tried> {
   const files = mkdtempSync(join(tmpdir(), "risa-try-"));
+  const name = `machine-check-${process.pid}`;
   const stop = new AbortController();
   let signal: NodeJS.Signals | null = null;
   const told = (by: NodeJS.Signals) => {
@@ -112,7 +113,6 @@ export async function trySession({
   let tried: Tried;
   try {
     const on = envFor(main, env);
-    const name = `machine-check-${process.pid}`;
     started = launchIn({
       name,
       display: name,
@@ -135,11 +135,14 @@ export async function trySession({
     // The signals stay caught until it is stopped.
     const left = started ? end(started) : undefined;
     if (left) tried = { ...tried!, left };
+    // One that came during the launch, which holds this process, is only told now.
+    await delay(LOOK_MS / 10);
     rmSync(files, { recursive: true, force: true });
     for (const s of SIGNALS) process.off(s, told);
   }
   if (signal) {
     if (tried.left) console.error(`${tried.left.words}; ${tried.left.fix}`);
+    else if (!started) console.error(`a session may have been left: claude agents would list it as ${name}`);
     process.kill(process.pid, signal);
   }
   return tried;

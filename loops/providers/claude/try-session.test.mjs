@@ -73,7 +73,7 @@ describe("one small session", () => {
     expect(went).toMatchObject({ ok: true, left: { fix: expect.stringMatching(/^claude rm \w+/) } });
   });
 
-  it("is ended when the check is killed while it waits", async () => {
+  const scriptOf = () => {
     const script = join(root, "try.mjs");
     writeFileSync(
       script,
@@ -82,7 +82,27 @@ console.log(process.pid);
 await trySession({ main: ${JSON.stringify(main)}, answerMs: 60000 });
 console.log("went on");\n`,
     );
-    const child = spawnGroup(process.execPath, [script], { env, limit: 60 });
+    return script;
+  };
+
+  it("doesn't go on when the check is killed while the session starts", async () => {
+    const claude = join(root, "killing-claude");
+    writeFileSync(claude, "#!/bin/sh\nkill -TERM $PPID\nexit 1\n", { mode: 0o755 });
+    const child = spawnGroup(process.execPath, [scriptOf()], {
+      env: { ...env, RISA_CLAUDE_BIN: claude },
+      limit: 60,
+    });
+    let out = "";
+    let err = "";
+    child.stdout?.on("data", (d) => (out += d));
+    child.stderr?.on("data", (d) => (err += d));
+    await new Promise((done) => child.once("close", done));
+    expect(out).not.toContain("went on");
+    expect(err).toContain("may have been left");
+  });
+
+  it("is ended when the check is killed while it waits", async () => {
+    const child = spawnGroup(process.execPath, [scriptOf()], { env, limit: 60 });
     let out = "";
     child.stdout?.on("data", (d) => (out += d));
     const over = new Promise((done) => child.once("close", done));

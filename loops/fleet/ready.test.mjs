@@ -164,6 +164,11 @@ describe("ready.ts, a project's readiness here", () => {
       expect(readyAll({ env })).toEqual([{ project: "harbor", main, ready: true, why: [] }]);
     });
 
+    it("hold nothing against a repo with no origin to follow", () => {
+      run(main, ["remote", "remove", "origin"]);
+      expect(softs()).toEqual({});
+    });
+
     it("say of a project that can't be read that it can't, and go on with the next", () => {
       const dirty = () => {
         throw new Error("dubious ownership");
