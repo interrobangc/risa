@@ -8,7 +8,7 @@ import type { SessionRecord } from "../sessions/door.ts";
 import { type Finding, tidyLimits } from "../build/door.ts";
 import { runHook } from "../config/hooks.ts";
 import { dropStale } from "../queueing/door.ts";
-import { dropStalePictures } from "../messaging/door.ts";
+import { dropStalePictures, dropStaleStaged } from "../messaging/door.ts";
 import { dropStalePreviews } from "../preview/store.ts";
 import { defaultHub } from "../store/live-backend.ts";
 import { clearSentAsks } from "../attention/asks-import.ts";
@@ -114,7 +114,15 @@ const removePath = (f: Finding, { label, step }: Acting) =>
   });
 
 /** One act does for every finding of these: the others are then already gone. */
-const ONCE = ["remote", "quarantine", "picture", "picture-strays", "preview"];
+const ONCE = [
+  "remote",
+  "quarantine",
+  "picture",
+  "picture-strays",
+  "sent-file",
+  "sent-file-copies",
+  "preview",
+];
 
 /** What each kind of finding goes by. */
 const ACTS: Record<string, (f: Finding, on: Acting) => void> = {
@@ -304,6 +312,19 @@ const ACTS: Record<string, (f: Finding, on: Acting) => void> = {
   "picture-strays"(f, { env, label, step }) {
     step(label, () => {
       defaultHub(env as NodeJS.ProcessEnv)("console.sweep");
+      return true;
+    });
+  },
+  "sent-file"(_f, { env, step }) {
+    // Judged again now, by the rule they were listed by.
+    step("the old and half-written copies of sent files", () => {
+      dropStaleStaged(env as NodeJS.ProcessEnv);
+      return true;
+    });
+  },
+  "sent-file-copies"(f, { env, label, step }) {
+    step(label, () => {
+      defaultHub(env as NodeJS.ProcessEnv)("files.expire");
       return true;
     });
   },

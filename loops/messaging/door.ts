@@ -86,6 +86,7 @@ type Courier = typeof import("./courier.ts");
 type RunTurnsOps = (typeof import("./hub-run-turns.ts"))["runTurnsOps"];
 type SentFilesOps = (typeof import("./hub-sent-files.ts"))["sentFilesOps"];
 type PictureFiles = typeof import("./picture-files.ts");
+type SentFileStore = typeof import("./sent-file-store.ts");
 type TopicMail = typeof import("./topic-mail.ts");
 /** The operations of phone chat's published conversations, which the courier alone calls. */
 export const runTurnsOps: RunTurnsOps = {
@@ -130,6 +131,11 @@ export const stalePictures: PictureFiles["stalePictures"] = (...a) =>
   (require("./picture-files.ts") as PictureFiles).stalePictures(...a);
 export const dropStalePictures: PictureFiles["dropStalePictures"] = (...a) =>
   (require("./picture-files.ts") as PictureFiles).dropStalePictures(...a);
+/** The files agents sent the user that are kept here and may go now, and their removal: how many went. */
+export const staleStaged: SentFileStore["staleStaged"] = (...a) =>
+  (require("./sent-file-store.ts") as SentFileStore).staleStaged(...a);
+export const dropStaleStaged: SentFileStore["dropStaleStaged"] = (...a) =>
+  (require("./sent-file-store.ts") as SentFileStore).dropStaleStaged(...a);
 /** The pickup's loop, until it is stopped. */
 export const watch: Watcher["watch"] = async (...a) => (await import("./watcher.ts")).watch(...a);
 /** The courier's loop, until it is stopped. */

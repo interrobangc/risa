@@ -6,6 +6,7 @@ import type { collectFacts } from "./inventory-facts.ts";
 import {
   type TidyLoose,
   type TidyPictures,
+  type TidySentFiles,
   type TidyPreviews,
   type TidyRelease,
   type TidyReleases,
@@ -19,7 +20,7 @@ import { binLink, execWord, releasesDir, unitText, xml } from "../fleet/door.ts"
 import { loadMachineConfig } from "../config/machine.ts";
 import { pinIn } from "../config/project-pin.ts";
 import { isTree } from "../landing/door.ts";
-import { stalePictures } from "../messaging/door.ts";
+import { stalePictures, staleStaged } from "../messaging/door.ts";
 import { stalePreviews } from "../preview/store.ts";
 import { defaultHub, hubConfigured } from "../store/live-backend.ts";
 import { git, lines, ageSecs, messageOf, lexists, mtimeOf, type Probe } from "./tidy-read.ts";
@@ -307,7 +308,7 @@ export function collectReleases({
   return { dir, folders, ...kept };
 }
 
-/** How long the hub has to say how many pictures are strays. */
+/** How long the hub has to say how many pictures are strays, or copies of sent files past their days. */
 const STRAYS_MS = 10_000;
 
 /** The messages' pictures that may go, here and on the hub ENV names, where it names one. */
@@ -333,6 +334,33 @@ export function collectPictures({
     found.strays = defaultHub(env, { timeoutMs: STRAYS_MS })("console.strays");
   } catch (e) {
     found.unread.push({ what: "the messages' pictures on the hub", why: messageOf(e) });
+  }
+  return found;
+}
+
+/** The copies of files agents sent the user that may go, here and on the hub ENV names, where it names one. */
+export function collectSentFiles({
+  env = process.env,
+  now = Date.now(),
+}: {
+  env?: NodeJS.ProcessEnv;
+  now?: number;
+}): TidySentFiles {
+  const found: TidySentFiles = { files: [], copies: 0, unread: [] };
+  try {
+    found.files = staleStaged(env, now).map(({ path, kind, ageMs }) => ({
+      path,
+      kind,
+      ageSecs: Math.round(ageMs / 1000),
+    }));
+  } catch (e) {
+    found.unread.push({ what: "the sent files on this machine", why: messageOf(e) });
+  }
+  if (!hubConfigured(env)) return found;
+  try {
+    found.copies = defaultHub(env, { timeoutMs: STRAYS_MS })("files.stale");
+  } catch (e) {
+    found.unread.push({ what: "the sent files on the hub", why: messageOf(e) });
   }
   return found;
 }

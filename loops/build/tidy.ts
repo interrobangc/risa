@@ -53,6 +53,10 @@
 //           days after its last write, a half-written file there after an hour (messaging's
 //           stalePictures, judged again as they go), and those on the hub with no waiting
 //           message (console.sweep); never one that still waits;
+//         - the files agents sent the user: in ~/.risa/sent-files a copy 14 days after it was
+//           written, what is said of it after 30, a half-written file after an hour (messaging's
+//           staleStaged, judged again as they go), and the hub's copies past 14 days
+//           (files.expire); never one that still waits for the hub;
 //         - a preview made for the user (`risa preview`) 14 days ago or more, and a copy of
 //           one cut short over a day ago (preview's stalePreviews, judged again as they go);
 //         - a local slice/ branch with no worktree whose tip is in the trunk
@@ -84,8 +88,8 @@
 //         plan checkout whose plans aren't saved (or can't be read), a ticket
 //         just taken, finished items or a done registry row of a topic with a
 //         prd/ worktree (or with the worktrees unreadable), a release
-//         in use or unclean, every release while the keep set is unknown, pictures
-//         or previews that couldn't be read.
+//         in use or unclean, every release while the keep set is unknown, pictures,
+//         sent files or previews that couldn't be read.
 //
 // Never, whatever the facts: a dirty worktree, any build or Vite cache (unlike
 // `reclaim --yes`), the main checkout, an unmerged branch, a session itself.
@@ -118,6 +122,7 @@ const SUBJECTS: ((facts: TidyFacts) => Lists)[] = [
   rows.sentAsks,
   machine.releases,
   machine.pictures,
+  machine.sentFiles,
   machine.previews,
   (facts) => machine.simulators(facts),
 ];

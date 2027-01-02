@@ -165,6 +165,16 @@ export interface TidyPictures {
   unread: { what: string; why: string }[];
 }
 
+/** The copies of files agents sent the user that may go, on this machine and on the hub. */
+export interface TidySentFiles {
+  /** a copy or what is said of one past its days, or a half-written file (messaging's staleStaged) */
+  files: { path: string; kind: "data" | "json" | "half"; ageSecs: number }[];
+  /** how many copies on the hub are past their days */
+  copies: number;
+  /** what couldn't be read, each with why */
+  unread: { what: string; why: string }[];
+}
+
 /** The previews on this machine that may go. */
 export interface TidyPreviews {
   /** a preview past its days, or a copy cut short (preview's stalePreviews) */
@@ -235,6 +245,7 @@ export interface TidyFacts {
     skipped?: string;
   };
   pictures?: TidyPictures;
+  sentFiles?: TidySentFiles;
   previews?: TidyPreviews;
   /** the simulators up, and what of them couldn't be read, each with why */
   simulators?: { up: TidySimulator[]; unread: { what: string; why: string }[] };
