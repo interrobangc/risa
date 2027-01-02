@@ -41,8 +41,8 @@ type Query = (sql: string, params?: unknown[]) => Promise<any[]>;
 type SeatsDb = { query: Query };
 type SeatsTxDb = SeatsDb & { tx: <T>(run: (t: SeatsDb) => Promise<T>) => Promise<T> };
 /**
- * What else happens as MACHINE, not there before, takes a seat, or beats again in one that had lapsed (others may have
- * stood in for its role meanwhile): in the take's or the beat's own transaction.
+ * What else happens as MACHINE, not there before, takes a seat, or takes or beats again in its own that had lapsed
+ * (others may have stood in for its role meanwhile): in the take's or the beat's own transaction.
  */
 export type OnTaken = (
   t: SeatsDb,
@@ -145,6 +145,10 @@ async function settle({ t }: Held, { row, changed }: SeatEdit) {
     );
 }
 
+/** Whether MACHINE works in a seat where, by its row BEFORE, it didn't: another's, nobody's, or lapsed, its own too. */
+const worksAgain = (before: Seat | null, machine: string, now: number): boolean =>
+  before?.machine !== machine || seatLapsed(before, now);
+
 const ready = async (db: SeatsDb) => (await schemaOf(db)) >= seatsSchema();
 
 const take = (onTaken: OnTaken) => async (db: SeatsTxDb, a: any) => {
@@ -177,7 +181,7 @@ const take = (onTaken: OnTaken) => async (db: SeatsTxDb, a: any) => {
           [launch, project, role, r.row.number, new Date(h.now).toISOString()],
         );
       await h.t.query(`delete from seat_launches where at < now() - interval '${LISTED}'`);
-      if (before?.machine !== machine) await onTaken(h.t, { project, role, machine });
+      if (r.changed && worksAgain(before, machine, h.now)) await onTaken(h.t, { project, role, machine });
     }
     return { ready: true, seat: r.row, changed: r.changed, refused: r.refused };
   });
@@ -200,7 +204,7 @@ const beat = (onTaken: OnTaken) => async (db: SeatsTxDb, a: any) => {
       const r = row?.machine === a.machine ? beatSeat(row, launch, h.now) : null;
       if (!r?.changed) return 0;
       await settle(h, r);
-      if (row && seatLapsed(row, h.now)) await onTaken(h.t, { project, role, machine: a.machine });
+      if (worksAgain(row, a.machine, h.now)) await onTaken(h.t, { project, role, machine: a.machine });
       return 1;
     });
   return { ready: true, beaten };

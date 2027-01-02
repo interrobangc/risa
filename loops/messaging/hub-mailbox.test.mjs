@@ -399,6 +399,20 @@ describe("mail nobody is named for while the coordinator only went quiet (lead-h
     expect(await a.on("beta").list("")).toHaveLength(1);
   });
 
+  it("comes back when its own machine opens it anew under another launch", async () => {
+    const a = boxes();
+    const p = a.project;
+    const seat = { project: p, role: "coordinator", machine: "beta" };
+    await OPS["seats.take"](db, { ...seat, launch: `${p}-c1` });
+    await quiet(p);
+    await send(p, [`${p}-1`]);
+    const entries = [{ id: `${p}-1`, box: "", verified: true, role: "dispatcher" }];
+    await a.call("file", { entries });
+    expect((await OPS["seats.take"](db, { ...seat, launch: `${p}-c2` })).refused).toBeNull();
+    expect(await a.list("")).toEqual([]);
+    expect((await a.on("beta").call("file", { entries })).filed).toHaveLength(1);
+  });
+
   it("stays in its box while it is quiet, whoever below it beats again first", async () => {
     const a = boxes();
     const p = a.project;
