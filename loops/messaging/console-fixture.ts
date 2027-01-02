@@ -12,6 +12,7 @@ import { consoleOps } from "./hub-console.ts";
 import { hashOf } from "./hub-pictures.ts";
 import type { Bytes, PictureType } from "./hub-pictures.ts";
 import type { AppendAsk, RunTurnEntry } from "./hub-run-turns.ts";
+import type { SentFileAsk } from "./hub-sent-files.ts";
 
 /** The fictional console key, and its text as `console.key` holds it. */
 export const KEY_TEXT = "ab".repeat(32);
@@ -89,6 +90,27 @@ export const appendAsk = (project: string, over: Partial<AppendAsk> = {}): Appen
   to: 0,
   end: false,
   entries: [],
+  ...over,
+});
+
+/** A put of BYTES, a file of a send of its own by PROJECT's scout, now; OVER changes it. */
+export const sentFile = (
+  project: string,
+  bytes: Bytes = png(),
+  over: Partial<SentFileAsk> = {},
+): SentFileAsk => ({
+  project,
+  name: "scout",
+  machine: "galley",
+  conversation: `conversation-of-${project}`,
+  entry: `send-${process.pid}-${++n}`,
+  n: 0,
+  at: new Date().toISOString(),
+  file: "loaf.png",
+  size: bytes.length,
+  caption: null,
+  state: null,
+  data: bytes.toString("base64"),
   ...over,
 });
 

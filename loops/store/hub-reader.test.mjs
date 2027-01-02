@@ -19,6 +19,8 @@ const VIEWS = [
   "sessions",
   "accounts",
   "console_sends",
+  "sent_files",
+  "sent_file_bytes",
 ];
 const OWNER = "fleet";
 
@@ -82,7 +84,7 @@ describe("the reader role", () => {
     expect(await schemaOwner(db)).toBe(OWNER);
   });
 
-  it("reads each of the seven views and nothing else: no table, no write, no create", async () => {
+  it("reads each of these views and nothing else: no table, no write, no create", async () => {
     await as(db, READER, async () => {
       for (const v of VIEWS) await expect(db.query(`select * from fleet_read.${v}`)).resolves.toEqual([]);
       await expect(db.query("select * from public.claims")).rejects.toThrow(/permission denied/);

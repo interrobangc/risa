@@ -10,7 +10,7 @@ import { OPS } from "./hub-ops.ts";
 import { reportWindowEnd } from "../attention/report-hold.ts";
 import { publishFacts } from "../fleet/state-facts.ts";
 import { declaredFields, fieldDrift } from "../test-support/test-type-fields.mjs";
-import { envelope, takeAsk } from "../messaging/console-fixture.ts";
+import { envelope, png, sentFile, takeAsk } from "../messaging/console-fixture.ts";
 
 const HUB_READ_TYPES = new URL("../../types/hub-read.d.mts", import.meta.url).pathname;
 const T0 = "2026-12-01T09:00:00.000Z";
@@ -44,11 +44,14 @@ const ROW_TYPES = {
   couriers: "CourierRow",
   run_turns: "RunTurnRow",
   run_logs: "RunLogRow",
+  sent_files: "SentFileRow",
   provider_usage: "ProviderUsageRow",
   provider_usage_history: "ProviderUsageHistoryRow",
   away_mode: "AwayModeRow",
   phone_notices: "PhoneNoticeRow",
 };
+/** And those no reader function gives. */
+const VIEW_TYPES = { ...ROW_TYPES, sent_file_bytes: "SentFileBytesRow" };
 
 const phone = envelope();
 /** A published turn's time: the hub keeps one 30 days by its own clock. */
@@ -555,6 +558,24 @@ const EXPECTED = {
       published_at: "set",
     },
   ],
+  sent_files: [
+    {
+      id: expect.stringMatching(/^[0-9a-f]{32}$/),
+      project: "bakery",
+      session: "scout",
+      conversation: "talk-1",
+      entry: "entry-2",
+      n: 0,
+      at: expect.any(String),
+      machine: "galley",
+      name: "loaf.png",
+      type: null,
+      size: png().length,
+      caption: "the loaf",
+      state: "unreadable",
+      added_at: expect.any(String),
+    },
+  ],
   // Read at T1, its reset long past: a figure of a window that is over has no rate.
   provider_usage: [
     {
@@ -794,6 +815,17 @@ describe("the hub read types and reader", () => {
       end: true,
       entries: [{ entry: "entry-1", block: 0, role: "assistant", text: "it is hot", at: BAKED }],
     });
+    await OPS["files.put"](
+      db,
+      // With no copy: the bakery's release here is one that would dump it.
+      sentFile("bakery", png(), {
+        conversation: "talk-1",
+        entry: "entry-2",
+        caption: "the loaf",
+        state: "unreadable",
+        data: null,
+      }),
+    );
     await OPS["provider_usage.put"](db, {
       machine: "galley",
       accounts: [
@@ -851,8 +883,8 @@ describe("the hub read types and reader", () => {
     /** @type {Record<string, string[]>} */
     const columns = {};
     for (const r of rows) (columns[r.table_name] ??= []).push(r.column_name);
-    expect(Object.keys(columns).sort()).toEqual(Object.keys(ROW_TYPES).sort());
-    const drift = Object.entries(ROW_TYPES).flatMap(([view, type]) =>
+    expect(Object.keys(columns).sort()).toEqual(Object.keys(VIEW_TYPES).sort());
+    const drift = Object.entries(VIEW_TYPES).flatMap(([view, type]) =>
       types[type]
         ? fieldDrift(
             `${view} (${type})`,
