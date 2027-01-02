@@ -29,6 +29,7 @@ function readContext({ p, g, env, handed }: StepFacts, gates: RotationGates, say
     pid: r.record.pid ?? 0,
     kind: r.record.kind,
     role: r.record.role,
+    leadHere: r.record.leadHere,
     topic: r.record.topic,
     managed: r.record.managed === true,
     live: r.live,

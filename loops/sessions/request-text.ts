@@ -21,7 +21,7 @@ export const askerOf = (r: SessionRequest): string | null =>
 
 /** The command that files R again; a lead's brief is asked for, though its request holds none (lead-request.ts). */
 export const retryCommand = (r: SessionRequest) =>
-  `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.interactive ? " --interactive" : ""}${r.for ? ` --for ${r.for}` : ""}${r.brief || isLead(r) ? " --brief <file>" : ""}${r.modelAsked || r.model !== requestModel(r.role) ? ` --model ${r.model}` : ""}`;
+  `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.interactive ? " --interactive" : ""}${r.for ? ` --for ${r.for}` : ""}${r.brief || isLead(r) ? " --brief <file>" : ""}${r.modelAsked || r.model !== requestModel(r.role) ? ` --model ${r.model}` : ""}${r.effort ? ` --effort ${r.effort}` : ""}${r.here ? " --here" : ""}`;
 
 /** What came of a request, for its asker. */
 export type RequestOutcome = NonNullable<SessionRequest["untold"]>;

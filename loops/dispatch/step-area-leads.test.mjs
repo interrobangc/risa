@@ -211,6 +211,9 @@ describe("the record a lead is opened with", () => {
       cli: undefined,
       leadRequest: "r-tides",
     });
+    // What it was asked for with comes back with it (RISA-6379).
+    const asked = { ...lead("tides"), effort: "high", here: "galley" };
+    expect(leadFields(asked, last)).toMatchObject({ effort: "high", leadHere: "galley" });
     door.recordKept("tender");
     expect(readRecord(sessions, "tender")).toMatchObject({ kind: "tender" });
   });

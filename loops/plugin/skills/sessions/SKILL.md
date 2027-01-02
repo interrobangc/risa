@@ -34,7 +34,7 @@ Whoever opens it first checks that none is open on the same work: `risa status`,
    - `risa hotfix <name> --open [--interactive] [--item <id>] "<the fix>"`, on the default model (no `--model`), with the user's words quoted in the fix when it is their ask. Pass no `--by`.
    - `risa session request researcher <name> [--interactive] [--brief <file>]`
    - `risa session request backlog <name> --for triage|items|card|prd [--interactive] --brief <file>`: `--for` says what it is for; anything else is a researcher's.
-   - `risa session request lead <name> --brief <file>`: the name is its area (_A lead_, below)
+   - `risa session request lead <name> --brief <file>`: the name is its area (_A lead_, below). `--here` keeps it on this machine, whichever leads the project; `--model <m> --effort <e>` sets its reasoning effort, on a model whose program takes one
    - `risa session request task <name> --brief <file>`
 3. **Never open a tab yourself.** With no coordinator live, the ask waits for the next one. Only on the user's "now" add `--now`, which opens it without one; it is refused while one is live.
 

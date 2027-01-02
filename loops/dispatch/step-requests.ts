@@ -59,16 +59,22 @@ type Outcome = Parameters<StepDoor["settleRequest"]>[1];
 type Decision = ReturnType<typeof requestDecision>;
 
 /**
- * What to do with the oldest pending request. OPENING: the kept sessions opened this tick.
+ * What to do with the oldest pending request. OPENING: the kept sessions opened this tick. PINNEDALONE: of the
+ * pending ones only a lead asked for with `--here`, as another machine leads the project.
  * A request the tick's gathered record would serve is served only when a fresh read of that
  * record doesn't find its session ended: a rotation earlier in the tick can leave the gathered one
  * stale, and an ended one goes the open path (RISA-4513), judged on a fresh process list: the
  * gathered one may still hold its line (RISA-4537).
  */
-function decided({ p, g, env }: Facts, opening: string[], door: Pick<Door, "sessionState">): Decision {
+function decided(
+  { p, g, env }: Facts,
+  opening: string[],
+  door: Pick<Door, "sessionState">,
+  pinnedAlone: boolean,
+): Decision {
   const now = g.facts.now;
   // A kept session opened moments ago counts until it is up.
-  const requests = readRequests(p.requests);
+  const requests = readRequests(p.requests).filter((r) => !pinnedAlone || r.state !== "pending" || r.here);
   // Not one whose request the start watch put back: that open came to nothing, and holds no name against its own retry.
   const again = new Set(requests.filter((r) => r.state === "pending" && r.retried).map((r) => r.session));
   const justOpened = Object.entries(readState(p.state).keepAlive ?? {})
@@ -118,7 +124,8 @@ function openedBy(open: () => string | null, r: Request, now: number, door: Door
   if (why !== null) return why;
   // Before the open, so however that is cut off its session is known for this request's: its own `bye` and charter
   // change this request's row alone, never a later lead's of the area.
-  door.writeRecord(r.session, { kind: "backlog", role: LEAD_ROLE, leadRequest: r.id });
+  const { id: leadRequest, effort, here: leadHere } = r;
+  door.writeRecord(r.session, { kind: "backlog", role: LEAD_ROLE, leadRequest, effort, leadHere });
   return open();
 }
 
@@ -187,9 +194,15 @@ function noteUnsent(id: string, outcome: Outcome, door: Pick<Door, "settleReques
   }
 }
 
-/** The step on FACTS through DOOR. OPENING: the kept sessions opened this tick. Returns whether it acted. */
-export function takeRequest(facts: Facts, dryRun: boolean, opening: string[], door: Door, say: Say): boolean {
-  const d = decided(facts, opening, door);
+/** The step on FACTS through DOOR. OPENING, PINNEDALONE: as decided() takes them. Returns whether it acted. */
+export function takeRequest(
+  facts: Facts,
+  dryRun: boolean,
+  { opening, pinnedAlone = false }: { opening: string[]; pinnedAlone?: boolean },
+  door: Door,
+  say: Say,
+): boolean {
+  const d = decided(facts, opening, door, pinnedAlone);
   if (d.action === "none") {
     if (dryRun && d.why !== "no pending request") say(`session request: waits (${d.why})`);
     return false;
@@ -201,16 +214,16 @@ export function takeRequest(facts: Facts, dryRun: boolean, opening: string[], do
 
 /**
  * Not while limited: opening one would spend extra usage. Another machine's home: a requested session waits with
- * the rest. OPENING: the kept sessions opened this tick. Returns whether it acted.
+ * the rest, but for a lead asked for here with `--here`. OPENING: the kept sessions opened this tick. Returns whether it acted.
  */
 export const requestsStep: Step<{ opening: string[] }> = {
   name: "session request",
   runs: ({ limited, hubDown }) => !limited && !hubDown,
   fails: "said",
   step(facts, { opening }, say) {
-    const { dryRun, notLead } = facts.mode;
-    if (!notLead) return takeRequest(facts, dryRun, opening, stepDoor(facts), say);
-    if (dryRun) say(`session request: waits (${notLead})`);
-    return false;
+    const { dryRun, notLead, workOff } = facts.mode;
+    if (notLead && dryRun) say(`session request: waits (${notLead})`);
+    if (workOff && notLead) return false;
+    return takeRequest(facts, dryRun, { opening, pinnedAlone: !!notLead }, stepDoor(facts), say);
   },
 };

@@ -82,7 +82,7 @@
 // wins, type by type (landing/codex-types.ts). The same caveat as hub's.
 // `builder` (optional, top level; RISA-4691): `{ "default": false }`, whether new topics and fix
 // topics get a builder, on when left out; a project's own `builder.default` wins
-// (commands/builder-default.ts). Its `sandbox` (RISA-6046): true keeps a builder's and a hotfix's session in its
+// (commands/builder-default.ts). Its `sandbox` (RISA-6046): true keeps a builder's, a hotfix's and a lead's session in its
 // program's sandbox, where it has one (sessions/launch-facts.ts). The same caveat as hub's.
 // `phone` (optional, top level; RISA-6312): `{ "sender": ["<command>", "<arg>", …], "devices": "<file>" }`, how this
 // machine rings the user's phone by itself: `sender` the command line that sends one notice (attention's

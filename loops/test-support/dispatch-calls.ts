@@ -42,5 +42,5 @@ export function requestStep(
 ) {
   const door = stepDoor({ p, g, env, tell, handed: HANDED });
   const sessionState = recheck ? (s: string) => recheck(readRecord(p.sessions, s)) : door.sessionState;
-  return takeRequest({ p, g, env }, dryRun, starting, { ...door, sessionState }, out);
+  return takeRequest({ p, g, env }, dryRun, { opening: starting }, { ...door, sessionState }, out);
 }
