@@ -1,4 +1,4 @@
-// The files an agent sends the user, by the courier (messaging's courier-files.ts) with its real facts, run files and
+// The files an agent sends the user, by the courier (messaging's courier-files.ts) with its real facts (`courier-facts.ts`), run files and
 // hub. The test writes the conversation file as Claude Code does.
 import { readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
