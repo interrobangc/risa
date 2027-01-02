@@ -21,8 +21,22 @@ export type LogEntry = {
   at: string | null;
 };
 
-/** The entries of a file's whole lines after byte FROM, the offset past the last one read, and the file's size before it was read. */
-export type LogEntries = { entries: LogEntry[]; end: number; size: number };
+/**
+ * The files one call of a program's send-a-file tool gave the user: ENTRY and AT the call's own id and time, CAPTION
+ * what was said of them. SIZE and SHA256, in hex, are as they were when sent, null where the file doesn't say.
+ */
+export type SentFiles = {
+  entry: string;
+  at: string;
+  caption: string | null;
+  files: { path: string; size: number | null; sha256: string | null }[];
+};
+
+/**
+ * The entries of a file's whole lines after byte FROM, the offset past the last one read, and the file's size before it
+ * was read. SENT: the files whose sending ended in those lines; absent: none, or the program has no tool for it.
+ */
+export type LogEntries = { entries: LogEntry[]; end: number; size: number; sent?: SentFiles[] };
 
 /** A finished answer to find: its HASH (saidAtStop's), the TURN it ended (null: the file's last), and the messages SETTLED before it; what is past END, how far the file is published, isn't there yet. */
 export type SaidAsk = {
