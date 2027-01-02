@@ -962,11 +962,17 @@ describe("full access and the record (RISA-6046)", CASE, () => {
     expect(free.logged().some((l) => l.event === "sandbox denial")).toBe(false);
   });
 
-  it("starts all the same, saying so, where its hooks can't be trusted, and asks nothing with none (RISA-6376)", async () => {
-    const d = start([{ on: "hooks/list", error: { code: -32601, message: "no such method" } }]);
-    await d.running();
-    expect(d.sent("thread/start")[0].params.config["hooks.state"]).toBeUndefined();
-    expect(d.logged().filter((l) => l.event === "hooks not trusted")).toHaveLength(1);
+  it("opens no thread, and says why, where its hooks can't be listed or none is its own; asks nothing with none (RISA-6376, RISA-6389)", async () => {
+    for (const [answer, why] of /** @type {[object, string][]} */ ([
+      [{ error: { code: -32601, message: "no such method" } }, "no such method"],
+      [{ hooks: FAKE_HOOKS.slice(1) }, "names none of this launch's"],
+    ])) {
+      const d = start([{ on: "hooks/list", ...answer }]);
+      await wait(() => d.state()?.status === "ended", "the driver's end");
+      expect(d.state().error).toContain(why);
+      expect(d.state().error).toContain("no guards");
+      expect(d.sent("thread/start")).toEqual([]);
+    }
     const bare = start([], { hookArgs: [] });
     await bare.running();
     expect(bare.sent("hooks/list")).toEqual([]);
