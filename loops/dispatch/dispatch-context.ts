@@ -81,7 +81,12 @@ export type ContextAction =
  * project (or nobody says who does), which holds its standing sessions' rotations; `inbox`, the
  * inbox session's own gate (the lead step's `inboxWhy`). Null or absent: none.
  */
-export type RotationGates = { project?: string | null; inbox?: string | null };
+export type RotationGates = {
+  project?: string | null;
+  inbox?: string | null;
+  /** By kind, over `project`: whose each standing session is, where each has a seat of its own (step-seats.ts). */
+  seats?: Record<string, string | null>;
+};
 
 /**
  * Why a session of KIND (and TOPIC) isn't rotated into a fresh one here, or null. The inbox
@@ -92,7 +97,11 @@ export const rotationGate = (
   gates: RotationGates = {},
   topic: string | null | undefined = null,
 ) =>
-  kind === "inbox" ? gates.inbox || null : topic || !STANDING.has(kind ?? "") ? null : gates.project || null;
+  kind === "inbox"
+    ? gates.inbox || null
+    : topic || !STANDING.has(kind ?? "")
+      ? null
+      : (gates.seats ? gates.seats[kind ?? ""] : gates.project) || null;
 
 /** The kinds the lead alone keeps: one per project, never a topic's own. */
 const STANDING = new Set(["backlog", COORDINATOR_KIND, TENDER_KIND]);

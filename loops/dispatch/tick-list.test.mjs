@@ -36,6 +36,8 @@ const stoppedBy = (/** @type {object} */ more) =>
 const NOT_DRY = [
   // each would write the state, so the next real tick would take for done what never was;
   ...["memory", "counts", "tidy clock", "machine move", "tag proposal", "branch push", "away mode"],
+  // it would take a seat, or close a session;
+  "seated",
   // each would take or renew the lease;
   ...AGAIN,
   // it would file a report;
@@ -56,7 +58,7 @@ const NOT_DRY = [
  */
 const HUB_DOWN = [
   "shared backlog read",
-  ...["memory", "limits", "lead", "watcher", "claims", "resume", "resuming", "pick", "pick words"],
+  ...["memory", "limits", "lead", "seats", "watcher", "claims", "resume", "resuming", "pick", "pick words"],
   "side sessions",
   ...["lane accounts", "lane claims", "branch push", "pickup", "drain", "jobs", "resume acts"],
   "idle marks",
@@ -75,14 +77,7 @@ const NOT_PAUSED = [
 /** Not at the usage limit: each would have a session take a turn, or open one. */
 const NOT_LIMITED = ["context", "stuck", "session requests", "lane-idle"];
 /** Not on a machine that isn't the project's lead: the lead does it, once. */
-const LEAD_ONLY = [
-  "tag proposal",
-  "other machines' answers",
-  "release cycle",
-  "new release",
-  "idle queue",
-  "untaken mail",
-];
+const LEAD_ONLY = ["tag proposal", "other machines' answers", "new release", "idle queue", "untaken mail"];
 /** Not with this machine's work switch off: it would claim a topic to start it. */
 const NOT_WORK_OFF = ["claim start"];
 /** On every machine, whoever leads: the picking, the claims and this machine's own lanes and sessions. */
@@ -367,9 +362,15 @@ describe("the tick's list", () => {
   });
 });
 
+/** Done once per project, by whoever has the dispatcher's seat: the hub refuses each once that was taken over. */
+const ONCE = [
+  ...["tag proposal", "other machines' answers", "untaken mail", "shared backlog", "digest", "unblock"],
+  ...["idle queue", "session requests", "session watch", "new release"],
+];
+
 describe("taking a list", () => {
   /** Takes fake steps on a tick; each is a line's name, and what else it is. @param {any[]} fakes */
-  const take = (fakes) => {
+  const take = (fakes, once = (/** @type {() => any} */ act) => act()) => {
     /** @type {string[]} */ const lines = [];
     /** @type {Record<string, unknown>} */ const kept = {};
     const list = fakes.map(({ name, runs = () => true, fails = "said", step, ...line }) => ({
@@ -388,6 +389,7 @@ describe("taking a list", () => {
       taken: (/** @type {Set<string>} */ acted) => ({ acted }),
       keep: (/** @type {any} */ name, /** @type {unknown} */ result) => void (kept[name] = result),
       say: (/** @type {string} */ l) => void lines.push(l),
+      once,
     };
     let thrown = null;
     let took = null;
@@ -427,6 +429,49 @@ describe("taking a list", () => {
       thrown: null,
       ended: true,
     });
+  });
+
+  it("takes a line done once per project as the seat's launch, any other not, and ends those alone once it was replaced", () => {
+    /** @type {string[]} */ const as = [];
+    let launch = "none";
+    const once = (/** @type {() => any} */ act) => {
+      launch = "d1";
+      try {
+        return act();
+      } finally {
+        launch = "none";
+      }
+    };
+    const lost = Object.assign(new Error("replaced in its seat"), { name: "SeatLost" });
+    const noted = (/** @type {string} */ name, more = {}) => ({
+      name,
+      step: () => void as.push(`${name}:${launch}`),
+      ...more,
+    });
+    const refused = { once: true, step: () => expect.unreachable("it was refused") };
+    for (const fails of ["said", "throws", "ends"]) {
+      as.length = 0;
+      const { lines, thrown } = take(
+        [
+          noted("first", { once: true }),
+          noted("own"),
+          { ...failing(fails, lost), once: true },
+          { name: "later", ...refused },
+          noted("after"),
+        ],
+        once,
+      );
+      expect([as, thrown], fails).toEqual([["first:d1", "own:none", "after:none"], null]);
+      expect(
+        lines.filter((l) => l.includes("replaced")),
+        fails,
+      ).toHaveLength(1);
+    }
+    expect(
+      LIST.filter((l) => l.once)
+        .map((l) => l.name)
+        .sort(),
+    ).toEqual([...ONCE].sort());
   });
 
   it("keeps the words held back for the pick's: the resume's, then the lead's", () => {

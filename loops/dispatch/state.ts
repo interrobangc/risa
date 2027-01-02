@@ -100,6 +100,12 @@ export type DispatchState = PauseState & {
   tenderWaitReported?: string;
   /** The last lead step's answer: who said it, whether this machine led (null: no lease in use), and what it said. */
   lead?: LeadState;
+  /** What the state tender beats for as the dispatcher's seat (fleet's seat-beat.ts). */
+  launch?: OwnLaunch;
+  /** The sessions replaced in their seats that this machine is closing, each told once: by kind, the launch (step-seats.ts). */
+  seatClosed?: Record<string, string>;
+  /** The kinds a session with no launch of its own sits on here, told once each (step-seats.ts). */
+  seatUnadopted?: Record<string, string>;
   fleet?: DigestState;
   /** Whether the project shares the main backlog chat, as last told, and why its key doesn't count, as last said (step-shared.ts). */
   shared?: SharedState;
@@ -166,6 +172,8 @@ export type DispatchState = PauseState & {
 export type StopRequest = { pid: number; by: string; id?: string };
 
 /** What the lead step keeps between ticks (step-lead.ts): the digest's prebuild and its lines read it. */
+/** The launch this dispatcher sits in its seat by, and the process it is of: a re-exec keeps both. */
+export type OwnLaunch = { pid: number; id: string };
 export type LeadState = { pid?: number; holds?: boolean | null; said?: string };
 
 export const readState = (file: string): DispatchState => readStateFile<DispatchState>(file);

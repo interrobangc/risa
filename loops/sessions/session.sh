@@ -408,7 +408,7 @@ answers_rc=0
 bounded answers "" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$bin/sessions/session-start.ts" "${ask[@]}" -- "$@" || answers_rc=$?
 start_step answers
 # Each step's answer into ans_<step>_{code,ms,out,err} (bash 3.2: no maps), the folder gone.
-for _s in node claim words release permission-mode version launch session-names; do
+for _s in node claim words release permission-mode version seat launch session-names; do
   _v=ans_${_s//-/_}
   if [[ -f $answers/$_s.code ]]; then
     read -r "${_v}_code" "${_v}_ms" < "$answers/$_s.code" || true
@@ -496,6 +496,17 @@ if [[ $how == terminal || $how == background ]]; then
   ((ans_code == 0)) || die "session.sh: not starting $name: its program failed the version check (the line above)"
   [[ -z $ans_out ]] || start_line "version skipped: $ans_out"
 fi
+# The coordinator's, the tender's and the main backlog chat's seat on the hub, taken before they start
+# (seat-start.ts, RISA-6352): refused where another machine has it. Its answer is the launch's id, for the record.
+seat_launch=""
+case $name in
+  coordinator | tender | backlog)
+    answer seat "not starting: whether its seat is free is unknown"
+    ((ans_code != 124)) || exit 1
+    ((ans_code == 0)) || die "session.sh: ${ans_out:-not starting $name: whether its seat is free is unknown}"
+    seat_launch=$ans_out
+    ;;
+esac
 # Its account, settings and command line, answered before the names, which may never answer.
 answer launch "not starting: its account and settings are unknown"
 ((ans_code == 0)) || exit 2
@@ -727,9 +738,9 @@ trap 'rc=$?; [[ -s $pidfile || ! -e $pidfile ]] || start_stopped $rc; rm -f "$pi
 code=0
 if $plain; then plain_field=plain=true; cli_field=cli=; set -- "${plain_cmd[@]}"; else plain_field=plain=; cli_field=cli=$cli; set -- "${launch_args[@]}"; fi
 export -f bounded no_answer pid_tree start_now start_line start_step
-RISA_CLAIM_PID=$wrapper_pid drop_brief=$drop_brief start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
-  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= idleEnd= exit= bye= removing= lander= reopened= headless= sessionId= launchId= bgId= configDir= settingsFile= chat= markUntold= cameUnmarked= "${20}" "${21}" "${22}" "${23}" ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" "${19}" &&
-  echo $$ > "${12}" && start_step record && { [[ -z $drop_brief ]] || rm -f "$drop_brief"; } && unset drop_brief && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
+RISA_CLAIM_PID=$wrapper_pid drop_brief=$drop_brief seat_launch=$seat_launch start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
+  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= idleEnd= exit= bye= removing= lander= reopened= headless= sessionId= launchId="$seat_launch" bgId= configDir= settingsFile= chat= markUntold= cameUnmarked= "${20}" "${21}" "${22}" "${23}" ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" "${19}" &&
+  echo $$ > "${12}" && start_step record && { [[ -z $drop_brief ]] || rm -f "$drop_brief"; } && unset drop_brief seat_launch && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
   export -nf bounded no_answer pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
   shift 23 && export RISA_SESSION_PID=$$ &&
   { [[ -z ${RISA_SESSION_TMP:-} ]] || export TMPDIR=$RISA_SESSION_TMP CLAUDE_CODE_TMPDIR=$RISA_SESSION_TMP; } && exec "$@"' _ \

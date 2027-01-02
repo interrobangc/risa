@@ -34,6 +34,7 @@ import { connect as connectHub, schemaOf } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { FACTS_SCHEMA, TTL_SEC, publishFacts } from "./state-facts.ts";
 import type { Fact } from "./state-facts.ts";
+import { LOCK_FILE } from "./seat-beat-mark.ts";
 import { SCAN_SEC, tenderFacts } from "./tender-facts.ts";
 import type { Scanned, Scanners } from "./tender-facts.ts";
 import { tenderHub } from "./tender-hub.ts";
@@ -44,8 +45,7 @@ import { wakeFile, wakeSleep } from "./tender-wake.ts";
 export const PUBLISH_SEC = 20;
 /** The longest wait between connect attempts. */
 export const BACKOFF_MAX_SEC = 60;
-/** The lock and the log, in `~/.risa`. */
-export const LOCK_FILE = "state-tender.lock";
+/** The log, in `~/.risa`, beside the lock (LOCK_FILE). */
 export const LOG_FILE = "state-tender.log";
 
 // ---- the step -------------------------------------------------------------------

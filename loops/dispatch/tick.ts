@@ -7,6 +7,7 @@ import type { Release } from "../landing/door.ts";
 import { check as outageCheck } from "../store/hub-outage.ts";
 import { heldHub } from "../store/hub-worker.ts";
 import { withHeldHub } from "../store/tick-hub.ts";
+import { SEAT_LAUNCH_VAR } from "../store/seat-launch.ts";
 import { withTickMemo } from "./facts.ts";
 import { backlogOnHubOf, gatherTick, outageBeat } from "./gather-tick.ts";
 import type { TickFacts } from "./gather-tick.ts";
@@ -64,6 +65,21 @@ type Ticked = {
 type Keep = (name: keyof Results, result: unknown) => void;
 type On = Pick<StepFacts, "p" | "env" | "every" | "handed" | "tell"> & { dryRun: boolean };
 
+/** ACT run as LAUNCH's (null: nobody's), in each of ENVS: what it calls and starts is the hub's to refuse once that was replaced. */
+function actingAs<T>(launch: string | null, envs: NodeJS.ProcessEnv[], act: () => T): T {
+  if (launch === null) return act();
+  const was = envs.map((env) => env[SEAT_LAUNCH_VAR]);
+  for (const env of envs) env[SEAT_LAUNCH_VAR] = launch;
+  try {
+    return act();
+  } finally {
+    // Last first, as two of them may be one.
+    for (let i = envs.length - 1; i >= 0; i--)
+      if (was[i] === undefined) delete envs[i]![SEAT_LAUNCH_VAR];
+      else envs[i]![SEAT_LAUNCH_VAR] = was[i];
+  }
+}
+
 /** Takes the list on the facts READ, each step's mode as the steps before it left it. */
 function onFacts(
   { dryRun, ...on }: On,
@@ -76,8 +92,9 @@ function onFacts(
     const workOff = results.lead?.workOff ?? null;
     return { ...on, g, mode: { dryRun, paused: g.facts.paused, limited, notLead, workOff, hubDown } };
   };
-  const taken = (acted: Set<string>) => ({ given, g, env: on.env, results, acted });
-  return takeList(LIST, { facts, taken, keep, say });
+  const taken = (acted: Set<string>) => ({ given, p: on.p, g, env: on.env, results, acted });
+  const once = <T>(act: () => T): T => actingAs(results.lead?.launch ?? null, [on.env, process.env], act);
+  return takeList(LIST, { facts, taken, keep, say, once });
 }
 
 function tickOnce(

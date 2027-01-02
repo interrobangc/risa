@@ -10,27 +10,26 @@
 // an open that is only tried leaves alone. The state holds the ten-minute clock, and losing it costs ten minutes.
 import { KEPT_TOPIC, createAsk, endReport, fromHere, reportsOf } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
-import { toolCmd } from "../config/config.ts";
+import { isSessionSeat } from "../fleet/door.ts";
 import type { Drain } from "../scheduling/door.ts";
 import { writeRecord } from "../sessions/door.ts";
 import { clock } from "../usage/door.ts";
 import { SHUT_CAUSES } from "./keep-alive.ts";
 import type { KeepDecision, ShutCause } from "./keep-alive.ts";
-import type { FleetDigest } from "./project-load.ts";
 import { projectName, readState, updateState } from "./state.ts";
-import type { LeadNow } from "./step-lead.ts";
+import type { SeatsNow } from "./step-seats.ts";
 import { UNFIT_TELL_MS } from "./step-notice.ts";
-import { machinesOn } from "./step-place.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 type Earlier = {
   decisions: KeepDecision[];
   drain: Drain;
-  fleet: FleetDigest | null;
   /** The project on its store; null: none, so no other machine works on it. */
-  target: LeadNow["target"];
+  project: string | null;
   machine: string;
-  /** This machine holds the project's lease; false too where none is in use, so it can't be moved. */
+  /** Whose each standing session is: only the one that minds it reports it down. */
+  seats: SeatsNow["of"];
+  /** The reports are the project's, whichever machine filed them; false: each machine keeps sessions of its own. */
   leads: boolean;
 };
 type Shut = NonNullable<KeepDecision["shut"]>;
@@ -75,17 +74,6 @@ function whenOpen(facts: StepFacts, kind: string, reports: () => Ask[]) {
   if (started && lastUp !== started) writeRecord(p.sessions, kind, { lastUp: started }, { ifPid: pid });
 }
 
-/** How another machine takes the project's sessions over, or "": none works on it, or no lease is held here. */
-function moveWords({ fleet, target, machine, leads }: Earlier, now: number, say: Say): string {
-  if (!leads || !target) return "";
-  const { others, unread } = machinesOn(fleet, target, { machine, now });
-  if (unread.length)
-    say(`kept down: machines' records couldn't be read, so none of them is named: ${unread.join("; ")}`);
-  if (!others.length) return "";
-  const names = others.map((r) => r.machine).join(" or ");
-  return ` Or open it on ${names}, which works on ${target.project} too: first end ${target.project}'s sessions still running on ${machine}, or two of each run, then run \`${toolCmd.prd} lead take ${target.project}\` there.`;
-}
-
 /** What opens a session shut out by CAUSE. */
 function opensWhen(cause: ShutCause, { drain }: Earlier, now: number): string {
   if (cause === "off") return "It opens once the dispatcher is started again without that variable.";
@@ -98,9 +86,9 @@ function opensWhen(cause: ShutCause, { drain }: Earlier, now: number): string {
 function fileReport(facts: StepFacts, kind: string, { cause, why }: Shut, earlier: Earlier, say: Say) {
   const { p, g, env } = facts;
   const { now } = g.facts;
-  const project = earlier.target?.project ?? projectName(env) ?? "this project";
+  const project = earlier.project ?? projectName(env) ?? "this project";
   const down = `The ${kind} session of ${project} is down on ${earlier.machine} and can't open: ${why}.`;
-  const text = `${down} ${opensWhen(cause, earlier, now)}${moveWords(earlier, now, say)}`;
+  const text = `${down} ${opensWhen(cause, earlier, now)}`;
   createAsk(p.asks, { kind: "report", topic: KEPT_TOPIC, session: askerOf(kind, cause), text, now });
   say(`kept down: reported that the ${kind} session is down and can't open: ${why}`);
 }
@@ -181,6 +169,8 @@ export const keptDownStep: Step<Earlier> = {
     const open = openReports(facts, earlier);
     for (const d of earlier.decisions) {
       if (d.kind === "inbox") continue;
+      // Down here and in another machine's seat, or nobody's while another leads: that one reports it.
+      if (isSessionSeat(d.kind) && d.stands === "shut" && !earlier.seats[d.kind].minds) continue;
       if (facts.mode.dryRun) {
         if (d.shut) say(`kept down: ${d.kind} is down and can't open: ${d.shut.why}`);
         continue;

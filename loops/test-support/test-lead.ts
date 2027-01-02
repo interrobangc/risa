@@ -2,6 +2,7 @@
 // hub, leadScene writes the lease row; with no hub, leadDoor gives fleet's door with the tick's answer fixed,
 // for a tick handed its `home` door.
 import { connect } from "../store/hub-db.ts";
+import { SESSION_SEATS } from "../fleet/door.ts";
 import type { LeadAnswer } from "../fleet/door.ts";
 
 /**
@@ -45,6 +46,17 @@ export function leadDoor<D extends object>(
   return {
     ...door,
     leadTick: ({ project }: { project: string }) => of(project),
+    seatTick: ({ project }: { project: string }) => of(project),
+    // Each standing session's seat is where the lead is: another machine's, or nobody's yet.
+    seatsNow: (project: string) => {
+      const a = of(project);
+      if (!("machine" in a) || !a.machine) return { seats: [] };
+      const row = { project, machine: a.machine, launch: "l1", number: 1, lapsed: false, yielded: false };
+      return { seats: SESSION_SEATS.map((role) => ({ ...row, role, yieldWhy: null })) };
+    },
+    takeSeat: () => ({ taken: true, number: 1, since: "", changed: true }),
+    yieldSeat: () => ({ changed: true }),
+    seatMine: () => ({ mine: null }),
     // A lease this machine holds is left out of the read: the dry run takes a free lease for its own, whatever
     // name the tick gives this machine.
     leadsNow: () => {

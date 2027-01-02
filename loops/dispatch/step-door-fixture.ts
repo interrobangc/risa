@@ -35,6 +35,8 @@ type Answers = {
   taken?: boolean;
   /** Why an open lead may not open again after all. */
   leadGone?: string;
+  /** Why a standing session's seat can't be taken. */
+  unseated?: string;
   /** Whether a session's turn holds a phone message. */
   holdsMail?: boolean;
   /** How ending a session goes; unset: well. */
@@ -80,7 +82,8 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     isUp: (kind) => answers.up?.includes(kind) === true,
     accountAt: () => answers.accountAt ?? null,
     recordKept: (kind, lead) => noted("recordKept", kind, ...(lead ? [lead] : [])),
-    openKept: (kind) => (noted("openKept", kind), outcome),
+    takeSeat: (kind, launch) => (noted("takeSeat", kind, launch), answers.unseated ?? null),
+    openKept: (kind, launch) => (noted("openKept", kind, ...(launch ? [launch] : [])), outcome),
     finish: (d, name) => (
       noted("finish", d.kind, name),
       answers.finished ?? { ok: true, ended: [], filed: true, kept: false, report: "done" }

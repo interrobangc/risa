@@ -136,14 +136,21 @@ describe("the coordinator's keep-alive tick", () => {
     expect(out).toEqual(lineWith(/session request \S+: .*\bbacklog-notes\b.*\b1 of 2\b/));
   });
 
-  it("waits with the backlog session while another machine leads the project, and opens once its lease has lapsed", () => {
-    const AWAY = "galileo leads fixture, not";
-    // Fleet's door as the lead step reads it: a lease held by the fictional machine galileo.
+  it("waits with the backlog session while another machine has their seats, and opens once those have lapsed", () => {
+    const AWAY = "it sits on galileo";
+    // Fleet's door as the lead step reads it: seats held by the fictional machine galileo.
     let lapsed = false;
     const home = {
       INBOX_LEAD: "inbox",
       targetOf: () => ({ store: {}, project: "fixture" }),
       inboxKeeper: () => null,
+      // Both the dispatcher's seat and each standing session's are galileo's.
+      seatsNow: () => ({
+        seats: ["dispatcher", "coordinator", "tender", "backlog"].map((role) => ({
+          ...{ project: "fixture", role, machine: "galileo", launch: "l1", number: 1 },
+          ...{ lapsed, yielded: false, yieldWhy: null },
+        })),
+      }),
       leadsNow: () => ({ fixture: { project: "fixture", machine: "galileo", lapsed } }),
     };
     const { pathsOf, tick } = createRequire(import.meta.url)(scripts("dispatch.mjs"));
@@ -157,7 +164,7 @@ describe("the coordinator's keep-alive tick", () => {
       expect(out).toContain(`keep-alive backlog: ${AWAY}`);
       expect(out).toContain(`keep-alive coordinator: ${AWAY}`);
       expect(out).not.toContain(WOULD);
-      // galileo's lease lapsed: this machine's next tick takes it, and the standing sessions open here.
+      // galileo's seats lapsed: this machine's next tick takes it, and the standing sessions open here.
       lapsed = true;
       const taken = tick(pathsOf(main, e), { dryRun: true, env: e, say: () => {}, home }).lines.join("\n");
       expect(taken).toContain(WOULD);

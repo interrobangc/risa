@@ -43,16 +43,16 @@ export type LeadRow = Lead & { lapsed: boolean };
 
 /**
  * One tick's answer: `holds: true` (this machine leads), `holds: false` (another does, or nobody:
- * `machine` null), or `unknown` (the hub can't say: this machine holds nothing). `mend` is there when
+ * `machine` null; `why`, that this one can't), or `unknown` (the hub can't say: this machine holds nothing). `mend` is there when
  * no hub is set here: what the user can do, as that lasts until it is done.
  */
 export type LeadAnswer =
   | { holds: true; since: string; took: boolean }
-  | { holds: false; machine: string | null }
+  | { holds: false; machine: string | null; why?: string }
   | { unknown: string; mend?: string };
 
 /** What puts right a machine with no hub set. */
-const NO_HUB_MEND = `set hub.url in its machine config (~/.risa/machine.json) to the fleet's hub`;
+export const NO_HUB_MEND = `set hub.url in its machine config (~/.risa/machine.json) to the fleet's hub`;
 
 /** Why ANSWER, the hub's to one of the leads' operations, says nothing of them; null: it does. */
 export const leadsUnready = (answer: { ready?: unknown } | null | undefined): string | null =>

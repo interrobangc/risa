@@ -50,6 +50,7 @@ import {
 import type { SessionRecord } from "./record.ts";
 import { isLive, liveState } from "./liveness.ts";
 import type { LiveState } from "./liveness.ts";
+import { OPEN_LAUNCH_VAR } from "../store/seat-launch.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, RunnerState, Stopped } from "../providers/door.ts";
@@ -88,7 +89,8 @@ function launch(
     throw new Refusal(`only ${kindsWords()} sessions run headless, not ${kind}`);
   const dir = defaultDir();
   // The launch's own id, the env's RISA_SESSION_ID (RISA-2577; heartbeat.ts sessionPidFor): the program picks the session's (RISA-3012).
-  const launchId = randomUUID();
+  // One that sits in a seat was given it before, as it took the seat (session-start.ts).
+  const launchId = process.env[OPEN_LAUNCH_VAR] || randomUUID();
   const cwd = process.cwd();
   const main = mainOf(cwd);
   const program = adapterFor(cli);

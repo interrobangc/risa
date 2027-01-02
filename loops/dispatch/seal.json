@@ -24,6 +24,7 @@
     "loops/store/hub.ts",
     "loops/store/live-backend.ts",
     "loops/store/private-store-write.ts",
+    "loops/store/seat-fence.ts",
     "loops/store/seat-launch.ts",
     "loops/store/tick-hub.ts",
     "messaging",

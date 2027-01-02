@@ -6,6 +6,9 @@ import { machineName } from "../config/machine-name.ts";
 import { cacheDir, defaultHub, defaultLog, hubConfigured, unserved, viaHub } from "../store/live-backend.ts";
 import { seatLaunchOf } from "../store/seat-launch.ts";
 import { targetOf } from "./fleet-digest.ts";
+import { noBeatWhy } from "./seat-beat-mark.ts";
+import { NO_HUB_MEND } from "./lead.ts";
+import type { LeadAnswer } from "./lead.ts";
 import { isSessionSeat } from "./seat-rules.ts";
 import type { Seat, SeatRole } from "./seat-rules.ts";
 
@@ -17,6 +20,8 @@ export type SeatOpts = {
   log?: (line: string) => void;
   dir?: string;
   now?: number;
+  /** Why this machine can't keep a seat (seat-beat-mark.ts noBeatWhy), or null. */
+  beats?: () => string | null;
   /** Ask the hub itself, whatever this machine last found of it: for a check right before an act. */
   direct?: boolean;
 };
@@ -26,8 +31,14 @@ const NO_SEATS = "the hub has no seats table yet (it runs an older schema)";
 
 /** A seat as the hub lists it: `lapsed` and `yielded` judged by the hub's clock. */
 export type SeatRow = Seat & { lapsed: boolean; yielded: boolean };
-/** A take's answer: taken under a number, refused with why, or unknown: the hub can't say. */
-export type SeatTaken = { taken: true; number: number } | { taken: false; why: string } | { unknown: string };
+/**
+ * A take's answer: taken under a number, SINCE when its machine has sat there, refused with why and who sits there
+ * (REPLACED: this launch can take none any more), or unknown: the hub can't say.
+ */
+export type SeatTaken =
+  | { taken: true; number: number; since: string; changed: boolean }
+  | { taken: false; why: string; machine: string | null; replaced?: true }
+  | { unknown: string };
 
 function ask(op: string, args: unknown, o: SeatOpts): { result: any } | { unknown: string } {
   const env = (o.env ?? process.env) as NodeJS.ProcessEnv;
@@ -74,15 +85,63 @@ function refusedWords({ why, machine }: { why: string; machine: string | null },
   return `it sits on ${on} (${retireLine(role)} frees it)`;
 }
 
-/** LAUNCH takes ROLE's seat in PROJECT for MACHINE; ONLYEMPTY: only while nobody sits there. */
+/**
+ * LAUNCH takes ROLE's seat in PROJECT for MACHINE; ONLYEMPTY: only while nobody sits there. Refused before the hub is
+ * asked where nothing here would beat for it.
+ */
 export function takeSeat(
   a: { project: string; role: SeatRole; launch: string; machine?: string; onlyEmpty?: boolean },
   o: SeatOpts = {},
 ): SeatTaken {
+  const why = (o.beats ?? (() => noBeatWhy(o.env ?? process.env)))();
+  if (why !== null) return { taken: false, why, machine: null };
   const r = ask("seats.take", { ...a, machine: a.machine ?? machineName(o.env) }, o);
   if ("unknown" in r) return r;
-  if (r.result.refused) return { taken: false, why: refusedWords(r.result.refused, a.role) };
-  return { taken: true, number: r.result.seat.number };
+  const { refused, seat, changed } = r.result;
+  if (refused)
+    return {
+      ...{ taken: false, why: refusedWords(refused, a.role), machine: refused.machine },
+      ...(refused.why === "replaced" && { replaced: true }),
+    };
+  return { taken: true, number: seat.number, since: seat.takenAt, changed: changed === true };
+}
+
+/**
+ * One tick's step for the dispatcher of PROJECT on MACHINE, which goes by LAUNCH: with WORK on it takes its seat, or
+ * keeps it; with WORK off it gives it back. A launch that was replaced, or whose seat was emptied, can take none
+ * again: NEWLAUNCH gives it another, so a dispatcher that lost the seat takes it back once it may, with no restart.
+ */
+export function seatTick({
+  project,
+  machine,
+  work,
+  launch,
+  newLaunch,
+  ...opts
+}: {
+  project: string;
+  machine: string;
+  work: boolean;
+  launch: string;
+  newLaunch: () => string;
+} & SeatOpts): LeadAnswer {
+  if (!opts.hub && !hubConfigured((opts.env ?? process.env) as NodeJS.ProcessEnv))
+    return { unknown: "no hub is set on this machine", mend: NO_HUB_MEND };
+  const role = "dispatcher" as const;
+  if (!work) {
+    const gone = retireSeat({ project, role, launch }, opts);
+    if ("unknown" in gone) return gone;
+    const on = gone.seat?.machine ?? null;
+    // An earlier dispatcher's of this machine: it lapses, as nothing beats for it.
+    return { holds: false, machine: on === machine ? null : on };
+  }
+  let r = takeSeat({ project, role, machine, launch }, opts);
+  if ("replaced" in r) r = takeSeat({ project, role, machine, launch: newLaunch() }, opts);
+  if ("unknown" in r) return r;
+  if (r.taken === true) return { holds: true, since: r.since, took: r.changed };
+  return r.machine !== null && r.machine !== machine
+    ? { holds: false, machine: r.machine }
+    : { holds: false, machine: null, why: r.why };
 }
 
 /** LAUNCH, which sits in ROLE's seat, can't work now, and why; null: it can again. */

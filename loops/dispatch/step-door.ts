@@ -23,6 +23,10 @@ import {
   stampRequest,
   writeRecord,
 } from "../sessions/door.ts";
+import { loadConfig } from "../config/config.ts";
+import { takeSeat, targetOf } from "../fleet/door.ts";
+import type { SessionSeat } from "../fleet/door.ts";
+import { OPEN_LAUNCH_VAR } from "../store/seat-launch.ts";
 import type { AreaLead, LiveState, watchDecision } from "../sessions/door.ts";
 import { Refusal, writeAccountState } from "../providers/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
@@ -127,8 +131,10 @@ export interface StepDoor extends LeadDoor {
   accountAt(): ReturnType<typeof accountStateAt>;
   /** Writes KIND's record for an opening: the dispatcher's, with nothing of an earlier run; LEAD's, an area's, by its row. */
   recordKept(kind: string, lead?: AreaLead | null): void;
-  /** Opens kept session KIND in the background. */
-  openKept(kind: string): Outcome;
+  /** Takes KIND's seat for LAUNCH, which is about to open; null when it has it, else why not. */
+  takeSeat(kind: SessionSeat, launch: string): string | null;
+  /** Opens kept session KIND in the background, as LAUNCH where it has taken its seat by one. */
+  openKept(kind: string, launch?: string | null): Outcome;
   /** Ends a landed topic's sessions and removes its worktree, or files why not. TIP: its branch's. */
   finish(d: FinishDecision, name: string, tip?: string | null): ReturnType<typeof applyFinish>;
   /** Tells the coordinator's mailbox TEXT once per KEY. */
@@ -255,15 +261,16 @@ type Sessions =
   | "isUp"
   | "accountAt"
   | "recordKept"
+  | "takeSeat"
   | "openKept"
   | "finish";
 
 /** The sessions it opens, wakes and ends, and a landed topic's end. */
 function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
   /** What a kept kind and a dead worktree's session are opened by alike. */
-  const open = (what: string, ...how: string[]) => {
+  const open = (what: string, how: string[] = [], as: Record<string, string> = {}) => {
     const script = releaseScript(launchBin({ main: p.main, env }), "open-session.sh");
-    return outcomeOf(run("bash", [script, what, ...how], { cwd: p.main }));
+    return outcomeOf(run("bash", [script, what, ...how], { cwd: p.main, env: { ...process.env, ...as } }));
   };
   return {
     end: (s) => endSession(p, env, s),
@@ -297,7 +304,18 @@ function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
         rotating: undefined,
       }),
     // A lead's, never the worktree that may have its name.
-    openKept: (kind) => (areaOf(kind) === null ? open(kind) : open(kind, "--main-checkout")),
+    openKept: (kind, launch) =>
+      open(
+        kind,
+        areaOf(kind) === null ? [] : ["--main-checkout"],
+        launch ? { [OPEN_LAUNCH_VAR]: launch } : {},
+      ),
+    takeSeat(kind, launch) {
+      const target = targetOf(loadConfig({ env }).config, env);
+      if (!target) return "the project has no inbox store";
+      const r = takeSeat({ project: target.project, role: kind, launch }, { env });
+      return "unknown" in r ? r.unknown : r.taken === true ? null : r.why;
+    },
     reopen: (name) => open(name),
     supersede: (session, say) => endSuperseded(p, env, session, say, g.processes),
     writeRecord: (session, fields) => void writeRecord(p.sessions, session, fields),

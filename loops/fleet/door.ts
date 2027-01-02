@@ -78,6 +78,7 @@ export const actsInSeat = onCall(seats, "actsInSeat");
 export const retireSeat = onCall(seats, "retireSeat");
 export const seatLost = onCall(seats, "seatLost");
 export const seatMine = onCall(seats, "seatMine");
+export const seatTick = onCall(seats, "seatTick");
 export const seatsNow = onCall(seats, "seatsNow");
 export const seatsUsed = onCall(seats, "seatsUsed");
 export const takeSeat = onCall(seats, "takeSeat");
@@ -85,6 +86,9 @@ export const yieldSeat = onCall(seats, "yieldSeat");
 
 const keepers = (): typeof import("./inbox-keeper.ts") => require("./inbox-keeper.ts");
 export const inboxKeeper = onCall(keepers, "inboxKeeper");
+
+const beats = (): typeof import("./seat-beat-mark.ts") => require("./seat-beat-mark.ts");
+export const noBeatWhy = onCall(beats, "noBeatWhy");
 
 const peers = (): typeof import("./peers.ts") => require("./peers.ts");
 export const peersOf = onCall(peers, "peersOf");

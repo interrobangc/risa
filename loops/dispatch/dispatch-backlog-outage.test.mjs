@@ -60,6 +60,8 @@ const homeHere = {
   targetOf: () => ({ store: {}, project: "orchard" }),
   inboxKeeper: () => null,
   leadTick: () => ({ holds: true, since: "2026-12-01T09:00:00.000Z", took: false }),
+  seatTick: () => ({ holds: true, since: "2026-12-01T09:00:00.000Z", took: false }),
+  seatsNow: () => ({ seats: [] }),
   leadsNow: () => ({ orchard: { project: "orchard", machine: "galley", lapsed: false } }),
 };
 

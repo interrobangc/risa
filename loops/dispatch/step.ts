@@ -2,6 +2,7 @@
 // that is a pure function of values, and an act through a door it is given (step-door.ts). A step never
 // reads another's variables: it gets the facts, and what earlier steps returned by name (tick-list.ts).
 import type { gather } from "./facts.ts";
+import { isSeatLost } from "../store/seat-fence.ts";
 import { hubOut } from "./loop.ts";
 import type { Handed } from "./handed.ts";
 import type { pathsOf } from "./state.ts";
@@ -63,8 +64,8 @@ export interface Step<Earlier = object, Result = boolean, Facts extends { mode: 
   step: (facts: Facts, earlier: Earlier, say: Say) => Result;
 }
 
-/** A step taken: the lines it said, its result, and `ended` when its failure ends the tick. */
-export type Took<Result> = { lines: string[]; result: Result | null; ended?: true };
+/** A step taken: the lines it said, its result, `ended` when its failure ends the tick, `replaced` when the hub refused its launch. */
+export type Took<Result> = { lines: string[]; result: Result | null; ended?: true; replaced?: true };
 
 /**
  * STEP taken in a tick: the lines it said, each told to HEARD as it says it, and its result, null when its
@@ -89,6 +90,10 @@ export function takeStep<Earlier, Result, Facts extends { mode: object } = StepF
     if (fails === "throws" || (fails === "ends" && !hubOut(e))) throw e;
     if (fails === "ends") say(`asks: the hub went down mid-tick (${said}); this tick ends here`);
     else say(`${name}: ${said}`);
-    return { lines, result: null, ...(fails === "ends" ? { ended: true } : {}) };
+    return {
+      ...{ lines, result: null },
+      ...(fails === "ends" ? { ended: true } : {}),
+      ...(isSeatLost(e) ? { replaced: true } : {}),
+    };
   }
 }

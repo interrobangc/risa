@@ -21,7 +21,8 @@ import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR, MACHINE_DIR, loadMachineConfig, repoEntry } from "../config/machine.ts";
 import { lockHolder } from "../shared/pid-lock.ts";
 import { releaseOf } from "../shared/this-release.ts";
-import { LOCK_FILE, LOG_FILE } from "./state-tender.ts";
+import { LOCK_FILE } from "./seat-beat-mark.ts";
+import { LOG_FILE } from "./state-tender.ts";
 
 /** How long an older tender gets to remove its lock after SIGTERM. */
 export const STOP_WAIT_MS = 5000;
