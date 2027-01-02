@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { noticesDirOf } from "../attention/door.ts";
-import { isDocsFile } from "../check-plan.ts";
+import { isDocsFile } from "../package-diff.ts";
 import { servicesBehind } from "../jobs/door.ts";
 import { processLive } from "../shared/live.ts";
 import { JournalDown, journalOf, landingPids } from "./journal-store.ts";

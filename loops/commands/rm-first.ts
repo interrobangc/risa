@@ -107,7 +107,9 @@ function callerOf(env: NodeJS.ProcessEnv, cwd: string | undefined, folder: strin
   const said = node("sessions/sessions.ts", ["caller"], { env, cwd });
   if (!said.ok || !said.out) return null;
   // The shell's `read` on tabs: the first line, runs of tabs as one, none at its ends.
-  const [name = "", kind = "", pid = ""] = (said.out.split("\n")[0] ?? "").replace(/^\t+|\t+$/g, "").split(/\t+/);
+  const [name = "", kind = "", pid = ""] = (said.out.split("\n")[0] ?? "")
+    .replace(/^\t+|\t+$/g, "")
+    .split(/\t+/);
   if (kind !== "hotfix") return { name, pid };
   const { readRecord, userFacing } = sessions();
   const by = readRecord(env.RISA_SESSIONS_DIR || folder, name)?.by as string | undefined;

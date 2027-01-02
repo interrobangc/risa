@@ -97,10 +97,11 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
   PROJECT_CONFIGS,
-  isMarkdownDoc,
+  CONTEXT_MAP,
   pinMoveFiles,
   readPackages,
   scriptsOnlyFiles,
+  isDocsFile,
 } from "./package-diff.ts";
 import { branchKinds, liveHot, loadConfig } from "./config/config.ts";
 import { landingsOf } from "./landing/door.ts";
@@ -123,6 +124,8 @@ import { runningTopics } from "./commands/card-facts.ts";
 import { isStanding } from "./planning/door.ts";
 import { hotPrefixes, loadMapOrNull } from "./context-map.ts";
 import type { ContextMap } from "./context-map.ts";
+
+export { CONTEXT_MAP, isDocsFile };
 
 /** A check plan's mode (the header's three). */
 type CheckMode = "slice" | "quick" | "full";
@@ -575,18 +578,6 @@ export function checkPlanFor(
     riskyRule,
   });
 }
-
-/**
- * Risa's context map (context-map.ts's MAP_PATH): documentation to the test gates
- * (RISA-2444). A merge resolving a conflict in it asks no tier and pulls in no tests;
- * the context check (`pnpm contexts`, in the static step and the land gate) still reads it.
- */
-export const CONTEXT_MAP = "docs/context-map.json";
-/**
- * Whether a changed file is documentation to the test gates: Markdown but a prompt's
- * words (package-diff.ts), or the context map.
- */
-export const isDocsFile = (file: string) => isMarkdownDoc(file) || file === CONTEXT_MAP;
 
 /**
  * The guard tests (RISA-1439): tests that read the repo's files by listing a folder,
