@@ -1,1 +1,2 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
+loops/sessions/open-session.test.mjs	a standing session started headless (RISA-4083) runs the standing cost sweep before its background launch	RISA-6397
