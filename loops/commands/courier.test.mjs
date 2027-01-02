@@ -25,6 +25,8 @@ import { courierFacts } from "./courier-facts.ts";
 const CONSOLE_OPS = /^(console|courier)\./;
 
 useCourierHub();
+/** Whether a connection opened with ENV is the sent files' loop's, which opens one at once: its calls may take longer. */
+const isFiles = (/** @type {any} */ env) => env.RISA_HUB_QUERY_SECS === "120";
 
 describe("a message for a session here", () => {
   it("wakes it with no text, is given once as the user's word, and is done at its Stop", async () => {
@@ -300,7 +302,8 @@ describe("a take cut off", () => {
     const scout = await m.session();
     let connections = 0;
     let gone = false;
-    const connectTo = async () => {
+    const connectTo = async (/** @type {any[]} */ ...[, { env }]) => {
+      if (isFiles(env)) return { ...db, end: async () => {}, abort: undefined };
       const first = ++connections === 1;
       gone = false;
       const end = async () => {
@@ -313,7 +316,7 @@ describe("a take cut off", () => {
       if (gone) throw new HubDown("the server went away");
       return call(on, op, args);
     };
-    const { lines } = await m.start({ connectTo, seam });
+    const { lines } = await m.start({ connectTo: /** @type {any} */ (connectTo), seam });
     await m.send();
     await soon(scout.flag).toBe(true);
     expect(await scout.take()).toEqual(lineWith("hub", "answer"));
@@ -347,7 +350,8 @@ it("a connection that fails to close is told, whatever lost it and as the courie
   const m = await machine();
   const fault = (/** @type {string} */ code) => Object.assign(new Error(`no answer: ${code}`), { code });
   let connections = 0;
-  const connectTo = async () => {
+  const connectTo = async (/** @type {any[]} */ ...[, { env }]) => {
+    if (isFiles(env)) return { ...db, end: async () => {}, abort: undefined };
     connections += 1;
     const end = async () => {
       throw fault("ETIMEDOUT");
@@ -356,13 +360,13 @@ it("a connection that fails to close is told, whatever lost it and as the courie
   };
   let lost = false;
   const seam = async (/** @type {any} */ on, /** @type {string} */ op, /** @type {any} */ args) => {
-    if (!lost) {
+    if (!lost && !op.startsWith("files.")) {
       lost = true;
       throw new HubDown("the hub went away", { cause: fault("ETIMEDOUT") });
     }
     return call(on, op, args);
   };
-  const { lines, stop } = await m.start({ connectTo, seam });
+  const { lines, stop } = await m.start({ connectTo: /** @type {any} */ (connectTo), seam });
   await soon(() => connections).toBe(2);
   await soon(() => lines).toContain("serving");
   const told = "the hub's connection didn't close: no answer: ETIMEDOUT";
