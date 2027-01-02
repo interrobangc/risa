@@ -8,7 +8,7 @@ import type { RelayPlan } from "./reach.ts";
 
 /** What a filing says comes of its question while a go-between is live. */
 export const RELAY_LINE =
-  "The backlog session judges it and relays it to the user: their phone rings only if it is urgent and ready.";
+  "The backlog session judges it and relays it to the user: their phone rings only for one it judges to need them now.";
 
 /** The same with no go-between live. */
 export const UNRELAYED_LINE =
