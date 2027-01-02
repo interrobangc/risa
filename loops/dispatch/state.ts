@@ -70,6 +70,8 @@ export type DispatchState = PauseState & {
   tidy?: { pid: number; at: number };
   /** The removals of starts that came to nothing, by session, each until a tick finds it ended (start-removal.ts). */
   removals?: Record<string, Removal>;
+  /** The main checkout's HEAD the services were last asked to run on, or needed no restart for (step-services.ts). */
+  servicesOn?: string;
   lastUnblock?: number;
   lastPickup?: number;
   /** Since when this checkout takes no new work (fleet's checkoutFit), and whether that was reported (step-notice.ts). */

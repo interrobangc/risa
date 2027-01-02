@@ -10,7 +10,7 @@ The record reader is `readRecord` and `readRecords`, and what a caller asks of a
 
 **The format:** each record, and each `list --json` row, carries `format` (`RECORD_FORMAT`), raised when a field a reader has changes its meaning or goes. A record's fields are the ones `OwnRecord` declares and no other; what a caller adds is under its `data`, and only a printed row or `show` spreads it as fields.
 
-**The service readings:** `runningServices` (which run now, with their pids), `serviceLines` (status' lines), `servicesPath` (the machine's services file), `releaseServices` (a removed worktree's copies ended) and `serviceRunner` (a release's `service-run.sh`, or none).
+**The service readings:** `runningServices` (which run now, with their pids), `serviceLines` (status' lines), `servicesBehind` (those that restart on landed code and run older code than the checkout has), `servicesPath` (the machine's services file), `releaseServices` (a removed worktree's copies ended) and `serviceRunner` (a release's `service-run.sh`, or none).
 
 A command, a clean-up and a follow-up also get `RISA_JOBS_DIR`, the records' folder they were started from, so what they ask of jobs is asked of the same one.
 
@@ -44,12 +44,12 @@ Record and door, runner, waits, tick, services:
 - `service-config.ts`: which services a project declares and this machine opts into. `service.ts`: a service's unit: written, loaded, stopped, removed. `service-run.sh`: what the unit runs, with `service-backoff.ts` for one that keeps starting.
 - `service-state.ts`, `service-serve.ts`: what a service is doing, and its Tailscale lines. `services-here.ts`: both, as others read them.
 - `service-ports.ts`, `service-release.ts`: a worktree's copies: their ports, and their end with it.
-- `service-landed.ts`: services restarted on new code, once requests stop coming. `service-cli.ts`: `risa service`.
+- `service-opted.ts`: which services restart on landed code, the last restart asked for, and which are behind. `service-landed.ts`: they are restarted, once requests stop coming. `service-cli.ts`: `risa service`.
 - `command.ts`: `risa job`'s own commands; `job.ts` runs them, the runner and a wait's poll, as a process.
 
 `risa job` itself is `loops/commands/job-front.ts`, which sends each command to the area that has it. `risa job watch` is `loops/commands/job-watch.ts`: it hands jobs the check for a condition (`ci/wait-check.ts`, `loops/landing/wait-check.ts`, `loops/commands/job-over.ts`) and the follow-up that tells a role (`loops/commands/wait-tell.ts`); a wait by order keeps its two names (`--blocked`, `--meanwhile`) in its record's `data.named`, which the dispatcher reads (`loops/dispatch/live-work.ts`). `risa job agent` is `loops/sessions/agent-job.ts`: it hands jobs a command that runs the session and the clean-up for when that is lost. The dispatcher runs the tick each time round, and `risa job tick` by hand, both with `loops/commands/job-lost.ts` to hear of a job (a report, a signal, or a wait's role told) and the jobs a lander still names to keep (`loops/dispatch/tick-jobs.ts`).
 
-`risa rm` ends a worktree's service copies, and a landing asks for the restart: it hands in the command that prints the release to run from (`loops/fleet/service-root.ts`) and the one that posts a notice.
+`risa rm` ends a worktree's service copies, and landing asks for the restart, after a landing here and, by the dispatcher's tick, for one from another machine (`loops/landing/services-restart.ts`): it hands in the command that prints the release to run from (`loops/fleet/service-root.ts`) and the one that posts a notice.
 
 ## Extension points
 

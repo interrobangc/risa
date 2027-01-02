@@ -29,5 +29,6 @@ export { resultOf, startWait } from "./waits.ts";
 export type { NewWait } from "./waits.ts";
 export { serviceRunner } from "./service.ts";
 export { servicesPath } from "./service-config.ts";
+export { servicesBehind } from "./service-opted.ts";
 export { releaseServices } from "./service-release.ts";
 export { runningServices, serviceLines } from "./services-here.ts";
