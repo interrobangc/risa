@@ -1,7 +1,8 @@
 // What the CI client is handed where a notice may be raised or a verdict recorded (testing's
-// realIo, ci/ci-io.mjs): the notice board, and the writer of a run-log event. A caller that only
+// realIo, ci/ci-io.mjs): the notice board, the writer of a run-log event, and whether the caller was replaced. A caller that only
 // reads runs hands in neither.
 import { createNotice, listNotices, withdrawNotice, noticesDirOf } from "../attention/door.ts";
+import { seatLost } from "../fleet/door.ts";
 import { type CiIo, ciFiling } from "../testing/door.ts";
 import { appendEvent, runLogPath } from "./run-log.ts";
 
@@ -9,8 +10,9 @@ import { appendEvent, runLogPath } from "./run-log.ts";
 const NOTICE_MINUTES = 24 * 60;
 
 /**
- * The two ports, each given the main checkout: `board`, its notices (RISA_NOTICES_DIR's when set),
- * a posted one from the session `ci`; `record`, one event in its run log, whether it was written.
+ * The ports, the first two given the main checkout: `board`, its notices (RISA_NOTICES_DIR's when set),
+ * a posted one from the session `ci`; `record`, one event in its run log, whether it was written; `seatLost`, why the
+ * caller was replaced in its seat (fleet's), or null.
  */
 export const ciPorts = () => ({
   board: (main: string) => {
@@ -23,6 +25,7 @@ export const ciPorts = () => ({
   },
   record: (main: string, kind: string, fields: Record<string, unknown>) =>
     appendEvent(runLogPath(process.env, main), kind, fields),
+  seatLost: () => seatLost()?.why ?? null,
 });
 
 /**

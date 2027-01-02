@@ -8,7 +8,8 @@
 //   from git), notifies the channel `messages` once with each project that gained a row
 //   (delivered on commit), and returns { taken: [ids] }: the entries whose row is taken; with
 //   CHECK (the outbox's stale ids, never inserted) also `held`: those of them the table holds;
-//   with ACCEPTED true also `accepted`: the entries the table holds once the call commits.
+//   with ACCEPTED true also `accepted`: the entries the table holds once the call commits. An entry's `launch` (who
+//   wrote it, never stored) that was replaced in its seat since: not inserted, and in `replaced` as { id, why }.
 // - messages.untaken({ project }): { records, imported: [ids] } for PROJECT's untaken rows in
 //   the hub's order (seq), IMPORTED the ids of those the cutover copied; none for project
 //   `console` (its rows are read through fleet_read.console_replies). On a hub below the
@@ -41,6 +42,7 @@
 import { mailboxOps, mailboxSchema } from "./hub-mailbox.ts";
 import { HubOld, iso, isoOrNull, migrationFiles, schemaOf } from "../store/hub-db.ts";
 import type { Db, Tx } from "../store/hub-db.ts";
+import { replacedLaunches } from "../store/seat-fence.ts";
 
 /** How long a row is kept: a taken row after its taking (one filed in a mailbox after its done), a dropped row after its drop, a console row after its sending. */
 const TAKEN_KEEP = "90 days";
@@ -82,6 +84,28 @@ function entryOf(e: any) {
   return e;
 }
 
+/**
+ * Those of ENTRIES whose own `launch` was replaced in its seat since it wrote them, each with why, whoever sends them
+ * now; one the hub took before that is no such (HOLDING: the ids the table has).
+ */
+async function replacedEntries(
+  t: Tx,
+  entries: any[],
+  holding: (q: Tx, ids: string[]) => Promise<string[]>,
+): Promise<{ id: string; why: string }[]> {
+  const launches = entries.map((e) => e.launch).filter((l) => typeof l === "string" && l);
+  const lost = await replacedLaunches(t, [...new Set<string>(launches)]);
+  if (!lost.size) return [];
+  const late = entries.flatMap((e) => (lost.has(e.launch) ? [{ id: e.id, why: lost.get(e.launch)! }] : []));
+  const here = new Set(
+    await holding(
+      t,
+      late.map((e) => e.id),
+    ),
+  );
+  return late.filter((e) => !here.has(e.id));
+}
+
 async function syncMessages(db: Db, a: any) {
   const entries: any[] = (Array.isArray(a?.entries) ? a.entries : []).map(entryOf);
   const imported = a?.imported === true;
@@ -98,7 +122,10 @@ async function syncMessages(db: Db, a: any) {
   if (imported) await needProtocol(db);
   return db.tx(async (t) => {
     const gained = new Set();
-    for (const e of entries) {
+    const replaced = await replacedEntries(t, entries, holding);
+    const known = new Set(replaced.map((r) => r.id));
+    for (const { launch: _wrote, ...e } of entries) {
+      if (known.has(e.id)) continue;
       const rows = await t.query(
         imported
           ? `insert into messages (id, to_project, record, sent_at, imported) values ($1, $2, $3::text::jsonb, $4, true)
@@ -123,7 +150,12 @@ async function syncMessages(db: Db, a: any) {
             ),
           }
         : {};
-    return { taken: entries.map((e) => e.id).filter((id) => ids.has(id)), ...(await held(t)), ...accepted };
+    return {
+      taken: entries.map((e) => e.id).filter((id) => ids.has(id)),
+      ...(await held(t)),
+      ...accepted,
+      ...(replaced.length ? { replaced } : {}),
+    };
   });
 }
 

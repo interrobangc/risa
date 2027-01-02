@@ -13,6 +13,7 @@ import { execFileSync } from "node:child_process";
 import { readBacklog } from "../../backlog/door.ts";
 import { backlogIds } from "../config/config.ts";
 import { startHook } from "../config/hooks.ts";
+import { seatLost } from "../fleet/door.ts";
 import { MAX_TEXT } from "../messaging/door.ts";
 import type { HubKindOpts } from "../store/hub-kinds.ts";
 import { itemsCarried, notices, putRelease, workBetween } from "./releases.ts";
@@ -133,7 +134,8 @@ export async function recordPhase(
 /**
  * Runs one phase's hook, its stdout printed as it comes (a long step's notice is no use after it,
  * RISA-5410); its result. The lock in DIR names the hook
- * while it runs. LINE: the ship's entry in the landing line, when it holds one.
+ * while it runs. LINE: the ship's entry in the landing line, when it holds one. LOST: why the one who ships was
+ * replaced in its seat (fleet's seatLost), which fails the phase before its hook starts.
  */
 export async function runPhase(
   phase: { name: string; hook: string },
@@ -142,11 +144,18 @@ export async function runPhase(
   dir: string,
   at: string | null = null,
   line: number | null = null,
+  lost: () => { why: string } | null = seatLost,
 ): Promise<PhaseResult> {
   say(`ship ${version}: ${phase.name} (hooks.${phase.hook})`);
   if (!config.hooks?.[phase.hook]) {
     say(`${phase.name}: skipped`);
     return { name: phase.name, ok: true, skipped: true, at: nowIso(), facts: [], tail: [] };
+  }
+  // What a hook pushes the hub can't refuse, so it is asked right before each.
+  const gone = lost();
+  if (gone) {
+    warn(`ship ${version}: ${gone.why}`);
+    return { name: phase.name, ok: false, at: nowIso(), facts: [], tail: [gone.why] };
   }
   let last = "\n";
   const r = await startHook(phase.hook, [version], {

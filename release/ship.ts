@@ -148,7 +148,7 @@ import {
 } from "../loops/landing/door.ts";
 import { thisMachine } from "../loops/store/live-backend.ts";
 import { MachineConfigError, hubUrlOf, loadMachineConfig } from "../loops/config/machine.ts";
-import { autostartScript, binLink, linkStep, pinnedBelow, relink } from "../loops/fleet/door.ts";
+import { autostartScript, binLink, linkStep, pinnedBelow, relink, seatLost } from "../loops/fleet/door.ts";
 import { compareVersions, versionParts } from "../loops/shared/versions.ts";
 import { optionalPeers } from "../loops/shared/optional-peers.ts";
 import { probeAllowed } from "../loops/scheduling/door.ts";
@@ -215,6 +215,12 @@ export function ciVerdict(
 }
 
 const git = (args: string[], cwd = process.cwd()) => {
+  // The hub can't refuse what goes to origin, and a ship waits for CI between its pushes: it is asked right before
+  // each, and before the tag is made, whether the session that ships was replaced in its seat.
+  if (args[0] === "push" || (args[0] === "tag" && args[1] === "-a")) {
+    const lost = seatLost();
+    if (lost) refuse(`nothing more is pushed: ${lost.why}`);
+  }
   const r = spawnSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
 };

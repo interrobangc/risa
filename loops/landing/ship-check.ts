@@ -1,6 +1,7 @@
 // Whether a ship may start by whom it says, and who hears of it: the facts ship-starter.ts judges, gathered.
 import { listAsks } from "../attention/door.ts";
 import { backlogIds } from "../config/config.ts";
+import { seatLost } from "../fleet/door.ts";
 import { coordinatorLiveIn, sessionsDirOf } from "../sessions/door.ts";
 import { workBetween } from "./releases.ts";
 import { backlogItems, runGit } from "./ship-phases.ts";
@@ -29,6 +30,7 @@ export async function starterCheck(
     git = runGit,
     asker,
     urgentTopic,
+    lost = seatLost,
   }: {
     /** the dispatcher's session, whose question the yes answers */
     asker: string;
@@ -42,8 +44,13 @@ export async function starterCheck(
     /** the asks folder, read for the ship task's recorded yes */
     asks?: string;
     git?: (args: string[]) => string;
+    /** why the caller was replaced in its seat, or null */
+    lost?: () => { why: string } | null;
   },
 ) {
+  // Whatever it says it ships by: a replaced session no longer speaks for the user either.
+  const gone = lost();
+  if (gone) return gone.why;
   if (by === "user") {
     // RISA-1779: only a backlog-kind session reads the records, so a user's shell reads none.
     const session = process.env.RISA_SESSION_NAME || process.env.RISA_SESSION || null;

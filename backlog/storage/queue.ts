@@ -6,7 +6,7 @@
 // - `id.json` ({ id, at }): the queue's own id, made exclusively the first time (a linked
 //   temp file), so two first users agree on one. The hub counts each queue's entries under
 //   it: a folder lost and made again has a new id and starts at f1.
-// - `f<n>.json`: one entry ({ n, argv, by, date, branch, head, commit, at }), written whole
+// - `f<n>.json`: one entry ({ n, argv, by, date, branch, head, commit, at, launch? }), written whole
 //   to a temporary name and claimed with link(2), so it is complete the moment it appears.
 //   The number is above every entry's and above the high-water mark (`.seq.d/<n>`, one
 //   empty file per number), which only rises: a number is never used twice, even after its
@@ -146,6 +146,8 @@ export interface QueueEntry {
   head: string;
   commit: string;
   at: string;
+  /** The launch that queued it, which the hub judges it by whoever files it. */
+  launch?: string;
   pid?: number;
   refused?: string | null;
   refusedAt?: string;

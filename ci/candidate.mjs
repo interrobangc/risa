@@ -29,6 +29,11 @@ export class Refusal extends Error {}
 export const refuse = (/** @type {string} */ why) => {
   throw new Refusal(why);
 };
+/** Refuses when the session that runs this was replaced in its seat: GitHub can't, so it is asked right before. */
+export const stillSeated = (/** @type {Io} */ io) => {
+  const why = io.seatLost?.();
+  if (why) refuse(why);
+};
 export const short = (/** @type {string} */ sha) => sha.slice(0, 8);
 
 /**
@@ -179,6 +184,7 @@ async function cut(
     if (!merged.ok || !merged.out) refuse("could not make the merge of staging");
     tip = merged.out;
   }
+  stillSeated(io);
   if (
     !io.git(["push", `--force-with-lease=refs/heads/${branch}:`, "origin", `${tip}:refs/heads/${branch}`]).ok
   )
@@ -256,6 +262,7 @@ async function fix(
     refuse(`${short(sha)} is already on ${branch}`);
 
   const next = pick(io, { tip, sha, merge: parents === 2 });
+  stillSeated(io);
   if (
     !io.git([
       "push",

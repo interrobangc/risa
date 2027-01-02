@@ -74,6 +74,7 @@ export const leadsUnready = onCall(leads, "leadsUnready");
 export const takeLead = onCall(leads, "take");
 
 const seats = (): typeof import("./seats.ts") => require("./seats.ts");
+export const actsInSeat = onCall(seats, "actsInSeat");
 export const retireSeat = onCall(seats, "retireSeat");
 export const seatLost = onCall(seats, "seatLost");
 export const seatMine = onCall(seats, "seatMine");

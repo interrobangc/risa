@@ -5,7 +5,10 @@
 // the other refusals (before CI), and again after the gate and the unsynced check, before
 // the landing's journal starts.
 //
-//   check({ branch, env, hub, config, wait }) → { ok, line }
+//   check({ branch, env, hub, config, wait }) → { ok, line, replaced? }
+//     - first, on every kind of branch and for a caller of a seat's role alone (the coordinator, the tender, the
+//       backlog chat; fleet's seatLost): replaced in its seat, not ok, REPLACED, which no word of the user's skips;
+//       a hub that can't say, not ok. Any other caller's makes no call for it;
 //     - not a prd/ branch (plan/, hotfix/ are never claimed), or a config with no inbox
 //       store: ok, and no hub call;
 //     - no hub set on this machine: not ok at once, the line naming what to set;
@@ -24,11 +27,11 @@
 //     (RISA_CONFIG, as land.sh's lib.sh sets it).
 //
 //   node landing/land-fence.ts check --branch <b> [--main <main checkout>] [--wait]
-//       prints the line and exits 1 when not ok, 0 otherwise; 2 on a usage error or a
+//       prints the line and exits 1 when not ok (REPLACED_EXIT when its caller was replaced), 0 otherwise; 2 on a usage error or a
 //       config that doesn't load. --main is taken as landing/cross-gate.ts takes it, and unused.
 import { isMain } from "../shared/is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "../config/config.ts";
-import { targetOf } from "../fleet/door.ts";
+import { actsInSeat, seatLost, targetOf } from "../fleet/door.ts";
 import { defaultHub, hubConfigured, thisMachine, unserved } from "../store/live-backend.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
 import { waitOut } from "./land-line.ts";
@@ -50,6 +53,9 @@ export function fenceRefusal(
   );
 }
 
+/** The exit code for a caller replaced in its seat. */
+export const REPLACED_EXIT = 3;
+
 /** The landing check: { ok, line }, LINE empty when ok. */
 export function check({
   branch,
@@ -65,8 +71,19 @@ export function check({
   env?: NodeJS.ProcessEnv;
   hub?: (op: string, args?: any) => any;
   config?: Record<string, any>;
-}): { ok: boolean; line: string } {
+}): { ok: boolean; line: string; replaced?: true } {
   const pass = { ok: true, line: "" };
+  /** The hub's call, asked again a while (WAIT: for as long as waitOut does). */
+  const asking = () => {
+    const call = hub ?? defaultHub(env);
+    const opts = { what: "land: the hub", ...retry };
+    return wait ? waitOut(call, { ...opts, env }) : withRetry(call, opts);
+  };
+  if (actsInSeat(env) && (hub || hubConfigured(env))) {
+    const lost = seatLost({ env, hub: asking() });
+    if (lost)
+      return { ok: false, line: `land: ${lost.why}`, ...(lost.replaced ? { replaced: true as const } : {}) };
+  }
   const cfg = config ?? loadConfig({ env }).config;
   const topic = branchKinds(cfg).nameOf(branch, "prd");
   if (!topic) return pass;
@@ -81,10 +98,7 @@ export function check({
     };
   let listed;
   try {
-    const call = hub ?? defaultHub(env);
-    const opts = { what: "land: the hub", ...retry };
-    const ask = wait ? waitOut(call, { ...opts, env }) : withRetry(call, opts);
-    listed = ask("claims.list", { project });
+    listed = asking()("claims.list", { project });
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     const what = unserved(e) ? "can't be asked" : "didn't list the claims";
@@ -120,7 +134,7 @@ export function run(
     throw e;
   }
   const r = check({ branch: opts.branch, env, hub, config, wait: rest.includes("--wait") });
-  return r.ok ? { out: "", code: 0 } : { out: `${r.line}\n`, code: 1 };
+  return r.ok ? { out: "", code: 0 } : { out: `${r.line}\n`, code: r.replaced ? REPLACED_EXIT : 1 };
 }
 
 if (isMain(import.meta.url)) {

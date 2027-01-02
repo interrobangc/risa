@@ -106,7 +106,10 @@
 // Claims come back ordered by project and topic; `at` and `renewedAt` as ISO strings
 // (timestamptz, so a time without milliseconds comes back with them).
 //
-// Run as a program it is the child: it reads { op, args } as JSON on stdin, connects to
+// A call carries its caller's `launch`, when it has one: an act of one replaced in its seat is refused (SeatLost,
+// seat-fence.ts).
+//
+// Run as a program it is the child: it reads { op, args, launch } as JSON on stdin, connects to
 // RISA_HUB_URL, refuses a hub below LOWEST_SCHEMA (HubOld), runs the operation and prints
 // one line: { ok: true, result } or { ok: false, error: { name, message, … } }.
 import { readFileSync, realpathSync, writeSync } from "node:fs";
@@ -115,6 +118,7 @@ import { CLAIMS_V, claimTopic, drop, land, renew } from "../scheduling/claim-rul
 import type { Claim, Claims, Edit } from "../scheduling/claim-rules.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, iso, migrationFiles, schemaOf } from "./hub-db.ts";
 import type { Db, Tx } from "./hub-db.ts";
+import { dbFor } from "./seat-fence.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
 import { SKEPTIC_OPS } from "../review/hub-skeptics.ts";
 import { answersOps, asksOps, phoneOps } from "../attention/door.ts";
@@ -712,7 +716,7 @@ export type KeptDb = { db?: Db; url?: string };
  */
 export async function runOp(
   url: string | undefined,
-  { op, args }: { op: string; args?: any } = {} as any,
+  { op, args, launch }: { op: string; args?: any; launch?: string | null } = {} as any,
   { signal, env, keep }: { signal?: AbortSignal; env?: NodeJS.ProcessEnv; keep?: KeptDb } = {},
 ) {
   try {
@@ -739,7 +743,8 @@ export async function runOp(
         if (schema < LOWEST_SCHEMA) throw new HubOld(schema);
       }
       keeping = keep !== undefined && !url.startsWith("pglite:");
-      const result = (await (OPS as Record<string, (db: Db, args?: any) => unknown>)[op](db, args)) ?? null;
+      const act = (OPS as Record<string, (db: Db, args?: any) => unknown>)[op];
+      const result = (await act(await dbFor(db, op, launch), args)) ?? null;
       return { ok: true, result };
     } catch (e) {
       if (e instanceof HubDown) keeping = false;

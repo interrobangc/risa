@@ -3,7 +3,7 @@
 import { dispatcherHere } from "../dispatch/door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { leadsNow } from "../fleet/door.ts";
-import { sweepInboxes } from "../messaging/door.ts";
+import { checkoutHere, sweepInboxes } from "../messaging/door.ts";
 import type { LiveNow, PickupFacts, Where } from "../messaging/door.ts";
 import { claimsNow } from "../scheduling/door.ts";
 import {
@@ -185,6 +185,21 @@ const tellUnsure: PickupFacts["tellUnsure"] = async (main, env, { text, key }) =
   }
 };
 
+/** Reports in PROJECT's asks the messages of a replaced session that were never sent (lead-handover). */
+const tellReplaced: PickupFacts["tellReplaced"] = async (project, env, { text, key }) => {
+  try {
+    const main = checkoutHere(project, env as NodeJS.ProcessEnv);
+    if (!main) throw new Error(`${project} has no checkout on this machine`);
+    await reportOnce({ main, env: projectEnv(main, env as NodeJS.ProcessEnv) }, { topic: "mail", text, key });
+    return true;
+  } catch (e) {
+    console.error(
+      `pickup: the report of mail never sent wasn't filed: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return false;
+  }
+};
+
 export const pickupFacts: PickupFacts = {
   where: whereOf,
   shared: sharesNow,
@@ -192,6 +207,7 @@ export const pickupFacts: PickupFacts = {
   liveNow,
   leadHere,
   tellUnsure,
+  tellReplaced,
   // Its own check: a zombie and another user's process both count as running.
   dispatcherLive: (main) => dispatcherHere(main, { alive: processLive }).alive,
   sweep,

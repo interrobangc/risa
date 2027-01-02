@@ -5,6 +5,7 @@
 import { dirname } from "node:path";
 import { toolCmd } from "../config/config.ts";
 import { hereHub } from "../store/live-backend.ts";
+import { seatLaunchOf } from "../store/seat-launch.ts";
 import {
   EndedSliceError,
   checkTo,
@@ -28,7 +29,7 @@ import {
   sessionMailbox,
 } from "./messages.ts";
 import type { NewMessage } from "./messages.ts";
-import { drain, entries, outboxDir, publishKey, putAgain } from "./outbox.ts";
+import { drain, entries, outboxDir, publishKey, putAgain, toldAside } from "./outbox.ts";
 import type { DrainResult } from "./outbox.ts";
 import { routeFor, storeNameFor } from "./route.ts";
 import type { RouteFacts } from "./route.ts";
@@ -333,8 +334,10 @@ export function sendViaHub(
   const key = machineKey(opts.env);
   const published = publishKey(key, message.from.machine, { ...opts, dir: opts.stateDir ?? dirname(dir) });
   const rest = (): Sent | Promise<Sent> => {
-    putAgain(signEnvelope(message, key.privateKey), { dir });
-    const drained = () => drainLine(message.to, where, { dir, ...opts });
+    // Beside the signed fields, as `lead` is: whoever sends the outbox, the message is judged by who wrote it.
+    const launch = seatLaunchOf(opts.env);
+    putAgain({ ...signEnvelope(message, key.privateKey), ...(launch ? { launch } : {}) }, { dir });
+    const drained = () => drainLine(message.to, where, { dir, ...opts, id: message.id });
     const noted = onQueued?.();
     return noted ? noted.then(drained) : drained();
   };
@@ -386,21 +389,28 @@ function checkSend(message: any, queued: number) {
 
 /**
  * Drains the outbox DIR (a sync hub call drains synchronously) and says where a message to
- * TO went: sent, or QUEUED while the hub is down. Any other drain failure throws.
+ * TO went: sent, or QUEUED while the hub is down. Any other drain failure throws, and so does message ID refused
+ * because its writer was replaced.
  */
 export function drainLine(
   to: string,
   where: Where | null,
-  opts: { dir: string } & Record<string, any>,
+  { id, ...opts }: { dir: string; id?: string } & Record<string, any>,
 ): Sent | Promise<Sent> {
   const said = (words?: string) => (words ? ` (${words})` : "");
-  const lineOf = (r: DrainResult): Sent =>
-    r.sent
+  const lineOf = (r: DrainResult): Sent => {
+    const lost = r.sent ? r.replaced?.find((m) => m.id === id) : undefined;
+    if (lost) {
+      toldAside(opts.dir as string, lost.id);
+      throw new MessageError(`not sent: ${lost.why}`);
+    }
+    return r.sent
       ? { line: `sent to ${to} over the hub${said(where?.sent)}`, queued: false }
       : {
           line: `queued to ${to} in this machine's outbox: the hub isn't answering, and it is sent when it does${said(where?.queued)}`,
           queued: true,
         };
+  };
   const r = drain(opts);
   return isThen(r) ? r.then(lineOf) : lineOf(r);
 }

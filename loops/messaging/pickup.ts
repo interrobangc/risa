@@ -109,7 +109,7 @@ import {
   isForLead,
 } from "./deliver-here.ts";
 import type { Live, Where } from "./deliver-here.ts";
-import { OTHER_LEAD, OUTBOX, drain, queueSigned } from "./outbox.ts";
+import { OTHER_LEAD, OUTBOX, drain, queueSigned, tellReplaced } from "./outbox.ts";
 import { keepUnsure, unsureTold } from "./unsure-mail.ts";
 import type { HeldMail } from "./unsure-mail.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf, watcherLive } from "./watch-lock.ts";
@@ -151,6 +151,8 @@ export type PickupFacts = {
   leadHere?: (main: string, session: string) => string | null | undefined;
   /** Tells the user of MAIN's project of mail long held here (unsure-mail.ts); whether it was told. Never throws. */
   tellUnsure?: (main: string, env: Env, held: HeldMail) => Promise<boolean>;
+  /** Tells PROJECT's asks of messages never sent, their writer replaced (outbox.ts tellReplaced); whether it was. Never throws. */
+  tellReplaced?: (project: string, env: Env, words: { text: string; key: string }) => Promise<boolean>;
   /** Whether MAIN's dispatcher runs. */
   dispatcherLive: (main: string) => boolean;
   /** Tells each live session of MAIN the mail it reads; how is not messaging's to know. Never throws. */
@@ -1031,6 +1033,15 @@ const drainOutbox = ({
     env: env as NodeJS.ProcessEnv,
   });
 
+/** The messages set aside in the outbox DIR told of by FACTS, when it can. */
+export const tellSetAside = async (
+  dir: string,
+  env: Env,
+  { tellReplaced: tell }: Pick<PickupFacts, "tellReplaced">,
+): Promise<void> => {
+  if (tell) await tellReplaced(dir, (project, words) => tell(project, env, words));
+};
+
 /**
  * The read marks of MAIN's hub-borne mail done here and not yet sent (unsentReads, in every
  * mailbox of this checkout), sent as one messages.read through VIA, then stamped `readSent`
@@ -1145,6 +1156,7 @@ export async function pickupPass({
       try {
         const dir = stateDir ?? cacheDir(penv as NodeJS.ProcessEnv);
         await drainOutbox({ env: penv, call, out: err, stateDir: dir, now: Date.now() });
+        await tellSetAside(join(dir, OUTBOX), penv, facts);
       } catch (e) {
         err(`messages: the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
       }

@@ -24,9 +24,11 @@ export function opening(config: LoadedConfig, opts: Omit<RunOpts, "hub">): Openi
     run: () => {
       if (!held) return newRun(config, opts);
       let call: BacklogRun["hub"];
+      const by = (env: RunOpts["env"]) => hubOf(config.config, env, undefined, held.call);
       return newRun(config, {
         ...opts,
-        hub: (op, args) => (call ??= hubOf(config.config, opts.env, undefined, held.call))(op, args),
+        hub: (op, args, launch) =>
+          (launch ? by({ ...opts.env, RISA_SEAT_LAUNCH: launch }) : (call ??= by(opts.env)))(op, args),
       });
     },
     close: () => held?.drop(),

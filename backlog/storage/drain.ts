@@ -5,6 +5,8 @@
 import * as fmt from "../items.ts";
 import { LookAlikeStop } from "../inbox/inbox-edit.ts";
 import { storeNameOf } from "../../loops/config/config.ts";
+import { isSeatLost } from "../../loops/store/seat-fence.ts";
+import { seatLaunchOf } from "../../loops/store/seat-launch.ts";
 import { parseArgs } from "../arguments.ts";
 import { planOf } from "../changes.ts";
 import type { LandedNames } from "../changes.ts";
@@ -65,8 +67,14 @@ function fileEntry(
   e: QueueEntry,
   { key, late, landed }: { key: string; late: boolean; landed: LandedNames | null },
 ): Filed {
+  const { hub } = run;
   const as: BacklogRun = {
     ...run,
+    // Its writer's act, whoever files it.
+    ...(e.launch && {
+      env: { ...run.env, RISA_SEAT_LAUNCH: e.launch },
+      hub: hub && ((op: string, args?: any) => hub(op, args, e.launch)),
+    }),
     who: () => e.by,
     today: () => e.date,
     myBranch: () => e.branch,
@@ -166,7 +174,12 @@ export function drainQueue(
         else
           filed.push(`f${e.n}${done.already === true ? " earlier" : done.added ? ` as ${done.added}` : ""}`);
       } catch (err) {
-        if (isRefusal(err) && (mine || !(err instanceof OrdersElsewhere))) {
+        // Its writer was replaced in its seat since: refused as a rule refuses it. With no launch of its own it is
+        // this command's that was: that stops the drain, the entry kept for another.
+        if (
+          (isRefusal(err) || (isSeatLost(err) && e.launch)) &&
+          (mine || !(err instanceof OrdersElsewhere))
+        ) {
           if (mine) {
             q.remove(QUEUE_DIR, e.n);
             result.own = { error: err };
@@ -238,6 +251,7 @@ export function queueCommand(run: BacklogRun, argv: string[], loaded: QueueLoade
   const [cmd = "", ...rest] = argv;
   const { pos, opts } = parseArgs(rest);
   const { commit = null } = planOf(run, cmd, pos, opts, loaded.landed);
+  const launch = seatLaunchOf(run.env);
   let n: number;
   try {
     n = q.put(QUEUE_DIR, {
@@ -248,6 +262,7 @@ export function queueCommand(run: BacklogRun, argv: string[], loaded: QueueLoade
       branch: run.myBranch(),
       head: run.tryGit(run.here, "rev-parse", "HEAD") ?? "",
       commit,
+      ...(launch ? { launch } : {}),
       at: new Date(run.nowMs()).toISOString(),
     });
   } catch (e) {

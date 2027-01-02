@@ -81,6 +81,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { dropSeatLaunch } from "../store/seat-launch.ts";
 import { liveMainRefusal } from "./live-main.ts";
 import { startOf, stopPid } from "./dispatch-tick.ts";
 import { pathsOf } from "./lock-holder.ts";
@@ -273,6 +274,8 @@ async function main() {
   const o = argsOf(process.argv.slice(2));
   if (!o) return;
   const env = process.env;
+  // What it starts outlives whoever ran it, and acts for no session.
+  dropSeatLaunch(env);
   const live = o.dry ? null : liveMainRefusal("watchdog", o.main, env);
   if (live) {
     console.error(live);

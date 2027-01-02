@@ -1,6 +1,6 @@
 // The seats on the hub (lead-handover, RISA-6352): the operations loops/store/hub-ops.ts OPS holds, async functions
 // of (db, args) as lead-hub.ts's are. Each edit runs in one transaction under the project's lock (the lease's own, so
-// an older release's take waits too), locks the seat's row, judges by seat-rules.ts at the hub's now() and writes
+// an older release's take waits too), judges by seat-rules.ts at the hub's now() and writes
 // what changed. A fenced call (loops/store/seat-fence.ts) holds the same row for share, so no takeover crosses it.
 //
 // - seats.take({ project, role, machine, launch, onlyEmpty? }): { ready, seat, changed, refused }; the launch is
@@ -95,13 +95,14 @@ const write = (t: SeatsDb, s: Seat) =>
 /** What an edit reads under the project's lock: the hub's time, the project's seats, its `leads` row. */
 type Held = { t: SeatsDb; now: number; seats: Seat[]; lead: { machine: string; lapsed: boolean } | null };
 
-/** RUN in one transaction that holds PROJECT's lock and its seats' rows. */
+/**
+ * RUN in one transaction that holds PROJECT's lock: only its holder edits the seats. The rows aren't locked as they
+ * are read: an edit waits only for the acts that hold the very row it writes, so no two can wait on each other.
+ */
 const held = <T>(db: SeatsTxDb, project: string, run: (h: Held) => Promise<T>): Promise<T> =>
   db.tx(async (t) => {
     await t.query("select pg_advisory_xact_lock($1, hashtext($2))", [LEADS_LOCK, project]);
-    const rows = await t.query(`select ${COLUMNS} from seats where project = $1 order by role for update`, [
-      project,
-    ]);
+    const rows = await t.query(`select ${COLUMNS} from seats where project = $1 order by role`, [project]);
     const [l] = await t.query("select machine, renewed_at from leads where project = $1", [project]);
     // Read after the locks: a wait for one must not age what it then judges by.
     const now = Date.parse(iso((await t.query("select clock_timestamp() as now"))[0].now));
@@ -185,21 +186,18 @@ async function beat(db: SeatsTxDb, a: any) {
   for (const s of asked) checked("seats.beat", s, ["project", "role", "launch"]);
   if (!(await ready(db))) return { ready: false };
   let beaten = 0;
-  for (const project of [...new Set<string>(asked.map((s) => s.project))].sort())
+  // A transaction each: two rows held at once could cross an act that holds one of them.
+  for (const { project, role, launch } of asked)
     beaten += await held(db, project, async (h) => {
       if (olderLead(h, a.machine) !== null) {
         await emptyAll(h);
         return 0;
       }
-      let n = 0;
-      for (const { role, launch } of asked.filter((s) => s.project === project)) {
-        const row = seatOf(h, role);
-        const r = row?.machine === a.machine ? beatSeat(row, launch, h.now) : null;
-        if (!r?.changed) continue;
-        await settle(h, r);
-        n++;
-      }
-      return n;
+      const row = seatOf(h, role);
+      const r = row?.machine === a.machine ? beatSeat(row, launch, h.now) : null;
+      if (!r?.changed) return 0;
+      await settle(h, r);
+      return 1;
     });
   return { ready: true, beaten };
 }

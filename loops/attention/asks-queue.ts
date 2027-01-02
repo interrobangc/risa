@@ -15,7 +15,7 @@
 //   any other error marks that entry refused and the drain goes on. Entries filed or refused
 //   over KEEP_MS ago are removed.
 //
-// It imports no package and no hub code: the caller's CREATE talks to the hub, and a hub
+// It imports no package and no hub call: the caller's CREATE talks to the hub, and a hub
 // error is known by its name.
 import {
   linkSync,
@@ -28,6 +28,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
+import { isSeatLost } from "../store/seat-fence.ts";
 
 /** The queue folder's name, inside the asks folder. */
 export const QUEUE = ".queue";
@@ -51,6 +52,8 @@ export interface QueueEntry {
   id: string;
   key: string;
   doc: any;
+  /** The launch that wrote it, which the hub judges it by whoever files it. */
+  launch?: string;
   queuedAt: string;
   hubId?: string;
   filedAt?: string;
@@ -122,7 +125,7 @@ export const newKey = (machine: string) => `${machine}-${Math.random().toString(
 
 /**
  * Queue DOC (an ask's document) in DIR: the entry, with its new id q<n> and KEY (the one the
- * create that failed already sent, else a new one). ONCE: an entry that has KEY already, but one the hub refused, is
+ * create that failed already sent, else a new one), LAUNCH who writes it. ONCE: an entry that has KEY already, but one the hub refused, is
  * the one returned, and nothing is queued. Past MAX_UNFILED unfiled entries, QueueFull.
  */
 export function put(
@@ -132,8 +135,9 @@ export function put(
     machine,
     key = newKey(machine),
     once = false,
+    launch = null,
     now = Date.now(),
-  }: { machine: string; key?: string; once?: boolean; now?: number },
+  }: { machine: string; key?: string; once?: boolean; launch?: string | null; now?: number },
 ): QueueEntry {
   const q = queueOf(dir);
   const same = () => (once ? entries(dir).find((e) => e.key === key && e.refused == null) : undefined);
@@ -148,6 +152,7 @@ export function put(
   const base = {
     key,
     doc,
+    ...(launch ? { launch } : {}),
     queuedAt: new Date(now).toISOString(),
   };
   let n = Math.max(readSeq(q), ...numbersIn(q, ENTRY_FILE)) + 1;
@@ -203,7 +208,11 @@ export function filedDoc(entry: QueueEntry, at: number) {
  */
 export function drain(
   dir: string,
-  { create, now, clock }: { create: (doc: any, key: string) => string; now?: number; clock?: () => number },
+  {
+    create,
+    now,
+    clock,
+  }: { create: (doc: any, key: string, launch?: string) => string; now?: number; clock?: () => number },
 ) {
   const read = clock ?? (now == null ? Date.now : () => now);
   const tidyAt = now ?? read();
@@ -221,7 +230,7 @@ export function drain(
     const t = read();
     const at = new Date(t).toISOString();
     try {
-      const to = create(filedDoc(entry, t), entry.key);
+      const to = create(filedDoc(entry, t), entry.key, entry.launch);
       save(q, { ...entry, hubId: to, filedAt: at });
       filed.push({ from: entry.id, to });
     } catch (e) {
@@ -229,6 +238,8 @@ export function drain(
         out = e as Error;
         continue;
       }
+      // The one who drains was replaced in its seat, not the one who wrote this: it waits for another's drain.
+      if (isSeatLost(e) && !entry.launch) throw e;
       const message = String((e as Error | null)?.message ?? e);
       save(q, { ...entry, refused: message, refusedAt: at });
       refused.push({ id: entry.id, message });

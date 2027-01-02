@@ -302,6 +302,7 @@ import { MACHINE_DIR } from "../config/machine.ts";
 import { orderRefusedIn } from "../landing/door.ts";
 import { callerIdentity, handOver } from "../sessions/door.ts";
 import { firstLine } from "../shared/first-line.ts";
+import { dropSeatLaunch } from "../store/seat-launch.ts";
 import { parse } from "./args.ts";
 import type { Asked } from "./args.ts";
 import { nowOf } from "./cadence.ts";
@@ -467,6 +468,8 @@ async function main(handed: Handed) {
   const plainStart = !o.service && !o.once && !o.dryRun && o.reexec === null;
   if ((o.restart || plainStart) && serviceInstalled()) return restartThroughService(p, o, log);
   if (o.restart) return restartLoose(p, o, log);
+  // It outlives the session that started it, and acts for none.
+  dropSeatLaunch(process.env);
   await loadHome();
   if (!o.dryRun) return runDispatcher(p, o, log, handed);
   const t = tick(p, { dryRun: true, handed, ...(o.json ? { say: () => {} } : {}) });

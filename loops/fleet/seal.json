@@ -39,6 +39,7 @@
     "PROCESS_TYPE",
     "STATUS_SUFFIX",
     "TTL_SEC",
+    "actsInSeat",
     "askTextOf",
     "autostartMain",
     "autostartScript",
