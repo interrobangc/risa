@@ -389,7 +389,8 @@ if (isMain(import.meta.url)) {
       await wait({ main: o.main, id: o.id });
     } else throw new Error(`unknown command ${cmd ?? ""} (request, wait)`);
   } catch (e) {
-    // Never a landing's failure: say what went wrong and exit 0.
+    // Never a landing's failure: its caller says so and goes on.
     console.error(`service-landed: ${e instanceof Error ? e.message : e}`);
+    process.exitCode = 1;
   }
 }

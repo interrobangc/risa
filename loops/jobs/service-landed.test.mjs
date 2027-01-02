@@ -487,5 +487,9 @@ describe("the CLI", () => {
     const b = run(["--skip", "off the trunk"]);
     expect(b.status).toBe(0);
     expect(readFileSync(told, "utf8")).toContain("off the trunk");
+    // One it couldn't write is no request made: who asks again by it must hear so (RISA-6403).
+    rmSync(landedDir(main), { recursive: true, force: true });
+    writeFileSync(landedDir(main), "");
+    expect(run([]).status).toBe(1);
   });
 });

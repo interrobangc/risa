@@ -1,7 +1,7 @@
 // restartPulled (services-restart.ts, RISA-6403): the services of a machine whose checkout took another machine's
 // landing from origin. A throwaway checkout with a bare origin; jobs' reading of the services, the request and a
 // landing under way are handed in. The project (bakery) is fictional.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { lineWith } from "../test-support/line-with.ts";
@@ -9,7 +9,7 @@ import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { restartPulled } from "./services-restart.ts";
 
 /** A checkout on main level with origin, its service started on the first commit, then FILES landed and taken. */
-function scene(/** @type {string[]} */ files, { pushed = true } = {}) {
+function scene(/** @type {string[]} */ files, { pushed = true, lock = false } = {}) {
   const root = testTempDir("services-restart-");
   const main = join(root, "bakery");
   const git = (/** @type {string[]} */ ...args) => {
@@ -29,7 +29,7 @@ function scene(/** @type {string[]} */ files, { pushed = true } = {}) {
   };
   mkdirSync(main);
   git("init", "-q", "-b", "main");
-  const sha = commit(["oven.ts"]);
+  const sha = commit(["oven.ts", ...(lock ? ["pnpm-lock.yaml"] : [])]);
   git("clone", "-q", "--bare", main, join(root, "bakery.git"));
   git("remote", "add", "origin", join(root, "bakery.git"));
   const head = commit(files);
@@ -67,6 +67,21 @@ describe("restartPulled", () => {
     const s = scene(["counter.ts", "package.json"]);
     expect(s.run()?.head).toBe(s.head);
     expect(s.asks).toEqual([{ sha: s.head, skip: lineWith("web", "dependencies", s.main) }]);
+  });
+
+  it("restarts once an install has run since the lockfile changed, and for a package.json changed without it", () => {
+    const s = scene(["package.json", "pnpm-lock.yaml"]);
+    s.run();
+    mkdirSync(join(s.main, "node_modules"));
+    const installed = join(s.main, "node_modules", ".modules.yaml");
+    writeFileSync(installed, "");
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(installed, later, later);
+    s.run();
+    expect(s.asks.map((a) => a.skip)).toEqual([lineWith("dependencies"), ""]);
+    const scripts = scene(["package.json"], { lock: true });
+    scripts.run();
+    expect(scripts.asks.map((a) => a.skip)).toEqual([""]);
   });
 
   it("leaves it for now while a landing runs here, off the trunk, and on a commit origin lacks", () => {

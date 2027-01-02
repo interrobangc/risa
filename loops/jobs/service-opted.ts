@@ -72,7 +72,7 @@ export type Behind = { head: string; services: { name: string; sha: string }[] }
 
 /**
  * MAIN's services that opt into the restart on landed code and run another commit than its HEAD; null: none does, or
- * a restart on HEAD was asked for already. One that is down isn't among them: it may have been stopped on purpose.
+ * a restart on HEAD was asked for already. Throws where git can't say HEAD. One that is down isn't among them: it may have been stopped on purpose.
  */
 export function servicesBehind(
   main: string,
@@ -84,7 +84,11 @@ export function servicesBehind(
   if (!services.length) return null;
   const r = spawnSync("git", ["-C", home, "rev-parse", "HEAD"], { encoding: "utf8", timeout: GIT_LIMIT_MS });
   const head = r.status === 0 ? r.stdout.trim() : "";
-  if (!head || readLanded(home)?.sha === head) return null;
+  if (!head)
+    throw new Error(
+      `git couldn't say ${home}'s HEAD (${r.error?.message ?? (r.stderr.trim() || "no reason given")})`,
+    );
+  if (readLanded(home)?.sha === head) return null;
   const old = services.flatMap((svc) => {
     const sha = codeOf(svc);
     return sha && sha !== head ? [{ name: svc.name, label: svc.label, sha }] : [];

@@ -2,6 +2,7 @@
 // (land-after-acts.ts), and for what the main checkout took from origin, a landing of another machine's, which no step
 // of a landing here follows (RISA-6403; the dispatcher's step-services.ts).
 import { spawnSync } from "node:child_process";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { noticesDirOf } from "../attention/door.ts";
 import { isDocsFile } from "../package-diff.ts";
@@ -37,6 +38,22 @@ export function requestRestart(at: { main: string; sha: string; skip?: string; e
     },
   );
   return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
+}
+
+const LOCKFILE = "pnpm-lock.yaml";
+const mtimeOf = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+
+/**
+ * Whether CHANGED leaves MAIN with an install to run. With a lockfile (LOCKED: git has one) that alone says: a
+ * package.json changed beside an unchanged one installs nothing new, and an install since it changed has done it.
+ */
+function installOwed(main: string, changed: string[], locked: boolean): boolean {
+  if (!needsInstall(changed)) return false;
+  if (!locked) return true;
+  return (
+    changed.includes(LOCKFILE) &&
+    mtimeOf(join(main, "node_modules", ".modules.yaml")) < mtimeOf(join(main, LOCKFILE))
+  );
 }
 
 /** Whether a landing of MAIN's may be under way here: it asks for the restart itself, past its install. */
@@ -90,7 +107,8 @@ export function restartPulled(at: {
   const changed = lists.flatMap((l) => l?.split("\n").filter(Boolean) ?? []);
   if (!lists.includes(null) && changed.every(isDocsFile)) return { head, said: "" };
   const names = services.map((s) => s.name).join(", ");
-  const skip = needsInstall(changed)
+  const locked = git("ls-files", "--error-unmatch", LOCKFILE) !== null;
+  const skip = installOwed(main, changed, locked)
     ? `${names}: ${trunk} came from origin with changed dependencies; install them in ${main}, then \`risa service restart <name>\` for each`
     : "";
   const r = ask({ main, sha: head, skip, env });

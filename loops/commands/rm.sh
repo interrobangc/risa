@@ -434,7 +434,7 @@ fate=(--main "$main" --name "$name" --parent "$(parent_of "$branch")")
 [[ -z $end_self ]] || fate+=(--ends-record "$record")
 fate+=(--tail-n "$tail_n")
 # The steps after the removal, in one Node (commands/rm-steps.ts, RISA-4430; each was its own
-# start), none failing rm but its slot's release (first, in the same Node). Its waits (commands/job-watch.ts, RISA-1708): a topic's or planner's worktree
+# start), none failing rm but its slot's release (first, in the same Node). Its waits (commands/job-watch.ts, RISA-1708): a topic's, planner's or hotfix's worktree
 # stops the live waits that would tell its session, a slice's those declared from it, so none
 # ends into a mailbox nobody reads or keeps a stall check quiet for a slice that is gone. Its
 # service copies released. A parked topic's fleet claim (RISA-1769): a topic closed with only
@@ -445,7 +445,7 @@ fate+=(--tail-n "$tail_n")
 # headless one through claude stop; rm-steps exits 10 for it). A dead one's end is only
 # recorded (RISA-3500: the daemon drops an idle session's process before the rm).
 steps=(--main "$main" --dir "$dir" --name "$name" ${slot[@]+"${slot[@]}"})
-case $record in prd-* | plan-*) steps+=(--stop-for "$record") ;; esac
+case $record in prd-* | plan-* | hotfix-*) steps+=(--stop-for "$record") ;; esac
 fated=""
 if [[ $branch == "$slice_prefix"* ]]; then
   steps+=(--stop-from "${real_dir:-$dir}" --slice-end "$branch" --merged "$slice_merged")
@@ -529,7 +529,7 @@ fi
 if [[ -z $fated ]]; then
   node "$loops_lib_dir/commands/rm-fate.ts" "${fate[@]}" ${row_left:+--row-left 1} || exit $?
 fi
-# Its own orchestrator or planner called this from inside the worktree (above):
+# Its own session (an orchestrator's, a planner's, a hotfix's an agent started) called this from inside the worktree (above):
 # this was its last step, so end it, as prd end would.
 if [[ -n $end_self ]]; then
   echo "Ending $record (pid $end_self): its worktree is gone, so this was its last step."
