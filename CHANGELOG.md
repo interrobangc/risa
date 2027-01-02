@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.70.3
+
 ### Changes a project may need to act on
 
 - **A card shows in the console as soon as it arrives:** outside away mode the backlog session judges every complete card `now`, urgent or not, so Risa Console shows it with its options to tap. The user's phone may ring for it once they have written nothing to that session for 10 minutes. A project does nothing (RISA-6330)
