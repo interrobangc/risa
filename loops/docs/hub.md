@@ -40,14 +40,15 @@ The fleet brief is a `fleet-brief` record; an area's open lead an `area-lead` on
 
 One queue per project: `asks` rows by project and filing machine once moved (`.on-hub` in the folder, `asks-store.ts`); else files.
 
-- **The move** (`attention/asks-import.ts`): `risa asks --move` once per checkout, after `risa db migrate`, the lead first, its sessions on the release; files stay unread (tidy deletes sent ones after a day); a rerun sends strays. Once the project's are there, another checkout's old files go to `.asks/aside`, unsent (refused while a question is open); one with none is marked by itself. Refused, exit 1: no hub, down or old; lead not moved; store unreadable.
+- **The move** (`attention/asks-import.ts`): `risa asks --move` once per checkout, after `risa db migrate`, the chores' machine (`risa lead`) first, its sessions on the release; files stay unread (tidy deletes sent ones after a day); a rerun sends strays. Once the project's are there, another checkout's old files go to `.asks/aside`, unsent (refused while a question is open); one with none is marked by itself. Refused, exit 1: no hub, down or old; lead not moved; store unreadable.
 - The dispatcher moves nothing: it says once asks are in files, naming strays. Waits wake on `asks` notifications (60 s check); on files they poll.
 
-## The claims and the lead
+## The claims and the seats
 
 - **The landing check:** `risa land` of a `prd/` branch refuses while another machine's claim holds it or the hub's down (`--force --by-user` skips).
 - **The re-claim:** each tick re-claims its topics: stop a lane before `fleet claims drop`. An empty standing lane at rest (clean, nothing unlanded) gives its claim up by itself, its folder kept.
-- **The lead:** table `leads`, one machine per project and `inbox`, renewed each tick, free after 10 min (`risa lead [take]`).
+- **The seats:** `coordinator`, `tender`, `backlog`, `dispatcher` (the once-per-project chores), one machine each (`risa seats`), free 10 min after its last beat, or 5 after its session can't work. A replaced session's acts are refused and it is closed. `risa seats retire <role>` frees one.
+- **The leases:** table `leads`, the `dispatcher` seat's machine per project, and `inbox` (`risa lead [take inbox]`).
 
 ## Clearing the old files
 

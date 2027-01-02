@@ -51,6 +51,9 @@ export {
   backlogLiveIn,
   coordinatorLiveIn,
   holdersWatch,
+  roleUp,
+  rolesElsewhere,
+  sittingElsewhere,
   tenderLiveIn,
   whoIsLive,
 } from "./coordinator-live.ts";

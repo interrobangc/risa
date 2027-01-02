@@ -6,13 +6,15 @@
 // hubCall(op, args, { env, timeoutMs, maxBuffer }) returns the operation's result, or throws:
 // HubDown when the hub can't be reached (no URL, no client package, no answer, or the child
 // out of time), HubOld when its schema is below the lowest this release needs, and any other
-// failure as an Error carrying the operation's error name; a result printed past MAXBUFFER
+// failure as an Error carrying the operation's error name (SeatLost: the launch ENV names was replaced, seat-fence.ts); a result printed past MAXBUFFER
 // is an Error saying so, never a HubDown. The child reads the hub's URL
 // from RISA_HUB_URL in ENV (default: this process's environment).
 // Under node_modules the child preloads loops/commands/ts-hook.mjs, as hub-ops.ts reaches .ts (RISA-2854).
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { HUB_TIMEOUT_MS, HubDown, HubOld, callLimit } from "./hub-db.ts";
+import { SeatLost } from "./seat-fence.ts";
+import { seatLaunchOf } from "./seat-launch.ts";
 import type { KeptDb } from "./hub-ops.ts";
 
 const HUB_OPS = fileURLToPath(new URL("./hub-ops.ts", import.meta.url));
@@ -25,6 +27,7 @@ export function rethrown(error: any) {
   const { name = "Error", message = "the hub call failed", schema, lowest } = error ?? {};
   if (name === "HubDown") return new HubDown(message);
   if (name === "HubOld") return new HubOld(schema, lowest);
+  if (name === "SeatLost") return new SeatLost(message);
   return Object.assign(new Error(message), { name });
 }
 
@@ -83,7 +86,11 @@ export async function hubCallHere(
 ): Promise<any> {
   const { runOp } = await import("./hub-ops.ts");
   const stop = new AbortController();
-  const run = runOp(env.RISA_HUB_URL, { op, args }, { signal: stop.signal, env, keep });
+  const run = runOp(
+    env.RISA_HUB_URL,
+    { op, args, launch: seatLaunchOf(env) },
+    { signal: stop.signal, env, keep },
+  );
   const after = (ms: number) => {
     let timer: NodeJS.Timeout | undefined;
     const done = new Promise<"late">((resolve) => {
@@ -119,7 +126,7 @@ export function hubCall(
   let out;
   try {
     out = execFileSync(process.execPath, hubOpsArgs({ env }), {
-      input: JSON.stringify({ op, args }),
+      input: JSON.stringify({ op, args, launch: seatLaunchOf(env) }),
       env,
       encoding: "utf8",
       timeout: timeoutMs,

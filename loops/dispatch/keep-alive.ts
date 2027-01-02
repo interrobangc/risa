@@ -83,7 +83,7 @@ export const SHUT_CAUSES = ["off", "usage", "login"] as const;
 export type ShutCause = (typeof SHUT_CAUSES)[number];
 /**
  * How a kept session stands: `open`, really up; `shut`, down and held by a cause; `free`, down with nothing that
- * holds it, or with the work switch off; `elsewhere`, another machine leads, whatever runs here.
+ * holds it, or with the work switch off; `elsewhere`, another machine has it, whatever runs here.
  */
 type Stand =
   { stands: "open" | "free" | "elsewhere" } | { stands: "shut"; shut: { cause: ShutCause; why: string } };
@@ -95,7 +95,7 @@ export type KeepDecision = {
   reset?: boolean;
   text?: string;
   options?: string[];
-  /** How the session stands; unset: it can't be told now (starting, rotating, unread, stopped, asked about, the lead unknown). */
+  /** How the session stands; unset: it can't be told now (starting, rotating, unread, stopped, asked about, its seat unknown). */
   stands?: Stand["stands"];
   /** What holds one that stands `shut`. */
   shut?: { cause: ShutCause; why: string };
@@ -181,8 +181,8 @@ export function keepAliveDecision({
   now,
   unready = {},
   loginOut = {},
-  away = false,
-  vacant = false,
+  away = [],
+  vacant = [],
   unread = [],
   work = null,
 }: {
@@ -193,14 +193,14 @@ export function keepAliveDecision({
   off?: boolean;
   now: number;
   work?: { on: boolean; why: string } | null;
-  /** Why a kind isn't this machine's to open now: the lead's reason, the inbox's. */
+  /** Why a kind isn't this machine's to open now: its seat's reason, the lead's, the inbox's. */
   unready?: Record<string, string>;
   /** Why a kind's account can't open it: its login. */
   loginOut?: Record<string, string>;
-  /** Another machine leads the project. */
-  away?: boolean;
-  /** Nobody leads the project, as its lease was read. */
-  vacant?: boolean;
+  /** The kinds another machine was read to have. */
+  away?: string[];
+  /** The kinds nobody was read to have. */
+  vacant?: string[];
   /** The kinds whose record is there and can't be read. */
   unread?: string[];
 }): KeepDecision[] {
@@ -234,11 +234,11 @@ export function keepAliveDecision({
   };
   /** How KIND's session stands, by the first that holds; null: it can't be told. */
   const standOf = (kind: string): Stand | null => {
-    if (away && kind !== "inbox") return { stands: "elsewhere" };
+    if (away.includes(kind)) return { stands: "elsewhere" };
     const s = sessions.find((x) => x.name === kind);
     if (unread.includes(kind) || s?.unknown || s?.starting || inRotation(s, now)) return null;
-    // A machine with work off gives its lease up: that nobody leads is then no reason of its own.
-    if (workOff && !s?.live && (vacant || !unready[kind])) return { stands: "free" };
+    // A machine with work off gives its seats up: that nobody sits there is then no reason of its own.
+    if (workOff && !s?.live && (vacant.includes(kind) || !unready[kind])) return { stands: "free" };
     if (unready[kind]) return null;
     if (s?.live) return { stands: "open" };
     const e = keep[kind];

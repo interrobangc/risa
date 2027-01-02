@@ -372,7 +372,13 @@ describe("tick", () => {
    * ALPHA and BETA: how each one's dispatcher and backlog session stand.
    */
   function galley(
-    /** @type {any} */ { alpha = {}, beta = {}, leads = {}, machines = ["galley", "pantry"] } = {},
+    /** @type {any} */ {
+      alpha = {},
+      beta = {},
+      leads = {},
+      seats = [],
+      machines = ["galley", "pantry"],
+    } = {},
   ) {
     const root = testTempDir("incident-tick");
     const home = join(root, "home");
@@ -382,6 +388,7 @@ describe("tick", () => {
       down: false,
       takes: true,
       leads: /** @type {Record<string, string>} */ ({ alpha: "galley", beta: "galley", ...leads }),
+      seats,
       machines,
       alarms: /** @type {any[]} */ ([]),
       overs: /** @type {any[]} */ ([]),
@@ -423,6 +430,7 @@ describe("tick", () => {
           ready: true,
           leads: Object.entries(w.leads).flatMap(([project, m]) => (m ? [{ project, machine: m }] : [])),
         };
+      if (op === "seats.list") return { ready: true, seats: w.seats };
       if (op === "facts.list") return { ready: true, rows: w.machines.map((m) => ({ machine: m })) };
       if (op === "phone.file") {
         const open = w.alarms.find((x) => x.tag === a.tag && !x.over);
@@ -563,6 +571,25 @@ describe("tick", () => {
       await go(20);
       expect(Boolean(w.alarms[0].over)).toBe(isEnded);
     }
+  });
+
+  it("watches a backlog chat on its seat's machine, else where the chores are done (lead-handover)", async () => {
+    const on = (/** @type {string} */ machine, lapsed = false) => ({
+      seats: [{ project: "beta", role: "backlog", machine, lapsed }],
+    });
+    const beta = { chat: false };
+    expect(await galley({ beta, ...on("pantry") }).over15()).toEqual([]);
+    expect(await galley({ beta, ...on("pantry", true) }).over15()).toEqual(["backlog:beta"]);
+    const led = { leads: { beta: "pantry" } };
+    expect(await galley({ beta, ...led, ...on("galley") }).over15()).toEqual(["backlog:beta"]);
+    // While the hub is away, as it last said.
+    const { w, go } = galley({ beta, ...on("pantry") });
+    await go(0);
+    w.down = true;
+    for (const m of [5, 10, 15, 20, 25]) await go(m);
+    w.down = false;
+    await go(30);
+    expect(w.alarms.map((a) => a.tag)).not.toContain("backlog:beta");
   });
 
   it("ends a silent machine's alarm though it leads no project now, and leaves one heard from its own (RISA-6320)", async () => {

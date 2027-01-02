@@ -138,8 +138,8 @@ export interface BacklogRun {
   who: () => string;
   /** READ's answer, asked once a run by its name; `again`: asked anew. */
   once: <T>(name: string, read: () => T, opts?: { again?: boolean }) => T;
-  /** The run's hub calls, in this process on one connection (RISA-4475); undefined: hubCall's child. */
-  hub: import("./storage/confirm.ts").Hub | undefined;
+  /** The run's hub calls, in this process on one connection (RISA-4475), as LAUNCH's acts (the env's own unless given); undefined: hubCall's child. */
+  hub: ((op: string, args?: any, launch?: string) => any) | undefined;
   /** Whether a fetch checks the frozen files: only for the commands that fetch the store for a reason of their own (prd, ingest, doctor). */
   checkDrift: boolean;
   /** What this run found that its caller must tell (notices.ts). */

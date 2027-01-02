@@ -31,9 +31,9 @@ import { HUB_VAR } from "../config/machine.ts";
 import { connect as connectHub } from "../store/hub-db.ts";
 import { defaultHub, hubEnv } from "../store/live-backend.ts";
 import { mailboxDir, movedBox } from "./messages.ts";
-import { drain } from "./outbox.ts";
+import { drain, outboxDir } from "./outbox.ts";
 import type { Where } from "./deliver-here.ts";
-import { PICKUP_SEC, pickup, storeName, whereIn } from "./pickup.ts";
+import { PICKUP_SEC, pickup, storeName, tellSetAside, whereIn } from "./pickup.ts";
 import type { Backoff } from "./inbox-sweep.ts";
 import type { PickupFacts } from "./pickup.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf } from "./watch-lock.ts";
@@ -255,11 +255,14 @@ export async function watch({
     } catch (e) {
       if (!whereFailed)
         log(
-          `the lead and the claims can't be read (${e instanceof Error ? e.message : String(e)}): taking this machine's live sessions' mail only`,
+          `the lead and the claims can't be read (${e instanceof Error ? e.message : String(e)}): taking this machine's live topics' mail only`,
         );
       whereFailed = true;
-      // Which lead is open wasn't read either, so a lead's row stays on the hub (RISA-5969).
-      return whereIn(main, facts, { lead: false, holderOf: () => null, shared, leadOpen: () => null });
+      // Which lead is open wasn't read either, so a lead's row stays on the hub (RISA-5969). Nor who sits where.
+      return whereIn(main, facts, {
+        ...{ lead: false, holderOf: () => null, shared, leadOpen: () => null },
+        seat: () => null,
+      });
     }
   };
   log(`watching ${project}'s messages in ${where.repo} every ${every}s, pid ${process.pid}`);
@@ -399,6 +402,7 @@ export async function watch({
         did("pickup");
         try {
           await drain({ hub: call, log, env: procEnv });
+          await tellSetAside(outboxDir(procEnv), env, facts);
         } catch (e) {
           log(`the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
         }

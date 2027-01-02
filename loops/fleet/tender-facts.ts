@@ -34,6 +34,7 @@ import { noteSigns, pruneTails, tailFacts } from "./tender-tails.ts";
 import type { Signs } from "./tender-tails.ts";
 import { message } from "./tender-text.ts";
 import { dispatcherFacts } from "./checkout-releases.ts";
+import type { Working } from "./seat-beat.ts";
 
 type Env = Record<string, string | undefined>;
 /** A live session as a scan sees it: its program's process and what it runs. */
@@ -103,6 +104,13 @@ export type Scanners = AccountScanners & {
     call: (op: string, args: Record<string, unknown>) => Promise<any>;
     log: (line: string) => void;
   }) => Promise<unknown>;
+  /** Who works in the seats here, for each checkout: what the beat (seat-beat.ts) keeps them for. Its LOG is told each round, and says a fault once. */
+  seats: (o: {
+    checkouts: Scanned["checkouts"];
+    now: number;
+    env: Env;
+    log: (line: string) => void;
+  }) => Working[];
   /** The hub's operations. */
   call: HubCall;
   /** Asked each round: starts the nightly dump of the hub at URL when this machine holds it and it is due. */

@@ -105,6 +105,20 @@ describe("check", () => {
       });
   });
 
+  it("refuses every kind of branch of a session replaced in its seat, and asks nothing of a builder's hotfix", () => {
+    const seat = { role: "coordinator", project: "fixture", number: 3, machine: "pantry" };
+    const replaced = (/** @type {string} */ op) =>
+      op === "seats.mine" ? { ready: true, mine: { seat, number: 1, current: false } } : listOf();
+    const as = { ...env, RISA_SESSION_ID: "g1", RISA_SESSION_NAME: "coordinator" };
+    for (const b of ["hotfix/x", "plan/x", "prd/x"]) {
+      const r = check({ branch: b, env: as, hub: replaced, config: withStore });
+      expect(r, b).toMatchObject({ ok: false, replaced: true });
+      expect(r.line).toContain("pantry");
+    }
+    const builder = { ...as, RISA_SESSION_NAME: "hotfix-x" };
+    expect(check({ branch: "hotfix/x", env: builder, hub: noHub, config: withStore }).ok).toBe(true);
+  });
+
   it("passes a config with no inbox store without asking the hub", () => {
     expect(check({ branch: "prd/x", env, hub: noHub, config: FIXTURE }).ok).toBe(true);
   });

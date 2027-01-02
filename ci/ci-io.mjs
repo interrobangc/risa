@@ -47,7 +47,7 @@ const STATUS_KEEP_MS = 7 * 24 * 3600_000;
  * @typedef {{ databaseId: number, headSha: string, headBranch?: string, status: string, conclusion?: string, createdAt: string, url?: string, workflowName?: string, attempt?: number }} Run
  * @typedef {{ list: () => { id: string, text: string }[], post: (text: string) => void, withdraw: (id: string) => void }} Board
  * @typedef {{ read: (name: string) => string | null, write: (name: string, text: string) => void }} Cache
- * @typedef {{ git: (args: string[], input?: string, timeoutMs?: number) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, board?: () => Board, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void, docBudget?: (head: string, trunk: string) => { status: number, out: string, err: string } | null }} Io
+ * @typedef {{ git: (args: string[], input?: string, timeoutMs?: number) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, board?: () => Board, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void, seatLost?: () => string | null, docBudget?: (head: string, trunk: string) => { status: number, out: string, err: string } | null }} Io
  *   record: appends one event to the run log (a CI verdict); fakes may leave it out
  *   docBudget: the project's doc budget on HEAD as land checks it (docBudgetHook); null with
  *   no docBudget hook; fakes may leave it out (no budget)
@@ -189,13 +189,14 @@ async function askTerminal(/** @type {string} */ question) {
 
 /**
  * The real Io. PORTS: what the client may not know the inside of, each given the main checkout: the
- * notice BOARD and the RECORD of an event (whether it was written). One not handed in is absent from
+ * notice BOARD, the RECORD of an event (whether it was written) and SEATLOST, why the caller's session was replaced
+ * in its seat (null: it wasn't), asked right before a push or a merge. One not handed in is absent from
  * the Io: with no board nothing is posted or swept, with no writer nothing is recorded.
- * @typedef {{ board?: (main: string) => Board, record?: (main: string, kind: string, fields: Record<string, unknown>) => boolean }} Ports
+ * @typedef {{ board?: (main: string) => Board, record?: (main: string, kind: string, fields: Record<string, unknown>) => boolean, seatLost?: () => string | null }} Ports
  * @param {Ports} [ports]
  * @returns {Io}
  */
-export const realIo = ({ board, record } = {}) => ({
+export const realIo = ({ board, record, seatLost } = {}) => ({
   git: (args, input, timeoutMs) => command("git", args, input, timeoutMs),
   gh: (args, timeoutMs) => gh(args, { timeout: timeoutMs }),
   ...(board && { board: () => board(mainCheckout()) }),
@@ -204,6 +205,7 @@ export const realIo = ({ board, record } = {}) => ({
   terminal: () => !!process.stdin.isTTY && !!process.stdout.isTTY,
   ask: askTerminal,
   ...(record && { record: recorder(record) }),
+  ...(seatLost && { seatLost }),
   docBudget: (head, trunk) => docBudgetHook(head, { trunk, repo: mainCheckout() }),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => Date.now(),

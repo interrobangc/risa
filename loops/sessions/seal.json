@@ -37,6 +37,7 @@
     "loops/store/live-backend.ts",
     "loops/store/private-store-read.ts",
     "loops/store/private-store-write.ts",
+    "loops/store/seat-launch.ts",
     "loops/store/served.ts",
     "loops/testing/door.ts",
     "loops/usage/door.ts",
@@ -237,7 +238,10 @@
     "whoIsLive",
     "whyOf",
     "wrappedAs",
-    "writeRecord"
+    "writeRecord",
+    "roleUp",
+    "rolesElsewhere",
+    "sittingElsewhere"
   ],
   "leaving": {},
   "entering": {}

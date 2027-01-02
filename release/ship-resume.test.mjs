@@ -4,9 +4,11 @@
 // faked through ship's deps.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
+import { freshHub } from "../loops/test-support/test-hub.ts";
+import { replace, sit } from "../loops/test-support/test-seats.ts";
 import { ship } from "./ship.ts";
 
 const PKG = (/** @type {string} */ v) =>
@@ -165,4 +167,30 @@ describe("ship over a release commit CI failed (RISA-2565)", () => {
     expect(tagOn()).toBe(failed);
     expect(ci.requests).toEqual([]);
   });
+});
+
+it("pushes no tag for a session replaced while its release commit's CI ran (RISA-6352)", async () => {
+  const hub = await freshHub(join(testTempDir("ship-seat-"), "hub"));
+  for (const [name, value] of Object.entries({
+    RISA_HUB_URL: hub.url,
+    RISA_SEAT_LAUNCH: "g1",
+    RISA_SESSION_NAME: "coordinator",
+  }))
+    vi.stubEnv(name, value);
+  try {
+    await sit(hub.url, { role: "coordinator", machine: "galley", launch: "g1" });
+    const ci = fakeCi();
+    const { requestRun } = ci.deps;
+    ci.deps.requestRun = async (/** @type {any} */ request) => {
+      await replace(hub.url, { role: "coordinator", machine: "pantry", launch: "p1" });
+      return requestRun(request);
+    };
+    await expect(ship("0.2.1", ci.deps)).rejects.toThrow(/was taken over/);
+    expect(branchOn()).not.toBe("");
+    expect(tagOn()).toBe("");
+    expect(git("tag", "--list", "v0.2.1")).toBe("");
+  } finally {
+    vi.unstubAllEnvs();
+    await hub.drop();
+  }
 });

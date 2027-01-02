@@ -18,8 +18,8 @@ import type { Lead } from "./lead-rules.ts";
 /** The migration that adds `leads`: a hub below it has no lease. */
 export const leadsSchema = () => migrationFiles().find((f) => f.name === "leads")?.n ?? Infinity;
 
-// pg_advisory_xact_lock's first key for leads.edit; the second is the project's hash.
-const LEADS_LOCK = 1325_0029;
+// pg_advisory_xact_lock's first key for leads.edit and the seats (seat-hub.ts); the second is the project's hash.
+export const LEADS_LOCK = 1325_0029;
 
 type Query = (sql: string, params?: unknown[]) => Promise<any[]>;
 type LeadsDb = { query: Query };

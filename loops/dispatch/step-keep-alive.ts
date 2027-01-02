@@ -2,6 +2,8 @@
 // no slot, so the pick's action still happens. keep-alive.ts decides for each kept kind; a dead one is
 // opened, and one that keeps dying is asked about, through the step's door. The inbox session that can't
 // open, its folder not trusted yet, is reported once.
+import { randomUUID } from "node:crypto";
+import { isSessionSeat } from "../fleet/door.ts";
 import type { Drain } from "../scheduling/door.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { MAX_QUICK_DEATHS, keepAliveDecision, keepOpenStale } from "./keep-alive.ts";
@@ -34,6 +36,7 @@ import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import { keptOf } from "./step-area-leads.ts";
 import type { KeptLead } from "./step-area-leads.ts";
+import type { SeatsNow } from "./step-seats.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 /** Whether the untrusted inbox (WHY, null: it opens) is to be reported, or its last report forgotten. Pure. */
@@ -103,10 +106,10 @@ type Earlier = {
   logins: Logins | null | undefined;
   inboxHeld: string | null;
   tick: KeepOpenFacts;
-  /** Another machine was read as the project's lead. */
+  /** Another machine was read as the project's lead: the leads of areas are its to open. */
   away: boolean;
-  /** The lease was read and nobody holds it. */
-  vacant: boolean;
+  /** Whose each standing session is to open. */
+  seats: SeatsNow;
   /** The project shares the main backlog chat, so none of its own is kept. */
   shared: boolean;
   /** The open leads of areas, each kept as the backlog session is; none when they weren't read. */
@@ -118,14 +121,14 @@ export type Kept = { acted: boolean; opening: string[]; decisions: KeepDecision[
 /** The kind whose account and model session KIND opens on: a lead's, the backlog's. */
 const opensAs = (kind: string) => (areaOf(kind) === null ? kind : "backlog");
 
-/** Each kept kind that isn't this machine's to open, by why (another machine leads, the inbox's own lease), and each whose login is out. */
-function unreadyOf(kinds: string[], notLead: string | null, { logins, inboxHeld, leads = [] }: Earlier) {
+/** Each kept kind that isn't this machine's to open, by why (its seat's, the lead's for an area's, the inbox's own lease), and each whose login is out. */
+function unreadyOf(
+  kinds: string[],
+  notLead: string | null,
+  { logins, inboxHeld, seats, leads = [] }: Earlier,
+) {
   const unready: Record<string, string> = {};
-  // The inbox kind reads the inbox lease alone, the backlog kind the project's (RISA-1079). A session this
-  // machine keeps is left running when the lease moves away: it only stops being reopened here.
-  // The tender tends this project's lanes, so it waits with the backlog kind (queue-tender),
-  // and the coordinator reads this project's mailbox, so it waits too (agent-roles).
-  if (notLead) unready.backlog = unready[TENDER_KIND] = unready[COORDINATOR_KIND] = notLead;
+  for (const [kind, { why }] of Object.entries(seats.of)) if (why) unready[kind] = why;
   // A lead is the project's too, and only one machine's at a time.
   for (const { lead, elsewhere } of leads) {
     const why = notLead ?? elsewhere;
@@ -160,8 +163,8 @@ function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<
   return {
     kinds,
     ...unreadyOf(kinds, mode.notLead, earlier),
-    away: earlier.away,
-    vacant: earlier.vacant,
+    away: kinds.filter((k) => (isSessionSeat(k) ? earlier.seats.of[k].away : earlier.away && k !== "inbox")),
+    vacant: kinds.filter((k) => isSessionSeat(k) && earlier.seats.of[k].vacant),
     unread: kinds.filter(
       (kind) => !g.facts.sessions.some((s) => s.name === kind) && recordUnread(p.sessions, kind),
     ),
@@ -199,6 +202,8 @@ type Facts = {
   /** The limits told of already. */
   told?: ToldLimit[];
   leads?: KeptLead[];
+  /** Whether the project's roles have seats, each taken before its session opens. */
+  seated: boolean;
 };
 
 /**
@@ -238,7 +243,7 @@ function tellSpent(kind: string, limit: Spent, door: StepDoor, say: Say, now: nu
 /** Opens D's session, unless it came up or the account moved since the facts were read. Whether it tried. */
 function openOne(
   { kind, deaths = 0 }: KeepDecision,
-  { now, tick, spent, told, leads }: Facts,
+  { now, tick, spent, told, leads, seated }: Facts,
   door: StepDoor,
   say: Say,
 ) {
@@ -260,12 +265,19 @@ function openOne(
     say(`  ${kind}: nothing opened (${gone})`);
     return false;
   }
+  // Its seat first, and only here, past every check of this machine's own: one that can't open it never has the seat.
+  const launch = seated && isSessionSeat(kind) ? randomUUID() : null;
+  const kept = launch && isSessionSeat(kind) ? door.takeSeat(kind, launch) : null;
+  if (kept) {
+    say(`  ${kind}: nothing opened (${kept})`);
+    return false;
+  }
   // Read before the open: the session's new process clears the stall its last one left.
   const limit = spent(kind);
   door.recordKept(kind, lead);
   const entry = { deaths, openedAt: now, ...(lead ? { request: lead.request } : {}) };
   door.update((s) => void (s.keepAlive = { ...s.keepAlive, [kind]: entry }));
-  const { ok, said } = door.openKept(kind);
+  const { ok, said } = door.openKept(kind, launch);
   // A launch that failed keeps the entry just written (RISA-4117): past the start grace the
   // next decision counts it as a quick death, so MAX_QUICK_DEATHS of them file the ask.
   const count = `quick death ${deaths + 1} of ${MAX_QUICK_DEATHS}, read after the start grace`;
@@ -301,7 +313,11 @@ export function actOnKept(decisions: KeepDecision[], facts: Facts, door: StepDoo
 }
 
 /** The limit of each kept kind's own model where it opens; one that can't be read is SAID, and holds up no open. */
-function spentOf({ p, g, env }: StepFacts, leads: KeptLead[], say: Say): Facts["spent"] {
+export function spentOf(
+  { p, g, env }: Pick<StepFacts, "p" | "g" | "env">,
+  leads: KeptLead[],
+  say: Say,
+): Facts["spent"] {
   const { now } = g.facts;
   return (kind) => {
     try {
@@ -350,7 +366,8 @@ export const keepAliveStep: Step<Earlier, Kept> = {
     if (dryRun) return { acted: false, opening, decisions };
     const told = readTold(facts, say);
     const { tick, leads = [] } = earlier;
-    const act = { now: facts.g.facts.now, tick, spent: spentOf(facts, leads, say), told, leads };
+    const seated = earlier.seats.used;
+    const act = { now: facts.g.facts.now, tick, spent: spentOf(facts, leads, say), told, leads, seated };
     return { acted: actOnKept(decisions, act, stepDoor(facts), say), opening, decisions };
   },
 };

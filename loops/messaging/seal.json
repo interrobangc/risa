@@ -9,7 +9,9 @@
     "loops/store/hub.ts",
     "loops/store/live-backend.ts",
     "loops/store/private-store-read.ts",
-    "loops/store/private-store-write.ts"
+    "loops/store/private-store-write.ts",
+    "loops/store/seat-fence.ts",
+    "loops/store/seat-launch.ts"
   ],
   "exports": [
     "DONE_KEEP_MS",
@@ -73,6 +75,7 @@
     "readNote",
     "readTakeMark",
     "readerOf",
+    "returnMail",
     "recordWatchedInbox",
     "releaseDelivered",
     "reply",

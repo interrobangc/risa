@@ -58,6 +58,7 @@ import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { withRetry } from "../store/hub-db.ts";
 import { defaultHub, hereHub, hubEnv, thisMachine } from "../store/live-backend.ts";
+import { seatLaunchOf } from "../store/seat-launch.ts";
 import { hubCallNow } from "../store/tick-hub.ts";
 
 const ID_FILE = /^a(\d+)\.json$/;
@@ -447,7 +448,7 @@ export interface AsksStore {
 }
 
 type HubCall = (op: string, args?: any) => any;
-type LimitedCall = (op: string, args: any, opts: { timeoutMs: number }) => any;
+type LimitedCall = (op: string, args: any, opts: { timeoutMs: number; launch?: string }) => any;
 type Env = Record<string, string | undefined>;
 
 /**
@@ -699,6 +700,7 @@ function hubStore(
             machine,
             ...(key ? { key } : {}),
             once: once !== null,
+            launch: seatLaunchOf(env),
             now: Date.parse(doc.askedAt) || Date.now(),
           });
           const reused = entry.doc !== doc ? { reused: true } : {};
@@ -849,7 +851,12 @@ export function limitedCall(
 ): LimitedCall {
   const given = hub ?? storeHooks.hub;
   if (given) return (op, args, opts) => given(op, args, opts);
-  return (op, args, { timeoutMs }) => hubCallNow(op, args, { env: hubEnv(env), timeoutMs });
+  // An entry is its writer's act, whoever files it.
+  return (op, args, { timeoutMs, launch }) =>
+    hubCallNow(op, args, {
+      env: launch ? { ...hubEnv(env), RISA_SEAT_LAUNCH: launch } : hubEnv(env),
+      timeoutMs,
+    });
 }
 
 /**
@@ -859,8 +866,12 @@ export function limitedCall(
 const drainOn = (dir: string, project: string, machine: string, limited: LimitedCall, now?: number) =>
   drain(dir, {
     now,
-    create: (doc, key) =>
-      limited("asks.create", { project, machine, ask: doc, key }, { timeoutMs: DRAIN_CALL_MS }).id,
+    create: (doc, key, launch) =>
+      limited(
+        "asks.create",
+        { project, machine, ask: doc, key },
+        { timeoutMs: DRAIN_CALL_MS, ...(launch ? { launch } : {}) },
+      ).id,
   });
 
 /**

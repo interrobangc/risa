@@ -23,17 +23,17 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { leadAgainStep, leadStep } from "./step-lead.ts";
 import { takeStep } from "./step.ts";
 import { LIST } from "./tick-list.ts";
+import { seatsBy } from "./step-seats-fixture.ts";
 import { actOnWait, tenderWait } from "./tender-wait-step.ts";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
 const tick = { accountAt: "t1" };
-/** @param {any[]} decisions @param {{ answers?: Parameters<typeof fakeDoor>[0], keepAlive?: any, limit?: any, told?: any }} [more] */
-const keep = (decisions, { answers = {}, keepAlive = {}, limit = null, told } = {}) => {
+/** @param {any[]} decisions @param {{ answers?: Parameters<typeof fakeDoor>[0], keepAlive?: any, limit?: any, told?: any, seated?: boolean }} [more] */
+const keep = (decisions, { answers = {}, keepAlive = {}, limit = null, told, seated = false } = {}) => {
   const fake = fakeDoor({ accountAt: "t1", ...answers }, { keepAlive, ...(told ? { modelTold: told } : {}) });
   /** @type {string[]} */ const lines = [];
-  const acted = actOnKept(decisions, { now: NOW, tick, spent: () => limit, told }, fake.door, (l) =>
-    lines.push(l),
-  );
+  const facts = { now: NOW, tick, spent: () => limit, told, seated };
+  const acted = actOnKept(decisions, facts, fake.door, (l) => lines.push(l));
   const { keepAlive: kept, modelTold } = /** @type {any} */ (fake.state);
   return { acted, lines, calls: fake.calls, keepAlive: kept, modelTold };
 };
@@ -48,6 +48,15 @@ describe("the keep-alive's act", () => {
     const failed = keep([open], { answers: { outcome: { ok: false, said: "untrusted" } } });
     expect(failed.keepAlive.backlog.openedAt).toBe(NOW);
     expect(failed.lines.join()).toContain("its launch failed (untrusted), counted as a death");
+  });
+
+  it("takes its seat first, and opens under the launch that has it; one refused opens nothing and counts no death", () => {
+    const { calls } = keep([open], { seated: true });
+    expect(names(calls)).toEqual(["takeSeat", "recordKept", "openKept"]);
+    expect(calls[2][2]).toBe(calls[0][2]);
+    const not = keep([open], { seated: true, answers: { unseated: "it sits on galley" } });
+    expect([not.acted, names(not.calls), not.keepAlive]).toEqual([false, ["takeSeat"], {}]);
+    expect(not.lines.join()).toContain("it sits on galley");
   });
 
   it("opens nothing when the session came up or the account moved since the facts were read", () => {
@@ -93,7 +102,7 @@ describe("the open leads of areas (RISA-1427)", () => {
       mode: { dryRun: true, notLead: notLead ?? null },
     });
     const drain = { state: "normal", why: "" };
-    const none = { logins: null, inboxHeld: null, away: false, vacant: false, shared: false };
+    const none = { logins: null, inboxHeld: null, away: false, seats: seatsBy(), shared: false };
     const { decisions } = keepAliveStep.step(
       facts,
       /** @type {any} */ ({ drain, tick, ...none, leads }),
@@ -107,7 +116,8 @@ describe("the open leads of areas (RISA-1427)", () => {
     const d = decided({ leads: [lead("tides"), lead("piers")], state: { keepAlive } });
     expect([d["lead-tides"].action, d["lead-piers"].action]).toEqual(["ask", "open"]);
     const fake = fakeDoor({ accountAt: "t1" });
-    const facts = { now: NOW, tick, spent: () => null, leads: [lead("tides"), lead("piers")] };
+    const leads = [lead("tides"), lead("piers")];
+    const facts = { now: NOW, tick, spent: () => null, leads, seated: false };
     actOnKept([{ ...open, kind: "lead-piers" }], /** @type {any} */ (facts), fake.door, () => {});
     expect(fake.calls[0]).toEqual(["recordKept", "lead-piers", lead("piers").lead]);
     expect(fake.state.keepAlive?.["lead-piers"]?.request).toBe(lead("piers").lead.request);
@@ -268,7 +278,7 @@ describe("a lead that stays unknown (RISA-5512)", () => {
         INBOX_LEAD: "inbox",
         targetOf: () => ({ project: "bakery", store: {} }),
         inboxKeeper: () => null,
-        leadTick: () => answer,
+        seatTick: () => answer,
         leadsNow: () => {
           throw new Error(answer.unknown);
         },
@@ -316,12 +326,12 @@ describe("who leads, for the steps after it (RISA-5515)", () => {
       env: { RISA_MACHINE_NAME: "galley", RISA_CONFIG: FIXTURE_CONFIG, RISA_MACHINE_CONFIG: "" },
       mode: { dryRun: false, hubDown: false },
     });
-    const leadTick = () => {
+    const seatTick = () => {
       if (answer instanceof Error) throw answer;
       return answer;
     };
     const target = { project: "bakery", store: {} };
-    const home = { INBOX_LEAD: "inbox", targetOf: () => target, inboxKeeper: () => null, leadTick };
+    const home = { INBOX_LEAD: "inbox", targetOf: () => target, inboxKeeper: () => null, seatTick };
     const now = leadStep.step(facts, /** @type {any} */ ({ home, hub: null }), () => {});
     expect(now.target).toEqual(target);
     return now.away ? "away" : now.vacant ? "vacant" : null;
@@ -354,7 +364,7 @@ describe("what the keep-alive hands on of each session (RISA-5515)", () => {
       inboxHeld: null,
       tick,
       away: false,
-      vacant: false,
+      seats: seatsBy(),
     });
     const { decisions } = keepAliveStep.step(facts, earlier, () => {});
     return decisions.find((d) => d.kind === "backlog")?.stands;
@@ -437,7 +447,7 @@ describe("a project that shares the main backlog chat (RISA-1426)", () => {
       mode: { dryRun: true, notLead: null },
     });
     const drain = { state: "normal", why: "" };
-    const more = { logins: null, inboxHeld: null, tick, away: false, vacant: false };
+    const more = { logins: null, inboxHeld: null, tick, away: false, seats: seatsBy() };
     const { opening, decisions } = keepAliveStep.step(
       facts,
       /** @type {any} */ ({ drain, ...more, shared }),
@@ -478,10 +488,10 @@ describe("a throw once the lease has its answer (RISA-5483)", () => {
         INBOX_LEAD: "inbox",
         targetOf: () => ({ project: "bakery", store: {} }),
         inboxKeeper: () => ({ main: dir }),
-        leadTick: (/** @type {{ project: string }} */ { project }) => {
-          if (project === "inbox") throw new Error("the inbox's row is odd");
-          return answer;
+        leadTick: () => {
+          throw new Error("the inbox's row is odd");
         },
+        seatTick: () => answer,
       };
       return leadStep.step(facts, /** @type {any} */ ({ home, hub: null }), (l) => lines.push(l));
     };
@@ -499,14 +509,12 @@ describe("the lease asked for again in a long tick (RISA-5482)", () => {
   /** What the step makes of a lead read AGO ms back, the hub now giving ANSWER; `asked`: the leases it asked for. */
   const again = (/** @type {number} */ ago, /** @type {any} */ answer, /** @type {any} */ was = {}) => {
     /** @type {string[]} */ const asked = [];
-    const home = {
-      INBOX_LEAD: "inbox",
-      leadTick: (/** @type {{ project: string }} */ { project }) => {
-        asked.push(project);
-        if (answer instanceof Error) throw answer;
-        return answer;
-      },
+    const tick = (/** @type {{ project: string }} */ { project }) => {
+      asked.push(project);
+      if (answer instanceof Error) throw answer;
+      return answer;
     };
+    const home = { INBOX_LEAD: "inbox", leadTick: tick, seatTick: tick };
     const lead = {
       ...{ notLead: null, workOff: null, inboxWhy: "kept elsewhere", holds: true, since: "s1" },
       ...{
@@ -519,7 +527,8 @@ describe("the lease asked for again in a long tick (RISA-5482)", () => {
       askedAt: Date.now() - ago,
       ...was,
     };
-    const facts = /** @type {any} */ ({ env: {}, mode: { dryRun: false } });
+    const p = { state: join(testTempDir("lead-again-"), "state.json") };
+    const facts = /** @type {any} */ ({ p, env: {}, mode: { dryRun: false } });
     const now = leadAgainStep.step(facts, /** @type {any} */ ({ home, hub: null, lead }), () => {});
     return { asked, now };
   };

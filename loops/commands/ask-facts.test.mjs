@@ -13,7 +13,7 @@ import {
   goBetweenAttending,
   relayFacts,
   sessionsBeside,
-  whoIsLiveIn,
+  whoIsUpIn,
   windowsOf,
 } from "./ask-facts.ts";
 
@@ -130,13 +130,13 @@ describe("who takes an ask before the user", () => {
   const PROMPT = "2026-12-20T09:00:00.000Z";
 
   it("is each one with a live record, and nobody in a folder that can't be read", () => {
-    expect(whoIsLiveIn(asks)).toEqual(none);
+    expect(whoIsUpIn(asks)).toEqual(none);
     live("tender");
-    expect(whoIsLiveIn(asks)).toEqual({ ...none, tender: true });
+    expect(whoIsUpIn(asks)).toEqual({ ...none, tender: true });
     live("coordinator");
     live("backlog");
-    expect(whoIsLiveIn(asks)).toEqual({ goBetween: true, tender: true, coordinator: true });
-    expect(whoIsLiveIn(join(main, "elsewhere", ".loops", ".asks"))).toEqual(none);
+    expect(whoIsUpIn(asks)).toEqual({ goBetween: true, tender: true, coordinator: true });
+    expect(whoIsUpIn(join(main, "elsewhere", ".loops", ".asks"))).toEqual(none);
   });
 
   it("a go-between attends while it is live, between two of its waits too (RISA-6249)", () => {

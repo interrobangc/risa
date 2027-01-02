@@ -22,6 +22,8 @@ import { userFacing } from "./captain.ts";
 import { CONTEXT_LINK, LONG_RUN_TURN_LINE, homeFolders } from "./agent-cli.ts";
 import { programFor, startRefusal } from "./program-choice.ts";
 import { CONTEXT_SETTINGS, INBOX_MARK, RECORDER, takesPosts } from "./posts.ts";
+import { isSessionSeat } from "../fleet/door.ts";
+import { OPEN_LAUNCH_VAR, SEAT_LAUNCH_VAR } from "../store/seat-launch.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import {
   launchFolder,
@@ -171,6 +173,9 @@ export function launchRefusal({
 export const SESSION_ENV = [
   "RISA_SESSION_NAME",
   "RISA_SESSION_PID",
+  "RISA_SESSION_ID",
+  SEAT_LAUNCH_VAR,
+  OPEN_LAUNCH_VAR,
   "RISA_CONTEXT_HOOK",
   "RISA_CONTEXT_LINK",
   INBOX_MARK,
@@ -193,6 +198,7 @@ export type LaunchAsk = {
   words: LaunchWords;
   /** The name the outside sees. */
   display: string;
+  /** In a terminal: only a session that sits in a seat has one, else "". */
   launchId: string;
   /** The records' folder. */
   sessions: string;
@@ -240,6 +246,8 @@ export function launchOf(ask: LaunchAsk): Launch {
   if (background)
     Object.assign(env, { RISA_SESSIONS_DIR: sessions, RISA_SESSION_ID: launchId, RISA_CONTEXT_LINK: link });
   else if (link) env.RISA_CONTEXT_LINK = link;
+  // What it does on the hub is this launch's, refused once another machine has its seat.
+  if (isSessionSeat(name) && launchId) env[SEAT_LAUNCH_VAR] = launchId;
   return {
     name,
     // In a terminal a session with no remote-control name keeps the program's own.

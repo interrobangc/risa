@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { leadsNow, leadsUnready, repoPeers } from "../fleet/door.ts";
+import { leadsNow, leadsUnready, repoPeers, seatsNow } from "../fleet/door.ts";
 import {
   STANDING,
   readerOf as rowReaderOf,
@@ -30,13 +30,14 @@ import { can } from "../providers/door.ts";
 import { nameOf, readName, topicOfName } from "../roles/door.ts";
 import {
   areaOf,
-  backlogLiveIn,
+  CAPTAIN_SESSION,
   callerSession,
   coordinatorLiveIn,
   holdersWatch,
   readRecord,
   restartLine,
   idleDownTopics,
+  roleUp,
   rotatingNow,
   sessionFacts,
   sessionsDirFor,
@@ -209,6 +210,41 @@ function leadFor(project: string, here: Here, { env, hub, log }: Omit<ClaimOpts,
   }
 }
 
+type SeatSeen = { role: string; machine: string | null; lapsed: boolean };
+/**
+ * The machine whose seat, of SEATS, takes the mail for SESSION (null: nobody is named), as deliver-here.ts has it: its
+ * role's, or for nobody the first of the coordinator's and the backlog chat's that beats; null: none says. Pure.
+ */
+function seatedOn(seats: readonly SeatSeen[], session: string | null): string | null {
+  const at = (role: string) => seats.find((s) => s.role === role && s.machine !== null);
+  if (session !== null) return at(session)?.machine ?? null;
+  return ["coordinator", "backlog"].map(at).find((s) => s && !s.lapsed)?.machine ?? null;
+}
+
+/** Whether mail for SESSION (null: nobody is named) goes by a seat. */
+const bySeat = (session: string | null): boolean =>
+  session === null || session === "tender" || STANDING.has(session);
+
+/** Who reads the mail of PROJECT for SESSION, one that goes by a seat: whoever sits there, else the lead. Never throws. */
+function seatReader(
+  project: string,
+  session: string | null,
+  here: Here,
+  given: Omit<ClaimOpts, "now">,
+): Reader {
+  try {
+    if (!leased(here, given)) return { lead: null };
+    const r = seatsNow(project, given);
+    if ("unknown" in r && !r.none) return unreadBy(r.unknown);
+    const holder = "seats" in r ? seatedOn(r.seats, session) : null;
+    if (holder) return { holder };
+  } catch (e) {
+    // fallback: the send goes on, its line saying the reader isn't known
+    return unreadBy(e);
+  }
+  return leadFor(project, here, given);
+}
+
 /**
  * What an address in the project whose main checkout is MAIN (OWN: this project's, so
  * RISA_SESSIONS_DIR counts) is resolved from: the names of its live records, its registry topics (as
@@ -258,14 +294,15 @@ export function addressFacts(
 
 /**
  * Whether a send to the own project goes to the backlog session's own folder: the main
- * backlog session is live and the sender is the live coordinator (RISA_SESSION_NAME
+ * backlog session is live, on any machine, and the sender is the live coordinator (RISA_SESSION_NAME
  * `coordinator`, its record live) or belongs to the backlog session (backlogOwned), all
  * in MAIN's records (RISA_SESSIONS_DIR, else its own).
  */
 function toBacklog(main: string, env: Env): boolean {
   const sessions = sessionsDirFor(main, env);
-  if (env.RISA_SESSION_NAME === "coordinator") return coordinatorLiveIn(sessions) && backlogLiveIn(sessions);
-  return backlogOwned(sessions, env) && backlogLiveIn(sessions);
+  const mine =
+    env.RISA_SESSION_NAME === "coordinator" ? coordinatorLiveIn(sessions) : backlogOwned(sessions, env);
+  return mine && roleUp(CAPTAIN_SESSION, main, { dir: sessions, env });
 }
 
 /**
@@ -298,12 +335,13 @@ function isPresent(named: () => string, listed: () => { session: string }[]): bo
 
 /**
  * A send's reader asked of CALL, the send's own hub call in this process (no child: RISA-4461): TOPIC's holder
- * by the claims, else PROJECT's lead by the leases, with whether the session STANDING names is up (null: the row is for no such one). A failure is the lead not known, and why.
+ * by the claims, else for mail that goes by a SEAT whoever sits there, else PROJECT's lead by the leases, with whether the session STANDING names is up (null: the row is for no such one). A failure is the lead not known, and why.
  */
 async function readerHere(
   project: string,
   topic: string | null,
   standing: (() => string) | null,
+  seat: { of: () => string | null } | null,
   here: () => Here,
   call: (op: string, args?: any) => any,
   given: Pick<ClaimOpts, "env" | "hub">,
@@ -317,14 +355,20 @@ async function readerHere(
       )?.machine;
       if (holder) return { holder };
     }
-    const listed = await call("leads.list", { project });
-    const unready = leadsUnready(listed);
-    if (unready !== null) throw new Error(unready);
-    const lead: string | null = listed.leads[0]?.machine ?? null;
-    if (!standing) return { lead };
-    // Its own failure leaves the lead known.
+    const seated = seat ? await call("seats.list", { project }) : null;
+    // A hub from before the seats, or one no seat says it for: the lead.
+    const sitter = seat && seated?.ready === true ? seatedOn(seated.seats, seat.of()) : null;
+    const leadNow = async () => {
+      const listed = await call("leads.list", { project });
+      const unready = leadsUnready(listed);
+      if (unready !== null) throw new Error(unready);
+      return { lead: (listed.leads[0]?.machine ?? null) as string | null };
+    };
+    const who: Reader = sitter ? { holder: sitter } : await leadNow();
+    if (!standing) return who;
+    // Its own failure leaves the reader known.
     const present = await (async () => call("facts.list", { kind: "presence" }))().catch(() => null);
-    return { lead, up: isPresent(standing, () => presentIn(project, present)) };
+    return { ...who, up: isPresent(standing, () => presentIn(project, present)) };
   } catch (e) {
     // fallback: the send goes on, its line saying the reader isn't known
     return unreadBy(e);
@@ -399,7 +443,8 @@ export function sendFacts(
     reader: (project, session, inProcess) => {
       const topic = session ? (topicOfName(session, "prd") ?? topicOfName(session, "plan")) : null;
       const asks = session !== null && STANDING.has(session) ? () => takenBy(project, session) : null;
-      if (inProcess) return readerHere(project, topic, asks, here, inProcess, { env, hub });
+      const seat = bySeat(session) ? { of: () => (asks ? asks() : session) } : null;
+      if (inProcess) return readerHere(project, topic, asks, seat, here, inProcess, { env, hub });
       try {
         const asked = topic && leased(here(), { env, hub });
         const holder = asked ? holderOf(topic, project, here(), { env, hub, log, live: true }) : null;
@@ -408,9 +453,10 @@ export function sendFacts(
         // fallback: no holder is known, so who reads it isn't, whoever leads
         return unreadBy(e);
       }
-      const leader = leadFor(project, here(), { env, hub, log });
-      // With no lease in use there is no hub to ask, and an unread lead says so itself.
-      if (!asks || leader.unread !== undefined || !leased(here(), { env, hub })) return leader;
+      const given = { env, hub, log };
+      const leader = seat ? seatReader(project, seat.of(), here(), given) : leadFor(project, here(), given);
+      // With no lease in use there is no hub to ask, and an unread reader says so itself.
+      if (!asks || "unread" in leader || !leased(here(), { env, hub })) return leader;
       const listed = () => sessionsOnHub(project, { env: env as NodeJS.ProcessEnv, hub });
       return { ...leader, up: isPresent(asks, listed) };
     },
@@ -436,7 +482,7 @@ export function consoleFacts(
       return { topic: seat.topic || null, live: seat.live, idle };
     },
     claimed: (topic) => heldElsewhere(topic, here().self, here(), { env, hub, log, now }),
-    lead: () => leadFor(here().self, here(), { env, hub, log }),
+    reader: (name) => seatReader(here().self, name, here(), { env, hub, log }),
     leadRequest: (name) => openRequest(here().self, name, null, { env, hub, log }),
   };
 }

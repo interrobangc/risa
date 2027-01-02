@@ -22,6 +22,7 @@ import {
   isAncestor,
   refuse,
   short,
+  stillSeated,
 } from "./candidate.mjs";
 import { checkLines } from "./filing.mjs";
 import { sortFlakes } from "./findings.mjs";
@@ -131,6 +132,7 @@ function promote(/** @type {Io} */ io, /** @type {Deps} */ deps) {
   const decision = releasePasses(found.verdict, TIER, tip);
   if (!decision.pass) refuse(`${branch} at ${short(tip)}: ${decision.why}`);
 
+  stillSeated(io);
   const merged = io.gh([
     "pr",
     "merge",

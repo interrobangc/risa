@@ -1,5 +1,5 @@
 // The landing check (land-fence.ts) as a landing's phases ask it, in their own process.
-import { run as landFence } from "./land-fence.ts";
+import { REPLACED_EXIT, run as landFence } from "./land-fence.ts";
 import { fenceAnswer } from "./land-preconditions.ts";
 import type { PhaseResult } from "./phase-result.ts";
 import { trimmed } from "./phase-run.ts";
@@ -17,8 +17,6 @@ export function said(run: () => { code: number; out: string }): { code: number; 
 export type FenceAsk = {
   branch: string;
   main: string;
-  /** a prd/ branch: no other is ever claimed, so none asks the hub (RISA-3465) */
-  prd: boolean;
   force: boolean;
   byUser: boolean;
   /** wait for a hub that doesn't answer */
@@ -28,8 +26,13 @@ export type FenceAsk = {
   say(line: string): void;
 };
 
-/** Whether another machine's claim on the topic stops the landing; a go names `fence_skipped`. */
+/**
+ * Whether another machine's claim on the topic, or the caller's own lost seat, stops the landing; a go names
+ * `fence_skipped`. Asked for every kind of branch: land-fence.ts calls the hub only where there is something to ask.
+ */
 export function askFence(a: FenceAsk): PhaseResult {
   const words = ["check", "--branch", a.branch, "--main", a.main, ...(a.wait ? ["--wait"] : [])];
-  return fenceAnswer(a.prd ? said(() => landFence(words)) : { code: 0, out: "" }, a);
+  const answer = said(() => landFence(words));
+  // The go that skips a claim is the user's, and this session no longer speaks for them.
+  return fenceAnswer(answer, answer.code === REPLACED_EXIT ? { ...a, force: false } : a);
 }

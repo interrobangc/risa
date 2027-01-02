@@ -218,6 +218,24 @@ describe("a session's launch", () => {
     expect(own).not.toHaveProperty("RISA_NO_HAND_OVER");
   });
 
+  it("acts on the hub as its own launch where it sits in a seat, and as no other's anywhere (RISA-6352)", () => {
+    const from = { ...env, RISA_SEAT_LAUNCH: "l0", RISA_OPEN_LAUNCH: "l0", RISA_SESSION_ID: "l0" };
+    const given = (/** @type {string} */ name, /** @type {string} */ kind, background = true) =>
+      gather(kind, { name, background, env: from }).env;
+    for (const background of [true, false])
+      for (const name of ["coordinator", "tender", "backlog"])
+        expect(given(name, name, background).RISA_SEAT_LAUNCH, name).toBe("l1");
+    // An extra backlog chat is of the same kind and sits in none; nor does any other, whoever opened it.
+    for (const [name, kind] of [
+      ["backlog-notes", "backlog"],
+      ["hotfix-quay", "hotfix"],
+      ["prd-dawn", "prd"],
+    ]) {
+      const got = given(/** @type {string} */ (name), /** @type {string} */ (kind));
+      expect([got.RISA_SEAT_LAUNCH, got.RISA_OPEN_LAUNCH], name).toEqual([undefined, undefined]);
+    }
+  });
+
   it("opens on its record's account, else the current one", () => {
     expect(gather("prd", { name: "quay" }).account?.dir).toBe("/acct/lantern");
     expect(gather("prd").account?.dir).toBe("/acct/harbor");

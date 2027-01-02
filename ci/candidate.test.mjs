@@ -189,6 +189,14 @@ describe("candidate cut", () => {
     expect(lines.at(-1)).toContain(`a candidate is open: ${BRANCH}`);
   });
 
+  it("pushes nothing for a session replaced in its seat", async () => {
+    const as = { ...io(), seatLost: () => "coordinator of bakery was taken over" };
+    expect(await runCandidate(["cut"], /** @type {any} */ (as), deps)).toBe(REFUSED);
+    expect(lines.at(-1)).toContain("was taken over");
+    expect(git(["ls-remote", "origin", BRANCH])).toBe("");
+    expect(ghCalls.some((c) => c[1] === "create")).toBe(false);
+  });
+
   it("merges cleanly over a staging cherry-pick that dev later changed", async () => {
     const fixed = commit("fix: the line", "a.txt", "fixed\n");
     git(["checkout", "-q", "staging"], ["cherry-pick", "-x", fixed]);

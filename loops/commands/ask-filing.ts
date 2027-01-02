@@ -40,12 +40,11 @@ import {
   factsPaths,
   userFacing,
   waitCommand,
-  whoIsLive,
 } from "../sessions/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import type { Options } from "./ask-args.ts";
-import { goBetweenAttending, holdersBeside, minutesOf, windowsOf } from "./ask-facts.ts";
+import { goBetweenAttending, minutesOf, whoIsUpIn, windowsOf } from "./ask-facts.ts";
 import { askPort, askWaitCommand, prdRows } from "./card-facts.ts";
 import { itemsNamed } from "./item-texts.ts";
 import { reviewFlags, reviewerLaunch } from "./reviewer-launch.ts";
@@ -234,14 +233,14 @@ export async function fileAsk(
   // Only the go-between's, the tender's and the coordinator's records decide who takes it: a pass over every
   // record asked the daemon of each dead headless one (2-6 minutes under load, RISA-3422). They are read
   // once, when any is asked for.
-  let holders: ReturnType<typeof holdersBeside> | undefined;
-  const beside = () => (holders ??= holdersBeside(dir));
+  let up: ReturnType<typeof whoIsUpIn> | undefined;
+  const holders = () => (up ??= whoIsUpIn(dir));
   const reach = filedReach(
     { open: kind === "question" && !opts.decided, session, topic: input.topic },
     {
-      coordinator: () => whoIsLive(beside().seats).coordinator,
-      tender: () => whoIsLive(beside().seats).tender,
-      attending: () => goBetweenAttending(dir, beside()),
+      coordinator: () => holders().coordinator,
+      tender: () => holders().tender,
+      attending: () => goBetweenAttending(dir),
     },
   );
   const record = createAsk(dir, {

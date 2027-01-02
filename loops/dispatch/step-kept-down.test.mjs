@@ -11,6 +11,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { keepAliveDecision } from "./keep-alive.ts";
 import { keptDownStep } from "./step-kept-down.ts";
+import { seatsBy } from "./step-seats-fixture.ts";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
 const MIN = 60_000;
@@ -56,8 +57,8 @@ function project() {
     const given = {
       decisions,
       drain,
-      fleet: null,
-      target: null,
+      project: null,
+      seats: seatsBy().of,
       machine: "galley",
       leads: false,
       ...earlier,
@@ -157,32 +158,11 @@ describe("a standing session that is down and can't open", () => {
     expect(reported(OFF).report.text).toContain("RISA_KEEP_SESSIONS");
   });
 
-  it("names `lead take` only on the lead, with another machine ready on the project", () => {
-    const machine = (/** @type {string} */ name, ready = true) => ({
-      machine: name,
-      tags: [],
-      projects: [{ project: "bread", ready }],
-    });
-    const fleet = (/** @type {any[]} */ ...records) => ({
-      machinesNow: () => Object.fromEntries(records.map((r) => [r.machine, r])),
-    });
-    const target = { project: "bread", store: {} };
-    const both = { leads: true, target, fleet: fleet(machine("galley"), machine("pantry")) };
-    const { text } = reported(USAGE, both).report;
-    for (const part of ["lead take bread", "pantry", "still running on galley"]) expect(text).toContain(part);
-    const without = [
-      { ...both, leads: false },
-      { ...both, fleet: fleet(machine("galley")) },
-      { ...both, fleet: fleet(machine("pantry", false)) },
-    ];
-    for (const more of without) expect(reported(USAGE, more).report.text).not.toContain("lead take");
-    // Records that can't be read leave the report without the offer, never unfiled.
-    const machinesNow = () => {
-      throw new Error("the hub is slow");
-    };
-    const blind = reported(USAGE, { ...both, fleet: { machinesNow } });
-    expect(blind.report.text).not.toContain("lead take");
-    expect(blind.lines.join()).toContain("the hub is slow");
+  it("is told by the machine that minds its seat alone", () => {
+    const seats = seatsBy({ minds: false }, { backlog: { minds: true } }, true).of;
+    const kinds = ["backlog", "coordinator"];
+    const reports = reported(USAGE, { seats, kinds }).open();
+    expect(reports.map((a) => a.session.split(":")[1])).toEqual(["backlog"]);
   });
 
   it("isn't the inbox session, nor one of a project with work off; a dry run writes nothing", () => {
@@ -441,7 +421,7 @@ describe("a report ends only once the session is really open (c5)", () => {
 });
 
 describe("the lead moves", () => {
-  const away = { away: true, unready: { backlog: "pantry leads bread" } };
+  const away = { away: ["backlog"], unready: { backlog: "pantry leads bread" } };
 
   it("a former lead ends nothing, its session still running", () => {
     const at = reported();

@@ -16,6 +16,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { dropSeatLaunch } from "../store/seat-launch.ts";
 import { liveHolder, watchLockOf } from "./watch-lock.ts";
 
 // Loaded on the call: the hub's child imports this module and stays light (scheduling/page.test.mjs).
@@ -66,7 +67,10 @@ export function pinnedPickup(main: string, env: NodeJS.ProcessEnv): string {
   return existsSync(pinned) ? pinned : own(`pinned v${pin} has no message watcher here`);
 }
 
-/** The env a started watcher runs under: ENV less the mailbox folder and the starting session's own. Pure. */
+/**
+ * The env a started watcher runs under: ENV less the mailbox folder and the starting session's own, its launch
+ * too: the watcher outlives the session, and as its launch would be refused once that one's seat is taken. Pure.
+ */
 export function watcherEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const {
     RISA_MESSAGES_DIR: _dir,
@@ -74,6 +78,7 @@ export function watcherEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     CLAUDE_CODE_MESSAGING_SOCKET: _socket,
     ...rest
   } = env;
+  dropSeatLaunch(rest);
   return rest;
 }
 

@@ -17,7 +17,9 @@
 // else a line saying it can't (direct-messaging slice 9): with the hub down,
 // as dropped unsent (EXPIRY.dropped); with the hub's answer in hand, as unconfirmed
 // (EXPIRY.unconfirmed): a row taken after a lost sync ack is deleted after 7 days
-// (hub-ops.ts messages.taken), so it may have been delivered (RISA-2479). With no entries it calls
+// (hub-ops.ts messages.taken), so it may have been delivered (RISA-2479). An entry carries the `launch` that wrote it,
+// unsigned; one the hub says was replaced in its seat since is set aside in `replaced/`, unsent, and told of in a
+// notice (tellReplaced). With no entries it calls
 // nothing. The sync goes through viaHub (the claims'
 // degraded mode: its state file is the folder above the outbox, ~/.risa), which inserts
 // those the hub lacks (a lost hub's too), and removes the entries the hub says are taken.
@@ -551,10 +553,62 @@ export function drain({
       if (accepted.has(e.id) && !taken.has(e.id) && !e.syncedAt)
         put({ ...e, syncedAt: new Date(now).toISOString() }, { dir: box });
     for (const id of taken) remove(box, id);
-    return r.change === "back" ? { sent: true, hub: "back" } : { sent: true };
+    const replaced: Replaced[] = r.result?.replaced ?? [];
+    for (const { id, why } of replaced) {
+      const entry = live.find((e) => e.id === id);
+      if (entry) setAside(box, entry, why);
+    }
+    return {
+      sent: true,
+      ...(r.change === "back" ? { hub: "back" as const } : {}),
+      ...(replaced.length ? { replaced } : {}),
+    };
   };
   return typeof (r as any)?.then === "function" ? Promise.resolve(r).then(done) : done(r as HubAnswer);
 }
 
-/** What a drain returns. */
-export type DrainResult = { sent: true; hub?: "back" } | { sent: false; down: true };
+/** A message whose writer was replaced in its seat before the hub had it. */
+export type Replaced = { id: string; why: string };
+/** What a drain returns; REPLACED: the entries it set aside unsent. */
+export type DrainResult = { sent: true; hub?: "back"; replaced?: Replaced[] } | { sent: false; down: true };
+
+/** Where the entries of a replaced writer go, in the outbox's folder: never sent, and kept until they are told of. */
+const ASIDE = "replaced";
+/** The most of them one notice quotes. */
+const TOLD_MAX = 5;
+
+/** ENTRY, whose writer was replaced (WHY), taken out of the outbox DIR; one the hub had before goes quietly. */
+function setAside(dir: string, entry: any, why: string): void {
+  if (!entry.syncedAt) put({ ...entry, why }, { dir: join(dir, ASIDE) });
+  remove(dir, entry.id);
+}
+
+/** Message ID set aside in DIR, whose writer was told itself: it needs no other word. */
+export const toldAside = (dir: string, id: string): void => remove(join(dir, ASIDE), id);
+
+/**
+ * The messages set aside in DIR told of in one notice a sender's project, through TELL (whether it was filed), then
+ * removed; one that wasn't filed is told of at a later drain.
+ */
+export async function tellReplaced(
+  dir: string,
+  tell: (project: string, words: { text: string; key: string }) => Promise<boolean>,
+): Promise<void> {
+  const aside = join(dir, ASIDE);
+  const all = entries({ dir: aside });
+  for (const project of new Set<string>(all.map((r) => String(r.from?.project ?? r.to)))) {
+    const its = all.filter((r) => String(r.from?.project ?? r.to) === project);
+    const lines = its.slice(0, TOLD_MAX).map((r) => {
+      const text = String(r.text ?? "");
+      const said = text.length > 200 ? `${text.slice(0, 199)}…` : text;
+      return `- ${r.id} to ${r.to}${r.session ? ` (${r.session})` : ""}: ${said}`;
+    });
+    const text = [
+      `${its.length} message${its.length === 1 ? " was" : "s were"} written while the hub was down by a session since replaced, and not sent: ${its[0].why}`,
+      ...lines,
+      ...(its.length > TOLD_MAX ? [`- and ${its.length - TOLD_MAX} more`] : []),
+    ].join("\n");
+    if (await tell(project, { text, key: `replaced-mail-${its[0].id}` }))
+      for (const r of its) remove(aside, r.id);
+  }
+}

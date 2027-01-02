@@ -9,7 +9,10 @@
 // machine. A machine with no hub set can't tell who leads: its answer is unknown, with what mends it.
 //
 //   node lead.ts                       the leases, one a line: name, machine, since
-//   node lead.ts take [<project|inbox>] moves that lease (default: this project's) to this machine
+//   node lead.ts take inbox            moves the inbox's lease to this machine
+//
+// A project's row is its `dispatcher` seat's (seat-hub.ts, lead-handover), written by the seat's own take and beat for
+// older releases and for who asks which machine does the chores: it isn't taken by hand, its seat is freed instead.
 //
 // The homes file (`homes.json` in the inbox store) is what releases before this one read for
 // the same answer. Nothing here reads it as the truth; mirrorHomes keeps it in step after a take
@@ -19,7 +22,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { REMOVE, StoreError } from "../store/private-store-read.ts";
 import type { ReadOpts } from "../store/private-store-read.ts";
-import { findStoreRepo, storeFor, storeProjectList } from "../store/private-store-write.ts";
+import { findStoreRepo, storeFor } from "../store/private-store-write.ts";
 import { cacheDir, defaultHub, defaultLog, hubConfigured, viaHub } from "../store/live-backend.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
@@ -43,16 +46,16 @@ export type LeadRow = Lead & { lapsed: boolean };
 
 /**
  * One tick's answer: `holds: true` (this machine leads), `holds: false` (another does, or nobody:
- * `machine` null), or `unknown` (the hub can't say: this machine holds nothing). `mend` is there when
+ * `machine` null; `why`, that this one can't), or `unknown` (the hub can't say: this machine holds nothing). `mend` is there when
  * no hub is set here: what the user can do, as that lasts until it is done.
  */
 export type LeadAnswer =
   | { holds: true; since: string; took: boolean }
-  | { holds: false; machine: string | null }
+  | { holds: false; machine: string | null; why?: string }
   | { unknown: string; mend?: string };
 
 /** What puts right a machine with no hub set. */
-const NO_HUB_MEND = `set hub.url in its machine config (~/.risa/machine.json) to the fleet's hub`;
+export const NO_HUB_MEND = `set hub.url in its machine config (~/.risa/machine.json) to the fleet's hub`;
 
 /** Why ANSWER, the hub's to one of the leads' operations, says nothing of them; null: it does. */
 export const leadsUnready = (answer: { ready?: unknown } | null | undefined): string | null =>
@@ -232,6 +235,13 @@ function projectHere() {
 
 function cli(argv: string[]) {
   const [verb, ...rest] = argv;
+  if (verb === "take" && rest.length <= 1 && rest[0] !== INBOX_LEAD) {
+    const name = rest[0] ?? projectHere();
+    const of = name ? ` --project ${name}` : "";
+    throw new StoreError(
+      `${name ?? "a project"}'s lead isn't taken by hand: each role has a seat of its own (${toolCmd.prd} seats). Free the one to move with \`${toolCmd.prd} seats retire <role>${of}\`, and any able machine takes it`,
+    );
+  }
   const repo = findStoreRepo();
   const store = storeFor(repo);
   const me = machineName();
@@ -249,18 +259,14 @@ function cli(argv: string[]) {
     }
     return;
   }
-  if (verb === "take" && rest.length <= 1) {
-    const name = rest[0] ?? projectHere();
-    const known = [INBOX_LEAD, ...storeProjectList(repo).map((p) => p.project)];
-    if (!name || !known.includes(name))
-      throw new StoreError(
-        `${name ?? "no project here"}: not a project in the inbox store (${known.join(", ")})`,
-      );
-    const { lead, moved } = take(name, { store, machine: me });
-    console.log(moved ? `${name}'s lead is now ${me}` : `${name}'s lead is ${lead.machine} already`);
+  if (verb === "take" && rest.length === 1) {
+    const { lead, moved } = take(INBOX_LEAD, { store, machine: me });
+    console.log(
+      moved ? `${INBOX_LEAD}'s lead is now ${me}` : `${INBOX_LEAD}'s lead is ${lead.machine} already`,
+    );
     return;
   }
-  throw new StoreError(`usage: ${toolCmd.prd} lead [take [<project|inbox>]]`);
+  throw new StoreError(`usage: ${toolCmd.prd} lead [take inbox]`);
 }
 
 if (isMain()) {

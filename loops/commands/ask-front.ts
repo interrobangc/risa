@@ -191,7 +191,7 @@ import { COORDINATOR, callerIdentity, factsPaths } from "../sessions/door.ts";
 import type { ProjectSession } from "../sessions/door.ts";
 import { WordRefusal, checkOrder, noOrderThere, wordIn } from "./answer-word.ts";
 import { dirOf, fail, nowOf } from "./ask-args.ts";
-import { whoIsLiveIn } from "./ask-facts.ts";
+import { whoIsUpIn } from "./ask-facts.ts";
 import { asks } from "./asks-front.ts";
 import { AwayRefusal, awayMarks } from "./away-answer.ts";
 import { answerAt, keepsWordIn } from "./shared-asks.ts";
@@ -242,7 +242,7 @@ async function answer(argv: string[]) {
   const { main } = factsPaths(dir);
   const session = settled ? null : answering(main);
   const by = callerRole(process.env.RISA_SESSION_NAME);
-  const coordinated = settled && (by === "coordinator" || (by === "backlog" && whoIsLiveIn(dir).coordinator));
+  const coordinated = settled && (by === "coordinator" || (by === "backlog" && whoIsUpIn(dir).coordinator));
   const reply = words.join(" ");
   const ask = getAsk(at, id);
   const picked = ask ? resolveReply(ask.options, reply.trim()) : reply;

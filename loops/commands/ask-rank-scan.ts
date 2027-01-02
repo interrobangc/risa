@@ -14,10 +14,17 @@ import {
 import type { Ask, RankedQuestion } from "../attention/door.ts";
 import { storeNameOf } from "../config/config.ts";
 import type { Scanners } from "../fleet/door.ts";
-import { HOLDERS, sessionFacts, sessionsDirOf } from "../sessions/door.ts";
+import {
+  CAPTAIN_SESSION,
+  HOLDERS,
+  sessionFacts,
+  sessionsDirOf,
+  sittingElsewhere,
+  whoIsLive,
+} from "../sessions/door.ts";
 import { processTable } from "../shared/processes.ts";
 import type { ProcTable } from "../shared/processes.ts";
-import { askersOf, relayFactsOf, relayTimes, sharedPromptAt } from "./ask-facts.ts";
+import { askersOf, relayFactsOf, relayTimes, sharedPromptAt, typedTo, withAway } from "./ask-facts.ts";
 
 /** A project's fact: PROJECT is the asks' own name for it on the hub, the store's. */
 export type RankedFact = { project: string; questions: RankedQuestion[] };
@@ -44,8 +51,10 @@ type Asked =
       main: string;
       open: Ask[];
       rows: Parameters<typeof rankedQuestions>[1]["rows"];
-      /** When the user last typed to the main chat, in a project that shares it (sharedPromptAt). */
+      /** When the user last typed to the main chat, in a project that shares it (sharedPromptAt), or to its own on another machine. */
       typed: string | null | undefined;
+      /** The roles at work on other machines. */
+      away: ReadonlySet<string>;
     };
 
 /** A project's open questions, and the topics where there is one. */
@@ -72,18 +81,24 @@ async function askedOf(
       `not ranked, left out: its backlog's copy here wasn't fetched in the last ${CLONE_FRESH_MS / 60_000} minutes`,
     );
   if (!rows) return null;
-  return { project, main, open, rows, typed: await sharedPromptAt(main, { env, config, call: hub }) };
+  // A hub from before the seats has nobody elsewhere.
+  const seats = await hub("seats.list", { project });
+  const away = sittingElsewhere(seats?.ready === true ? seats.seats : [], env);
+  const shared = await sharedPromptAt(main, { env, config, call: hub });
+  const typed = shared === undefined && away.has(CAPTAIN_SESSION) ? await typedTo(project, hub) : shared;
+  return { project, main, open, rows, typed, away };
 }
 
 /** ASKED's questions, ranked. TABLE: the process table, read after every project's questions were. */
 function rankedOf(
-  { project, main, open, rows, typed }: Exclude<Asked, RankedFact | null>,
+  { project, main, open, rows, typed, away }: Exclude<Asked, RankedFact | null>,
   { machine, now, table }: Pick<Scan, "machine" | "now"> & { table: () => ProcTable },
 ): RankedFact {
   const names = [...new Set([...askersOf(open), ...HOLDERS])];
   // On its own clock, not the round's NOW: a process's start is told from its age, and the hub was waited for since.
   const facts = sessionFacts(sessionsDirOf(main), { names, strict: true, table });
-  const there = { ...relayFactsOf(facts), ...(typed === undefined ? {} : { promptAt: typed }), rows };
+  const live = withAway(whoIsLive(facts.seats), away);
+  const there = { ...relayFactsOf(facts, live), ...(typed === undefined ? {} : { promptAt: typed }), rows };
   return { project, questions: rankedQuestions(open, there, now, { machine }) };
 }
 

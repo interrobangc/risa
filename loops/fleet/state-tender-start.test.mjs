@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { STOP_WAIT_MS, ensureTender } from "./state-tender-start.ts";
 import { lockHolder } from "../shared/pid-lock.ts";
-import { LOCK_FILE } from "./state-tender.ts";
+import { LOCK_FILE } from "./seat-beat-mark.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";

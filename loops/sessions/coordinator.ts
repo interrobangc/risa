@@ -2,8 +2,8 @@
 // coordinator: the coordinator's threads in flight, as notes on the hub (agent-roles).
 //
 //   coordinator [--notes|--json] first line `coordinator: live` or `coordinator: none` (a live
-//                               session record named `coordinator`, kind `coordinator`:
-//                               coordinatorLive); then the open notes' count (RISA-1962: most
+//                               session record named `coordinator`, kind `coordinator`,
+//                               or its seat beating on another machine); then the open notes' count (RISA-1962: most
 //                               callers want only the live line). --notes: each open note, its
 //                               id, age and text (the coordinator's start); a note written
 //                               before the dispatcher log's last `resumed` line (read, never
@@ -29,7 +29,7 @@ import { hubCall } from "../store/hub.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { hubEnv } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
-import { readRecords, recordLive, sessionsDirFor, whoIsLive } from "./door.ts";
+import { readRecords, recordLive, rolesElsewhere, sessionsDirFor, whoIsLive } from "./door.ts";
 import type { SessionRecord } from "./door.ts";
 import { lastResumeHere } from "../dispatch/door.ts";
 
@@ -147,7 +147,9 @@ export function main(argv: string[], procEnv: NodeJS.ProcessEnv = process.env): 
     return 2;
   }
   const sessionsDir = sessionsDirFor(mainDir, procEnv);
-  const live = whoIsLive(sessionsIn(sessionsDir)).coordinator;
+  const live =
+    whoIsLive(sessionsIn(sessionsDir)).coordinator ||
+    rolesElsewhere(mainDir, { env: procEnv }).has("coordinator");
   let notes: { id: number; text: string; at: string }[] | null = null;
   if (url)
     try {

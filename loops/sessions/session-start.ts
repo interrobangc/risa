@@ -15,7 +15,8 @@
 // model, the remote-control name, the conversation's id, a fresh one for a hotfix that names none,
 // whether it goes on with one, their permission mode, and their prompt's mark (prompt-mark.ts), a line each), release (package.json's version, empty when unreadable),
 // permission-mode (the words' own, else machine.ts's; empty for a program that takes none; 2: the config didn't
-// load), version (the program's own answer: too old, or what kept it from being asked), launch (below, its answer
+// load), version (the program's own answer: too old, or what kept it from being asked), seat (a session that sits in
+// one alone: seat-start.ts, its launch's id; 1, why it may not start here), launch (below, its answer
 // the command the record names; 2 on a failure) and session-names
 // (session-names.ts startNamed: the display name, then the persona). Each writes <step>.out (its
 // answer), <step>.err (its failure's words, also on stderr) and last <step>.code ("<exit> <ms>"); a
@@ -31,6 +32,8 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import type { LaunchWords } from "../providers/door.ts";
+import { isSessionSeat } from "../fleet/door.ts";
+import { OPEN_LAUNCH_VAR, SEAT_LAUNCH_VAR } from "../store/seat-launch.ts";
 import { promptMark } from "./prompt-mark.ts";
 
 type Answer = { code: number; out?: string; err?: string };
@@ -197,6 +200,21 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
         return problem ? { code: 1, err: problem } : { code: 0, out: skipped };
       },
     });
+  // A session that sits in a seat on the hub (the coordinator, the tender, the main backlog chat) has it before it
+  // opens, and is refused here where another machine has it: the launch's id, for its record and its environment.
+  let launchId = "";
+  if (isSessionSeat(name))
+    steps.push({
+      step: "seat",
+      run: async () => {
+        const { seatFor } = await import("./seat-start.ts");
+        const got = seatFor(name, { resume: how === "resume" });
+        // Its words go to session.sh's own refusal line, as the claim's do.
+        if ("why" in got) return { code: 1, out: got.why };
+        launchId = got.launch;
+        return { code: 0, out: launchId };
+      },
+    });
   // The launch step's command line, the name a person sees still to be filled in where SHOWN stands.
   let args: string[] = [];
   const SHOWN = randomUUID();
@@ -221,7 +239,14 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
         if (fresh) followLock(kind, main, name, defaultDir(), env);
         if (how === "plain") {
           // Who it is, for risa's own commands; the hooks' variables are a program's.
-          writeWords(join(out, "env"), envChanges(process.env, { ...env, RISA_SESSION_NAME: name }));
+          writeWords(
+            join(out, "env"),
+            envChanges(process.env, {
+              ...env,
+              RISA_SESSION_NAME: name,
+              ...(launchId && { [SEAT_LAUNCH_VAR]: launchId }),
+            }),
+          );
         } else if (how === "terminal") {
           const asked = launchOf({
             name,
@@ -232,7 +257,7 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
             background: false,
             words,
             display: SHOWN,
-            launchId: "",
+            launchId,
             sessions: defaultDir(),
             main,
             cwd: process.cwd(),
@@ -242,7 +267,14 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
           args = got.args;
           writeArgs(`${words.remote} (${project})`);
           writeWords(join(out, "env"), envChanges(process.env, got.env));
-        } else writeWords(join(out, "env"), envChanges(process.env, onAccount(env, kind, main, name)));
+        } else
+          writeWords(
+            join(out, "env"),
+            envChanges(process.env, {
+              ...onAccount(env, kind, main, name),
+              ...(launchId && { [OPEN_LAUNCH_VAR]: launchId }),
+            }),
+          );
         return { code: 0, out: how === "plain" ? "" : program.command(how !== "terminal") };
       } catch (e) {
         return { code: 2, err: `launch: ${message(e)}` };

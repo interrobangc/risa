@@ -21,6 +21,7 @@
 //   never stop it or close the hub. SIGTERM and SIGINT remove the lock,
 //   close the connection and exit 0. Lines go to `~/.risa/state-tender.log` with a time.
 //   All a round's readers share one listing of each account's background sessions, made in it (shared/tick-memo.ts, RISA-5652).
+//   Right after each scan the thread that beats for this machine's seats (seat-beat.ts) is told who works in them.
 //   Each round it asks for the hub's nightly dump (the scanners' `nightly`), whose fault is logged.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -34,18 +35,19 @@ import { connect as connectHub, schemaOf } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 import { FACTS_SCHEMA, TTL_SEC, publishFacts } from "./state-facts.ts";
 import type { Fact } from "./state-facts.ts";
+import { startBeats } from "./seat-beat.ts";
+import { LOCK_FILE } from "./seat-beat-mark.ts";
 import { SCAN_SEC, tenderFacts } from "./tender-facts.ts";
 import type { Scanned, Scanners } from "./tender-facts.ts";
 import { tenderHub } from "./tender-hub.ts";
-import { message } from "./tender-text.ts";
+import { message, toldOnce } from "./tender-text.ts";
 import { wakeFile, wakeSleep } from "./tender-wake.ts";
 
 /** Seconds after which unchanged facts are published again. */
 export const PUBLISH_SEC = 20;
 /** The longest wait between connect attempts. */
 export const BACKOFF_MAX_SEC = 60;
-/** The lock and the log, in `~/.risa`. */
-export const LOCK_FILE = "state-tender.lock";
+/** The log, in `~/.risa`, beside the lock (LOCK_FILE). */
 export const LOG_FILE = "state-tender.log";
 
 // ---- the step -------------------------------------------------------------------
@@ -125,7 +127,7 @@ export const withScanAge = (facts: Fact[], scanAgeMs: number): Fact[] =>
 
 /**
  * The tender, on SCANNERS: returns its exit code (0) once ROUNDS are done (ONCE: one); for ever otherwise.
- *   collect: the round's facts (tenderFacts on SCANNERS), for tests: with it no rows go to `turns`
+ *   collect: the round's facts (tenderFacts on SCANNERS), for tests: with it no rows go to `turns`, and no seat is beaten for
  */
 export async function run(
   scanners: Scanners,
@@ -134,6 +136,7 @@ export async function run(
     connect = connectHub,
     now = Date.now,
     collect,
+    beat = startBeats,
     sleep = (ms, since) => wakeSleep({ file: wakeFile(env), ms, since }),
     once = false,
     rounds = once ? 1 : Infinity,
@@ -142,6 +145,7 @@ export async function run(
     connect?: (url: string, opts?: { env?: Record<string, string | undefined> }) => Promise<any>;
     now?: () => number;
     collect?: () => Fact[] | Promise<Fact[]>;
+    beat?: typeof startBeats;
     sleep?: (ms: number, since: number) => Promise<any>;
     once?: boolean;
     rounds?: number;
@@ -192,6 +196,21 @@ export async function run(
       });
     });
   const machine = machineName(env);
+  const beats = collect ? null : beat({ env, machine, log });
+  const tellSeats = toldOnce(log);
+  /** The beat told who works in the seats here; a scan that fails tells it nothing, and its last answer grows old. */
+  const giveSeats = () => {
+    if (!beats || !rows) return;
+    const at = now();
+    const faults: string[] = [];
+    try {
+      const { checkouts } = rows;
+      beats.give({ at, working: scanners.seats({ checkouts, now: at, env, log: (l) => faults.push(l) }) });
+    } catch (e) {
+      faults.push(`who works in the seats here isn't known: ${message(e)}`);
+    }
+    tellSeats(faults);
+  };
   const onHub = tenderHub({ ...scanners, machine, env, pinned, now, log });
 
   let db: any = null;
@@ -232,6 +251,7 @@ export async function run(
       } catch (e) {
         log(`the scan failed, keeping the last facts: ${message(e)}`);
       }
+      giveSeats();
       try {
         await scanners.nightly({ url: hubUrl(), env, now: now(), log });
       } catch (e) {
@@ -292,6 +312,7 @@ export async function run(
     process.off("SIGTERM", onTerm);
     process.off("SIGINT", onInt);
     await close();
+    await beats?.end();
     releaseLock(lock);
   }
   return 0;

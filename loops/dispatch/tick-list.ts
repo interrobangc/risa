@@ -28,7 +28,7 @@ import type { HubCall } from "./step-early.ts";
 import { finishReadStep, finishStep, unfiledStep } from "./step-finish.ts";
 import type { Candidate } from "./step-finish.ts";
 import { holdStep } from "./step-hold.ts";
-import { inboxReportStep, inboxTrustStep, keepAliveStep } from "./step-keep-alive.ts";
+import { inboxReportStep, inboxTrustStep, keepAliveStep, spentOf } from "./step-keep-alive.ts";
 import type { InboxTrust, Kept } from "./step-keep-alive.ts";
 import { keptDownStep } from "./step-kept-down.ts";
 import { landIdleStep } from "./step-land-idle.ts";
@@ -62,6 +62,8 @@ import { startStep } from "./step-start.ts";
 import { areaLeadsStep } from "./step-area-leads.ts";
 import type { LeadsNow } from "./step-area-leads.ts";
 import { sharedReadStep, sharedStep } from "./step-shared.ts";
+import { seatedStep, seatsStep } from "./step-seats.ts";
+import type { SeatsNow } from "./step-seats.ts";
 import { stuckStep } from "./step-stuck.ts";
 import { tidyClockStep, tidyStep } from "./step-tidy.ts";
 import { unblockStep } from "./step-unblock.ts";
@@ -96,6 +98,8 @@ export type Results = {
   opens: StartAccount;
   accountState: KeepOpenFacts;
   lead: LeadNow;
+  /** Whose each standing session is to open. */
+  seats: SeatsNow;
   /** The open leads of areas; null: they couldn't be read. */
   areaLeads: LeadsNow | null;
   /** The landed topics to finish. */
@@ -120,6 +124,7 @@ export type Results = {
 /** What a line of the list reads: what the tick was given, its facts, the results and the lines that acted. */
 export type Taken = {
   given: Given;
+  p: StepFacts["p"];
   g: StepFacts["g"];
   env: NodeJS.ProcessEnv;
   results: Partial<Results>;
@@ -148,7 +153,11 @@ const sharedAs = ({ results, g }: Pick<Taken, "results" | "g">): SharedBacklog |
 const sharedNow = (t: Pick<Taken, "results" | "g">): boolean => sharedAs(t)?.on === true;
 const readOf = (t: Taken): PickFacts => t.results.read ?? t.g.facts;
 const drainOf = (t: Taken) => ({ drain: need(t, "limits").drain });
-const gatesOf = (t: Taken) => ({ gates: need(t, "claims").gates });
+const gatesOf = (t: Taken) => {
+  const { used, of } = need(t, "seats");
+  const seats = Object.fromEntries(Object.entries(of).map(([kind, { why }]) => [kind, why]));
+  return { gates: { ...need(t, "claims").gates, ...(used ? { seats } : {}) } };
+};
 /** Fleet's door, on a machine that picks: any with the project's store, whoever leads. */
 const fleetHere = ({ given }: Taken) => (given.home ? given.fleet : null);
 /** Fleet's door, for what is done once per project: while this machine leads, or where no lease is in use. */
@@ -180,6 +189,9 @@ const backOnFor = (t: Taken) =>
   t.results.opens?.backOn ?? (() => accountNameOf(need(t, "limits").acct.account, t.env));
 /** Whether TOPIC's start has an account with room here; with no start to come, it has. */
 const roomFor = (t: Taken) => t.results.opens?.room ?? (() => ({ ok: true, why: null }));
+/** Whether a kept kind's own model has its limit spent where it opens, one that can't be read not, which is SAID. */
+const spentHere = (t: Taken) => (kind: string, say: (line: string) => void) =>
+  spentOf({ p: t.p, g: t.g, env: t.env }, [], say)(kind) !== null;
 /** The keep-alive is on, and the inbox's home here. */
 const keepsInbox = (t: Taken) => sessionsKept(t.env) && !need(t, "lead").inboxWhy;
 
@@ -240,8 +252,14 @@ const BEFORE: Line<Taken, Results>[] = [
     as: "lead",
     held: "lead",
   },
+  {
+    name: "seats",
+    step: seatsStep,
+    takes: (t) => ({ home: t.given.home, hub: t.given.hub, lead: need(t, "lead") }),
+    as: "seats",
+  },
   { name: "machine move", step: machineMoveStep, takes: ({ given }) => ({ list: given.releases }) },
-  { name: "tag proposal", step: tagProposalStep, takes: nothing },
+  { name: "tag proposal", step: tagProposalStep, takes: nothing, once: true },
   {
     name: "move notice",
     step: noticeStep,
@@ -266,6 +284,7 @@ const PICK: Line<Taken, Results>[] = [
       const fleet = fleetLead(t);
       return fleet?.answersStep ? { fleet } : null;
     },
+    once: true,
     held: "lead",
   },
   {
@@ -420,8 +439,9 @@ const BESIDE: Line<Taken, Results>[] = [
       const built = digestTakes(t);
       return built && { ...built, shared: t.results.shared ?? null };
     },
+    once: true,
   },
-  { name: "digest", step: digestStep, takes: digestTakes },
+  { name: "digest", step: digestStep, takes: digestTakes, once: true },
   {
     // The inbox keeper's dispatcher only, whoever leads.
     name: "machine record",
@@ -436,6 +456,7 @@ const BESIDE: Line<Taken, Results>[] = [
     name: "unblock",
     step: unblockStep,
     takes: (t) => ({ home: Boolean(t.given.home), holds: need(t, "lead").holds }),
+    once: true,
   },
   {
     name: "lane claims",
@@ -487,7 +508,12 @@ const BESIDE: Line<Taken, Results>[] = [
   { name: "side sessions", step: sideDownStep, takes: nothing },
   // Told once, by the machine that leads.
   leadAgain("the idle queue"),
-  { name: "idle queue", step: idleQueueStep, takes: (t) => ({ read: readOf(t), choice: choiceOf(t) }) },
+  {
+    name: "idle queue",
+    step: idleQueueStep,
+    takes: (t) => ({ read: readOf(t), choice: choiceOf(t) }),
+    once: true,
+  },
   {
     name: "untaken mail",
     step: untakenStep,
@@ -496,6 +522,7 @@ const BESIDE: Line<Taken, Results>[] = [
       shared: sharedNow(t),
       hub: t.given.hub,
     }),
+    once: true,
   },
   { name: "land-idle", step: landIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },
   // After land-idle: a standing topic with nothing runnable is its to close (RISA-5240).
@@ -520,6 +547,18 @@ const picked = (t: Taken, ...actions: DispatchPick["action"][]) => {
 
 /** What is opened, ended or filed: the kept sessions, the requests, the resume, then the pick. */
 const ACTS: Line<Taken, Results>[] = [
+  {
+    name: "seated",
+    step: seatedStep,
+    takes(t) {
+      const { drain, acct } = need(t, "limits");
+      const spent = spentHere(t);
+      return {
+        ...{ home: t.given.home, hub: t.given.hub, lead: need(t, "lead"), seats: need(t, "seats") },
+        ...{ drain, logins: acct.logins, spent },
+      };
+    },
+  },
   leadAgain("the keep-alive"),
   {
     name: "keep-alive",
@@ -527,14 +566,13 @@ const ACTS: Line<Taken, Results>[] = [
     takes(t) {
       const { drain, acct } = need(t, "limits");
       const inboxHeld = need(t, "lead").inboxWhy || (t.results.trust?.untrusted ?? null);
-      const { away, vacant } = need(t, "lead");
       return {
         drain,
         logins: acct.logins,
         inboxHeld,
         tick: need(t, "accountState"),
-        away,
-        vacant,
+        away: need(t, "lead").away,
+        seats: need(t, "seats"),
         shared: sharedNow(t),
         leads: t.results.areaLeads?.kept ?? [],
       };
@@ -552,7 +590,11 @@ const ACTS: Line<Taken, Results>[] = [
       const { decisions } = t.results.kept ?? {};
       if (!decisions) return null;
       const { me: machine, holds, target } = need(t, "lead");
-      return { ...drainOf(t), decisions, fleet: t.given.fleet, target, machine, leads: holds === true };
+      const { used, of } = need(t, "seats");
+      return {
+        ...{ ...drainOf(t), decisions, project: target?.project ?? null, machine },
+        ...{ seats: of, leads: used || holds === true },
+      };
     },
     acts: true,
   },
@@ -560,18 +602,19 @@ const ACTS: Line<Taken, Results>[] = [
   {
     name: "release cycle",
     step: cycleStep,
-    takes: (t) => ({ ...drainOf(t), shared: sharedNow(t) }),
+    takes: (t) => ({ ...drainOf(t), shared: sharedNow(t), seats: need(t, "seats") }),
     acts: true,
   },
   leadAgain("the session watch"),
   // The start watch first: its confirm and fail run through a usage limit and a work switch that is off.
-  { name: "session watch", step: watchStep, takes: nothing, acts: true },
+  { name: "session watch", step: watchStep, takes: nothing, acts: true, once: true },
   leadAgain("the session requests"),
   {
     name: "session requests",
     step: requestsStep,
     takes: ({ results }) => ({ opening: results.kept?.opening ?? [] }),
     acts: true,
+    once: true,
   },
   { name: "dry words", step: dryWordsStep, takes: nothing },
   {
@@ -624,6 +667,7 @@ const ACTS: Line<Taken, Results>[] = [
       const { releases, releasesGiven, pinMarks } = t.given;
       return releasesGiven || hubConfigured(t.env) ? { list: releases, marks: pinMarks } : null;
     },
+    once: true,
   },
 ];
 

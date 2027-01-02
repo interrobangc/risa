@@ -31,6 +31,7 @@ import { pathsOf } from "./state.ts";
 import { areaLeadsStep } from "./step-area-leads.ts";
 import { keepAliveStep } from "./step-keep-alive.ts";
 import { requestsStep } from "./step-requests.ts";
+import { seatsBy } from "./step-seats-fixture.ts";
 import { watchStep } from "./step-watch.ts";
 import { takeStep } from "./step.ts";
 
@@ -215,7 +216,7 @@ describe("a lead the backlog session asks the coordinator for, by the tick's own
       return result;
     };
     const { kept: leads } = took(areaLeadsStep, { hub: null });
-    const none = { logins: null, inboxHeld: null, away: false, vacant: false, shared: false };
+    const none = { logins: null, inboxHeld: null, away: false, seats: seatsBy(), shared: false };
     const drain = { state: "normal", why: "" };
     const { opening } = took(keepAliveStep, { drain, tick: { accountAt: null }, ...none, leads });
     took(watchStep, {});

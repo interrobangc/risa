@@ -8,7 +8,10 @@
 //
 // - mailbox.file({ project, machine, entries: [{ id, box, verified }], now? }): in one
 //   transaction files each row of PROJECT not yet filed (on any machine), dropped or read, in
-//   ENTRIES' order, stamping taken_at if unset; { filed: [{ id, box, num }] }.
+//   ENTRIES' order, stamping taken_at if unset; { filed: [{ id, box, num }], elsewhere?: [id] }. An entry's `role`
+//   is the seat (fleet's `seats` table) it was taken for: with another machine in it, or for the project's own box at
+//   work in one that reads it first, read for share in that
+//   transaction so no takeover crosses it, the row isn't filed and its id is in `elsewhere`.
 // - mailbox.list({ project, machine, box, done?, now? }): the box's open records, oldest sent
 //   first, then by number; with DONE those done under DONE_KEEP_MS ago too.
 // - mailbox.shown({ project, machine, box, entries: [{ num, gen }], who, now? }): stamps each
@@ -32,11 +35,15 @@
 // - mailbox.summary({ project, machine }): { [box]: { open, last, unshown } }: the count of
 //   open rows, the last number given, the numbers of the first 50 open rows never shown.
 //
+// returnMail(t, { project, role, machine }): in the transaction in which MACHINE takes ROLE's seat, or beats again in one that had lapsed (hub-ops.ts hands
+// it to fleet's seatOps), that role's open mail on any other machine is unfiled, so MACHINE's next pickup files it.
+//
 // Each refuses a missing project or machine, and answers HubOld on a hub below the mailbox
 // migration. A transaction locks its message rows first, then its counters, each in one order,
 // so two never wait on each other.
 import { DONE_KEEP_MS, stampGen } from "./messages.ts";
 import { HubOld, migrationFiles, schemaOf } from "../store/hub-db.ts";
+import { SEAT_LAPSE_MS } from "../store/seat-launch.ts";
 
 /** The mailbox migration's number, from the release's files (renumbered at landing). */
 export const mailboxSchema = () =>
@@ -142,11 +149,47 @@ async function lockUnfiled(t: any, project: string, ids: string[], and = ""): Pr
   return new Set(rows.map((r: any) => r.id));
 }
 
+/** The seats' migration number: a hub below it has no `seats`. */
+const seatsSchema = () =>
+  migrationFiles().find((f: { name: string; n: number }) => f.name === "seats")?.n ?? Infinity;
+
+/** The roles that read the project's box (`""`) before ROLE does, while they are at work (deliver-here.ts roleOf). */
+const aboveOf = (role: string | null): string[] =>
+  role === "coordinator" ? [] : role === "backlog" ? ["coordinator"] : ["coordinator", "backlog"];
+
+/** Whether a seat's row beats, by the hub's clock. */
+const BEATS = `machine is not null and beat_at > clock_timestamp() - make_interval(secs => ${SEAT_LAPSE_MS / 1000})`;
+
+/**
+ * Whether an entry to file, by its `role` (undefined: an older release's, which says none), is another machine's than
+ * MACHINE: that one has the role's seat, or beats as a role that reads the project's box first. The seats this goes by
+ * are held for share till T ends.
+ */
+async function satElsewhere(
+  t: any,
+  { project, machine, entries }: { project: string; machine: string; entries: any[] },
+): Promise<(e: any) => boolean> {
+  const above = (e: any) => (e.box === "" && e.role !== undefined ? aboveOf(e.role) : []);
+  const roles = [...new Set(entries.flatMap((e) => [...(isText(e.role) ? [e.role] : []), ...above(e)]))];
+  if (!roles.length || (await schemaOf(t)) < seatsSchema()) return () => false;
+  const rows = await t.query(
+    `select role, machine, ${BEATS} as beats from seats
+     where project = $1 and role in (select jsonb_array_elements_text($2::text::jsonb)) order by role for share`,
+    [project, JSON.stringify(roles)],
+  );
+  const away = rows.filter((r: any) => r.machine !== null && r.machine !== machine);
+  return (e) => away.some((r: any) => r.role === e.role || (r.beats && above(e).includes(r.role)));
+}
+
 async function fileMail(db: any, a: any) {
   const { project, machine } = await ownerOf(db, "mailbox.file", a);
-  const entries = entriesOf("mailbox.file", a);
-  if (!entries.length) return { filed: [] };
+  const asked = entriesOf("mailbox.file", a);
+  if (!asked.length) return { filed: [] };
   return db.tx(async (t: any) => {
+    // The seats first, then the messages, as a takeover locks them.
+    const away = await satElsewhere(t, { project, machine, entries: asked });
+    const entries = asked.filter((e) => !away(e));
+    const elsewhere = asked.filter(away).map((e) => e.id);
     const ids = entries.map((e) => e.id);
     const free = await lockUnfiled(t, project, ids, "and dropped_at is null and read_at is null");
     const own = entries.filter((e) => free.has(e.id));
@@ -164,8 +207,45 @@ async function fileMail(db: any, a: any) {
       [JSON.stringify(rows), machine, nowOf(a)],
     );
     await setCounters(t, project, machine, last);
-    return { filed: rows.map(({ id, box, num }) => ({ id, box, num })) };
+    return {
+      filed: rows.map(({ id, box, num }) => ({ id, box, num })),
+      ...(elsewhere.length && { elsewhere }),
+    };
   });
+}
+
+/**
+ * The boxes ROLE reads in PROJECT, as it sits down: its own, and the project's (`""`, the coordinator's) for the one who
+ * reads that while nobody above it is at work: the backlog chat, then the dispatcher's machine.
+ */
+async function boxesRead(t: any, project: string, role: string): Promise<string[]> {
+  if (role === "coordinator") return [""];
+  const own = role === "dispatcher" ? [] : [role];
+  if (role === "tender") return own;
+  const atWork = await t.query(`select role from seats where project = $1 and ${BEATS}`, [project]);
+  return atWork.some((r: any) => aboveOf(role).includes(r.role)) ? own : [...own, ""];
+}
+
+/**
+ * ROLE's open mail on any machine but MACHINE, which just took its seat or beats in it again, unfiled: its next pickup
+ * files it there. What lies with a reader above ROLE who only went quiet, its seat still its own, stays there.
+ */
+export async function returnMail(
+  t: any,
+  { project, role, machine }: { project: string; role: string; machine: string },
+): Promise<void> {
+  const rows = await t.query(
+    `update messages set box = null, box_machine = null, num = null, verified = null,
+       shown_at = null, shown_to = '[]', shown = 0, taken_at = null
+     where to_project = $1 and box in (select jsonb_array_elements_text($2::text::jsonb)) and box_machine <> $3
+       and read_at is null and dropped_at is null
+       and not (box = '' and box_machine in (select s.machine from seats s where s.project = $1 and s.machine is not null
+         and s.role in (select jsonb_array_elements_text($4::text::jsonb))))
+     returning id`,
+    [project, JSON.stringify(await boxesRead(t, project, role)), machine, JSON.stringify(aboveOf(role))],
+  );
+  // As new mail is told of (hub-messages.ts), to the machine that has the seat once this commits.
+  if (rows.length) await t.query("select pg_notify('messages', $1)", [project]);
 }
 
 async function listMail(db: any, a: any) {

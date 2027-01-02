@@ -9,7 +9,7 @@
 //   endNoticeText(version)      pure: `ship-v<x-y-z>: v<x> tagged`, the words the coordinator
 //                               read from v0.20.1's ship task
 //   shipEndNotice(version, o)   with a v<version> tag and a coordinator live
-//                               (coordinator-live.ts coordinatorLiveIn), one message to the
+//                               (coordinator-live.ts roleUp, on any machine), one message to the
 //                               project's own mailbox (messaging's deliverLocal, as
 //                               tag-answer.ts posts); none live: nothing posted, a line said;
 //                               a failed post said aloud (stderr), never thrown: the ship has
@@ -17,7 +17,7 @@
 import { execFileSync } from "node:child_process";
 import { hostname } from "node:os";
 import { deliverLocal, ownMailbox } from "../messaging/door.ts";
-import { coordinatorLiveIn, sessionsDirOf } from "../sessions/door.ts";
+import { COORDINATOR, roleUp, sessionsDirOf } from "../sessions/door.ts";
 import { shipRequestName } from "./ship-request.ts";
 
 /** The notice's message, as the writer takes it. */
@@ -41,7 +41,7 @@ export function shipEndNotice(
     project,
     env = process.env,
     git = runGit,
-    coordinatorLive = () => coordinatorLiveIn(sessionsDirOf(main)),
+    coordinatorLive = () => roleUp(COORDINATOR, main, { dir: sessionsDirOf(main), env }),
     post,
     say = (l: string) => process.stdout.write(`${l}\n`),
     warn = (l: string) => process.stderr.write(`${l}\n`),

@@ -56,7 +56,11 @@ describe("how a kept session stands (RISA-5515)", () => {
   });
 
   it("is elsewhere while another machine leads, whatever runs here; the inbox goes by a lease of its own", () => {
-    const facts = { kinds: ["backlog", "inbox"], away: true, unready: { backlog: "pantry leads bread" } };
+    const facts = {
+      kinds: ["backlog", "inbox"],
+      away: ["backlog"],
+      unready: { backlog: "pantry leads bread" },
+    };
     for (const more of [{}, live, CAUSES.usage]) expect(one({ ...facts, ...more }).stands).toBe("elsewhere");
     expect(decide({ ...facts, ...CAUSES.usage })[1].stands).toBe("shut");
   });
@@ -69,9 +73,9 @@ describe("how a kept session stands (RISA-5515)", () => {
     // On a leased project work off leaves no lead: a session that is down is free all the same. Not so where the
     // lead can't be told.
     const unready = { backlog: "no machine leads bread yet" };
-    expect(one({ ...CAUSES.usage, work, unready, vacant: true }).stands).toBe("free");
+    expect(one({ ...CAUSES.usage, work, unready, vacant: ["backlog"] }).stands).toBe("free");
     expect(one({ ...CAUSES.usage, work, unready }).stands).toBeUndefined();
-    expect(one({ ...live, work, unready, vacant: true }).stands).toBeUndefined();
+    expect(one({ ...live, work, unready, vacant: ["backlog"] }).stands).toBeUndefined();
   });
 
   it("names the usage before the login", () => {

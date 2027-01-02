@@ -203,6 +203,7 @@ export const routes: Route[] = [
   ts("slice", "commands", "loops/commands/arms.ts", { notices: true }),
   node("step-up", "build", "loops/build/step-up.ts"),
   node("lead", "fleet", "loops/fleet/lead.ts"),
+  node("seats", "commands", "loops/commands/seats-front.ts"),
   ts("hotfix", "commands", "loops/commands/hotfix-arm.ts", { gone: true }),
   ts("prototype", "commands", "loops/commands/prototype.ts", { help: "lines" }),
   ts("start", "commands", "loops/commands/arms.ts", { gone: true }),

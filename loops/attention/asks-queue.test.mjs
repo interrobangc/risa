@@ -14,6 +14,7 @@ import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
+import { replace, sit } from "../test-support/test-seats.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
@@ -222,3 +223,24 @@ describe("the queue with a fake hub", () => {
     expect(existsSync(join(dir, QUEUE))).toBe(false);
   });
 });
+
+it(
+  "refuses what a session queued that was replaced in its seat before the hub was back, and files another's",
+  async () => {
+    const dir = checkout("seats");
+    const seat = { project: "seats", role: "coordinator" };
+    await sit(hub, { ...seat, machine: "galley", launch: "g1" });
+    vi.stubEnv("RISA_HUB_URL", DEAD);
+    vi.stubEnv("RISA_SEAT_LAUNCH", "g1");
+    createAsk(dir, { ...question("Rye or spelt?", T0), queue: true });
+    vi.stubEnv("RISA_SEAT_LAUNCH", "");
+    createAsk(dir, { ...question("Barley?", T0 + MIN), queue: true });
+    vi.stubEnv("RISA_HUB_URL", hub);
+    await replace(hub, { ...seat, machine: "pantry", launch: "p1" });
+    drainQueue(dir, { now: T0 + 2 * MIN });
+    expect(find(dir, "q1")?.refused).toContain("was taken over");
+    expect(find(dir, "q2")?.hubId).toBeTruthy();
+    expect(call("asks.list", { project: "seats" })).toHaveLength(1);
+  },
+  CASE_MS,
+);

@@ -4,20 +4,22 @@ import { dirname } from "node:path";
 import { cycleLandings, cycleTarget } from "./cycle-facts.ts";
 import type { Drain } from "../scheduling/door.ts";
 import { cycleSessions, cycledEntry } from "../sessions/door.ts";
+import { isSessionSeat } from "../fleet/door.ts";
 import { keptKinds, sessionsKept } from "../shared/dispatch-names.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { launchBin } from "./launch-bin.ts";
 import { run } from "./run.ts";
 import { readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
+import type { SeatsNow } from "./step-seats.ts";
 import type { Step } from "./step.ts";
 
 /** Not while the work switch is off, as the keep-alive opens nothing then. Returns whether it cycled one. */
-export const cycleStep: Step<{ drain: Drain; shared: boolean }> = {
+export const cycleStep: Step<{ drain: Drain; shared: boolean; seats: SeatsNow }> = {
   name: "release-cycle",
-  runs: ({ dryRun, paused, notLead, hubDown }) => !dryRun && !paused && !notLead && !hubDown,
+  runs: ({ dryRun, paused, hubDown }) => !dryRun && !paused && !hubDown,
   fails: "said",
-  step(facts, { drain, shared }, say) {
+  step(facts, { drain, shared, seats }, say) {
     const { p, g, env } = facts;
     const { now, work } = g.facts;
     if (work?.on === false || drain.state !== "normal" || !sessionsKept(env)) return false;
@@ -43,7 +45,10 @@ export const cycleStep: Step<{ drain: Drain; shared: boolean }> = {
       sessions: p.sessions,
       ...cycleLandings({ main: p.main, env, landingDir: p.landing }),
       env,
-      kinds: keptKinds(env, { hub: hubConfigured(env), shared }),
+      // Each goes by its own seat: one another machine has is cycled there.
+      kinds: keptKinds(env, { hub: hubConfigured(env), shared }).filter(
+        (kind) => !isSessionSeat(kind) || seats.of[kind].why === null,
+      ),
       out: say,
       run,
     });

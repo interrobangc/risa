@@ -512,6 +512,8 @@ describe("a state file an older release's home gate wrote", () => {
       targetOf: () => ({ store: {}, project: "bakery" }),
       inboxKeeper: () => null,
       leadTick: () => ({ holds: true, since: "2026-01-01T09:00:00.000Z", took: true }),
+      seatTick: () => ({ holds: true, since: "2026-01-01T09:00:00.000Z", took: true }),
+      seatsNow: () => ({ seats: [] }),
     };
     const facts = {
       p: { main: dir, state },

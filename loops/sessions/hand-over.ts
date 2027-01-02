@@ -62,8 +62,8 @@ export type HandsOver = { session: string; live: boolean };
 /**
  * Whether what the caller asks for is the coordinator's to do: null when the caller does it itself (Risa's
  * own call, a caller that is no backlog-kind session or is a task, a project with no coordinator), else who
- * hands it over. A project has a coordinator while its dispatcher keeps one (coordinatorKept), live just now or
- * not. LIVEONLY (a restart): while one is live, kept or not.
+ * hands it over. A project has a coordinator while its dispatcher keeps one (coordinatorKept), live just now, on
+ * any machine, or not. LIVEONLY (a restart): while one is live, kept or not.
  */
 export function handOverTo({
   main,
@@ -76,11 +76,12 @@ export function handOverTo({
 }): HandsOver | null {
   if (env[NO_HAND_OVER]) return null;
   const dir = env.RISA_SESSIONS_DIR || recordModule().sessionsDirOf(main);
-  const live = liveModule().coordinatorLiveIn(dir);
-  if (liveOnly ? !live : !coordinatorKept(env, hasHub(env))) return null;
+  if (!liveOnly && !coordinatorKept(env, hasHub(env))) return null;
   const session = callerModule().callerIdentity(main, env);
   const record = session ? recordModule().readRecord(dir, session) : null;
-  return session && record?.kind === "backlog" && record.role !== "task" ? { session, live } : null;
+  if (!session || record?.kind !== "backlog" || record.role === "task") return null;
+  const live = liveModule().roleUp(liveModule().COORDINATOR, main, { dir, env });
+  return liveOnly && !live ? null : { session, live };
 }
 
 /** Why `--now` can't have the caller do WHAT itself: a coordinator is live. */

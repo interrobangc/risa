@@ -10,6 +10,12 @@
 //   any other session                     a machine where it is live
 //   no session                            the lead
 //
+// Each role has a seat on the hub (lead-handover), and its mail goes where that is: a row for `backlog`, `coordinator`
+// or `tender` only to the machine whose seat it is, and a row with no session, which the coordinator reads, to the
+// coordinator's, with none at work to the backlog chat's, and with neither to the lead. A `keep` row for a role goes
+// by the seat too, live or not, as its sender's machine may have none to read it. A seat nobody sits in says nothing;
+// one that can't be read leaves the row.
+//
 // In a project that shares the main backlog chat (agent-roles-2) a row for `backlog` is one for `coordinator`
 // (readerOf), a `keep` one too: it is judged as any other row for the coordinator, wherever it was sent.
 //
@@ -27,6 +33,12 @@ export const UNTAKEN_TELL_MS = 30 * 60_000;
 
 /** The sessions every project has: their mail waits on the hub for the machine where one is live. */
 export const STANDING = new Set(["backlog", "coordinator"]);
+
+/** The sessions whose mail goes by their role's seat. */
+const SEATED = new Set([...STANDING, "tender"]);
+
+/** Who sits in a role's seat: this machine (HERE) or another, and whether it beats; "none": nobody, or no seats are in use; null: it can't be read. */
+export type SeatAt = { here: boolean; beats: boolean } | "none" | null;
 
 /** A row as the decision reads it. */
 export type Row = {
@@ -56,6 +68,8 @@ export type Where = {
    * null: not known, so whose a row for `backlog` is isn't either, and it is left on the hub.
    */
   shared: boolean | null;
+  /** Who sits in the seat of ROLE. Unset: no seats are in use. */
+  seat?: (role: string) => SeatAt;
   /** The request of the area's open lead SESSION; false: it is none; null: it may be, the leads unread. Unset: no session is. */
   leadOpen?: (session: string) => string | false | null;
   /** The request of the lead live here as SESSION; null: what is live is no lead, by its record; undefined: SESSION is no lead's name. Unset: none is. */
@@ -73,6 +87,21 @@ export const readerOf = (row: Row, { shared }: Pick<Where, "shared">): string | 
 export function forReader<R extends Row>(row: R, where: Pick<Where, "shared">): R {
   const session = readerOf(row, where);
   return session === (row.session ?? null) ? row : { ...row, session, keep: false };
+}
+
+/**
+ * The role ROW's mail goes by and who sits there: its session's own, or for mail nobody is named for the first of the
+ * coordinator and the backlog chat at work, else the dispatcher's, which the lead holds. Role null: it goes by none.
+ */
+export function roleOf(row: Row, { seat }: Pick<Where, "seat">): { role: string | null; at: SeatAt } {
+  const at = (role: string): SeatAt => (seat ? seat(role) : "none");
+  if (row.session)
+    return SEATED.has(row.session) ? { role: row.session, at: at(row.session) } : { role: null, at: "none" };
+  for (const role of ["coordinator", "backlog"]) {
+    const who = at(role);
+    if (who === null || (who !== "none" && who.beats)) return { role, at: who };
+  }
+  return { role: row.keep === true ? null : "dispatcher", at: "none" };
 }
 
 /**
@@ -184,6 +213,15 @@ export function deliverSteps(
     const led = forLead(given, live, where);
     if (!led) return "leave";
     const { row } = led;
+    const { at } = roleOf(row, where);
+    if (at === null) return "leave";
+    if (at !== "none") {
+      const up = row.keep === true || !row.session || led.live.has(row.session);
+      if (at.here && up) return "copy";
+      const gone = dropDue({ row: { ...row, keep: false }, lead: where.lead, now, leadOpen: where.leadOpen });
+      // One that may be live here keeps its mail until that can be told, as below.
+      return gone && (led.live.unsure?.(row.session ?? "") ?? null) === null ? "drop" : "leave";
+    }
     const holder = row.keep !== true && forSession(row) ? where.holderOf(row.session ?? "") : null;
     if (deliverHere({ row, machine, holder, live: led.live, lead: where.lead })) return "copy";
     if (!dropDue({ row, lead: where.lead, now, leadOpen: where.leadOpen })) return "leave";

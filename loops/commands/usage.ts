@@ -128,10 +128,13 @@ export function usage(n: Names): string {
                               (--model <m>: another model, this session only; a reopen or rotation is Sonnet),
                               Remote Control "inbox", opened in its own directory outside the repository ($RISA_INBOX_DIR, default ~/.risa/inbox; created);
                               the dispatcher keeps it open once you have opened it by hand and trusted the folder
-    lead [take [<project|inbox>]]   which machine leads each project (and keeps the inbox session): the one that
-                              does its release chores and keeps its backlog, coordinator and tender alive, by a
-                              lease on the hub; take moves one here (default: this project's). A lease unrenewed
-                              for ten minutes is taken by another machine with work on
+    lead [take inbox]         which machine does each project's once-per-project chores (its dispatcher's seat,
+                              see seats) and which keeps the inbox session, by a lease on the hub; take inbox moves
+                              that one here. A lease unrenewed for ten minutes is taken by another machine with work on
+    seats [--json]            who sits in each project's seats (coordinator, tender, dispatcher, backlog): machine,
+                              number, since when, its last beat, and why it gives way. Any machine that can work takes
+                              an empty one, or one with no beat for ten minutes; what sat there is refused and closed
+    seats retire <role> [--project <name>]   empty a seat by hand (default: this project's), for any able machine
     slice <topic> <n>         a slice's worktree (orchestrators run this); a stack only for Stack: yes
     slice <topic> <n> --restart   a headless slice's session on its existing worktree: stop it, start it again
                               with the --continue prompt (a dead one after a limit too); nothing else
@@ -821,7 +824,8 @@ export function summaries(n: Names): Record<string, string> {
     inbox: "the inbox agent: ideas in plain words become inbox lines",
     slice: "a slice's worktree (orchestrators run this); --restart its session",
     "step-up": "a Sonnet slice asks to rerun on Opus (run in its worktree)",
-    lead: "which machine leads each project; take a lead here",
+    lead: "which machine does each project's chores and keeps the inbox",
+    seats: "who sits in each project's seats, on which machine; free one",
     hotfix: `a stackless worktree on ${n.hotfixPrefix}<name> for a fix outside any PRD`,
     prototype: "a worktree for a design steered in an outside tool; prints its opening prompt",
     start: "create (or resume) a PRD's worktree and stack",

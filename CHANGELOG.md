@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **No machine leads a project any more (breaking):** its coordinator, its tender, its backlog chat and its dispatcher's once-per-project chores each have a seat of their own on the hub, and any machine that can do the work takes an empty one. A machine that stops loses its seats after ten minutes; one whose account is at its limit or logged out gives up that session's seat after five. From then on what the earlier session sends, lands or ships is refused, it is closed, and its unread mail goes to the new one. `risa seats` lists them, `risa seats retire <role>` frees one. `risa lead take <project>` is refused and names that; `risa lead take inbox` stays. A project does this once, in this order: `risa db migrate` (older releases go on working), this release installed on every machine, then the project's pin raised. Until then the machine that leads keeps everything, so switch a project's work on for another machine only once both have the release. A coordinator, tender or backlog session opened in a terminal before the upgrade has no seat: close it once, and a new one opens by itself. Two projects' own moves to a second machine wait for RISA-6354 and RISA-6355. In `loops/docs/hub.md` the heading "The claims and the lead" is now "The claims and the seats" (RISA-6352, RISA-5448, RISA-5481)
+
 ## v0.69.2
 
 ### Changes a project may need to act on

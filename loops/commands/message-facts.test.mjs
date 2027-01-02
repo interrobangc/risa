@@ -323,7 +323,10 @@ describe("a console's facts", () => {
       "prd-spelt": { topic: "spelt", live: false, idle: false },
       "prd-millet": undefined,
     });
-    expect([facts.self(), facts.lead()]).toEqual([{ project: "bakery", machine: "alpha" }, { lead: null }]);
+    expect([facts.self(), facts.reader("coordinator")]).toEqual([
+      { project: "bakery", machine: "alpha" },
+      { lead: null },
+    ]);
   });
 
   it("say a lead that can't be read isn't known, a send's too, and nobody's where no hub is set (RISA-5465)", async () => {
@@ -335,7 +338,7 @@ describe("a console's facts", () => {
     // Kept by this machine as its own from here on, which is no answer once the hub is away.
     await claimOn("alpha");
     expect(sendFacts(main, { env, log }).reader("bakery", "prd-oats")).toEqual({ holder: "alpha" });
-    expect(consoleFacts(main, { env, hub: down, log }).lead()).toEqual(lost);
+    expect(consoleFacts(main, { env, hub: down, log }).reader("coordinator")).toEqual(lost);
     const facts = sendFacts(main, { env, hub: down, log });
     for (const to of [null, "prd-oats"]) {
       expect(facts.reader("bakery", to), String(to)).toEqual(lost);
@@ -345,7 +348,7 @@ describe("a console's facts", () => {
     const old = async (/** @type {string} */ op) => (op === "leads.list" ? { ready: false } : { claims: [] });
     expect(await facts.reader("bakery", null, old)).toEqual(lost);
     const hubless = { ...env, RISA_HUB_URL: "" };
-    expect(consoleFacts(main, { env: hubless, log }).lead()).toEqual({ lead: null });
+    expect(consoleFacts(main, { env: hubless, log }).reader("coordinator")).toEqual({ lead: null });
     for (const to of [null, "prd-oats"]) {
       const none = sendFacts(main, { env: hubless, log });
       expect(none.reader("bakery", to)).toEqual({ lead: null });
@@ -359,7 +362,7 @@ describe("whether a standing session is up, for a send's line (RISA-5461)", () =
   /** A hub whose presence list is LISTED. */
   const hubOf = (/** @type {any} */ listed) => (/** @type {string} */ op) => {
     if (op !== "facts.list")
-      return { ready: true, claims: [], leads: [{ project: "bakery", machine: "alpha" }] };
+      return { ready: true, claims: [], seats: [], leads: [{ project: "bakery", machine: "alpha" }] };
     if (listed instanceof Error) throw listed;
     return listed;
   };
@@ -393,6 +396,31 @@ describe("whether a standing session is up, for a send's line (RISA-5461)", () =
     expect(await up("backlog", coordinator)).toEqual({ lead: "alpha", up: true });
     expect(await up("backlog", { ready: true, rows: [presence] })).toEqual({ lead: "alpha", up: false });
   });
+});
+
+it("whoever sits in a role's seat reads its mail, and nobody's goes to the first of them at work", async () => {
+  const seat = (/** @type {string} */ role, /** @type {string | null} */ machine, lapsed = false) => ({
+    ...{ project: "bakery", role, machine, lapsed },
+  });
+  const reader = async (/** @type {string | null} */ session, /** @type {any[]} */ seats) => {
+    const hub = (/** @type {string} */ op) =>
+      op === "facts.list"
+        ? { ready: true, rows: [] }
+        : { ready: true, claims: [], seats, leads: [{ project: "bakery", machine: "alpha" }] };
+    const facts = sendFacts(main, { env, hub, log: () => {} });
+    const read = facts.reader("bakery", session);
+    expect(await facts.reader("bakery", session, async (op) => hub(op))).toEqual(read);
+    return read;
+  };
+  const apart = [seat("coordinator", "beta"), seat("backlog", "gamma"), seat("tender", "delta")];
+  expect(await reader("coordinator", apart)).toEqual({ holder: "beta", up: false });
+  expect(await reader("backlog", apart)).toEqual({ holder: "gamma", up: false });
+  expect(await reader("tender", apart)).toEqual({ holder: "delta" });
+  expect(await reader(null, apart)).toEqual({ holder: "beta" });
+  expect(await reader(null, [seat("coordinator", "beta", true), apart[1]])).toEqual({ holder: "gamma" });
+  expect(await reader(null, [seat("coordinator", null)])).toEqual({ lead: "alpha" });
+  // A session with no seat goes by the lead, as ever.
+  expect(await reader("prd-oats", apart)).toEqual({ lead: "alpha" });
 });
 
 describe("a caller", () => {

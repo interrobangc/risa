@@ -117,7 +117,7 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
       ...(check ? ["--check"] : []),
     );
 
-  const fence = () => askFence({ ...o, prd: l.kind === "prd", wait: false, skipped: "", say });
+  const fence = () => askFence({ ...o, wait: false, skipped: "", say });
   if (stage === "finish") {
     const done = finishPlan({ branch: true, check: false });
     if (done.code === 0 && done.out) say(done.out);

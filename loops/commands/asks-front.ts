@@ -41,9 +41,10 @@ import {
   CAPTAIN_SESSION,
   awayNow,
   callerIdentity,
-  coordinatorLiveIn,
+  COORDINATOR,
   factsPaths,
   fromOrchestrator,
+  roleUp,
 } from "../sessions/door.ts";
 import { age } from "../shared/age.ts";
 import { daysOf, dirOf, fail, nowOf, parse } from "./ask-args.ts";
@@ -53,7 +54,7 @@ import {
   goBetweenWord,
   relayFacts,
   relayTimes,
-  whoIsLiveIn,
+  whoIsUpIn,
   windowsOf,
 } from "./ask-facts.ts";
 import { onHeldHub } from "./held-hub.ts";
@@ -345,7 +346,7 @@ async function review(dir: string, word: string | undefined) {
 async function watch(dir: string) {
   process.exitCode = await watchAsks(dir, {
     print: console.log,
-    live: whoIsLiveIn,
+    live: whoIsUpIn,
     windows: windowsOf(),
     // Asked on each pass: the wait of a session that has just started may begin before its record is written.
     shared: () => (chatOf({ dir }) === "main" ? sharingNow() : []),
@@ -353,15 +354,15 @@ async function watch(dir: string) {
 }
 
 /**
- * `asks --to-coordinator <id>`: with a coordinator live (coordinatorLiveIn on the sessions
- * folder), hands the question on (attention's handToCoordinator) and, when handed, puts one
+ * `asks --to-coordinator <id>`: with a coordinator live (roleUp: by the sessions
+ * folder, or on another machine), hands the question on (attention's handToCoordinator) and, when handed, puts one
  * message opening "The tender: " in the project's own mailbox, from the project and machine
  * names `message`'s send uses. One line; not handed, exit 1 with why; with none live, naming
  * `asks --to-user`, nothing changed.
  */
 async function toCoordinator(dir: string, id: string) {
   const { sessionsDir, main } = factsPaths(dir);
-  if (!coordinatorLiveIn(sessionsDir))
+  if (!roleUp(COORDINATOR, main, { dir: sessionsDir }))
     fail(
       `${id} not handed: no coordinator is live. Pass it to the user: ${toolCmd.prd} asks --to-user ${id}`,
     );

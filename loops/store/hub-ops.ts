@@ -25,6 +25,8 @@
 // - run_turns.append, run_turns.positions: the agents' conversations as each machine's courier publishes them
 //   (loops/messaging/hub-run-turns.ts).
 // - facts.publish, facts.list: the machines' facts (fleet's factOps, loops/fleet/state-facts.ts).
+// - seats.take, beat, yield, retire, list, mine: who sits in each role of a project (fleet's seatOps,
+//   loops/fleet/seat-hub.ts).
 // - notes.add({ project, text }): files one coordinator note (agent-roles: loops/sessions/coordinator.ts)
 //   and returns its id; refuses an empty text or one over NOTE_MAX characters.
 // - notes.list({ project }): PROJECT's notes, oldest first: [{ id, text, at }].
@@ -104,7 +106,10 @@
 // Claims come back ordered by project and topic; `at` and `renewedAt` as ISO strings
 // (timestamptz, so a time without milliseconds comes back with them).
 //
-// Run as a program it is the child: it reads { op, args } as JSON on stdin, connects to
+// A call carries its caller's `launch`, when it has one: an act of one replaced in its seat is refused (SeatLost,
+// seat-fence.ts).
+//
+// Run as a program it is the child: it reads { op, args, launch } as JSON on stdin, connects to
 // RISA_HUB_URL, refuses a hub below LOWEST_SCHEMA (HubOld), runs the operation and prints
 // one line: { ok: true, result } or { ok: false, error: { name, message, … } }.
 import { readFileSync, realpathSync, writeSync } from "node:fs";
@@ -113,15 +118,16 @@ import { CLAIMS_V, claimTopic, drop, land, renew } from "../scheduling/claim-rul
 import type { Claim, Claims, Edit } from "../scheduling/claim-rules.ts";
 import { HubDown, HubOld, LOWEST_SCHEMA, connect, iso, migrationFiles, schemaOf } from "./hub-db.ts";
 import type { Db, Tx } from "./hub-db.ts";
+import { dbFor } from "./seat-fence.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
 import { SKEPTIC_OPS } from "../review/hub-skeptics.ts";
 import { answersOps, asksOps, phoneOps } from "../attention/door.ts";
-import { consoleOps, mailOps, runTurnsOps, turnsOps } from "../messaging/door.ts";
+import { consoleOps, mailOps, returnMail, runTurnsOps, turnsOps } from "../messaging/door.ts";
 import { JOURNAL_OPS } from "../landing/hub-journal.ts";
 import { LINE_RULES, NOTE_MAX, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
 import { costOps, providerUsageOps } from "../usage/door.ts";
-import { factOps, leadOps } from "../fleet/door.ts";
+import { factOps, leadOps, seatOps } from "../fleet/door.ts";
 
 // pg_advisory_xact_lock's first key for claims.edit; the second is the project's hash.
 const CLAIMS_LOCK = 1325;
@@ -654,6 +660,8 @@ export const OPS = {
   ...runTurnsOps,
   ...factOps,
   ...leadOps,
+  // Whoever takes a role's seat gets its open mail, in the same transaction.
+  ...seatOps(returnMail),
   "notes.add": addNote,
   "notes.list": listNotes,
   "notes.done": doneNotes,
@@ -709,7 +717,7 @@ export type KeptDb = { db?: Db; url?: string };
  */
 export async function runOp(
   url: string | undefined,
-  { op, args }: { op: string; args?: any } = {} as any,
+  { op, args, launch }: { op: string; args?: any; launch?: string | null } = {} as any,
   { signal, env, keep }: { signal?: AbortSignal; env?: NodeJS.ProcessEnv; keep?: KeptDb } = {},
 ) {
   try {
@@ -736,7 +744,8 @@ export async function runOp(
         if (schema < LOWEST_SCHEMA) throw new HubOld(schema);
       }
       keeping = keep !== undefined && !url.startsWith("pglite:");
-      const result = (await (OPS as Record<string, (db: Db, args?: any) => unknown>)[op](db, args)) ?? null;
+      const act = (OPS as Record<string, (db: Db, args?: any) => unknown>)[op];
+      const result = (await act(await dbFor(db, op, launch, args), args)) ?? null;
       return { ok: true, result };
     } catch (e) {
       if (e instanceof HubDown) keeping = false;

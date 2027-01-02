@@ -88,12 +88,18 @@ export const shipModel = () => describe("task", { when: "request" }).model.claud
 
 /**
  * The message asking the coordinator to open the ship task: the user's yes quoted, the
- * exact request line.
+ * exact request line. WORDS: the brief itself, for a coordinator on another machine than the file's.
  */
-export function shipMessage(version: string, brief: string, answered: string | null) {
+export function shipMessage(
+  version: string,
+  brief: string,
+  answered: string | null,
+  words: string | null = null,
+) {
   const day = answered ? ` (${String(answered).slice(0, 10)})` : "";
   return (
     `The user answered the tag proposal${day}: "Tag v${version}". Open the ship task, ` +
-    `unless one is open: risa session request task ${shipRequestName(version)} --brief ${brief} --model ${shipModel()}`
+    `unless one is open: risa session request task ${shipRequestName(version)} --brief ${words === null ? brief : "<file>"} --model ${shipModel()}` +
+    (words === null ? "" : `\n\nThe brief, to write to that <file> as it stands:\n\n${words}`)
   );
 }

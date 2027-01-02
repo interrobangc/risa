@@ -28,6 +28,7 @@ import {
   together,
   useQueueFixture,
 } from "../test-backlog-queue-fixture.mjs";
+import { replace, sit } from "../../loops/test-support/test-seats.ts";
 import { lineWith } from "../../loops/test-support/line-with.ts";
 
 useQueueFixture("backlog-queue-faults-");
@@ -108,6 +109,26 @@ describe("a command killed between its entry's write and its removal", () => {
 });
 
 describe("draining", () => {
+  it(
+    "refuses a change queued by a session since replaced in its seat, and files the next",
+    async () => {
+      const url = String(envOf().RISA_HUB_URL);
+      const seat = { project: "sample", role: "backlog" };
+      await sit(url, { ...seat, machine: "galley", launch: "g1" });
+      put(side.queue, { ...entry(["note", "B-1", "from-the-old"]), launch: "g1" });
+      put(side.queue, entry(["note", "B-1", "from-a-terminal"]));
+      await replace(url, { ...seat, machine: "pantry", launch: "p1" });
+      await list();
+      expect(refused(side.queue).map((/** @type {any} */ e) => e.refused)).toEqual([
+        expect.stringContaining("was taken over"),
+      ]);
+      expect(unfiled(side.queue)).toEqual([]);
+      expect(notesOf("B-1")).toContain("from-a-terminal");
+      expect(notesOf("B-1")).not.toContain("from-the-old");
+    },
+    scaledWait(120_000),
+  );
+
   it(
     "three started against a hub slow to refuse all queue, one hub call in all; a fourth makes none",
     async () => {

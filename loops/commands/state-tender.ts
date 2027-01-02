@@ -24,11 +24,13 @@ import type { SessionRecord } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { keptFolder } from "../shared/kept-files.ts";
 import { commandLine } from "../shared/processes.ts";
+import { dropSeatLaunch } from "../store/seat-launch.ts";
 import { nightlyIfDue } from "../store/db-dump.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { readAccounts, staleMsOf, usageFolder } from "../usage/door.ts";
 import { rankScan } from "./ask-rank-scan.ts";
 import { providerUsageScan } from "./provider-usage-scan.ts";
+import { seatScan } from "./seat-scan.ts";
 import { tryArgs, tryRanked } from "./state-tender-try.ts";
 import { tellStuck } from "./stuck-turns.ts";
 
@@ -74,6 +76,7 @@ export function scanners({ keep = true } = {}): Scanners {
         tellStuck: (what) => tellStuck(what, { repos }),
       }),
     ranked: rankScan,
+    seats: (o) => seatScan(o, (main) => readRecords(sessionsDirOf(main), undefined, { kept: sessionFiles })),
     usage: keep ? providerUsageScan() : async () => {},
     call: (db, op, args) => (OPS as Record<string, (db: any, args: any) => Promise<any>>)[op](db, args),
     nightly: (o) => nightlyIfDue(o),
@@ -111,7 +114,9 @@ if (isMain(import.meta.url)) {
     tryRanked(scanners({ keep: false }), tried).then((code) => {
       process.exitCode = code;
     });
-  else
+  else {
+    // It outlives the session that started it, and acts for none.
+    dropSeatLaunch(process.env);
     runTender(scanners()).then(
       (code) => process.exit(code),
       (e) => {
@@ -119,4 +124,5 @@ if (isMain(import.meta.url)) {
         process.exit(1);
       },
     );
+  }
 }

@@ -1,21 +1,24 @@
 // The project's lead as a step of the tick (fleet-reconciler, RISA-1333; a project with `inbox` only), and what
 // the lead alone does before the pick: the tag proposal, and the answers given on other machines. No machine is
-// named anywhere: the lead is a lease on the hub (fleet's leadTick), taken by a machine with work on when it is
-// free or lapsed. A project with no inbox store has no lease, and all of it runs here.
+// named anywhere: the lead sits in the project's `dispatcher` seat on the hub (fleet's seatTick), taken by a machine
+// with work on when it is free, lapsed or given way. The inbox session's lease is another thing (fleet's leadTick).
+// A project with no inbox store has neither, and all of it runs here.
+import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { listAsks } from "../attention/door.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { WORK_VAR, workSwitch } from "../config/machine.ts";
-import { LEAD_RENEW_MS } from "../fleet/door.ts";
+import { INBOX_LEAD, LEAD_RENEW_MS } from "../fleet/door.ts";
 import type { LeadAnswer } from "../fleet/door.ts";
 import { answerStep, tagHere, tagStep } from "../landing/door.ts";
 import { isLateCard } from "../planning/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
+import { hubConfigured } from "../store/hub-outage.ts";
 import { machineOf } from "./facts.ts";
 import { START_GRACE_MS, workOffWhy } from "./keep-alive.ts";
 import type { FleetDigest, homeModule } from "./project-load.ts";
-import { readState } from "./state.ts";
+import { readState, updateState } from "./state.ts";
 import type { HubCall } from "./step-early.ts";
 import { reportDoor, stepDoor } from "./step-door.ts";
 import { tellLead } from "./step-notice.ts";
@@ -31,6 +34,8 @@ export type LeadNow = {
   inboxWhy: string | null;
   /** Whether this machine leads the project; null: no lease in use (no inbox store). */
   holds: boolean | null;
+  /** The launch this dispatcher sits in its seat by, which its once-per-project acts go by; null: it doesn't. */
+  launch: string | null;
   /** Since when this machine has held the lease, which names its term; null: it doesn't, or none is in use. */
   since: string | null;
   /** Whether another machine was read as the project's lead: `notLead` says more than that. */
@@ -60,10 +65,27 @@ const real = (p: string) => {
 function notHolding(answer: LeadAnswer, name: string, me: string) {
   if ("unknown" in answer) return `${name}'s lead isn't known (${answer.unknown})`;
   if (!("machine" in answer)) return null;
-  const take = `${toolCmd.prd} lead take ${name}`;
-  return answer.machine
-    ? `${answer.machine} leads ${name}, not ${me} (${take} moves it here)`
-    : `no machine leads ${name} yet`;
+  const how =
+    name === INBOX_LEAD
+      ? `${toolCmd.prd} lead take ${name} moves it here`
+      : `${toolCmd.prd} seats retire dispatcher frees it`;
+  if (answer.machine) return `${answer.machine} leads ${name}, not ${me} (${how})`;
+  return answer.why ? `${me} can't lead ${name}: ${answer.why}` : `no machine leads ${name} yet`;
+}
+
+/** The launch this dispatcher goes by, made once a process; `again`: another from here on. */
+function launchIn({ p }: StepFacts, say: Say) {
+  const make = () => {
+    const id = randomUUID();
+    // Kept or not, it is this tick's: another of this machine's takes its seat over under the same number.
+    orSay("its launch wasn't kept in the state", say, () =>
+      updateState(p.state, (s) => void (s.launch = { pid: process.pid, id })),
+    );
+    return id;
+  };
+  const was = readState(p.state).launch;
+  const now = { id: was && was.pid === process.pid ? was.id : make() };
+  return { now: () => now.id, again: () => (now.id = make()) };
 }
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -78,7 +100,7 @@ function orSay(what: string, say: Say, act: () => void) {
 }
 
 /**
- * The lead: this machine takes the project's lease when it is free or lapsed, and renews its own. Another
+ * The lead: this machine takes the project's dispatcher seat when it is free or lapsed, and keeps its own. Another
  * machine's lead stops only what is done once per project and the standing sessions' keep-alive; topics start,
  * plan, resume and rotate on every machine with work on. The inbox session's lease is the inbox keeper's alone.
  * A dry run takes nothing: it reads who leads.
@@ -95,6 +117,7 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       workOff: null,
       inboxWhy: null,
       holds: null,
+      launch: null,
       since: null,
       away: false,
       vacant: false,
@@ -118,13 +141,26 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       now.keepsInbox = keeper !== null && real(keeper.main) === real(p.main);
       const ask = (project: string): LeadAnswer => {
         const how = { store, env, log: say, ...(hub ? { hub } : {}) };
-        if (!mode.dryRun) return home.leadTick({ project, machine: me, work: work.on, ...how });
-        // A dry run takes nothing: a lease that is free or lapsed reads as this machine's to take.
-        const leads = home.leadsNow(how);
-        const row = leads[project];
-        if (row?.machine === me || ((!row || row.lapsed) && work.on))
-          return { holds: true, since: "", took: false };
-        return { holds: false, machine: row?.machine ?? null };
+        const asked = { project, machine: me, work: work.on, ...how };
+        if (!mode.dryRun && project === home.INBOX_LEAD) return home.leadTick(asked);
+        if (!mode.dryRun) {
+          const launch = launchIn(facts, say);
+          const seat = home.seatTick({ ...asked, launch: launch.now(), newLaunch: launch.again });
+          if ("holds" in seat && seat.holds) now.launch = launch.now();
+          return seat;
+        }
+        // A dry run takes nothing: a seat or a lease that is free or lapsed reads as this machine's to take.
+        const free = (row: { machine: string | null; lapsed: boolean } | undefined): LeadAnswer =>
+          row?.machine === me || ((!row?.machine || row.lapsed) && work.on)
+            ? { holds: true, since: "", took: false }
+            : { holds: false, machine: row?.machine ?? null };
+        if (project !== home.INBOX_LEAD && (hub || hubConfigured(env))) {
+          const seats = home.seatsNow(project, how);
+          if ("unknown" in seats) return seats;
+          const seat = seats.seats.find((s) => s.role === "dispatcher");
+          return free(seat && { machine: seat.machine, lapsed: seat.lapsed || seat.yielded });
+        }
+        return free(home.leadsNow(how)[project]);
       };
       const answer = ask(name);
       // The answer stands from here: the lease is taken or renewed, so nothing after it that fails makes this
@@ -170,7 +206,7 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
         );
     } catch (e) {
       const why = `the lead couldn't be read (${wordsOf(e)})`;
-      Object.assign(now, { notLead: why, inboxWhy: why, holds: false });
+      Object.assign(now, { notLead: why, inboxWhy: why, holds: false, launch: null });
       say(`lead: ${why}: its release chores and standing sessions wait`);
     }
     return now;
@@ -189,29 +225,27 @@ export const leadAgainStep: Step<
   name: "lead",
   runs: ({ dryRun, hubDown }) => !dryRun && !hubDown,
   fails: "throws",
-  step({ env }, { home, hub, lead }, say) {
+  step(facts, { home, hub, lead }, say) {
+    const { env } = facts;
     const askedAt = Date.now();
     const { target, me } = lead;
     if (!home || !target || askedAt - lead.askedAt < LEAD_RENEW_MS) return null;
     if (lead.holds !== true && lead.inboxWhy !== null) return null;
     const { store, project: name } = target;
+    const now = { ...lead, askedAt };
     const ask = (project: string): LeadAnswer => {
       try {
-        return home.leadTick({
-          project,
-          machine: me,
-          work: true,
-          store,
-          env,
-          log: say,
-          ...(hub ? { hub } : {}),
-        });
+        const asked = { project, machine: me, work: true, store, env, log: say, ...(hub ? { hub } : {}) };
+        if (project === home.INBOX_LEAD) return home.leadTick(asked);
+        const launch = launchIn(facts, say);
+        const seat = home.seatTick({ ...asked, launch: launch.now(), newLaunch: launch.again });
+        now.launch = "holds" in seat && seat.holds ? launch.now() : null;
+        return seat;
       } catch (e) {
         // fallback: an answer that can't be had is a lead that isn't known, said below
         return { unknown: wordsOf(e) };
       }
     };
-    const now = { ...lead, askedAt };
     if (lead.holds === true) {
       const answer = ask(name);
       const lost = notHolding(answer, name, me);

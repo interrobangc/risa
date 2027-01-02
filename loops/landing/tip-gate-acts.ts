@@ -134,7 +134,7 @@ export async function runGate(
   function landingCheck(): PhaseResult {
     const force = o.force && o["by-user"];
     return askFence({
-      ...{ branch: o.branch, main: o.main, prd: l.kind === "prd", force: o.force, byUser: o["by-user"] },
+      ...{ branch: o.branch, main: o.main, force: o.force, byUser: o["by-user"] },
       ...{ wait: !force, skipped: o.skipped, say },
     });
   }
