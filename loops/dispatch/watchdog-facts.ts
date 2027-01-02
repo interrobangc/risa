@@ -27,22 +27,36 @@ import type { WatchdogFacts, WatchdogState } from "./watchdog-rules.ts";
 export const unreadable = (file: string, why: string) =>
   console.log(`watchdog.ts: couldn't read ${file}: ${why}`);
 
-/** The last boot, in ms: RISA_BOOT_TIME (epoch seconds), else sysctl kern.boottime; null if unknown. */
-export function bootTime(env = process.env) {
+/** Where the boot time is read (a test's stand-ins): the platform, Linux's /proc/stat and the Mac's `sysctl`. */
+export type BootSource = { platform: string; stat: () => string; sysctl: () => string };
+
+const bootHere: BootSource = {
+  platform: process.platform,
+  stat: () => readFileSync("/proc/stat", "utf8"),
+  sysctl: () =>
+    execFileSync("sysctl", ["-n", "kern.boottime"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }),
+};
+
+/**
+ * The last boot, in ms: RISA_BOOT_TIME (epoch seconds), else on Linux /proc/stat's `btime`, on a Mac
+ * `sysctl kern.boottime`; null if unknown, said in one line.
+ */
+export function bootTime(env = process.env, source: Partial<BootSource> = {}) {
   if (env.RISA_BOOT_TIME) {
     const n = Number(env.RISA_BOOT_TIME);
     return Number.isFinite(n) && n > 0 ? n * 1000 : null;
   }
+  const { platform, stat, sysctl } = { ...bootHere, ...source };
   try {
-    const out = execFileSync("sysctl", ["-n", "kern.boottime"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    const m = /sec\s*=\s*(\d+)/.exec(out);
-    return m ? Number(m[1]) * 1000 : null;
+    const m = platform === "linux" ? /^btime\s+(\d+)\s*$/m.exec(stat()) : /sec\s*=\s*(\d+)/.exec(sysctl());
+    if (!m) throw new Error(platform === "linux" ? "no btime line in /proc/stat" : "sysctl gave no seconds");
+    return Number(m[1]) * 1000;
   } catch (e) {
-    // fallback: kern.boottime is macOS's own; elsewhere the boot time is unknown by design
-    if (process.platform === "darwin")
+    // fallback: unknown, so a project taken down before a restart stays down; other systems have no reader by design
+    if (platform === "darwin" || platform === "linux")
       console.log(`watchdog.ts: couldn't read the boot time: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
