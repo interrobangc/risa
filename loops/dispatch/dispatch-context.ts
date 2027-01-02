@@ -60,6 +60,8 @@ export type ContextSession = {
   pid: number;
   kind?: string;
   role?: string;
+  /** A lead's (`--here`): the one machine it runs on. */
+  leadHere?: string;
   topic?: string;
   managed?: boolean;
   live: boolean;
@@ -84,6 +86,8 @@ export type ContextAction =
 export type RotationGates = {
   project?: string | null;
   inbox?: string | null;
+  /** The repo's work switch is off: what holds a lead kept on one machine, which no other gate does. */
+  workOff?: string | null;
   /** By kind, over `project`: whose each standing session is, where each has a seat of its own (step-seats.ts). */
   seats?: Record<string, string | null>;
 };
@@ -184,7 +188,8 @@ function rotateNow(
   { gates, running, briefs }: { gates: RotationGates; running: Set<string>; briefs: Record<string, number> },
 ): ContextAction {
   const { name: session, pid } = s;
-  const gated = rotationGate(s.kind, gates, s.topic);
+  // A lead kept on one machine is that machine's, whichever leads the project.
+  const gated = s.leadHere ? (gates.workOff ?? null) : rotationGate(s.kind, gates, s.topic);
   if (gated) return { type: "gated", session, pid, why: gated };
   if (running.has(session)) return { type: "hold", session };
   if (s.kind === "inbox") return { type: "rotate-inbox", session, pid, topic };

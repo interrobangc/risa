@@ -304,6 +304,11 @@ describe("a machine that isn't the lead (RISA-1084, fleet-reconciler)", () => {
     ]);
     // A topic's session is its own machine's: it rotates whoever leads.
     expect(types(decide({ ...prd, gates }))).toEqual(["answered", "rotate"]);
+    // A lead kept on this machine is its own (RISA-6379).
+    const [kept] = backlog.sessions;
+    const pinned = { ...backlog, sessions: [{ ...kept, leadHere: "galley" }] };
+    expect(types(decide({ ...pinned, gates }))).toEqual(["answered", "rotate-backlog"]);
+    expect(types(decide({ ...pinned, gates: { ...gates, workOff: "off" } }))).toEqual(["answered", "gated"]);
     expect(rotationGate("prd", gates, "x")).toBeNull();
     expect(rotationGate("backlog", gates)).toBe(AWAY);
     // The inbox session reads its own gate: open, it still rotates.

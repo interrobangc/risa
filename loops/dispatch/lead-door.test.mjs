@@ -159,16 +159,17 @@ describe("a lead the backlog session asks the coordinator for, by the tick's own
     const send = () => (/** @type {any} */ m) => (sent.push(m), "sent");
     return sessionCommand(args, { plans: none, send, report: none, topics: () => [], chat: none });
   };
-  /** AREA's lead, asked for by the backlog session and opened by the coordinator on its message: the request. */
-  const asked = async (/** @type {string} */ area) => {
+  /** AREA's lead, asked for by the backlog session and opened by the coordinator on its message, on skiff where MORE words ask for it: the request. */
+  const asked = async (/** @type {string} */ area, /** @type {string[]} */ ...more) => {
     const brief = join(made.root, "brief.md");
     writeFileSync(brief, `Fictional: keep the ${area} right.\n`);
     writeRecord(String(made.env.RISA_SESSIONS_DIR), "backlog", { kind: "backlog" });
-    await session("backlog", "request", "lead", area, "--brief", brief);
+    await session("backlog", "request", "lead", area, "--brief", brief, ...more);
     const [message] = sent.splice(0);
     expect(message).toMatchObject({ project: HARBOUR, session: "backlog", to: "coordinator" });
     const id = /session open (r\d+)/.exec(message.text)?.[1] ?? "";
     expect(readRequest(dir, id)).toMatchObject({ state: "asked", role: "lead", from: "backlog" });
+    if (more.length) vi.stubEnv("RISA_MACHINE_NAME", "skiff");
     await session("coordinator", "open", id);
     return id;
   };
@@ -180,9 +181,16 @@ describe("a lead the backlog session asks the coordinator for, by the tick's own
   /** Whether MACHINE goes down as it launches: the launch is never seen to end or to have started anything. */
   let lost = false;
   /** One tick's lead steps on MACHINE at the time AT, in the tick's order, over the sessions its records say are live: the launches made. */
-  const tick = (/** @type {string} */ machine, /** @type {number} */ at) =>
-    onHeldHub(() => steps(machine, at));
-  const steps = (/** @type {string} */ machine, /** @type {number} */ at) => {
+  const tick = (
+    /** @type {string} */ machine,
+    /** @type {number} */ at,
+    /** @type {string | null} */ notLead = null,
+  ) => onHeldHub(() => steps(machine, at, notLead));
+  const steps = (
+    /** @type {string} */ machine,
+    /** @type {number} */ at,
+    /** @type {string | null} */ notLead,
+  ) => {
     vi.stubEnv("RISA_MACHINE_NAME", machine);
     vi.stubEnv("RISA_SESSIONS_DIR", recordsOf(machine));
     launch.mockImplementation((...ask) => {
@@ -206,7 +214,7 @@ describe("a lead the backlog session asks the coordinator for, by the tick's own
     };
     const facts = /** @type {any} */ ({
       ...{ p, g, env, handed: { sessionsLiveOnHub: () => new Set() } },
-      mode: { dryRun: false, notLead: null, limited: false, workOff: null, paused: false, hubDown: false },
+      mode: { dryRun: false, notLead, limited: false, workOff: null, paused: false, hubDown: false },
       tell: (/** @type {string} */ text, /** @type {string} */ to) => void told.push({ text, to }),
     });
     /** STEP's result: a step that threw said so and gave none. @type {(step: any, earlier: any) => any} */
@@ -216,7 +224,7 @@ describe("a lead the backlog session asks the coordinator for, by the tick's own
       return result;
     };
     const { kept: leads } = took(areaLeadsStep, { hub: null });
-    const none = { logins: null, inboxHeld: null, away: false, seats: seatsBy(), shared: false };
+    const none = { logins: null, inboxHeld: null, away: !!notLead, seats: seatsBy(), shared: false };
     const drain = { state: "normal", why: "" };
     const { opening } = took(keepAliveStep, { drain, tick: { accountAt: null }, ...none, leads });
     took(watchStep, {});
@@ -317,4 +325,39 @@ describe("a lead the backlog session asks the coordinator for, by the tick's own
       expect(told).toEqual([{ text: expect.stringContaining("lead-berths is up"), to: "backlog" }]);
     },
   );
+
+  it(
+    "asked for with --here opens and comes back on that machine alone, though another leads the project (RISA-6379)",
+    long,
+    async () => {
+      const away = "skiff leads harbour";
+      const id = await asked("slips", "--here");
+      const now = Date.now();
+      // Opened by the coordinator on skiff, it stays galley's.
+      expect(readRequest(dir, id)).toMatchObject({ machine: "galley", here: "galley", state: "pending" });
+      expect(tick("skiff", now)).toEqual([]);
+      expect(tick("galley", now, away)).toEqual([expect.stringMatching(/ lead-slips .*--role lead /)]);
+      expect(row("slips")).toMatchObject({ request: id, here: "galley" });
+      expect(up("galley", "lead-slips")).toMatchObject({ live: true, record: { leadHere: "galley" } });
+      tick("galley", now + 2 * MIN, away);
+      expect(readRequest(dir, id)?.confirmedAt).toBeTruthy();
+
+      // Down, and long past any watch.
+      const died = processes.find((p) => p.pid === up("galley", "lead-slips")?.record.pid);
+      died?.kill("SIGKILL");
+      await new Promise((gone) => died?.once("exit", gone));
+      forgetBgCalls(made.root);
+      const later = now + 60 * MIN;
+      expect(tick("skiff", later)).toEqual([]);
+      expect(tick("galley", later, away)).toEqual([
+        expect.stringMatching(/open-session\.sh lead-slips --main-checkout$/),
+      ]);
+      expect(up("galley", "lead-slips")).toMatchObject({ live: true, record: { leadHere: "galley" } });
+    },
+  );
+
+  it("asked for without it waits where another machine leads the project", async () => {
+    await asked("weirs-2");
+    expect(tick("galley", Date.now(), "skiff leads harbour")).toEqual([]);
+  });
 });

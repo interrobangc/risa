@@ -101,7 +101,7 @@ export const claimsStep: Step<
   fails: "throws",
   step({ env }, { fleet, home, at }, say) {
     const placing = env.RISA_FLEET_PLACEMENT !== "off";
-    const gates: RotationGates = { project: at.notLead, inbox: at.inboxWhy };
+    const gates: RotationGates = { project: at.notLead, inbox: at.inboxWhy, workOff: at.workOff };
     const now: ClaimsNow = { placing, claimsTarget: null, claimsRead: null, lanes: [], gates };
     if (!placing || !fleet?.claimsNow || !home) return now;
     try {

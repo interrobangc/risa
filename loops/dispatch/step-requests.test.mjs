@@ -1,6 +1,9 @@
 // The session requests' step (step-requests.ts) through a fake door: what it does with one request, and in
 // what order. The whole step on real files is dispatch-requests.test.mjs's.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { fakeDoor } from "./step-door-fixture.ts";
 import { actOnRequest, requestsStep } from "./step-requests.ts";
 import { takeStep } from "./step.ts";
@@ -129,10 +132,17 @@ describe("a session request", () => {
 
   it("opens nothing where another machine leads, saying so in a dry run alone", () => {
     const notLead = "galileo leads bakery";
+    const dir = testTempDir("requests-away-");
+    const p = { requests: dir, state: join(dir, "state.json") };
+    const g = { records: [], processes: () => new Map(), facts: { now: NOW } };
+    writeFileSync(
+      join(dir, "r1.json"),
+      JSON.stringify({ ...request, state: "pending", requestedAt: "2026-01-01" }),
+    );
     const taken = (/** @type {boolean} */ dryRun) =>
       takeStep(
         requestsStep,
-        /** @type {any} */ ({ mode: { dryRun, notLead, limited: false, hubDown: false } }),
+        /** @type {any} */ ({ p, g, env: {}, mode: { dryRun, notLead, limited: false, hubDown: false } }),
         { opening: [] },
       );
     expect(taken(true)).toEqual({ lines: [`session request: waits (${notLead})`], result: false });

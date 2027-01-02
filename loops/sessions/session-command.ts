@@ -2,7 +2,8 @@
 // A session can't open one from its own shell, so it files a request and the dispatcher's next tick opens it.
 //
 //   session start                 what this session reads first (start-reading.ts)
-//   session request backlog|researcher|lead|task <name> [--interactive] [--for <reason>] [--brief <file>] [--model <m>] [--now]
+//   session request backlog|researcher|lead|task <name> [--interactive] [--for <reason>] [--brief <file>] [--model <m>]
+//                         [--effort <e>] [--here] [--now]
 //                                 a backlog-kind session's goes to the coordinator (hand-over.ts), which opens it:
 //                                 it is kept as `asked`, and a message brings the asker what came of it
 //                                 a lead's (<name>: its area) is checked first and its brief kept (lead-request.ts)
@@ -257,16 +258,20 @@ function requestOptions([kind, name, ...opts]: string[]) {
   const given: Record<string, string> = {};
   let interactive = false;
   let now = false;
+  let here = false;
   for (let i = 0; i < opts.length; i++) {
     if (opts[i] === "--interactive") interactive = true;
     else if (opts[i] === "--now") now = true;
+    else if (opts[i] === "--here") here = true;
     else {
       const [flag, value] = [opts[i] ?? "", opts[++i]];
-      if (!["--brief", "--model", "--for"].includes(flag) || !value) throw new RequestError(USAGE);
+      if (!["--brief", "--model", "--effort", "--for"].includes(flag) || !value)
+        throw new RequestError(USAGE);
       given[flag] = value;
     }
   }
   const { "--brief": brief = null, "--model": model = null, "--for": reason = null } = given;
+  const { "--effort": effort = null } = given;
   if (!validName(name)) throw new RequestError(NAME_RULE);
   if (brief) {
     const why = briefProblem(brief);
@@ -274,12 +279,12 @@ function requestOptions([kind, name, ...opts]: string[]) {
   }
   const role = kind === "backlog" ? null : kind;
   // Before the brief is read for a plan edit already made, which files nothing.
-  checkAsked({ role, brief, interactive, reason });
+  checkAsked({ role, brief, interactive, reason, model, effort, here });
   if (!role && !reason)
     throw new RequestError(
       `an extra backlog session says what it is for: --for ${REASONS.join("|")}. Research, or anything else, is a researcher's: ${toolCmd.prd} session request researcher ${name}`,
     );
-  return { name, role, brief, model, reason, interactive, now };
+  return { name, role, brief, model, effort, here, reason, interactive, now };
 }
 
 /** What an unmarked researcher's or extra backlog session's request says of it, so its asker tells the user. */
@@ -324,6 +329,6 @@ function open(dir: string, args: string[]) {
     );
   const r = openRequest(dir, id);
   console.log(
-    `${r.id}: \`${r.remote}\`${r.interactive ? ", interactive," : ""} opens on this machine at the dispatcher's next tick; ${r.from ?? "its asker"} is told what came of it`,
+    `${r.id}: \`${r.remote}\`${r.interactive ? ", interactive," : ""} opens on ${r.here ?? "this machine"} at the dispatcher's next tick; ${r.from ?? "its asker"} is told what came of it`,
   );
 }

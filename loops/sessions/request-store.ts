@@ -36,6 +36,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { ConfigError, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
+import { EFFORTS } from "../config/machine.ts";
 import { describe, nameOf } from "../roles/door.ts";
 import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { withRetry } from "../store/hub-db.ts";
@@ -52,7 +53,7 @@ import { ageOf, gone, withRequestLock } from "./request-lock.ts";
 export const REASONS = ["triage", "items", "card", "prd"] as const;
 
 /** The usage of `risa session`, which a refused request ends with too. */
-export const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|lead|task <name> [--interactive] [--for ${REASONS.join("|")}] [--brief <file>] [--model <m>] [--now] | ${toolCmd.prd} session open <rN> | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>] | ${toolCmd.prd} session mark <session> --interactive|--unmark | ${toolCmd.prd} session leads | ${toolCmd.prd} session charter --from <file> --okayed "<the user's words>" | ${toolCmd.prd} session close lead-<area> --by "<the user's words>"`;
+export const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|lead|task <name> [--interactive] [--for ${REASONS.join("|")}] [--brief <file>] [--model <m>] [--effort <e>] [--here] [--now] | ${toolCmd.prd} session open <rN> | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>] | ${toolCmd.prd} session mark <session> --interactive|--unmark | ${toolCmd.prd} session leads | ${toolCmd.prd} session charter --from <file> --okayed "<the user's words>" | ${toolCmd.prd} session close lead-<area> --by "<the user's words>"`;
 
 /** The model a session requested in ROLE (none: a plain backlog session) runs on unless --model names another. */
 export const requestModel = (role: string | null | undefined): string =>
@@ -88,6 +89,10 @@ export type SessionRequest = {
   model: string;
   /** `--model` named it, the usual one too: the session keeps it (start-choice.ts). */
   modelAsked?: true;
+  /** A lead's reasoning effort, on a program that takes one. */
+  effort?: string;
+  /** A lead's (`--here`): the machine it was asked for on, the only one that opens it, whichever leads the project. */
+  here?: string;
   brief: string | null;
   from: string | null;
   requestedAt: string;
@@ -329,18 +334,46 @@ export function prune(dir: string, now: number) {
   }
 }
 
+/** Refuses the reasoning EFFORT for any but a lead on a program that takes one: the default program takes none. */
+function checkEffort(effort: string, role: string | null, model: string | null) {
+  if (role !== "lead") throw new RequestError("--effort is a lead's: no other request takes it");
+  if (!(EFFORTS as readonly string[]).includes(effort))
+    throw new RequestError(`--effort is one of ${EFFORTS.join(", ")}, not ${effort}`);
+  let cli: string;
+  try {
+    cli = programFor({ role: null, asked: model }).cli;
+  } catch (e) {
+    // fallback: a model no program runs is refused as one, by createRequest
+    if (e instanceof Refusal) return;
+    throw e;
+  }
+  if (cli === programFor({ role: null }).cli)
+    throw new RequestError(
+      "--effort needs a --model whose program takes one: the default program's sessions take none",
+    );
+}
+
 /** Refuses what a request of ROLE can't have, or lacks: createRequest's rule, and the command's before it reads a plan. */
 export function checkAsked({
   role,
   brief,
   interactive,
   reason,
+  model = null,
+  effort = null,
+  here = false,
 }: {
   role: string | null;
   brief: string | null;
   interactive: boolean;
   reason: string | null;
+  model?: string | null;
+  effort?: string | null;
+  here?: boolean;
 }): void {
+  if (here && role !== "lead")
+    throw new RequestError("--here keeps a lead on this machine: only a lead takes it");
+  if (effort) checkEffort(effort, role, model);
   if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
   if (role === "task" && interactive)
     throw new RequestError("a task never talks to the user: no --interactive");
@@ -366,6 +399,8 @@ export function createRequest(
     interactive = false,
     reason = null,
     asked = false,
+    effort = null,
+    here = false,
     now = Date.now(),
   }: {
     name: string;
@@ -376,12 +411,14 @@ export function createRequest(
     interactive?: boolean;
     reason?: string | null;
     asked?: boolean;
+    effort?: string | null;
+    here?: boolean;
     now?: number;
   },
 ) {
   if (!validName(name)) throw new RequestError(NAME_RULE);
   if (role && !ROLES.includes(role as any)) throw new RequestError(`not a role: ${role}. ${USAGE}`);
-  checkAsked({ role, brief, interactive, reason });
+  checkAsked({ role, brief, interactive, reason, model, effort, here });
   if (model && !MODEL.test(model)) throw new RequestError(`not a model name: ${model}`);
   // The program follows the model named: one no program runs, or a kind its program can't run, is refused
   // here, before the request is stored.
@@ -401,6 +438,8 @@ export function createRequest(
     ...(interactive ? { interactive } : {}),
     ...(reason ? { for: reason } : {}),
     ...(model ? { modelAsked: true as const } : {}),
+    ...(effort ? { effort } : {}),
+    ...(here ? { here: thisMachine(process.env) } : {}),
     from: from || null,
     requestedAt: at,
     ...(asked ? { askedAt: at, state: "asked" as const } : { state: "pending" as const }),
@@ -506,8 +545,8 @@ export function stampRequest(dir: string, id: string, now = Date.now()) {
 }
 
 /**
- * Opens request ID, asked of the coordinator: `asked` to `pending`, this machine's from now on, so its
- * dispatcher opens it with the brief and the mark it was asked with. Refuses (RequestError) one in any other state.
+ * Opens request ID, asked of the coordinator: `asked` to `pending`, this machine's from now on (one asked
+ * for with `--here` stays the machine's it names), so its dispatcher opens it with the brief and the mark it was asked with. Refuses (RequestError) one in any other state.
  */
 export function openRequest(dir: string, id: string): SessionRequest {
   const next = (current: any) => {
@@ -516,7 +555,10 @@ export function openRequest(dir: string, id: string): SessionRequest {
     return { ...current, state: "pending" };
   };
   const hub = hubOf(dir);
-  if (hub) return changeRow(hub, dir, id, next, { own: false, take: true }) as SessionRequest;
+  if (hub) {
+    const take = !readRequest(dir, id)?.here;
+    return changeRow(hub, dir, id, next, { own: false, take }) as SessionRequest;
+  }
   const file = join(dir, `${id}.json`);
   if (!readRequest(dir, id)) throw noRow(id);
   return withRequestLock(dir, id, () => {

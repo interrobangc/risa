@@ -49,7 +49,7 @@ export function leadDoor(
     }
   };
   return {
-    putLead({ id, name, session, model, retried, openingAt }, now) {
+    putLead({ id, name, session, model, effort, here, retried, openingAt }, now) {
       try {
         // Tried before, it has its row already: without one it was closed meanwhile, or a stop came before it was put.
         if (retried || openingAt)
@@ -57,7 +57,16 @@ export function leadDoor(
             ? mailCleared(session, id)
             : `${name}'s lead was closed since it was asked for, or its first start was cut off: ask again if it is still wanted`;
         const openedAt = new Date(now).toISOString();
-        const lead = { project: leadsProject(env), area: name, session, model, request: id, openedAt };
+        const kept = { ...(effort ? { effort } : {}), ...(here ? { here } : {}) };
+        const lead = {
+          project: leadsProject(env),
+          area: name,
+          session,
+          model,
+          ...kept,
+          request: id,
+          openedAt,
+        };
         return putLead(lead, { env }) ? mailCleared(session, id) : `${name} has another open lead`;
       } catch (e) {
         return `its row couldn't be put on the hub, so nothing would bring it back: ${wordsOf(e)}`;
@@ -104,6 +113,8 @@ export function leadFields(lead: AreaLead, last: SessionRecord | null) {
     model: own?.model ?? lead.model,
     modelBy: own?.modelBy,
     cli: own ? own.cli : cliOf(lead.model),
+    effort: lead.effort,
+    leadHere: lead.here,
     interactive: false,
   };
 }

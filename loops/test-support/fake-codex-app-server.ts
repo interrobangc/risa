@@ -1,6 +1,6 @@
 // A fake `codex app-server` (offload-codex-app-server-1), run as `codex [global options] app-server …` through a shim on PATH
 // (`codexShim`). JSON lines on stdio. It answers initialize, thread/start (thread id FAKE_THREAD_ID), thread/resume,
-// turn/start (turn ids turn-1, turn-2, …), turn/steer, turn/interrupt and account/rateLimits/read, and appends every
+// turn/start (turn ids turn-1, turn-2, …), turn/steer, turn/interrupt, hooks/list and account/rateLimits/read, and appends every
 // message it receives, and its argv, to the file FAKE_CODEX_RECORD (one JSON line each; the argv line is
 // `{"argv":[…],"pid":…,"ppid":…}`, ppid its driver's; a `%p` in the path is its pid, a file a run). FAKE_CODEX_SCRIPT names a file of cue lines `{"on":"<method>","send":[<messages>]}`: on
 // receiving that method it writes those messages (notifications, or requests holding an id, as approvals do).
@@ -39,6 +39,12 @@ export function fakeRecord(file: string): any[] {
 
 /** Options codex takes only before its subcommand (`codex --help` lists them, `codex app-server --help` doesn't). */
 const GLOBAL_ONLY = ["--dangerously-bypass-hook-trust"];
+
+/** What the fake's `hooks/list` names: a hook of the launch's own flags, and one of the user's. */
+export const FAKE_HOOKS = [
+  { key: "/<session-flags>/config.toml:stop:0:0", source: "sessionFlags", currentHash: "sha256:own" },
+  { key: "/home/test/.codex/hooks.json:stop:0:0", source: "user", currentHash: "sha256:theirs" },
+];
 
 /** The notification that a text sent under CLIENTID is in turn TURNID. */
 export const userItem = (
@@ -93,6 +99,8 @@ function run() {
         return { turn: { id: `turn-${++turns}`, status: "inProgress" } };
       case "turn/steer":
         return { turnId: params?.expectedTurnId ?? `turn-${turns}` };
+      case "hooks/list":
+        return { data: (params?.cwds ?? []).map((cwd: string) => ({ cwd, hooks: FAKE_HOOKS })) };
       case "account/rateLimits/read":
         return { rateLimits, rateLimitsByLimitId: { codex: rateLimits } };
       default:

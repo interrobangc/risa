@@ -20,6 +20,7 @@ import { countsAs, describe, roleOfSession } from "../roles/door.ts";
 import type { RoleFacts } from "../roles/door.ts";
 import { userFacing } from "./captain.ts";
 import { CONTEXT_LINK, LONG_RUN_TURN_LINE, homeFolders } from "./agent-cli.ts";
+import { LEAD_ROLE, isLead } from "./lead-name.ts";
 import { programFor, startRefusal } from "./program-choice.ts";
 import { CONTEXT_SETTINGS, INBOX_MARK, RECORDER, takesPosts } from "./posts.ts";
 import { isSessionSeat } from "../fleet/door.ts";
@@ -264,11 +265,14 @@ export function launchOf(ask: LaunchAsk): Launch {
     prompt: words.prompt,
     model: words.model,
     // The choice's, for the program the caller chose: the role's entry counts only where it is that program's.
-    effort: programFor({
-      role: countsAs(kind).machine,
-      recorded: { cli: program.id },
-      machine,
-    }).effort,
+    // A lead's own is in its record, from its request (step-requests.ts).
+    effort:
+      (isLead(record) && record?.effort) ||
+      programFor({
+        role: countsAs(kind).machine,
+        recorded: { cli: program.id },
+        machine,
+      }).effort,
     permissionMode: words.permissionMode,
     tools: { allowed: tools?.allowed ?? [], only: words.only },
     agents: words.agents,
@@ -298,9 +302,13 @@ export function launchOf(ask: LaunchAsk): Launch {
       by: record?.by as string | undefined,
     }),
     writable: [...homeFolders(env), ...(main ? [join(main, ".loops"), join(main, ".git")] : [])],
-    // Who builds and lands works as on a program with no sandbox (RISA-6046); every other session keeps it.
+    // Who builds and lands, and an area's lead, works as on a program with no sandbox (RISA-6046, RISA-6379);
+    // every other session keeps it.
     fullAccess:
-      (kind === "hotfix" || (kind === "prd" && ask.builder === true)) && machine?.builder?.sandbox !== true,
+      (kind === "hotfix" ||
+        (kind === "prd" && ask.builder === true) ||
+        roleOfSession(kind, ask.role) === LEAD_ROLE) &&
+      machine?.builder?.sandbox !== true,
     companion: program.can.companion ? companionOf(program.id) : undefined,
   };
 }

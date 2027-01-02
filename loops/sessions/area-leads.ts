@@ -25,6 +25,10 @@ export type AreaLead = {
   /** Its session, `lead-<area>`. */
   session: string;
   model: string;
+  /** Its reasoning effort; none: its program's usual one. */
+  effort?: string;
+  /** The one machine that opens it, whichever leads the project; none: the one that leads. */
+  here?: string;
   /** The session request it was opened by. */
   request: string;
   openedAt: string;

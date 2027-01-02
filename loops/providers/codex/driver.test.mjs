@@ -23,7 +23,7 @@ import {
   wait,
   withCompanion,
 } from "../../test-support/codex-driver-fixture.ts";
-import { fakeRecord, userItem } from "../../test-support/fake-codex-app-server.ts";
+import { FAKE_HOOKS, fakeRecord, userItem } from "../../test-support/fake-codex-app-server.ts";
 import { wholeLines } from "../../test-support/whole-lines.ts";
 import { driverRequest } from "./control.ts";
 import { sandboxDenial } from "./driver.ts";
@@ -52,15 +52,8 @@ describe("codex-driver", CASE, () => {
     await d.running();
     expect(d.state()).toMatchObject({ threadId: "thread-fake-1", turnId: "turn-1" });
     const argv = fakeRecord(d.record).find((m) => m.argv).argv;
-    // The trust bypass is a global option: before the subcommand, never after it (RISA-4354).
-    expect(argv).toEqual([
-      "--dangerously-bypass-hook-trust",
-      "app-server",
-      "-c",
-      "model_reasoning_effort=medium",
-      "-c",
-      "hooks={ Stop = [] }",
-    ]);
+    // No trust bypass: app-server exits on it, and it reaches no thread (RISA-4354, RISA-6376).
+    expect(argv).toEqual(["app-server", "-c", "model_reasoning_effort=medium", "-c", "hooks={ Stop = [] }"]);
     const [threadStart] = d.sent("thread/start");
     expect(threadStart.params).toMatchObject({ model: "gpt-fake", cwd: d.spec.cwd, approvalPolicy: "never" });
     expect(threadStart.params.config["sandbox_workspace_write.writable_roots"]).toEqual(d.spec.writable);
@@ -957,13 +950,26 @@ describe("full access and the record (RISA-6046)", CASE, () => {
     const asks = { approvalPolicy: "on-request", approvalsReviewer: "auto_review" };
     const [resumed] = free.sent("thread/resume");
     expect(resumed.params).toMatchObject({ sandbox: "danger-full-access", ...asks });
-    expect(resumed.params.config).toBeUndefined();
+    // Its own hooks trusted, the user's left as Codex has them, and no sandbox setting (RISA-6376).
+    const trusted = { "hooks.state": { [FAKE_HOOKS[0].key]: { trusted_hash: "sha256:own" } } };
+    expect(resumed.params.config).toEqual(trusted);
+    expect(thread.config).toMatchObject(trusted);
     expect(free.sent("turn/start")[0].params).toMatchObject({
       sandboxPolicy: { type: "dangerFullAccess" },
       ...asks,
     });
     // No sandbox refused that write.
     expect(free.logged().some((l) => l.event === "sandbox denial")).toBe(false);
+  });
+
+  it("starts all the same, saying so, where its hooks can't be trusted, and asks nothing with none (RISA-6376)", async () => {
+    const d = start([{ on: "hooks/list", error: { code: -32601, message: "no such method" } }]);
+    await d.running();
+    expect(d.sent("thread/start")[0].params.config["hooks.state"]).toBeUndefined();
+    expect(d.logged().filter((l) => l.event === "hooks not trusted")).toHaveLength(1);
+    const bare = start([], { hookArgs: [] });
+    await bare.running();
+    expect(bare.sent("hooks/list")).toEqual([]);
   });
 
   it("records each command's start and end, its input and what was refused, for its owner alone, after what was there", async () => {

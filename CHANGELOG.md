@@ -6,8 +6,16 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
+- **Risa's hooks run in Codex sessions:** Codex held them as untrusted, so in a background Codex session the guards on kills, stdin and heavy checks stopped nothing, and no heartbeat or context size was read. Each session now trusts the hooks Risa started it with, and no others: your own and the project's stay as Codex has them. A session already open gets them at its next start. A project does nothing (RISA-6376)
 - **A change to `agents` in `machine.json` moves the sessions already there:** an orchestrator or a planner kept the program it was recorded on through every hand-over and reopening. Once the setting names another program for its role, or none, it goes there in a fresh conversation, at its next hand-over or when it is opened again after it ended, and at once where it waits on the old program's usage limit. One started on a `--model`, or on a model its topic's row sets, stays. A project does nothing (RISA-4383)
 - **A session on Codex may use Codex's own helper agents:** its prompt told it to do a subagent's work itself. Now it names Codex's helpers, and what a helper says stays out of the session's chat, size and turns; the commands it runs are on record as before. They spend Codex usage of their own. A project does nothing (RISA-6373)
+
+## v0.70.2
+
+### Changes a project may need to act on
+
+- **A lead can run on Codex, on one machine:** `risa session request lead <area> --brief <file> --model gpt-6.3-astra --effort high --here`. `--effort` sets its reasoning effort; `--here` keeps it on the machine it is asked for on, the only one that opens it, whichever leads the project, through hand-offs and restarts. Both are kept with the lead. Ask for one with `--here` only once every machine that works on the project runs this release: an older one doesn't know the mark and may open it. A lead on Codex runs without Codex's sandbox, as a builder does; `"builder": { "sandbox": true }` puts it back (RISA-6379)
+- **A Codex session the user talks to is told that its plain replies reach them** in Risa Console, which shows them. A project does nothing (RISA-6023, RISA-6027)
 
 ## v0.70.1
 

@@ -49,6 +49,7 @@ import { recordCommands } from "./commands.ts";
 import { NotSent, companionOf, type Companion } from "./companion.ts";
 import { answers, serveControl, type Answer, type DriverRequest } from "./control.ts";
 import { SOCKET_PATH_MAX, readDriverState, type DriverSpec, type DriverState } from "./files.ts";
+import { trustedHooks, type HooksListed } from "./hooks.ts";
 import { ownSnapshot } from "./limits.ts";
 import { snapshotLimits } from "./log.ts";
 import { loginRefused } from "./outage.ts";
@@ -449,6 +450,19 @@ export async function drive(spec: DriverSpec): Promise<void> {
   const ofHelper = (p: { threadId?: string } | null | undefined) =>
     !!state.threadId && !!p?.threadId && p.threadId !== state.threadId;
 
+  /** The trust this launch's own hooks need to run in its thread; null, logged, where Codex lists none: it goes on without them. */
+  const trustOwnHooks = async () => {
+    if (!spec.hookArgs.length) return null;
+    try {
+      const trusted = trustedHooks(await req<HooksListed>("hooks/list", { cwds: [spec.cwd] }));
+      if (Object.keys(trusted).length) return trusted;
+      log("no hooks to trust", { error: "hooks/list names none of this launch's: its guards don't run" });
+    } catch (e) {
+      log("hooks not trusted", { error: (e as Error).message });
+    }
+    return null;
+  };
+
   const subscribe = (rpc: CodexRpc) => {
     if (spec.commands) recordCommands(rpc, { file: spec.commands, session: spec.session, log });
     rpc.on<TurnCompletedNotification>("turn/completed", (p) => {
@@ -501,19 +515,23 @@ export async function drive(spec: DriverSpec): Promise<void> {
     const rpc = await codex.connect();
     void rpc.exited.then(() => finish(1, `codex app-server exited (${codex.exitedHow()})`));
     subscribe(rpc);
+    const hookState = await trustOwnHooks();
+    const config = {
+      ...(spec.fullAccess
+        ? {}
+        : {
+            "sandbox_workspace_write.writable_roots": spec.writable,
+            "sandbox_workspace_write.network_access": true,
+          }),
+      // By this dotted key alone: a nested `hooks` table would take the place of the hooks themselves.
+      ...(hookState ? { "hooks.state": hookState } : {}),
+    };
     const threadParams = {
       cwd: spec.cwd,
       model: spec.model || null,
       ...approvals,
-      ...(spec.fullAccess
-        ? { sandbox: "danger-full-access" }
-        : {
-            sandbox: "workspace-write",
-            config: {
-              "sandbox_workspace_write.writable_roots": spec.writable,
-              "sandbox_workspace_write.network_access": true,
-            },
-          }),
+      sandbox: spec.fullAccess ? "danger-full-access" : "workspace-write",
+      ...(Object.keys(config).length ? { config } : {}),
     };
     const r = spec.threadId
       ? await req<ThreadOpened>("thread/resume", { threadId: spec.threadId, ...threadParams })

@@ -37,7 +37,8 @@ import type { StepDoor } from "./step-door.ts";
 import { keptOf } from "./step-area-leads.ts";
 import type { KeptLead } from "./step-area-leads.ts";
 import type { SeatsNow } from "./step-seats.ts";
-import type { Say, Step, StepFacts } from "./step.ts";
+import type { Mode, Say, Step, StepFacts } from "./step.ts";
+import { thisMachine } from "../store/live-backend.ts";
 
 /** Whether the untrusted inbox (WHY, null: it opens) is to be reported, or its last report forgotten. Pure. */
 export const inboxReport = (why: string | null, reported: boolean): "report" | "forget" | "none" =>
@@ -106,7 +107,7 @@ type Earlier = {
   logins: Logins | null | undefined;
   inboxHeld: string | null;
   tick: KeepOpenFacts;
-  /** Another machine was read as the project's lead: the leads of areas are its to open. */
+  /** Another machine was read as the project's lead: the leads of areas are its to open, but those asked for with `--here`. */
   away: boolean;
   /** Whose each standing session is to open. */
   seats: SeatsNow;
@@ -124,14 +125,16 @@ const opensAs = (kind: string) => (areaOf(kind) === null ? kind : "backlog");
 /** Each kept kind that isn't this machine's to open, by why (its seat's, the lead's for an area's, the inbox's own lease), and each whose login is out. */
 function unreadyOf(
   kinds: string[],
-  notLead: string | null,
+  { notLead, workOff }: Pick<Mode, "notLead" | "workOff">,
+  here: string,
   { logins, inboxHeld, seats, leads = [] }: Earlier,
 ) {
   const unready: Record<string, string> = {};
   for (const [kind, { why }] of Object.entries(seats.of)) if (why) unready[kind] = why;
-  // A lead is the project's too, and only one machine's at a time.
+  // A lead is the project's too, and only one machine's at a time; one asked for with `--here` is that machine's.
   for (const { lead, elsewhere } of leads) {
-    const why = notLead ?? elsewhere;
+    const gate = lead.here ? (lead.here === here ? workOff : `it stays on ${lead.here}`) : notLead;
+    const why = gate ?? elsewhere;
     if (why) unready[lead.session] = why;
   }
   if (inboxHeld) unready.inbox = inboxHeld;
@@ -156,14 +159,22 @@ function recordUnread(dir: string, kind: string) {
 /** What the decision is made from. */
 function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<typeof keepAliveDecision>[0] {
   const { drain } = earlier;
+  const here = thisMachine(env);
+  const pins = new Map((earlier.leads ?? []).map(({ lead }) => [lead.session, lead.here]));
+  /** Whether the kept session K is another machine's to open. */
+  const isAway = (k: string) => {
+    if (isSessionSeat(k)) return earlier.seats.of[k].away;
+    const pin = pins.get(k);
+    return pin ? pin !== here : earlier.away && k !== "inbox";
+  };
   const kinds = [
     ...keptKinds(env, { hub: hubConfigured(env), shared: earlier.shared }),
     ...(earlier.leads ?? []).map(({ lead }) => lead.session),
   ];
   return {
     kinds,
-    ...unreadyOf(kinds, mode.notLead, earlier),
-    away: kinds.filter((k) => (isSessionSeat(k) ? earlier.seats.of[k].away : earlier.away && k !== "inbox")),
+    ...unreadyOf(kinds, mode, here, earlier),
+    away: kinds.filter(isAway),
     vacant: kinds.filter((k) => isSessionSeat(k) && earlier.seats.of[k].vacant),
     unread: kinds.filter(
       (kind) => !g.facts.sessions.some((s) => s.name === kind) && recordUnread(p.sessions, kind),

@@ -65,6 +65,10 @@ export type SessionRecord = {
   cameUnmarked?: string;
   /** The request that opened this area's lead: whose row on the hub is its own (area-leads.ts). */
   leadRequest?: string;
+  /** The reasoning effort this lead was asked for with. */
+  effort?: string;
+  /** The one machine this lead runs on, whichever leads the project (area-leads.ts). */
+  leadHere?: string;
   session?: string;
   release?: string;
   by?: string;

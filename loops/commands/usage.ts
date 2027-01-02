@@ -310,10 +310,12 @@ export function usage(n: Names): string {
                               preferences, each under its command; what is too long to print, in a file it names;
                               a backlog session's jobs and notes it only names, for a helper
     session request backlog|researcher|lead|task <name> [--interactive] [--for triage|items|card|prd] [--brief <file>]
-                              [--model <m>] [--now]   ask for
+                              [--model <m>] [--effort <e>] [--here] [--now]   ask for
                               another backlog-kind session, <role>-<name> (Remote Control "<role> - <name>"),
                               plain (backlog) or in a role (a task needs its --brief, runs on sonnet; a lead, which owns the
                               area <name> until it is closed, needs one too); the outcome is a notice
+                              --effort, --here: a lead's: its reasoning effort, on a model whose program takes one; kept
+                              on this machine, the only one that opens it, whichever leads the project
                               --interactive: the user asked for it so, and it talks to them itself; --for: what an extra
                               backlog session is for, which it must say; a backlog session's request goes to the
                               coordinator, which opens it, and a message brings the outcome (--now: with none live,
