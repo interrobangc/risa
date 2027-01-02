@@ -68,7 +68,7 @@ export function awayText({ row, unread }: AwayRead, now = Date.now()): string {
   return [
     `Away mode is on${from}, since ${row.since} (${span(Math.max(0, now - Date.parse(row.since)))}), set by ${byText(row.by)}${why}; ${cardsText(row)}.`,
     "No session opens a question dialog, for anything: a question is text, and files itself when nobody answers.",
-    `If the user writes to you, they are back: have it turned off (\`${toolCmd.prd} away off\`; a session that may not tells its backlog session).`,
+    `If the user says they are back, tell the coordinator, which turns it off; with none live, the backlog session does (\`${toolCmd.prd} away off\`).`,
   ].join("\n");
 }
 

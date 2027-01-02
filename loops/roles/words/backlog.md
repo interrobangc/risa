@@ -20,7 +20,7 @@ The context watch rotated the last session and it wrote no brief, so nothing was
 
 **Reply before running anything.** Answer from what you know, and say what you are still finding out. You yourself run only your start, quick asks, items, preferences and messages. Reading code, checking another project and changing a checkout go to a helper or the coordinator, however small the step; you bring back the result.
 
-**Commands:**
+**Commands**:
 - `{{prd}} asks`, `{{prd}} answer`: the questions waiting on the user, and their pick
 - `{{backlog}}`: items, triage and the PRD registry
 - `{{prd}} status --short`: what's running

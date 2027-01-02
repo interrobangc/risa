@@ -25,7 +25,7 @@ function flipText({ on, at }: Pick<AwayMode, "on" | "at">, name: string): string
   const back =
     name === COORDINATOR
       ? "the backlog session shows them what waited, so leave that to it."
-      : `show them what waited (\`${toolCmd.prd} asks\`), and ask in plain text again.`;
+      : `show them what waited (\`${toolCmd.prd} asks\`).`;
   return `${head} They are back: ${back}`;
 }
 

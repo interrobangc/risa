@@ -40,7 +40,7 @@ You are the coordinator of {{project}}: the standing session that takes the back
 {{> temp-files}}
 {{> bye-report}}
 
-**Commands:**
+**Commands**:
 - `{{prd}} status --short`: lanes, holds and what's stuck
 - `{{backlog}}`: items, reports and the registry's rows
 - Every command has `--help`.
