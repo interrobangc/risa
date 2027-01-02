@@ -2,9 +2,10 @@
 // dispatcher, a start by hand, an open and a hand-over all ask here, so a restart and a hand-over never
 // differ. Which model wins is agent roles' answer (describe); which program runs it, programFor's.
 import type { Effort, Machine } from "../config/machine.ts";
-import { programOf, programOfModel } from "../providers/door.ts";
+import { Refusal, programOf, programOfModel } from "../providers/door.ts";
 import { countsAs, describe } from "../roles/door.ts";
 import type { ModelBy, Occasion, RoleFacts, RoleGets } from "../roles/door.ts";
+import { AGENT_ROLES } from "./agent-cli.ts";
 import { programFor } from "./program-choice.ts";
 import type { SessionRecord } from "./record.ts";
 
@@ -43,6 +44,33 @@ export type StartChoice = {
   by?: ModelBy;
   effort?: Effort;
 };
+
+/**
+ * Whether the machine's entry for KIND's role, or its lack of one, names another program than the one RECORD's session
+ * ran on (RISA-4383): its next conversation starts there. Never for a model asked for or set by its row, for a kind
+ * `agents` can't name, for a config that isn't there or didn't read, nor for an entry that is refused.
+ */
+export function programMoved({
+  kind,
+  record,
+  machine,
+}: {
+  kind: string;
+  record: StartAsk["record"];
+  machine: StartAsk["machine"];
+}): boolean {
+  const role = countsAs(kind).machine;
+  if (!record || record.modelBy || !AGENT_ROLES.includes(role)) return false;
+  const set = typeof machine === "function" ? machine() : machine;
+  if (!set) return false;
+  try {
+    return programFor({ role, machine: set }).cli !== programOf(record);
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    // fallback: it stays where it ran; the machine check names the fault
+    return false;
+  }
+}
 
 /** What the session of ASK starts on. Throws a Refusal for a model no program runs. */
 export function startChoice({
@@ -90,7 +118,7 @@ export function startChoice({
     return { ...on(home), cli: programOfModel(named) };
   // The row's of an earlier start, and the row wasn't read: nothing says it was taken off.
   if (ran && flags === null && record?.modelBy === "row") return on(ran);
-  // It stays on its program, unless the row had moved it there and no longer does.
-  if (ran && record?.modelBy !== "row") return ran === home ? on(home) : entry(record);
+  // It stays on its program, unless the row had moved it there and no longer does, or the machine's entry moved its role.
+  if (ran && record?.modelBy !== "row" && !programMoved({ kind, record, machine })) return ran === home ? on(home) : entry(record);
   return entry(null);
 }
