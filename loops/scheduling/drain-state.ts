@@ -47,7 +47,7 @@ export const accountDrain = <D, P>(
 
 /**
  * The program with an account of its own that a start of KIND for TOPIC is judged by, or null for one on the
- * machine's accounts: S's, a session opened again (it stays on its program); the topic's, where its orchestrator or
+ * machine's accounts: S's, a session that goes on with its own conversation when it is opened again; the topic's, where its orchestrator or
  * its planner starts on another program than the kind's role (RISA-5425); else the kind's role's. Pure.
  */
 export const ownProgram = (

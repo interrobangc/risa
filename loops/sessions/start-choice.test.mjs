@@ -54,7 +54,7 @@ describe("startChoice", () => {
     expect(prd({ record, flags: [], machine: CODEX })).toMatchObject({ model: "gpt-role" });
   });
 
-  it("takes the program with the model: asked for, the row's, and the one it ran on, over the machine's entry", () => {
+  it("takes the program with the model: asked for, or the row's, over the machine's entry", () => {
     expect(prd({ asked: "gpt-test", machine: null })).toEqual({
       cli: "codex",
       model: "gpt-test",
@@ -72,7 +72,23 @@ describe("startChoice", () => {
       model: "fable",
       by: "row",
     });
-    expect(prd({ record: { model: "haiku" }, machine: CODEX })).toEqual({ cli: "claude", model: "haiku" });
+  });
+
+  it("leaves the program it ran on once the machine's setting for its role names another (RISA-4383)", () => {
+    const codex = { cli: "codex", model: "gpt-old" };
+    const usual = { cli: "claude", model: "opus" };
+    expect(prd({ record: codex, machine: machine({}) })).toEqual(usual);
+    expect(prd({ record: codex, machine: machine({ orchestrator: { cli: "claude" } }) })).toEqual(usual);
+    expect(prd({ record: { model: "haiku" }, machine: CODEX })).toEqual({
+      cli: "codex",
+      model: "gpt-role",
+      effort: "high",
+    });
+    // Nothing says it moved: no config read, an entry that is refused, a kind no entry can name.
+    expect(prd({ record: codex, machine: null })).toMatchObject(codex);
+    const refused = machine({ orchestrator: { cli: "claude", model: "gpt-role" } });
+    expect(prd({ record: codex, machine: refused })).toMatchObject(codex);
+    expect(prd({ kind: "hotfix", record: codex, machine: machine({}) })).toMatchObject(codex);
   });
 
   it("starts a session that never ran, or whose row's flag is gone, on the machine's entry for its role", () => {
@@ -86,7 +102,7 @@ describe("startChoice", () => {
       throw new Error("read");
     };
     prd({ asked: "sonnet", machine: never });
-    prd({ record: { model: "haiku" }, machine: never });
+    prd({ record: { model: "haiku", modelBy: asked }, machine: never });
     prd({ flags: ["builder-fable"], machine: never });
     expect(() => prd({ machine: never })).toThrow("read");
   });

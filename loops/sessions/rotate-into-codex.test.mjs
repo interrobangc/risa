@@ -178,19 +178,14 @@ describe("a Codex planner's brief", () => {
   // can't run. A Claude rotation with none still passes opus: rotate-into.sh's first case.
   // Three rotations in one case: the limit of codex-reopen.test.mjs's.
   describe("its model (RISA-4044)", { timeout: scaledWait(60_000) }, () => {
-    /** A machine whose planner role is Claude's: the Codex model is only the record's. */
-    let plain = "";
-    beforeAll(() => {
-      plain = join(root, "machine-codex-plain.json");
-      writeFileSync(plain, JSON.stringify({ repos: [{ path: main }] }));
-    });
     /** The app-server run the rotation of OLD started. */
     const rotatedRun = (/** @type {number} */ old, /** @type {string[]} */ ...args) => {
       const before = new Set(readdirSync(fakeState));
       const r = run(
         "sessions/rotate-into.sh",
         ["plan-w", String(old), ...args],
-        { ...cxEnv, RISA_MACHINE_CONFIG: plain },
+        // No machine config: nothing moves its role off Codex (RISA-4383), and the model is only the record's.
+        { ...cxEnv, RISA_MACHINE_CONFIG: "" },
         planDir,
       );
       expect(r.status, r.stdout + r.stderr).toBe(0);

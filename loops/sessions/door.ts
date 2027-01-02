@@ -83,7 +83,7 @@ export { inboxModel, keptModel } from "./kept-model.ts";
 export { modelProblems, programFor, startRefusal } from "./program-choice.ts";
 export type { ProgramChoice } from "./program-choice.ts";
 export { goesOn, savedFacts, startsAfresh } from "./saved-conversation.ts";
-export { startChoice } from "./start-choice.ts";
+export { programMoved, startChoice } from "./start-choice.ts";
 export type { RowAsk, RowFacts, StartAsk, StartChoice } from "./start-choice.ts";
 export { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 export { NO_HAND_OVER, handOver, ownCall } from "./hand-over.ts";

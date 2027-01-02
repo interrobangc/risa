@@ -7,7 +7,8 @@
 //   - claims each managed prd-/plan- session whose mark's reset has passed, or whose mark is
 //     an account swap's (`swap`: counted as reset at once, never waiting for the old
 //     account's reset, so it reopens with --carry-on on the current account, where
-//     open-session finds no transcript and opens fresh) (never while the drain says limited): the dispatcher's state records the claim, then the mark is cleared,
+//     open-session finds no transcript and opens fresh), or whose role the machine's `agents`
+//     setting moved to another program (RISA-4383: the limit was the old one's) (never while the drain says limited): the dispatcher's state records the claim, then the mark is cleared,
 //     so the pick sees it as resuming, never as a death to count;
 //   - a mark on a headless slice or side agent (a slice- or side- session) is only cleared,
 //     never claimed or reported: its orchestrator restarts its slices (risa slice --restart),
@@ -54,8 +55,10 @@ export type ResumeSession = {
   started?: string | null;
   rotating?: boolean;
   rotatingAt?: number | string | null;
-  /** The CLI its record runs on (sessions.ts `cli`): one with its own account is resumed by its own drain. */
+  /** The program it is opened again on: one with its own account is resumed by its own drain. */
   cli?: string | null;
+  /** That program isn't its record's: the machine's `agents` setting moved its role (RISA-4383). */
+  moved?: boolean;
   /** Its kind: one whose role's account the repo pins is resumed by that account's drain. */
   kind?: string | null;
 };
@@ -137,7 +140,7 @@ type Known = {
   now: number;
 };
 /** A dead claimed session that may be resumed now. */
-type Ready = { session: string; worktree: string; at: number; swap: boolean };
+type Ready = { session: string; worktree: string; at: number; swap: boolean; moved: boolean };
 
 /** The marks whose reset has passed: each claimed, cleared or reported. CLAIMS: every claim now, the ones before among them. */
 function claimMarks(
@@ -153,9 +156,10 @@ function claimMarks(
   const hand: string[] = [];
   for (const m of [...marks].sort((a, b) => a.session.localeCompare(b.session))) {
     if (drainOf(m.session).state === "limited") continue;
-    // A swap's mark is reset at once: the session moves to the current account.
-    if (!m.stalled || (m.stalled.error !== SWAP_ERROR && stallHolds(m.stalled, now))) continue;
     const rec = records.get(m.session);
+    // A swap's mark is reset at once, and a moved session's: it goes to the current account, or the other program.
+    const elsewhere = m.stalled?.error === SWAP_ERROR || (rec?.managed && rec.moved);
+    if (!m.stalled || (!elsewhere && stallHolds(m.stalled, now))) continue;
     if (claims[m.session] || ["slice", "side"].includes(kindOfName(m.session) ?? ""))
       out.clear.push(m.session);
     else if (trees.has(m.session) && rec?.managed) {
@@ -252,7 +256,7 @@ function judgeClaim(
   const rotatedAt = timeOf(rec.rotatingAt ?? null);
   if (rec.rotating && (rotatedAt === null || now - rotatedAt < ROTATING_GRACE_MS))
     return void out.waits.push({ session, why: "it is being rotated" });
-  ready.push({ session, worktree, at: c.at, swap: c.error === SWAP_ERROR });
+  ready.push({ session, worktree, at: c.at, swap: c.error === SWAP_ERROR, moved: !!rec.moved });
 }
 
 /**
@@ -286,8 +290,7 @@ export function resumeDecision({
     const s = sessionOfBranch(w.branch);
     if (s) trees.set(s, w.name);
   }
-  // The drain a session is resumed by: its record's CLI's, as open-session.ts reopens it by that
-  // CLI (not the machine config's, which may have changed since it started).
+  // The drain a session is resumed by: that of the program open-session.ts opens it on.
   const drainOf = (session: string) => {
     const own = onOwnAccount(records.get(session)?.cli);
     if (!own) return accountDrain({ drain, pinDrains }, records.get(session)?.kind ?? "") ?? drain;
@@ -308,7 +311,9 @@ export function resumeDecision({
       worktree: first.worktree,
       why: first.swap
         ? `ended by the account swap: the carry-on prompt on the current account (not counted toward the reopen limit)`
-        : `stopped on a usage limit that has reset: --continue with the carry-on prompt (not counted toward the reopen limit)`,
+        : first.moved
+          ? `stopped on a usage limit, and its role runs on another program now: started fresh there (not counted toward the reopen limit)`
+          : `stopped on a usage limit that has reset: --continue with the carry-on prompt (not counted toward the reopen limit)`,
     });
   for (const r of rest)
     out.waits.push({ session: r.session, why: `one resume a tick: ${first?.session} first` });
