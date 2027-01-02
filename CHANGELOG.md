@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.70.2
+
 ### Changes a project may need to act on
 
 - **A lead can run on Codex, on one machine:** `risa session request lead <area> --brief <file> --model gpt-6.3-astra --effort high --here`. `--effort` sets its reasoning effort; `--here` keeps it on the machine it is asked for on, the only one that opens it, whichever leads the project, through hand-offs and restarts. Both are kept with the lead. Ask for one with `--here` only once every machine that works on the project runs this release: an older one doesn't know the mark and may open it. A lead on Codex runs without Codex's sandbox, as a builder does; `"builder": { "sandbox": true }` puts it back (RISA-6379)
