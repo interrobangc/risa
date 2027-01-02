@@ -130,8 +130,7 @@ function projects(f: Facts, say: Say) {
   if (!elsewhere) return;
   if ("untold" in elsewhere)
     say("note", `which of the fleet's projects aren't here can't be told: ${elsewhere.untold}`);
-  else if (elsewhere.length)
-    say("note", `the fleet's projects not on this machine: ${elsewhere.join(", ")}`);
+  else if (elsewhere.length) say("note", `the fleet's projects not on this machine: ${elsewhere.join(", ")}`);
 }
 
 function restart(f: Facts, say: Say) {
