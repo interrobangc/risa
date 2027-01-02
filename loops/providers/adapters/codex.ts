@@ -173,7 +173,7 @@ export const codexPreface = (turnLine: string, interactive = false) =>
     "You are running on the Codex CLI, not Claude Code. The prompt may name tools you don't have:",
     "- No AskUserQuestion, PushNotification, SendMessage, Agent tool, Monitor or background runs (`run_in_background`).",
     interactive
-      ? "- The user reads your replies in Risa Console: put a question to them there in plain text, by `risa:asking`."
+      ? "- The user reads your replies here: by `risa:asking`, ask open questions there, file ones with options (`risa ask --unanswered`)."
       : "- Put a question to the user with `risa ask`, unless the prompt sends your questions elsewhere.",
     "- Message a session with `risa message`. Do a subagent's work yourself. Run a background command, and its wait, in the foreground.",
     turnLine,

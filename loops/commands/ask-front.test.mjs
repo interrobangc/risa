@@ -899,6 +899,24 @@ describe("a skeptic before every ask", () => {
     expect([filed().text, filed().skeptic ?? null]).toEqual([Q, null]);
   });
 
+  it("one whose own session records the user's answer is heard by it, so no wait tells it again (RISA-6042)", () => {
+    const main = mkdtempSync(join(root, "main-"));
+    spawnSync("git", ["init", "-q", main]);
+    const ids = ["lead-demo", "lead-other"].map(
+      (asker) =>
+        createAsk(dir, { kind: "question", topic: "demo", text: `${Q} ${asker}`, options: ["a", "b"], asker })
+          .id,
+    );
+    for (const id of ids) {
+      const as = { ...env, RISA_SESSION_NAME: "lead-demo" };
+      const args = [ASK_MJS, "answer", id, "1", "--said", "the first"];
+      const r = spawnSync(process.execPath, args, { cwd: main, encoding: "utf8", env: as });
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+    }
+    const { heard } = JSON.parse(readFileSync(join(main, ".loops", ".waits", "lead-demo.json"), "utf8"));
+    expect(Object.keys(heard)).toEqual([ids[0]]);
+  });
+
   it("only the dispatcher's sessions are exempt, and only by an explicit --session", async () => {
     expect(DISPATCHER_SESSIONS).toEqual([
       DISPATCH_SESSION,

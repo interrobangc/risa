@@ -176,12 +176,12 @@ const ONE = {
 };
 
 describe("the preface", () => {
-  it("has an interactive session ask in its reply, and any other through risa ask (RISA-5728)", () => {
+  it("has an interactive session file a question with options and ask an open one in its reply, and any other file all (RISA-5728, RISA-6042)", () => {
     const [marked, plain] = [codexPreface("", true), codexPreface("")];
-    expect(marked).toMatch(/in plain text, by `risa:asking`/);
-    expect(marked).not.toContain("risa ask");
+    expect(marked).toContain("`risa ask --unanswered`");
+    expect(marked).toContain("The user reads your replies");
     expect(plain).toContain("risa ask");
-    expect(plain).not.toMatch(/end of your reply/);
+    expect(plain).not.toContain("--unanswered");
   });
 });
 
