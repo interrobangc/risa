@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Risa's hooks run in Codex sessions:** Codex held them as untrusted, so in a background Codex session the guards on kills, stdin and heavy checks stopped nothing, and no heartbeat or context size was read. Each session now trusts the hooks Risa started it with, and no others: your own and the project's stay as Codex has them. A session already open gets them at its next start. A project does nothing (RISA-6376)
+
 ## v0.70.2
 
 ### Changes a project may need to act on
