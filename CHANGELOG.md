@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A hand-off follows the fleet's lock:** under `fleet-locked`, a builder or any other session that handed off, rotated or was started afresh reopened on the account its record named, so a lane never left its old account. A fresh session now opens on the locked one; a dead session that goes on with its own conversation stays where it is kept. On a machine that doesn't list the locked account a hand-off is refused before the old session ends. A project does nothing (RISA-6345)
+- **`risa ask` refuses where nobody would see the question:** in a checkout whose old asks are still in files while its project's are on the hub, it filed into that folder and said nothing. It now files nothing, exits 1 and names the coordinator to write to. `risa asks --move` in that checkout, at the user's word, mends it for good (RISA-6350)
+- **A hotfix that follows a finished topic keeps to its machines:** the needs marked on the topic's row (`needs-safari`) counted only until the row was archived. A project does nothing (RISA-6346)
+
 ## v0.69.1
 
 ### Changes a project may need to act on

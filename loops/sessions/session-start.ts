@@ -208,18 +208,21 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
   steps.push({
     step: "launch",
     run: async () => {
-      const { SESSION_ENV, launchOf, onAccount } = await import("./launch-facts.ts");
+      const { SESSION_ENV, followLock, launchOf, onAccount } = await import("./launch-facts.ts");
       const { withoutSession } = await import("../providers/door.ts");
+      const { defaultDir } = await import("./record.ts");
       const program = await programOf();
       // Nor the session it was started from (RISA-1187), nor what that one's hooks go by.
       const env = withoutSession(process.env);
       for (const k of SESSION_ENV) delete env[k];
+      const c = words.conversation;
+      const fresh = (how === "terminal" || how === "background") && (!c || "id" in c);
       try {
+        if (fresh) followLock(kind, main, name, defaultDir(), env);
         if (how === "plain") {
           // Who it is, for risa's own commands; the hooks' variables are a program's.
           writeWords(join(out, "env"), envChanges(process.env, { ...env, RISA_SESSION_NAME: name }));
         } else if (how === "terminal") {
-          const { defaultDir } = await import("./record.ts");
           const asked = launchOf({
             name,
             kind,

@@ -31,30 +31,33 @@ export type At = {
   config: Record<string, any>;
   env: Env;
   hub?: (op: string, args?: any) => any;
-  flags?: (topic: string) => string[] | null;
+  flags?: (topic: string, finished: boolean) => string[] | null;
 };
 
 /** The gate's answer. GIVEBACK drops the claim this call wrote, and returns what to say; nothing when it wrote none. */
 export type HandStart = { ok: true; wrote: boolean; giveBack: () => string } | { ok: false; why: string };
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n")[0] ?? "";
-const flagsAt = (topic: string, { main, config, env, flags }: At) =>
-  flags ? flags(topic) : flagsOrNull(topic, main, { config, env: env as NodeJS.ProcessEnv });
+const flagsAt = (topic: string, { main, config, env, flags }: At, finished: boolean) =>
+  flags
+    ? flags(topic, finished)
+    : flagsOrNull(topic, main, { config, env: env as NodeJS.ProcessEnv, finished });
 
 /**
  * Why this machine may not start work with the marks of TOPICS' rows, or null. A topic with no row has none; rows
- * that can't be read refuse. FREE: the mark that keeps a topic for another machine doesn't count.
+ * that can't be read refuse. FREE: the mark that keeps a topic for another machine doesn't count. FINISHED: a topic
+ * may be done and its row archived, whose needs still hold for what follows it (RISA-6346).
  */
 export function needsRefusal(
   topics: string[],
   at: At,
-  { free = false }: { free?: boolean } = {},
+  { free = false, finished = false }: { free?: boolean; finished?: boolean } = {},
 ): string | null {
   const { config, env, hub } = at;
   const must = new Set<string>();
   let kept: { topic: string; machine: string } | null = null;
   for (const topic of topics) {
-    const flags = flagsAt(topic, at);
+    const flags = flagsAt(topic, at, finished);
     if (!flags) return `${topic}'s row can't be read, so what it needs of a machine isn't known`;
     for (const need of needsIn(flags)) must.add(need);
     const machine = onlyOn(flags);

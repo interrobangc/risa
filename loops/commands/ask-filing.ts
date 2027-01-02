@@ -26,6 +26,7 @@ import {
   queueEntries,
   shorten,
   standingReportIn,
+  unseenFrom,
   validateAsk,
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
@@ -117,6 +118,11 @@ export async function fileAsk(
   if (opts.wait != null) return wait(dir, opts.wait, opts.timeout);
   if ((opts.question == null) === (opts.report == null))
     fail("ask needs one of --question <text> or --report <text>");
+  const unseen = unseenFrom(dir);
+  if (unseen)
+    fail(
+      `nothing was filed, as nobody would see it: ${unseen}'s asks are on the hub, and this checkout's are still in files (${dir}). Send it to the coordinator instead: ${toolCmd.prd} message ${unseen} --to coordinator "<text>". \`${toolCmd.prd} asks --move\` in this checkout mends it for good, at the user's word: its old asks are set aside`,
+    );
   const kind: "question" | "report" = opts.question != null ? "question" : "report";
   const waitMin = waitMinutes();
   if (opts["no-wait"] && !opts.card) fail("--no-wait goes with --card: only a card is filed unwaited");

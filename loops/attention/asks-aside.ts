@@ -6,6 +6,7 @@
 //   finishAside(dir)    each ask file the marker names renamed into ASIDE beside them, none deleted
 //   markMoved(dir, …)   an unmarked folder that holds no ask marked when its project's are on the hub: nothing is
 //                       lost by it, so it needs nobody's word
+//   unseenFrom(dir)     the project, when one that does hold asks is behind so: what files there is refused
 //
 // The marker comes first and says in one write both that the folder is on the hub and which files are old, so a run
 // cut short anywhere leaves nothing to guess: the next one finishes the renames. An ask filed as the folder goes
@@ -77,6 +78,45 @@ export function finishAside(dir: string): Aside | null {
 const passes = (e: unknown) =>
   e instanceof AskError || ["HubDown", "HubOld"].includes((e as Error | null)?.name ?? "");
 
+/** Whether DIR, in files, is a configured checkout's with a hub to ask, where its project's asks may be. */
+const mayBeBehind = (dir: string, env: Env) =>
+  !onHub(dir) && Boolean(hubEnv(env)[HUB_VAR]) && Boolean(configIn(dirname(dirname(dir))));
+
+/** What the hub says, within a tick's limit, of where PROJECT's asks are. */
+function asksHome(env: Env, hub: Hub | undefined, project: string) {
+  const limited = limitedCall(env, hub);
+  const call: Hub = (op, args) => limited(op, args, { timeoutMs: DRAIN_CALL_MS });
+  return { call, home: Boolean(call("asks.state", { project })?.home) };
+}
+
+const sayUnknown = (say: (line: string) => void, project: string, e: unknown) =>
+  say(
+    `asks: can't tell whether ${project}'s asks are on the hub (${(e as Error).message}); this checkout's own files are used`,
+  );
+
+/**
+ * The project whose asks are on the hub while DIR, which holds old ones of its own, is still in files: one filed
+ * here reaches nobody (RISA-6350). Null where it is seen, and, SAY told, where the hub gives no answer.
+ */
+export function unseenFrom(
+  dir: string,
+  {
+    env = process.env,
+    hub,
+    say = (line: string) => console.error(line),
+  }: { env?: Env; hub?: Hub; say?: (line: string) => void } = {},
+): string | null {
+  if (!mayBeBehind(dir, env) || highestNumber(dir) === 0) return null;
+  const project = asksProjectOf(dir, env);
+  try {
+    return asksHome(env, hub, project).home ? project : null;
+  } catch (e) {
+    if (!passes(e)) throw e;
+    sayUnknown(say, project, e);
+    return null;
+  }
+}
+
 /**
  * Mark DIR when it holds no ask, archive included, and its project's asks are on the hub; whether it did. A hub
  * that gives no answer leaves it in files, as it was, and SAY is told. Asks the hub nothing for a marked folder,
@@ -90,13 +130,11 @@ export function markMoved(
     say = (line: string) => console.error(line),
   }: { env?: Env; hub?: Hub; say?: (line: string) => void } = {},
 ): boolean {
-  if (onHub(dir) || !hubEnv(env)[HUB_VAR] || !configIn(dirname(dirname(dir))) || highestNumber(dir) > 0)
-    return false;
-  const limited = limitedCall(env, hub);
-  const call: Hub = (op, args) => limited(op, args, { timeoutMs: DRAIN_CALL_MS });
+  if (!mayBeBehind(dir, env) || highestNumber(dir) > 0) return false;
   const project = asksProjectOf(dir, env);
   try {
-    if (!call("asks.state", { project })?.home) return false;
+    const { call, home } = asksHome(env, hub, project);
+    if (!home) return false;
     const release = takeMoveLock(dir);
     try {
       // One filed here meanwhile stays in files, for `asks --move`.
@@ -108,9 +146,7 @@ export function markMoved(
     }
   } catch (e) {
     if (!passes(e)) throw e;
-    say(
-      `asks: can't tell whether ${project}'s asks are on the hub (${(e as Error).message}); this checkout's own files are used`,
-    );
+    sayUnknown(say, project, e);
     return false;
   }
 }

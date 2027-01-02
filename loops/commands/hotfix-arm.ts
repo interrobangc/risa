@@ -245,7 +245,9 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     // An item has no marks of its own: what its topic, and the one it follows, need of a machine holds for it
     // (RISA-6299). No claim: a hotfix has no topic, and its item is reserved.
     const topics = [...new Set([itemTopic, follows].filter(Boolean))];
-    const lacks = topics.length ? handGate().needsRefusal(topics, startAt(h, env), { free: true }) : null;
+    const lacks = topics.length
+      ? handGate().needsRefusal(topics, startAt(h, env), { free: true, finished: true })
+      : null;
     if (lacks) die(`hotfix: ${session} isn't started here: ${lacks}`);
     const made = shown(join(LOOPS_DIR, "commands/new.sh"), ["hotfix", name], h.dir, env);
     if (made !== 0) throw new Exit(made);

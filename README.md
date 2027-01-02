@@ -334,8 +334,8 @@ fleet is locked. With neither, it is `balanced`. `risa fleet account-mode` shows
 - `fleet-locked <account>` (the fleet's alone, refused in `accountMode`): every session on every machine,
   planners and hotfixes included, opens on that one account, whatever a repo's `claudeConfigDir` or the
   current account says; only `RISA_CLAUDE_CONFIG_DIR` and a running session's own account come first. Lanes
-  already running elsewhere stay until they end, and one whose account runs out moves only onto the locked
-  account. A machine that doesn't list the account starts nothing. When the locked account runs out or is
+  already running elsewhere stay until they end or hand off (the fresh session opens on the locked account),
+  and one whose account runs out moves only onto the locked account. A machine that doesn't list the account starts nothing. When the locked account runs out or is
   logged out, nothing starts on any machine until it resets or the mode is set again: the lock never lifts
   itself. A machine on an older release ignores it.
 

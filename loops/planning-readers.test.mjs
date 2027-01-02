@@ -153,6 +153,21 @@ describe("with inbox.planning, the readers see the store's registry", () => {
   });
 });
 
+it("a finished topic's flags are read from its archived row, where asked for (RISA-6346)", () => {
+  useConfig(undefined);
+  trunkBacklog(REGISTRY([["open", "needs-ios-build"]]));
+  const finished = { finished: true };
+  expect(flagsOrNull("baked", main, finished)).toEqual([]);
+  const archive = REGISTRY([
+    ["baked", "done, needs-safari"],
+    ["open", "needs-android"],
+  ]);
+  writeFileSync(join(main, "work/archive.md"), archive);
+  expect(flagsOrNull("baked", main, finished)).toEqual(["done", "needs-safari"]);
+  expect(flagsOrNull("baked", main)).toEqual([]);
+  expect(flagsOrNull("open", main, finished)).toEqual(["needs-ios-build"]);
+});
+
 describe("without the setting, the readers read the main checkout's file as before", () => {
   it("picks from the trunk's registry and ignores the store's copy", () => {
     useConfig({ repo: remote });
