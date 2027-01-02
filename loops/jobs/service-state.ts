@@ -62,6 +62,12 @@ function readState(svc: { dir?: string; main: string; name: string }): Record<st
   }
 }
 
+/** The commit SVC last started its command on, whether or not it runs now, or null. */
+export function codeOf(svc: { dir?: string; main: string; name: string }): string | null {
+  const { sha } = readState(svc);
+  return typeof sha === "string" && sha ? sha : null;
+}
+
 /** The HEAD of the checkout at DIR, or null. */
 function headOf(dir: string) {
   const r = spawnSync("git", ["-C", dir, "rev-parse", "HEAD"], {

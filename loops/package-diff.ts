@@ -37,6 +37,18 @@ export const isPromptText = (file: string) => new RegExp(`^${PROMPT_TEXT}$`).tes
  */
 export const isMarkdownDoc = (file: string) => file.endsWith(".md") && !isPromptText(file);
 
+/**
+ * Risa's context map (context-map.ts's MAP_PATH): documentation to the test gates
+ * (RISA-2444). A merge resolving a conflict in it asks no tier and pulls in no tests;
+ * the context check (`pnpm contexts`, in the static step and the land gate) still reads it.
+ */
+export const CONTEXT_MAP = "docs/context-map.json";
+/**
+ * Whether a changed file is documentation to the test gates: Markdown but a prompt's
+ * words, or the context map.
+ */
+export const isDocsFile = (file: string) => isMarkdownDoc(file) || file === CONTEXT_MAP;
+
 export const PACKAGE_JSON = /(^|\/)package\.json$/;
 export const PNPM_LOCK = /(^|\/)pnpm-lock\.yaml$/;
 

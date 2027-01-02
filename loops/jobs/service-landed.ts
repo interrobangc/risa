@@ -42,16 +42,18 @@
 //   node service-landed.ts wait --main M --id I
 import { spawn as spawnChild, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig } from "../config/config.ts";
 import { serviceHost } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { landingConfig, loadServicesFile, serviceEnv, servicesFor } from "./service-config.ts";
+import { serviceEnv } from "./service-config.ts";
 import type { Service } from "./service-config.ts";
+import { landedDir, landedFile, optedIn, readLanded, type Landed } from "./service-opted.ts";
 import { stateOf } from "./service-state.ts";
 import { LoadError, NEED_SECS, ROOT, THROTTLE_SECS, restart } from "./service.ts";
+
+export { landedDir, readLanded };
 
 const SELF = fileURLToPath(import.meta.url);
 
@@ -66,60 +68,6 @@ export const HEALTH_EVERY_S = 2;
 export const GONE_S = 2 * THROTTLE_SECS;
 /** How long a command its caller handed in may take, in ms. */
 const ASK_LIMIT_MS = 10_000;
-
-/** <main>/.loops/.services: the request, its log and the preflight logs. */
-export const landedDir = (main: string) => join(main, ".loops", ".services");
-const landedFile = (main: string) => join(landedDir(main), "landed.json");
-
-/** A landing's request: its commit, the commands it handed in: what prints the release to run from, and what posts a notice. */
-export type Landed = { id: string; sha: string; at: number; rootFrom?: string; notify?: string };
-
-/** The files whose failed read was said: once per process. */
-const said = new Set<string>();
-
-/** The request in landed.json, or null. */
-export function readLanded(main: string): Landed | null {
-  const file = landedFile(main);
-  try {
-    const v = JSON.parse(readFileSync(file, "utf8"));
-    return v && typeof v === "object" && typeof v.id === "string" ? v : null;
-  } catch (e) {
-    const { code, message } = e as NodeJS.ErrnoException;
-    if (code !== "ENOENT" && code !== "ENOTDIR" && !said.has(file)) {
-      said.add(file);
-      console.error(`service-landed: reading ${file} failed: ${message}`);
-    }
-    return null;
-  }
-}
-
-/**
- * This machine's services for MAIN that opt into the restart after a landing, and
- * why any the services file opts in isn't among them (its config doesn't declare it
- * or can't be read, its entry is wrong), or null.
- */
-function optedIn(main: string, env: NodeJS.ProcessEnv): { services: Service[]; lost: string | null } {
-  const file = loadServicesFile({ env });
-  const wanted = file.repos
-    .filter((r) => resolve(r.path) === main)
-    .flatMap((r) => Object.entries(r.services))
-    .filter(([, e]) => e && typeof e === "object" && e.restartOnLand === true)
-    .map(([name]) => name);
-  let found;
-  try {
-    found = servicesFor({ config: loadConfig({ path: landingConfig(main, env), env }).config, file, main });
-  } catch (e) {
-    if (!wanted.length) throw e;
-    return { services: [], lost: `${wanted.join(", ")}: ${e instanceof Error ? e.message : e}` };
-  }
-  const services = found.services.filter((s) => s.restartOnLand);
-  const missing = wanted.filter((n) => !services.some((s) => s.name === n));
-  const lost = missing.map((n) => {
-    const why = found.problems.filter((p) => p.includes(`services.${n}`));
-    return `${n}: ${(why.length ? why : found.problems).join("; ") || "not a service here"}`;
-  });
-  return { services, lost: lost.length ? lost.join("; ") : null };
-}
 
 /** Notices through the command NOTIFY: each text on its stdin; only said here with none. */
 const noticeBy = (notify: string | undefined, main: string, env: NodeJS.ProcessEnv) => (text: string) => {
@@ -441,7 +389,8 @@ if (isMain(import.meta.url)) {
       await wait({ main: o.main, id: o.id });
     } else throw new Error(`unknown command ${cmd ?? ""} (request, wait)`);
   } catch (e) {
-    // Never a landing's failure: say what went wrong and exit 0.
+    // Never a landing's failure: its caller says so and goes on.
     console.error(`service-landed: ${e instanceof Error ? e.message : e}`);
+    process.exitCode = 1;
   }
 }

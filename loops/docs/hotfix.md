@@ -13,7 +13,7 @@ One contained fix for real breakage (`risa:sessions`, _Which kind_), outside the
 **Two modes**, by its starter (`{{prd}} hotfix --by`; default `user` from a terminal outside Claude, else `agent`). An agent passes `--interactive`, on the user's word "interactive" alone, to make it theirs; a rerun never changes it:
 
 - **Ask-first** (the user's): asks before slow or shared steps and a test run past the named ones. On their word it runs through (answering "PR or local?"): design questions to the user, others to the coordinator (`coordinator: none`: the user).
-- **Run-through** (any other): with no `--item`, files an urgent item its commits cite; questions past its code (design too) to its starter (`coordinator: none`: the main backlog session), never the user, who is answered where they write; `bye` right after its own `rm`, unasked (nothing to fix: on its starter's go).
+- **Run-through** (any other): with no `--item`, files an urgent item its commits cite; questions past its code (design too) to its starter (`coordinator: none`: the main backlog session), never the user, who is answered where they write; its own `rm`, last and unasked, ends it too (nothing to fix: `bye` on its starter's go).
 - **Either**, told to do the backlog's or coordinator's job, talks first.
 - **Talk it through first** on a judgement call: ask by the `risa:asking` skill (`{{prd}} doc asking`).
 - Background agents: in its worktree only.

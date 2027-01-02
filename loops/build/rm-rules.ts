@@ -176,15 +176,16 @@ export const calledFromInside = (here: string, realDir: string): boolean =>
   !!realDir && (here === realDir || here.startsWith(`${realDir}/`));
 
 /**
- * Called from inside the worktree: its own orchestrator's or planner's session is ended by rm once it is done
- * (its pid); any other caller is refused, with the line to run from the main checkout.
+ * Called from inside the worktree: its own session (an orchestrator's, a planner's, a hotfix's) is ended by rm once
+ * it is done (its pid): its folder is gone then, and a Codex session can run nothing more (RISA-6400). Any other
+ * caller is refused, with the line to run from the main checkout, and so is a session the user talks to.
  */
 export function insideAnswer(f: {
   name: string;
   main: string;
   record: string;
-  /** the calling shell's live session record: its name and pid; null when it has none */
-  caller: { name: string; pid: string } | null;
+  /** the calling shell's live session record: its name and pid, and whether it is a hotfix the user talks to; null when it has none */
+  caller: { name: string; pid: string; attended?: boolean } | null;
   /** whether a claude with no record is above the shell */
   ancestor: () => boolean;
   force: boolean;
@@ -193,7 +194,7 @@ export function insideAnswer(f: {
   prdCmd: string;
 }): { endSelf: string } | { refuse: string } {
   const { record: own, caller, prdCmd } = f;
-  if (own && !own.startsWith("hotfix-") && caller?.name === own) return { endSelf: caller.pid };
+  if (own && caller?.name === own && !caller.attended) return { endSelf: caller.pid };
   let line = `cd ${f.main} && ${prdCmd} rm ${f.name}${f.force ? " --force" : ""}${f.keep ? " --keep-branch" : ""}`;
   if (!f.registry) line += " --no-registry";
   if (!caller && (own.startsWith("prd-") || own.startsWith("plan-")) && f.ancestor())

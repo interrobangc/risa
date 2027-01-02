@@ -6,12 +6,17 @@
 // A git read whose failure ended the script (it ran under `set -e`) ends the checks the same way: git's own
 // words on stderr and its exit (Ended), nothing removed.
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { FirstFacts, Prefixes } from "../build/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { parentOf } from "./inventory-facts.ts";
 import { type Asked, Ended, captured, git, merged } from "./rm-read.ts";
+
+/** Sessions' door, loaded for a hotfix's own removal alone. */
+const sessions = (): typeof import("../sessions/door.ts") =>
+  createRequire(import.meta.url)("../sessions/door.ts");
 
 const LOOPS = join(import.meta.dirname, "..");
 
@@ -94,13 +99,21 @@ export function siblingsOf(loops: string, prefix = ""): { name: string; branch: 
     }));
 }
 
-/** The calling shell's live session record, as `sessions.ts caller` prints it (name, kind, pid, topic by tabs); null when it has none. */
-function callerOf(env: NodeJS.ProcessEnv, cwd: string | undefined) {
+/**
+ * The calling shell's live session record, as `sessions.ts caller` prints it (name, kind, pid, topic by tabs); null
+ * when it has none. A hotfix's says too whether the user talks to it, by who started it.
+ */
+function callerOf(env: NodeJS.ProcessEnv, cwd: string | undefined, folder: string) {
   const said = node("sessions/sessions.ts", ["caller"], { env, cwd });
   if (!said.ok || !said.out) return null;
   // The shell's `read` on tabs: the first line, runs of tabs as one, none at its ends.
-  const [name = "", , pid = ""] = (said.out.split("\n")[0] ?? "").replace(/^\t+|\t+$/g, "").split(/\t+/);
-  return { name, pid };
+  const [name = "", kind = "", pid = ""] = (said.out.split("\n")[0] ?? "")
+    .replace(/^\t+|\t+$/g, "")
+    .split(/\t+/);
+  if (kind !== "hotfix") return { name, pid };
+  const { readRecord, userFacing } = sessions();
+  const by = readRecord(env.RISA_SESSIONS_DIR || folder, name)?.by as string | undefined;
+  return { name, pid, attended: userFacing({ name, kind, by }) };
 }
 
 /** What the script handed in for the first refusals. */
@@ -117,10 +130,10 @@ export type FirstAsked = {
 
 /** The facts of rmFirst for the worktree ASKED names. */
 export function firstFacts({ asked: a, prefixes, env, here, planStatus }: FirstAsked): FirstFacts {
-  const { main = "", dir = "", name = "", trunk = "", sessions = "", loops = "" } = a;
+  const { main = "", dir = "", name = "", trunk = "", sessions: folder = "", loops = "" } = a;
   const status = ["status", "--porcelain", "--untracked-files=normal"];
   const cwd = here || undefined;
-  const records = { ...env, RISA_SESSIONS_DIR: sessions };
+  const records = { ...env, RISA_SESSIONS_DIR: folder };
   return {
     name,
     dir,
@@ -166,7 +179,7 @@ export function firstFacts({ asked: a, prefixes, env, here, planStatus }: FirstA
       }
       return real;
     },
-    caller: () => callerOf(env, cwd),
+    caller: () => callerOf(env, cwd, folder),
     ancestor: () => node("sessions/sessions.ts", ["ancestor"], { env, cwd }).ok,
   };
 }

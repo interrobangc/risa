@@ -708,6 +708,7 @@ opening_back() {
 if $headless; then
   if $resume; then
     launch=(launch "$name" --resume)
+    [[ $builder_field != builder=true ]] || launch+=(--builder true)
     # Taken before the launch, so the woken session's first heartbeat comes after it.
     kept=(reopened="$(now)")
   else

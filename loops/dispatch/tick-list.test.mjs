@@ -35,7 +35,16 @@ const stoppedBy = (/** @type {object} */ more) =>
 /** Not on a dry run, which changes nothing: */
 const NOT_DRY = [
   // each would write the state, so the next real tick would take for done what never was;
-  ...["memory", "counts", "tidy clock", "machine move", "tag proposal", "branch push", "away mode"],
+  ...[
+    "memory",
+    "counts",
+    "tidy clock",
+    "machine move",
+    "tag proposal",
+    "branch push",
+    "services",
+    "away mode",
+  ],
   // it would take a seat, or close a session;
   "seated",
   // each would take or renew the lease;
@@ -60,7 +69,7 @@ const HUB_DOWN = [
   "shared backlog read",
   ...["memory", "limits", "lead", "seats", "watcher", "claims", "resume", "resuming", "pick", "pick words"],
   "side sessions",
-  ...["lane accounts", "lane claims", "branch push", "pickup", "drain", "jobs", "resume acts"],
+  ...["lane accounts", "lane claims", "branch push", "services", "pickup", "drain", "jobs", "resume acts"],
   "idle marks",
 ];
 /** Not while paused: each would start something, or end what a paused dispatcher leaves as it is. */

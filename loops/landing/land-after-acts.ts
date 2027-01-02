@@ -43,6 +43,7 @@ import { trimmed } from "./phase-run.ts";
 import { type QuarantineLines, quarantineLines } from "./quarantine-drop.ts";
 import { queueLive } from "./land-line.ts";
 import { appendEvent, readRunLog } from "./run-log.ts";
+import { requestRestart } from "./services-restart.ts";
 import { isUnsaved } from "./land-preconditions.ts";
 
 const HERE = import.meta.dirname;
@@ -649,21 +650,9 @@ export async function runAfter(o: Options, queued: boolean): Promise<PhaseResult
       if (!commit) return warn("no landed commit to restart services on (ignored)");
       const holds = () => isAncestor(o.main, commit, "HEAD");
       const skip = restartSkip({ landed: commit, head, ref, holds }, o.trunk);
-      // Commands for the waiter, which runs them long after this landing: one prints the release to
-      // restart from, one posts the notice piped to it.
-      const quoted = (s: string) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`);
-      const rootFrom = `node ${quoted(join(LOOPS, "fleet/service-root.ts"))} ${quoted(o.main)}`;
-      const notify = `env -u RISA_SESSION node ${quoted(join(LOOPS, "attention/notice.ts"))} notice "$(cat)" --for 360`;
-      const words = ["--main", o.main, "--sha", commit, "--root-from", rootFrom, "--notify", notify];
-      const r = spawnSync(
-        "node",
-        [join(LOOPS, "jobs/service-landed.ts"), "request", ...words, ...(skip ? ["--skip", skip] : [])],
-        {
-          env: notices,
-          stdio: ["ignore", "inherit", 1],
-        },
-      );
-      if (r.status !== 0) warn("couldn't ask for the services' restart (ignored)");
+      const r = requestRestart({ main: o.main, sha: commit, skip, env });
+      if (r.out) say(r.out);
+      if (!r.ok) warn("couldn't ask for the services' restart (ignored)");
     },
     codeRabbit() {
       if (!config.codeRabbit?.topic || o.backlogConfig === "none") return;

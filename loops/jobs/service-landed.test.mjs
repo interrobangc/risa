@@ -18,6 +18,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { FOUND_FIXTURE } from "../test-support/test-env.mjs";
 import { landedDir, readLanded, request, wait } from "./service-landed.ts";
+import { servicesBehind } from "./service-opted.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { lineWith } from "../test-support/line-with.ts";
 
@@ -107,6 +108,38 @@ beforeEach(() => {
     RISA_NODE_BIN: process.execPath,
     RISA_SERVICE_PORT_WAIT_MS: "0",
   };
+});
+
+// RISA-6403: what a machine has to restart when its checkout moved without a landing of its own.
+describe("servicesBehind", () => {
+  const runs = (/** @type {string} */ sha) => {
+    mkdirSync(landedDir(main), { recursive: true });
+    writeFileSync(join(landedDir(main), "web.json"), JSON.stringify({ sha }));
+  };
+
+  it("names a running service on another commit than HEAD, until a restart on HEAD is asked for", () => {
+    declare({});
+    optIn({ web: { port: 5175, restartOnLand: true } });
+    const host = fakeHost([label]);
+    runs("0ld");
+    expect(servicesBehind(main, env, host)).toEqual({
+      head: head(),
+      services: [{ name: "web", sha: "0ld" }],
+    });
+    request({ main, sha: head(), env: { ...env, RISA_SERVICE_LANDED_NO_SPAWN: "1" }, log: () => {} });
+    expect(servicesBehind(main, env, host)).toBeNull();
+  });
+
+  it("names none that is on HEAD, is down, or doesn't opt in", () => {
+    declare({});
+    optIn({ web: { port: 5175, restartOnLand: true } });
+    runs(head());
+    expect(servicesBehind(main, env, fakeHost([label]))).toBeNull();
+    runs("0ld");
+    expect(servicesBehind(main, env, fakeHost())).toBeNull();
+    optIn({ web: { port: 5175 } });
+    expect(servicesBehind(main, env, fakeHost([label]))).toBeNull();
+  });
 });
 
 describe("request", () => {
@@ -454,5 +487,9 @@ describe("the CLI", () => {
     const b = run(["--skip", "off the trunk"]);
     expect(b.status).toBe(0);
     expect(readFileSync(told, "utf8")).toContain("off the trunk");
+    // One it couldn't write is no request made: who asks again by it must hear so (RISA-6403).
+    rmSync(landedDir(main), { recursive: true, force: true });
+    writeFileSync(landedDir(main), "");
+    expect(run([]).status).toBe(1);
   });
 });

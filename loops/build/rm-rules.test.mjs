@@ -254,9 +254,11 @@ describe("rm's first refusals, in the script's order", () => {
       ),
     ).toBe(true);
     expect(refused({ ancestor: () => true }).endsWith(`${run} && risa end`)).toBe(true);
-    // A hotfix's own session is never ended by rm, and no `end` is offered for it.
+    // A hotfix's own session is ended too (RISA-6400), but not one the user talks to, and no `end` is offered for it.
     const hotfix = { name: "hotfix-leak", here: "/r/.loops/hotfix-leak", dir: "/r/.loops/hotfix-leak", realDir: () => "/r/.loops/hotfix-leak", branchHere: () => "hotfix/leak" }; // prettier-ignore
-    expect(first({ ...hotfix, caller: () => ({ name: "hotfix-leak", pid: "41" }) })).toMatchObject({
+    const own = { name: "hotfix-leak", pid: "41" };
+    expect(first({ ...hotfix, caller: () => own })).toMatchObject({ endSelf: "41" });
+    expect(first({ ...hotfix, caller: () => ({ ...own, attended: true }) })).toMatchObject({
       refuse: expect.stringContaining("cd /r && risa rm hotfix-leak"),
     });
     expect(/** @type {any} */ (first({ ...hotfix, ancestor: () => true })).refuse).not.toContain("risa end");

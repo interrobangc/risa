@@ -65,6 +65,7 @@ import { sharedReadStep, sharedStep } from "./step-shared.ts";
 import { seatedStep, seatsStep } from "./step-seats.ts";
 import type { SeatsNow } from "./step-seats.ts";
 import { stuckStep } from "./step-stuck.ts";
+import { servicesStep } from "./step-services.ts";
 import { tidyClockStep, tidyStep } from "./step-tidy.ts";
 import { unblockStep } from "./step-unblock.ts";
 import { untakenStep } from "./step-untaken.ts";
@@ -474,6 +475,8 @@ const BESIDE: Line<Taken, Results>[] = [
   },
   // On every machine, paused or not: a lost machine's topic work is on origin within a tick (RISA-4171).
   { name: "branch push", step: branchPushStep, takes: (t) => ({ hub: t.given.hub }) },
+  // Past the pick, whose checkout gate may have brought the checkout level just now.
+  { name: "services", step: servicesStep, takes: () => ({}) },
   { name: "pickup", step: pickupStep, takes: nothing },
   { name: "drain", step: drainStep, takes: (t) => need(t, "limits"), acts: true },
   { name: "jobs", step: jobsStep, takes: nothing },

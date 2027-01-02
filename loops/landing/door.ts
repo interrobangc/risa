@@ -114,6 +114,9 @@ const changelog = (): typeof import("./sync-changelog.ts") => require("./sync-ch
 export const applyInMerge = onCall(changelog, "applyInMerge");
 export const splitChangelog = onCall(changelog, "splitChangelog");
 
+const services = (): typeof import("./services-restart.ts") => require("./services-restart.ts");
+export const restartPulled = onCall(services, "restartPulled");
+
 const tidy = (): typeof import("./tidy-facts.ts") => require("./tidy-facts.ts");
 export const tidyFacts = onCall(tidy, "tidyFacts");
 

@@ -208,7 +208,12 @@ export type LaunchAsk = {
   main: string | null;
   cwd: string;
   env: NodeJS.ProcessEnv;
+  /** A conversation goes on in it (a resume): it stays on its account, and keeps what it knows by (`GOES_ON`). */
+  goesOn?: boolean;
 };
+
+/** What a conversation that goes on has from its own launch: the launch's id, and the account swap it had seen. */
+const GOES_ON = ["RISA_SESSION_ID", SEAT_LAUNCH_VAR, SWAP_SEEN] as const;
 
 /** What the background's own service must start the session with, from ENV: Risa's variables, and where commands are. */
 function keptOf(env: NodeJS.ProcessEnv): Record<string, string> {
@@ -259,8 +264,9 @@ export function launchOf(ask: LaunchAsk): Launch {
     cwd,
     env,
     kept: keptOf(env),
+    keeps: ask.goesOn ? GOES_ON : undefined,
     tmp: env.RISA_SESSION_TMP,
-    account: accountOf(kind, main, name, ask.env),
+    account: ask.goesOn ? null : accountOf(kind, main, name, ask.env),
     files: launchFolder(sessions),
     prompt: words.prompt,
     model: words.model,

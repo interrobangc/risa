@@ -268,6 +268,8 @@ export type Launch = {
   writable?: string[];
   /** It runs with no sandbox, for a program with one. */
   fullAccess?: boolean;
+  /** Of `kept`, by name, what a conversation that goes on has from its own last launch in place of this one's. */
+  keeps?: readonly string[];
   /** The companion's command (PAGE.md), for a program that takes one. */
   companion?: string[];
 };
@@ -376,7 +378,7 @@ export interface Adapter {
   /** A session started in the background. */
   launch(launch: Launch): Launched & Record<string, unknown>;
   /** A session that has ended, started again on its conversation with PROMPT. */
-  resume(record: RunnerRecord, prompt: string): Launched & Record<string, unknown>;
+  resume(record: RunnerRecord, prompt: string, anew?: Launch): Launched & Record<string, unknown>;
   /**
    * TEXT into a running session; throws a Refusal when it takes none. SENDING is called once, just before the session
    * is first given it: after that call a failure doesn't say whether it had it, before it the session had nothing.
