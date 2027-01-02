@@ -75,7 +75,7 @@ Nothing wakes you there but a message, a filed question's answer or 15 idle minu
 ## Once it is filed
 
 1. **It rings by itself, or not:** the backlog session judges it, and the user's phone rings only for one it judges `now`. You send no push.
-2. **Your one wait brings the answer:** keep `risa wait any` running in the background, with no `--timeout`, and go on with what doesn't depend on the answer. A slice, a task or a helper agent waits on the question alone: `risa ask --wait <id>`, in the background.
+2. **Your one wait brings the answer:** keep `risa wait any` running in the background, with no `--timeout`, and go on with what doesn't depend on the answer. On Codex, in a session the user talks to, run no wait: the answer starts your next turn. A slice, a task or a helper agent waits on the question alone: `risa ask --wait <id>`, in the background.
 3. **The user answers in your session instead:** record it with `risa answer <id> "<reply>" --said "<their words>"`.
 
 ## An order you should question

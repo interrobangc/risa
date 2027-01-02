@@ -901,7 +901,7 @@ describe("a skeptic before every ask", () => {
 
   it("one whose own session records the user's answer is heard by it, so no wait tells it again (RISA-6042)", () => {
     const main = mkdtempSync(join(root, "main-"));
-    spawnSync("git", ["init", "-q", main]);
+    runGroup("git", ["init", "-q", main]);
     const ids = ["lead-demo", "lead-other"].map(
       (asker) =>
         createAsk(dir, { kind: "question", topic: "demo", text: `${Q} ${asker}`, options: ["a", "b"], asker })
@@ -910,7 +910,7 @@ describe("a skeptic before every ask", () => {
     for (const id of ids) {
       const as = { ...env, RISA_SESSION_NAME: "lead-demo" };
       const args = [ASK_MJS, "answer", id, "1", "--said", "the first"];
-      const r = spawnSync(process.execPath, args, { cwd: main, encoding: "utf8", env: as });
+      const r = runGroup(process.execPath, args, { cwd: main, encoding: "utf8", env: as });
       expect([r.status, r.stderr]).toEqual([0, ""]);
     }
     const { heard } = JSON.parse(readFileSync(join(main, ".loops", ".waits", "lead-demo.json"), "utf8"));

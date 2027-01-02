@@ -1,7 +1,7 @@
 // The answers to a Codex session's questions reach its idle thread (RISA-6042): over the real driver on the fake
 // app-server (codex-session-fixture.ts), the asks in a folder of the throwaway project's.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { answerAsk, createAsk, dismissAsk } from "../attention/door.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -56,8 +56,12 @@ describe("an idle Codex session's question", CASE, () => {
 
 describe("the answers' look", () => {
   /** A session's answers, its asks in a folder: what it said to the driver, and a look waited out. */
-  const open = (/** @type {{ started?: string | null }} */ { started = "2026-01-01T00:00:00Z" } = {}) => {
-    const main = testTempDir("ca-");
+  const open = (
+    /** @type {{ started?: string | null, main?: string }} */ {
+      started = "2026-01-01T00:00:00Z",
+      main = testTempDir("ca-"),
+    } = {},
+  ) => {
     const asks = join(main, ".loops", ".asks");
     /** @type {any[]} */ const said = [];
     const a = codexAnswers({
@@ -128,5 +132,42 @@ describe("the answers' look", () => {
       ["settled", "t"],
       ["settled", "u"],
     ]);
+  });
+
+  it("hands over once what a companion before it is still handing over", async () => {
+    const { asks, a, look } = open();
+    const id = ask(asks);
+    answerAsk(asks, id, "1");
+    void a.recover({ id: "t", note: { answers: [id], since: "2026-01-01T00:00:00Z" }, state: "taking" });
+    a.idle();
+    expect(await look()).toEqual([]);
+  });
+
+  it("hands over once an answer whose record couldn't be written, and writes it later", async () => {
+    const { main, asks, a, look } = open();
+    const id = ask(asks);
+    a.idle();
+    await look();
+    answerAsk(asks, id, "1");
+    const [take] = await look();
+    // The heard file's folder taken away: a file stands in its place.
+    const waits = dirname(heardFile(main, NAME));
+    rmSync(waits, { recursive: true });
+    writeFileSync(waits, "");
+    a.heard(take.id, { via: "turn/start" });
+    await sleep(20);
+    rmSync(waits);
+    expect(await look()).toHaveLength(1);
+    expect(heardIn(main)).toEqual([id]);
+  });
+
+  it("tells an answer given while the session was down, its next record's start after it", async () => {
+    const first = open({ started: "2026-01-01T00:00:00Z" });
+    const id = ask(first.asks);
+    first.a.look();
+    answerAsk(first.asks, id, "1");
+    const next = open({ started: new Date(Date.now() + 60_000).toISOString(), main: first.main });
+    next.a.idle();
+    expect((await next.look())[0].text).toContain(id);
   });
 });
