@@ -309,6 +309,71 @@ describe("a hub mailbox", () => {
   });
 });
 
+describe("the mail of a role whose seat moves (lead-handover)", () => {
+  const READS = /** @type {const} */ ({ coordinator: "", backlog: "backlog", tender: "tender" });
+  const take = (/** @type {string} */ project, /** @type {string} */ role, /** @type {string} */ machine) =>
+    OPS["seats.take"](db, { project, role, machine, launch: `${project}-${role}-${machine}` });
+  const retire = (/** @type {string} */ project, /** @type {string} */ role) =>
+    OPS["seats.retire"](db, { project, role });
+  const entry = (/** @type {string} */ id, /** @type {string} */ role) => ({
+    ...{ id, box: READS[/** @type {keyof typeof READS} */ (role)] ?? "", verified: true, role },
+  });
+  const untaken = async (/** @type {string} */ project) =>
+    (await OPS["messages.untaken"](db, { project })).records.map((/** @type {any} */ r) => r.id);
+
+  it("is filed once, for the seat's machine, though the role is live on two", async () => {
+    const a = boxes();
+    const p = a.project;
+    await take(p, "coordinator", "beta");
+    await send(p, [`${p}-1`, `${p}-2`]);
+    const entries = [`${p}-1`, `${p}-2`].map((id) => entry(id, "coordinator"));
+    expect(await a.call("file", { entries })).toEqual({ filed: [], elsewhere: [`${p}-1`, `${p}-2`] });
+    expect(ids((await a.on("beta").call("file", { entries })).filed)).toEqual([`${p}-1`, `${p}-2`]);
+  });
+
+  it.each(Object.keys(READS))(
+    "goes to the next %s's machine when it is open, and stays when done",
+    async (role) => {
+      const a = boxes();
+      const p = a.project;
+      const box = READS[/** @type {keyof typeof READS} */ (role)];
+      await take(p, role, "alpha");
+      await send(p, [`${p}-open`, `${p}-done`, `${p}-other`]);
+      await a.call("file", { entries: [entry(`${p}-open`, role), entry(`${p}-done`, role)] });
+      await a.call("file", { entries: [{ id: `${p}-other`, box: "prd-rye", verified: true }] });
+      await a.call("shown", { box, entries: [{ num: 1 }], who: ANNA });
+      await a.call("done", { box, num: 2 });
+      await retire(p, role);
+      await take(p, role, "beta");
+      expect(await untaken(p)).toEqual([`${p}-open`]);
+      expect(await a.list(box)).toEqual([]);
+      expect(await a.list("prd-rye")).toHaveLength(1);
+      const beta = a.on("beta");
+      await beta.call("file", { entries: [entry(`${p}-open`, role)] });
+      expect(await beta.list(box)).toMatchObject([
+        { id: "m1", hubId: `${p}-open`, deliveredAt: null, shown: 0 },
+      ]);
+    },
+  );
+
+  it("filed while no coordinator sat goes to the machine that takes the seat, and a retake here moves none", async () => {
+    const a = boxes();
+    const p = a.project;
+    await take(p, "dispatcher", "alpha");
+    await send(p, [`${p}-1`]);
+    await a.call("file", { entries: [entry(`${p}-1`, "dispatcher")] });
+    // With nobody above it, the backlog chat reads that box; with a coordinator it doesn't.
+    await take(p, "backlog", "beta");
+    expect(await untaken(p)).toEqual([`${p}-1`]);
+    await a.on("beta").call("file", { entries: [{ ...entry(`${p}-1`, "backlog"), box: "" }] });
+    await take(p, "coordinator", "beta");
+    expect(await untaken(p)).toEqual([]);
+    await retire(p, "backlog");
+    await take(p, "backlog", "alpha");
+    expect(await untaken(p)).toEqual([]);
+  });
+});
+
 describe("a hub below the mailbox migration", () => {
   it("answers HubOld to every mailbox operation, and still prunes and reports sent mail", async () => {
     const old = join(dir, "migrations");

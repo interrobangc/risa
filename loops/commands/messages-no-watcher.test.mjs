@@ -123,6 +123,7 @@ describe("risa messages with no pickup watcher", () => {
     const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
       if (down) throw new HubDown("connection refused");
       if (op === "leads.list") return LEADS;
+      if (op === "seats.list") return { ready: true, seats: [] };
       if (op === "messages.untaken") {
         const gone = new Set(taken.flat());
         return { records: rows.filter((m) => !gone.has(m.id)), imported: rows.map((m) => m.id) };
@@ -186,6 +187,7 @@ describe("risa messages with no pickup watcher", () => {
     let always = false;
     const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
       if (op === "leads.list") return LEADS;
+      if (op === "seats.list") return { ready: true, seats: [] };
       if (op === "messages.untaken") {
         if (always || ++untaken === 1)
           throw new HubDown(

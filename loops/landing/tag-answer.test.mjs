@@ -38,6 +38,18 @@ describe("answerStep", () => {
     /** @type {Record<string, any>} */ more = {},
   ) => answerStep(r.p, r.g(now), { env: {}, out: r.out, sessions: [], now, ...more });
 
+  it("a yes sends a coordinator on another machine the brief itself, no file of this one (lead-handover)", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    const sent = /** @type {any[]} */ ([]);
+    const message = (/** @type {any} */ m) => sent.push(m);
+    tick(r, T0, { coordinatorLive: () => false, coordinatorAway: () => true, message });
+    expect(readRequests(r.p.requests)).toEqual([]);
+    expect(r.g().state.tagProposal.ship).toMatchObject({ via: "coordinator" });
+    expect(sent[0].text).not.toContain(shipBriefFile(r.p.state, "0.1.1"));
+    expect(sent[0].text).toContain("risa ship 0.1.1 --by user");
+  });
+
   it("a yes files one ship request, refiles hourly while settled with no tag, then reports and clears", () => {
     const r = proposed();
     answerAsk(r.p.asks, r.id, "Tag v0.1.1");

@@ -88,8 +88,8 @@ export type SendFacts = Naming & {
 /** Who leads a project: null: nobody yet; UNREAD: why that can't be told, in one line. */
 export type Leader = { lead: string | null; unread?: string };
 
-/** Who reads a sent row: its topic's holder, else the project's lead. UP: the standing session it is for is listed live on some machine. */
-export type Reader = { holder: string } | (Leader & { up?: boolean });
+/** Who reads a sent row: the holder of its topic or of its role's seat, else the project's lead. UP: the standing session it is for is listed live on some machine. */
+export type Reader = ({ holder: string } | Leader) & { up?: boolean };
 
 /** READER in a send's line. */
 export const readerWords = (r: Reader): string =>

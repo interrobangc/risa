@@ -27,6 +27,8 @@ const TOPICS = [
 /** @type {string} */ let root;
 /** Each checkout, [config name, main]. @type {[string, string][]} */ let checkouts;
 /** Each store name's asks on the hub, or the error its listing throws. @type {Record<string, any>} */ let hub;
+/** Who sits where, and the live sessions' facts, on the hub. @type {any[]} */ let seats;
+/** @type {any[]} */ let presence;
 /** @type {string[]} */ let log;
 /** @type {ReturnType<typeof vi.fn>} */ let call;
 
@@ -80,7 +82,11 @@ beforeEach(() => {
   checkouts = [];
   hub = {};
   log = [];
+  seats = [];
+  presence = [];
   call = vi.fn(async (op, { project }) => {
+    if (op === "seats.list") return { ready: true, seats };
+    if (op === "facts.list") return { ready: true, rows: presence };
     if (op !== "asks.list") throw new Error(`unexpected ${op}`);
     if (hub[project] instanceof Error) throw hub[project];
     return hub[project].map((a) => ({ ask: a, machine: "galley", archived: false }));
@@ -138,6 +144,30 @@ it("sees who waits on a later project's question, begun after the first project'
   const [bakery, cellar] = (await scan()).map(({ fact }) => fact.questions[0]);
   expect(bakery.reasons).toEqual(["bread waits on it"]);
   expect(cellar).toMatchObject({ id: "a7", urgency: "now" });
+});
+
+it("rings no phone while the user types to a backlog chat on another machine (lead-handover)", async () => {
+  checkout("bakery");
+  hub["bakery-store"] = [ask()];
+  seats = [{ role: "backlog", machine: "pantry", lapsed: false }];
+  const typed = (/** @type {number} */ min) => {
+    const userAt = new Date(NOW - min * 60_000).toISOString();
+    presence = [{ machine: "pantry", fact: { store: "bakery-store", session: "backlog", userAt } }];
+  };
+  const pushed = async () => (await scan())[0].fact.questions[0].push;
+  typed(1);
+  expect(await pushed()).toBe(false);
+  typed(60);
+  expect(await pushed()).toBe(true);
+});
+
+it("leaves a question held for a coordinator on another machine to it first (lead-handover)", async () => {
+  checkout("bakery");
+  hub["bakery-store"] = [ask({ for: "coordinator", askedAt: new Date(NOW - 60_000).toISOString() })];
+  const pushed = async () => (await scan())[0].fact.questions[0].push;
+  expect(await pushed()).toBe(true);
+  seats = [{ role: "coordinator", machine: "pantry", lapsed: false }];
+  expect(await pushed()).toBe(false);
 });
 
 it("gives no fact for an open question that is still a file here", async () => {

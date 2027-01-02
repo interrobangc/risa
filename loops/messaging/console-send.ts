@@ -13,7 +13,7 @@ import {
   sessionMailbox,
 } from "./messages.ts";
 import { deliverLocal, readerWords, sendViaHub, settled } from "./send.ts";
-import type { Env, HubOpts, Leader } from "./send.ts";
+import type { Env, HubOpts, Reader } from "./send.ts";
 
 /** What a console's send is told of the world, each function called only once it is needed. */
 export type ConsoleFacts = Naming & {
@@ -24,8 +24,8 @@ export type ConsoleFacts = Naming & {
   record: (name: string) => SessionSeen | undefined;
   /** Whether another machine runs TOPIC. */
   claimed: (topic: string) => boolean;
-  /** Who leads this project (fleet's lease): null: nobody, or no lease in use. Never throws. */
-  lead: () => Leader;
+  /** Who reads the mail of the standing session NAME: the machine in its seat, else this project's lead (null: nobody, or no lease in use). Never throws. */
+  reader: (name: string) => Reader;
   /** The request of the open lead NAME; null: it is closed; undefined: NAME is no lead's. Throws when that can't be read. */
   leadRequest: (name: string) => string | null | undefined;
 };
@@ -111,7 +111,7 @@ export function fileConsole(
 
 /**
  * Files or queues a console message (stdin's RAW) for the session its `to` names (consoleTarget);
- * the backlog's and the coordinator's are filed here where that session is live, this machine leads or nobody does, else
+ * the backlog's and the coordinator's are filed here where that session is live, this machine has its seat or leads, or nobody does, else
  * sent over the hub for the machine where it is live (deliver-here.ts). Returns the one line saying where it
  * went. One for an area's lead always goes over the hub, naming the open one: a closed lead may still be up here under
  * its name (RISA-5970). Throws a MessageError when refused, as one for a closed lead is.
@@ -157,12 +157,13 @@ export function consoleTo(
   const file = (dir: string, session: string | null = null) =>
     `${fileConsole(dir, raw, { project, machine, now: hubOpts.now, session }, { ...hubOpts, env })} for ${signed.to}`;
   if (target.kind === "session") return file(sessionMailbox(facts.main, signed.to, env), signed.to);
-  // A standing session not live here, on a machine that doesn't lead: over the hub, for the machine where it
+  // A standing session not live here, with another machine in its seat or leading: over the hub, for the machine where it
   // is live. The row's id is made from the console's, so the same message again is the same row.
-  // Where who leads can't be told, too: filed here, no other machine's session would ever see it (RISA-5447).
-  const leads: Leader = facts.record(signed.to)?.live ? { lead: null } : facts.lead();
-  if (leads.unread !== undefined || (leads.lead && leads.lead !== machine))
-    return `console message ${signed.id} for ${signed.to}, for the machine where it is live: ${overHub(localId({ project, machine }, signed.id), readerWords(leads))}`;
+  // Where that can't be told, too: filed here, no other machine's session would ever see it (RISA-5447).
+  const read: Reader = facts.record(signed.to)?.live ? { lead: null } : facts.reader(signed.to);
+  const on = "holder" in read ? read.holder : read.lead;
+  if (("unread" in read && read.unread !== undefined) || (on && on !== machine))
+    return `console message ${signed.id} for ${signed.to}, for the machine where it is live: ${overHub(localId({ project, machine }, signed.id), readerWords(read))}`;
   return file(target.kind === "backlog" ? backlogMailbox(facts.main) : ownMailbox(facts.main, env));
 }
 

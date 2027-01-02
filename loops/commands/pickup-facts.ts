@@ -2,9 +2,9 @@
 // project's mail goes (its lead and its claims' holders), the sessions live here, whether the dispatcher runs, and how a session is told of its mail.
 import { dispatcherHere } from "../dispatch/door.ts";
 import { machineName } from "../config/machine-name.ts";
-import { leadsNow } from "../fleet/door.ts";
+import { leadsNow, seatsNow } from "../fleet/door.ts";
 import { checkoutHere, sweepInboxes } from "../messaging/door.ts";
-import type { LiveNow, PickupFacts, Where } from "../messaging/door.ts";
+import type { LiveNow, PickupFacts, SeatAt, Where } from "../messaging/door.ts";
 import { claimsNow } from "../scheduling/door.ts";
 import {
   areaOf,
@@ -136,8 +136,8 @@ export function leadsOpen(
 /**
  * Where PROJECT's mail goes, as this machine reads it now (messaging's Where): it leads when the lease
  * names it; a session's holder is the machine whose
- * running claim holds its topic, an orchestrator's or a planner's, the claims read once, when first asked.
- * Throws when the leads or the claims can't be read.
+ * running claim holds its topic, an orchestrator's or a planner's, the claims read once, when first asked, and so
+ * who sits in each role's seat. Throws when the leads or the claims can't be read.
  */
 export function whereOf(
   store: Parameters<PickupFacts["where"]>[0],
@@ -149,8 +149,15 @@ export function whereOf(
   const leads = leadsNow({ store, env, hub });
   const isOpen = leadsOpen(project, env, { hub });
   let claims: { project: string; topic: string; machine: string; state: string }[] | null = null;
+  let seats: ReturnType<typeof seatsNow> | null = null;
   return {
     lead: leads[project]?.machine === machine,
+    seat(role): SeatAt {
+      seats ??= seatsNow(project, { env, ...(hub ? { hub } : {}) });
+      if ("unknown" in seats) return seats.none ? "none" : null;
+      const row = seats.seats.find((s) => s.role === role);
+      return row?.machine ? { here: row.machine === machine, beats: !row.lapsed } : "none";
+    },
     holderOf: (session) =>
       claimHolder(
         () => (claims ??= claimsNow({ store, env: env as NodeJS.ProcessEnv, machine, hub }).claims),

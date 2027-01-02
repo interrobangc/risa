@@ -6,7 +6,7 @@
 //                         other text, or one decided for the user) keeps its ids as `notYet` and clears it; "Tag v<x>" writes
 //                         shipBrief to a per-version file beside the dispatcher's state and routes
 //                         the ship task (session-roles, US 9): with a coordinator live
-//                         (coordinator-live.ts coordinatorLiveIn) one message to the project's own
+//                         (coordinator-live.ts, on any machine) one message to the project's own
 //                         mailbox (messaging's deliverLocal, store id
 //                         `ship-v<x>-<proposal>-<refiles>`, so a step repeated before the state
 //                         write posts once, and a later proposal's yes for the same version
@@ -47,9 +47,11 @@ import {
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { deliverLocal, ownMailbox } from "../messaging/door.ts";
 import {
+  COORDINATOR,
   coordinatorLiveIn,
   createRequest as createRequestDefault,
   readRequests as readRequestsDefault,
+  rolesElsewhere,
   sessionsDirOf,
 } from "../sessions/door.ts";
 import { compareVersions } from "../shared/versions.ts";
@@ -98,6 +100,8 @@ export function answerStep(
     createRequest?: typeof createRequestDefault;
     readRequests?: typeof readRequestsDefault;
     coordinatorLive?: () => boolean;
+    /** Whether it works on another machine, where no file of this one is. */
+    coordinatorAway?: () => boolean;
     message?: (m: ShipMessage) => unknown;
   },
 ) {
@@ -114,8 +118,9 @@ export function answerStep(
     readRequests = readRequestsDefault,
   } = opts;
   const now = opts.now ?? g.facts.now;
-  const coordinatorLive =
+  const coordinatorHere =
     opts.coordinatorLive ?? (() => coordinatorLiveIn(p.sessions ?? sessionsDirOf(p.main), now));
+  const coordinatorAway = opts.coordinatorAway ?? (() => rolesElsewhere(p.main, { env }).has(COORDINATOR));
   const message =
     opts.message ??
     ((m: ShipMessage) => {
@@ -156,11 +161,13 @@ export function answerStep(
     const brief = shipBriefFile(p.state, version);
     try {
       mkdirSync(dirname(brief), { recursive: true });
-      writeFileSync(brief, shipBrief(version, ids, answered));
-      if (coordinatorLive()) {
+      const words = shipBrief(version, ids, answered);
+      writeFileSync(brief, words);
+      const here = coordinatorHere();
+      if (here || coordinatorAway()) {
         message({
           storeId: shipStoreId(version, proposal, refiles),
-          text: shipMessage(version, brief, answered),
+          text: shipMessage(version, brief, answered, here ? null : words),
           now,
         });
         return { via: "coordinator", brief, request: null };
@@ -213,7 +220,7 @@ export function answerStep(
       if (inHand(version)) return;
       // A live coordinator has the ask (it may hold the ship on purpose): asked once per route,
       // never again while it lives; past the whole refile span the signal ends it (RISA-2193).
-      const held = via === "coordinator" && coordinatorLive();
+      const held = via === "coordinator" && (coordinatorHere() || coordinatorAway());
       if (held && now - Date.parse(at) < (MAX_REFILES + 1) * REFILE_MS) return;
       if (!held && now - Date.parse(at) < REFILE_MS) return;
       if (held || refiles >= MAX_REFILES) {

@@ -17,6 +17,7 @@ export type { AddressFacts, Naming } from "./address.ts";
 export type { PostResult, Reading, SweepTarget } from "./inbox-sweep.ts";
 export { formatMessages, formatSent } from "./message-text.ts";
 export { mailOps } from "./hub-messages.ts";
+export { returnMail } from "./hub-mailbox.ts";
 export { KEEP_MS, turnsOps } from "./hub-turns.ts";
 export { NoCourier, askCourier, courierSocket } from "./courier-socket.ts";
 export type { HandAnswer, HandAsk } from "./courier-socket.ts";
@@ -63,7 +64,7 @@ export { OUTBOX, checkoutHere, clearOtherLeads, entries, outboxDir } from "./out
 export type { LiveNow, PickupFacts } from "./pickup.ts";
 export { STANDING, deliverHere, dropDue, readerOf, untakenLong } from "./deliver-here.ts";
 export type { Untaken } from "./deliver-here.ts";
-export type { Where } from "./deliver-here.ts";
+export type { SeatAt, Where } from "./deliver-here.ts";
 export { WAIT_ENDED_EXIT, endOnSignal, noneUnsure, orphanTest } from "./wait-end.ts";
 export type { Held } from "./wait.ts";
 export { TOPIC_NAME, toldOf, waitMessage } from "./wait-message.ts";

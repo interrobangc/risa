@@ -107,6 +107,7 @@ import {
   forSession,
   heldUnsure,
   isForLead,
+  roleOf,
 } from "./deliver-here.ts";
 import type { Live, Where } from "./deliver-here.ts";
 import { OTHER_LEAD, OUTBOX, drain, queueSigned, tellReplaced } from "./outbox.ts";
@@ -305,7 +306,7 @@ function sortEntries(
   const steps = entryStep(entries, { live: here, now, where, machine });
   const unsure = heldUnsure(entries, steps, { live: here, now, where, machine });
   const delivered: object[] = [];
-  const boxed: { id: string; box: string; verified: boolean }[] = [];
+  const boxed: { id: string; box: string; verified: boolean; role: string | null }[] = [];
   const already: string[] = [];
   const copied: string[] = [];
   const dropped: string[] = [];
@@ -338,7 +339,8 @@ function sortEntries(
       const at = moved ? movedBox(dir) : null;
       if (at) {
         checkText(m.text);
-        boxed.push({ id: m.id, box: at.box, verified: verified.get(m.id) === true });
+        const { role } = roleOf(m, where);
+        boxed.push({ id: m.id, box: at.box, verified: verified.get(m.id) === true, role });
         return;
       }
       record = createMessage(dir, {
@@ -855,6 +857,7 @@ function pickRows({
           }
           const nums = new Map<string, unknown>(f.result.filed.map((x: any) => [x.id, x.num]));
           filed = [...nums.keys()];
+          const elsewhere = new Set<string>(f.result.elsewhere ?? []);
           for (const { id, box, verified: checked } of s.boxed) {
             const { from, to, text, sentAt, session } = byId.get(id);
             const who = `${from.project} on ${from.machine}`;
@@ -872,6 +875,8 @@ function pickRows({
                 ...(session ? { session } : {}),
               });
               out(`pickup: ${id} from ${who} is ${num}${box ? ` of ${box}` : ""}`);
+            } else if (elsewhere.has(id)) {
+              out(`pickup: ${id} from ${who} left untaken: another machine sits in its reader's seat now`);
             } else {
               result.already.push(id);
               out(`pickup: ${id} from ${who} was filed, read or dropped already`);

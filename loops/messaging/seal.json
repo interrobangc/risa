@@ -75,6 +75,7 @@
     "readNote",
     "readTakeMark",
     "readerOf",
+    "returnMail",
     "recordWatchedInbox",
     "releaseDelivered",
     "reply",

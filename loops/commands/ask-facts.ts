@@ -1,10 +1,17 @@
 // The facts attention is handed for its asks (loops/attention/PAGE.md): the sessions and who waits on
 // what, who takes an ask before the user, the registry's rows, and what the tidy retires a report on. Each is optional: a missing folder,
 // backlog or ps gives none.
-import { COORDINATOR_MIN, IDLE_MIN, RELAY_MIN, TENDER_MIN } from "../attention/door.ts";
+import { COORDINATOR_MIN, IDLE_MIN, RELAY_MIN, TENDER_MIN, onHub } from "../attention/door.ts";
 import type { Ask, AskFacts, Live, RelayFacts, Windows } from "../attention/door.ts";
-import { loadConfig } from "../config/config.ts";
-import { CAPTAIN_SESSION, HOLDERS, factsPaths, sessionFacts, whoIsLive } from "../sessions/door.ts";
+import { loadConfig, storeNameOf } from "../config/config.ts";
+import {
+  CAPTAIN_SESSION,
+  HOLDERS,
+  factsPaths,
+  rolesElsewhere,
+  sessionFacts,
+  whoIsLive,
+} from "../sessions/door.ts";
 import type { Seat, SessionFacts } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { minutesIn } from "../shared/minutes.ts";
@@ -83,8 +90,19 @@ export const relayTimes = (env: Env = process.env): Required<Windows> & { idleMi
 /** The sessions that take an ask before the user, no other record read. */
 export const holdersBeside = (dir: string): SessionFacts => sessionsBeside(dir, HOLDERS);
 
-/** Who is there to take an ask before the user. */
-export const whoIsLiveIn = (dir: string): Live => whoIsLive(holdersBeside(dir).seats);
+/** The roles at work on other machines for the asks of DIR: none where they are files of this machine, which no other reads. */
+export const awayFrom = (dir: string): ReadonlySet<string> =>
+  onHub(dir) ? rolesElsewhere(factsPaths(dir).main) : new Set();
+
+/** LIVE, this machine's own, with the roles AWAY has at work on other machines. Pure. */
+export const withAway = (live: Live, away: ReadonlySet<string>): Live => ({
+  goBetween: live.goBetween || away.has(CAPTAIN_SESSION),
+  tender: live.tender || away.has("tender"),
+  coordinator: live.coordinator || away.has("coordinator"),
+});
+
+/** Who is there to take an ask before the user, on any machine. */
+export const whoIsUpIn = (dir: string): Live => withAway(whoIsLive(holdersBeside(dir).seats), awayFrom(dir));
 
 /** What the relay reads of the sessions FACTS: who waits on what, who takes an ask (LIVE), and when the user last typed to a live go-between, read now. */
 export function relayFactsOf(
@@ -95,7 +113,7 @@ export function relayFactsOf(
     sessions: facts.seats,
     waitedOn: facts.waitsOn,
     live,
-    promptAt: live.goBetween ? facts.promptOf(CAPTAIN_SESSION) : null,
+    promptAt: whoIsLive(facts.seats).goBetween ? facts.promptOf(CAPTAIN_SESSION) : null,
   };
 }
 
@@ -113,21 +131,30 @@ export async function sharedPromptAt(
   }: { env?: Env; config?: Parameters<typeof sharedIn>[0]; call: (op: string, args?: any) => any },
 ): Promise<string | null | undefined> {
   const shared = config ? sharedIn(config, main, env) : sharedOf(main, env);
-  return shared.on ? typedAt(shared.main, await call("facts.list", { kind: "presence" })) : undefined;
+  return shared.on ? typedTo(shared.main, call) : undefined;
 }
+
+/** When the user last typed to the backlog chat of the project STORE, by CALL to the hub, on whichever machine it runs; null: its release tells no time, or it isn't live. */
+export const typedTo = async (store: string, call: (op: string, args?: any) => any): Promise<string | null> =>
+  typedAt(store, await call("facts.list", { kind: "presence" }));
 
 /** relayFactsOf every session beside DIR, with the registry's rows. */
 export async function relayFacts(dir: string): Promise<RelayFacts> {
   const facts = sessionsBeside(dir);
-  const live = whoIsLive(facts.seats);
+  const away = awayFrom(dir);
+  const live = withAway(whoIsLive(facts.seats), away);
   const { rows } = await gatherFacts(dir, facts);
   let promptAt: string | null | undefined;
   try {
-    promptAt = await sharedPromptAt(factsPaths(dir).main, { call: hubCallFor() });
+    const call = hubCallFor();
+    promptAt = await sharedPromptAt(factsPaths(dir).main, { call });
+    // Its own chat, on another machine, whose records aren't here.
+    if (promptAt === undefined && away.has(CAPTAIN_SESSION))
+      promptAt = await typedTo(storeNameOf(loadConfig().config), call);
   } catch (e) {
     // The list is worth more than this mark: a console claims each push, and rings none the hub can't give it.
     console.error(
-      `when the user last wrote to the shared backlog chat can't be read, so they count as away: ${e instanceof Error ? e.message : String(e)}`,
+      `when the user last wrote to the backlog chat can't be read, so they count as away: ${e instanceof Error ? e.message : String(e)}`,
     );
     promptAt = null;
   }
@@ -141,17 +168,18 @@ export async function relayFacts(dir: string): Promise<RelayFacts> {
  * backlog chat it is that chat, by its presence on the hub.
  */
 export function goBetweenAttending(dir: string, facts?: SessionFacts): boolean {
-  return sharedChatLive(dir) ?? attendingHere(facts ?? sessionsBeside(dir, [CAPTAIN_SESSION]));
+  return sharedChatLive(dir) ?? attending(dir, facts);
 }
 
 /** `asks --go-between`'s word: `away` is a shared chat that isn't live, where an asker files its question. */
 export function goBetweenWord(dir: string): "live" | "none" | "away" {
   const shared = sharedChatLive(dir);
   if (shared !== null) return shared ? "live" : "away";
-  return attendingHere(sessionsBeside(dir, [CAPTAIN_SESSION])) ? "live" : "none";
+  return attending(dir) ? "live" : "none";
 }
 
-/** Whether this checkout's own backlog session is live, by its record in FACTS. */
-function attendingHere(facts: SessionFacts): boolean {
-  return whoIsLive(facts.seats.filter((s) => s.name === CAPTAIN_SESSION)).goBetween;
+/** Whether the project's own backlog session is live: by its record in FACTS, else on another machine. */
+function attending(dir: string, facts: SessionFacts = sessionsBeside(dir, [CAPTAIN_SESSION])): boolean {
+  const here = whoIsLive(facts.seats.filter((s) => s.name === CAPTAIN_SESSION)).goBetween;
+  return here || awayFrom(dir).has(CAPTAIN_SESSION);
 }

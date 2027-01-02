@@ -458,7 +458,7 @@ describe("a moved checkout's outbox", () => {
   });
 
   it(
-    "leaves a backlog row to a watcher that knows whether the project shares the chat, the lead unread or not",
+    "leaves a backlog row to a watcher that knows whether the project shares the chat, and leaves it while that or the seats are unread",
     async () => {
       withStore();
       await send(message("a peer's", { session: "backlog" }));
@@ -468,6 +468,7 @@ describe("a moved checkout's outbox", () => {
       const exits = process.listeners("exit");
       const opened = async () => ({ ...db, end: async () => {} });
       let reads = 0;
+      let asked = 0;
       let live = ["backlog", "coordinator"];
       const facts = {
         ...pickupFacts,
@@ -477,7 +478,8 @@ describe("a moved checkout's outbox", () => {
           any: () => !!live.length,
         }),
         where: () => {
-          throw new Error("no lease");
+          if (!asked++) throw new Error("no lease");
+          return { lead: false, holderOf: () => null, shared: false };
         },
         shared: () => {
           if (!reads++) throw new Error("no config");

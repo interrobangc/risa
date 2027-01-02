@@ -40,7 +40,10 @@ export type SeatTaken =
   | { taken: false; why: string; machine: string | null; replaced?: true }
   | { unknown: string };
 
-function ask(op: string, args: unknown, o: SeatOpts): { result: any } | { unknown: string } {
+/** Why the hub can't say; NONE: as it has no seats at all, so nobody sits anywhere. */
+export type SeatsUnknown = { unknown: string; none?: true };
+
+function ask(op: string, args: unknown, o: SeatOpts): { result: any } | SeatsUnknown {
   const env = (o.env ?? process.env) as NodeJS.ProcessEnv;
   if (!o.hub && !hubConfigured(env)) return { unknown: "no hub is set on this machine" };
   const run = o.hub ?? defaultHub(env);
@@ -62,7 +65,7 @@ function ask(op: string, args: unknown, o: SeatOpts): { result: any } | { unknow
     if (r.down === true) return { unknown: "the hub can't be reached" };
     result = r.result;
   }
-  if (result?.ready !== true) return { unknown: NO_SEATS };
+  if (result?.ready !== true) return { unknown: NO_SEATS, none: true };
   return { result };
 }
 
@@ -163,10 +166,7 @@ export const retireSeat = (
 };
 
 /** Every seat of PROJECT (null: of every project). */
-export function seatsNow(
-  project: string | null,
-  o: SeatOpts = {},
-): { seats: SeatRow[] } | { unknown: string } {
+export function seatsNow(project: string | null, o: SeatOpts = {}): { seats: SeatRow[] } | SeatsUnknown {
   const r = ask("seats.list", project === null ? {} : { project }, o);
   return "unknown" in r ? r : { seats: r.result.seats };
 }
@@ -175,7 +175,7 @@ export function seatsNow(
 export function seatMine(
   launch: string,
   o: SeatOpts = {},
-): { mine: { seat: Seat; number: number; current: boolean } | null } | { unknown: string } {
+): { mine: { seat: Seat; number: number; current: boolean } | null } | SeatsUnknown {
   const r = ask("seats.mine", { launch }, o);
   return "unknown" in r ? r : { mine: r.result.mine };
 }
@@ -197,7 +197,7 @@ export function seatLost(o: SeatOpts = {}): { why: string; replaced: boolean } |
   const r = seatMine(launch, { ...o, direct: true });
   // A hub below the migration never had a seat to lose.
   if ("unknown" in r)
-    return r.unknown === NO_SEATS
+    return "none" in r
       ? null
       : { why: `whether this session still holds its seat isn't known: ${r.unknown}`, replaced: false };
   if (!r.mine || r.mine.current) return null;

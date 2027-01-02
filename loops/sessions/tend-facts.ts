@@ -16,7 +16,7 @@ import { STUCK_SESSION, dispatcherHere, pathsOf, staleLimitS } from "../dispatch
 import { listMessagesHere, mayHold, ownMailbox } from "../messaging/door.ts";
 import { isLateCard } from "../planning/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
-import { factsPaths, liveState, passProbe, readRecords, whoIsLive } from "./door.ts";
+import { factsPaths, liveState, passProbe, readRecords, rolesElsewhere, whoIsLive } from "./door.ts";
 import { inboxPending } from "./tend-inbox.ts";
 import { TENDER, tenderMail } from "./tend-mail.ts";
 import type { TendFacts } from "./tend-plan.ts";
@@ -117,6 +117,7 @@ export async function gather(p: ReturnType<typeof tendPaths>, env = process.env,
   } catch {
     // fallback: no loadable config: the line names a placeholder
   }
+  // Here alone: the two share this machine's mailbox, whose reports are held for the tender.
   const coordinator = whoIsLive(sessions).coordinator;
   let reports: { id: string; text: string }[] = [];
   let undone: { id: string; sentAt: string }[] = [];
@@ -152,7 +153,7 @@ export async function gather(p: ReturnType<typeof tendPaths>, env = process.env,
     stopped: here.stopped,
     tickAge: here.tickAge,
     staleS: staleLimitS(env),
-    coordinator,
+    coordinator: coordinator || rolesElsewhere(p.main, { env }).has("coordinator"),
     project,
     reports,
     undone,

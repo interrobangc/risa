@@ -34,7 +34,7 @@ function checkout(/** @type {Partial<import("./console-send.ts").ConsoleFacts>} 
     self: () => ({ project: "bakery", machine: "alpha" }),
     record: () => undefined,
     claimed: never("a claim"),
-    lead: never("the lead"),
+    reader: never("the reader"),
     leadRequest: () => undefined,
     ...given,
   };
@@ -67,12 +67,12 @@ describe("parseConsole", () => {
 
 describe("a console's message to the backlog or the coordinator", () => {
   it.each([
-    ["this machine leads", { lead: () => ({ lead: "alpha" }) }],
-    ["nobody leads", { lead: () => ({ lead: null }) }],
-    ["that session is live here, another machine leading", { lead: never("the lead"), live: true }],
-  ])("is filed here when %s, once", (_when, { lead, live = false }) => {
+    ["this machine leads", { reader: () => ({ lead: "alpha" }) }],
+    ["nobody leads", { reader: () => ({ lead: null }) }],
+    ["that session is live here, another machine leading", { reader: never("the reader"), live: true }],
+  ])("is filed here when %s, once", (_when, { reader, live = false }) => {
     const c = checkout({
-      lead,
+      reader,
       record: () => (live ? { topic: null, live } : undefined),
     });
     expect(c.to("backlog")).toContain("filed console message c1 as m1");
@@ -84,7 +84,7 @@ describe("a console's message to the backlog or the coordinator", () => {
   });
 
   it("is sent over the hub when another machine leads and it isn't live here, the same row each time", () => {
-    const c = checkout({ lead: () => ({ lead: "beta" }) });
+    const c = checkout({ reader: () => ({ lead: "beta" }) });
     for (let i = 0; i < 2; i++) expect(c.to("coordinator")).toContain("(lead: beta)");
     const [first, again] = c.sent();
     expect(first).toMatchObject({
@@ -97,9 +97,16 @@ describe("a console's message to the backlog or the coordinator", () => {
     expect(listMessages(mailboxDir(c.main))).toEqual([]);
   });
 
+  it("is sent over the hub when another machine has that session's seat (lead-handover)", () => {
+    const c = checkout({ reader: () => ({ holder: "beta" }) });
+    c.to("coordinator");
+    expect(c.sent()).toMatchObject([{ to: "bakery", session: "coordinator" }]);
+    expect(listMessages(mailboxDir(c.main))).toEqual([]);
+  });
+
   it("waits in the outbox, never filed here, while who leads can't be told (RISA-5447)", () => {
     for (const to of ["backlog", "coordinator"]) {
-      const c = checkout({ lead: () => ({ lead: null, unread: "the hub is away" }) }, "down");
+      const c = checkout({ reader: () => ({ lead: null, unread: "the hub is away" }) }, "down");
       expect(c.to(to)).toContain("lead: not known: the hub is away");
       expect(c.waiting()).toMatchObject([{ session: to, console: { id: "c1" } }]);
       for (const box of [backlogMailbox(c.main), mailboxDir(c.main)]) expect(listMessages(box)).toEqual([]);

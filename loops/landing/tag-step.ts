@@ -23,7 +23,7 @@
 // The dispatcher hands in its session's name (ASKER) and its state's writer (UPDATE). Git, the items, the
 // sessions and the asks are injected in tests.
 import { createAsk as createAskDefault } from "../attention/door.ts";
-import { whoIsLive } from "../sessions/door.ts";
+import { CAPTAIN_SESSION, rolesElsewhere, whoIsLive } from "../sessions/door.ts";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { compareVersions } from "../shared/versions.ts";
 import { itemsCarried, workBetween } from "./releases.ts";
@@ -133,6 +133,7 @@ export function tagStep(
       .map(({ id, item }) => ({ id, title: item.title }));
     const sessions =
       opts.sessions ?? (g.records ?? []).map((r) => ({ name: r.name, kind: r.record?.kind, live: r.live }));
+    const relayed = whoIsLive(sessions).goBetween || rolesElsewhere(p.main, { env }).has(CAPTAIN_SESSION);
     const ask = createAsk(p.asks, {
       kind: "question",
       topic: TAG_TOPIC,
@@ -142,7 +143,7 @@ export function tagStep(
       recommended: null,
       defaults: false,
       blocks: "no",
-      push: whoIsLive(sessions).goBetween ? "go-between" : null,
+      push: relayed ? "go-between" : null,
       now,
     });
     const record = { ask: ask.id, version: due.version, ids: due.ids, at: new Date(now).toISOString() };

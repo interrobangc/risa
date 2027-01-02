@@ -2,7 +2,7 @@
 import { listAsks } from "../attention/door.ts";
 import { backlogIds } from "../config/config.ts";
 import { seatLost } from "../fleet/door.ts";
-import { coordinatorLiveIn, sessionsDirOf } from "../sessions/door.ts";
+import { COORDINATOR, roleUp, sessionsDirOf } from "../sessions/door.ts";
 import { workBetween } from "./releases.ts";
 import { backlogItems, runGit } from "./ship-phases.ts";
 import { finishedVersions, mainCheckout, readRecord, shipAtOf } from "./ship-record.ts";
@@ -55,7 +55,7 @@ export async function starterCheck(
     // RISA-1779: only a backlog-kind session reads the records, so a user's shell reads none.
     const session = process.env.RISA_SESSION_NAME || process.env.RISA_SESSION || null;
     const records = process.env.RISA_SESSIONS_DIR || sessionsDirOf(mainCheckout());
-    const coordinatorLive = backlogSession(session) && coordinatorLiveIn(records);
+    const coordinatorLive = backlogSession(session) && roleUp(COORDINATOR, mainCheckout(), { dir: records });
     // The ship task the user's tag yes opened ships (RISA-4560): the asks are read for it alone.
     let yes = false;
     if (coordinatorLive && asks) {

@@ -238,7 +238,10 @@
     "whoIsLive",
     "whyOf",
     "wrappedAs",
-    "writeRecord"
+    "writeRecord",
+    "roleUp",
+    "rolesElsewhere",
+    "sittingElsewhere"
   ],
   "leaving": {},
   "entering": {}

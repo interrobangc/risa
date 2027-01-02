@@ -122,7 +122,7 @@ import { dbFor } from "./seat-fence.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
 import { SKEPTIC_OPS } from "../review/hub-skeptics.ts";
 import { answersOps, asksOps, phoneOps } from "../attention/door.ts";
-import { consoleOps, mailOps, runTurnsOps, turnsOps } from "../messaging/door.ts";
+import { consoleOps, mailOps, returnMail, runTurnsOps, turnsOps } from "../messaging/door.ts";
 import { JOURNAL_OPS } from "../landing/hub-journal.ts";
 import { LINE_RULES, NOTE_MAX, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
@@ -660,7 +660,8 @@ export const OPS = {
   ...runTurnsOps,
   ...factOps,
   ...leadOps,
-  ...seatOps(async () => {}),
+  // Whoever takes a role's seat gets its open mail, in the same transaction.
+  ...seatOps(returnMail),
   "notes.add": addNote,
   "notes.list": listNotes,
   "notes.done": doneNotes,

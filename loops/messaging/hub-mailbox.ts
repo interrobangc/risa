@@ -8,7 +8,9 @@
 //
 // - mailbox.file({ project, machine, entries: [{ id, box, verified }], now? }): in one
 //   transaction files each row of PROJECT not yet filed (on any machine), dropped or read, in
-//   ENTRIES' order, stamping taken_at if unset; { filed: [{ id, box, num }] }.
+//   ENTRIES' order, stamping taken_at if unset; { filed: [{ id, box, num }], elsewhere?: [id] }. An entry's `role`
+//   is the seat (fleet's `seats` table) it was taken for: with another machine in it, read for share in that
+//   transaction so no takeover crosses it, the row isn't filed and its id is in `elsewhere`.
 // - mailbox.list({ project, machine, box, done?, now? }): the box's open records, oldest sent
 //   first, then by number; with DONE those done under DONE_KEEP_MS ago too.
 // - mailbox.shown({ project, machine, box, entries: [{ num, gen }], who, now? }): stamps each
@@ -31,6 +33,9 @@
 //   an older release prunes every project's rows 90 days after that, open or not (RISA-3497).
 // - mailbox.summary({ project, machine }): { [box]: { open, last, unshown } }: the count of
 //   open rows, the last number given, the numbers of the first 50 open rows never shown.
+//
+// returnMail(t, { project, role, machine }): in the transaction in which MACHINE takes ROLE's seat (hub-ops.ts hands
+// it to fleet's seatOps), that role's open mail on any other machine is unfiled, so MACHINE's next pickup files it.
 //
 // Each refuses a missing project or machine, and answers HubOld on a hub below the mailbox
 // migration. A transaction locks its message rows first, then its counters, each in one order,
@@ -142,11 +147,33 @@ async function lockUnfiled(t: any, project: string, ids: string[], and = ""): Pr
   return new Set(rows.map((r: any) => r.id));
 }
 
+/** The seats' migration number: a hub below it has no `seats`. */
+const seatsSchema = () =>
+  migrationFiles().find((f: { name: string; n: number }) => f.name === "seats")?.n ?? Infinity;
+
+/** Those of ROLES in PROJECT with another machine than MACHINE in their seat, each held for share till T ends. */
+async function satElsewhere(t: any, project: string, machine: string, roles: string[]): Promise<Set<string>> {
+  if (!roles.length || (await schemaOf(t)) < seatsSchema()) return new Set();
+  const rows = await t.query(
+    `select role, machine from seats
+     where project = $1 and role in (select jsonb_array_elements_text($2::text::jsonb)) order by role for share`,
+    [project, JSON.stringify(roles)],
+  );
+  return new Set(
+    rows.filter((r: any) => r.machine !== null && r.machine !== machine).map((r: any) => r.role),
+  );
+}
+
 async function fileMail(db: any, a: any) {
   const { project, machine } = await ownerOf(db, "mailbox.file", a);
-  const entries = entriesOf("mailbox.file", a);
-  if (!entries.length) return { filed: [] };
+  const asked = entriesOf("mailbox.file", a);
+  if (!asked.length) return { filed: [] };
   return db.tx(async (t: any) => {
+    // The seats first, then the messages, as a takeover locks them.
+    const roles = [...new Set(asked.flatMap((e) => (isText(e.role) ? [e.role] : [])))];
+    const away = await satElsewhere(t, project, machine, roles);
+    const entries = asked.filter((e) => !away.has(e.role));
+    const elsewhere = asked.filter((e) => away.has(e.role)).map((e) => e.id);
     const ids = entries.map((e) => e.id);
     const free = await lockUnfiled(t, project, ids, "and dropped_at is null and read_at is null");
     const own = entries.filter((e) => free.has(e.id));
@@ -164,8 +191,41 @@ async function fileMail(db: any, a: any) {
       [JSON.stringify(rows), machine, nowOf(a)],
     );
     await setCounters(t, project, machine, last);
-    return { filed: rows.map(({ id, box, num }) => ({ id, box, num })) };
+    return {
+      filed: rows.map(({ id, box, num }) => ({ id, box, num })),
+      ...(elsewhere.length && { elsewhere }),
+    };
   });
+}
+
+/**
+ * The boxes ROLE reads in PROJECT, as it sits down: its own, and the project's (`""`, the coordinator's) for the one who
+ * reads that while nobody sits above it: the backlog chat, then the dispatcher's machine.
+ */
+async function boxesRead(t: any, project: string, role: string): Promise<string[]> {
+  if (role === "coordinator") return [""];
+  const own = role === "dispatcher" ? [] : [role];
+  if (role === "tender") return own;
+  const above = role === "backlog" ? ["coordinator"] : ["coordinator", "backlog"];
+  const sat = await t.query("select role from seats where project = $1 and machine is not null", [project]);
+  return sat.some((r: any) => above.includes(r.role)) ? own : [...own, ""];
+}
+
+/** ROLE's open mail on any machine but MACHINE, which just took its seat, unfiled: its next pickup files it there. */
+export async function returnMail(
+  t: any,
+  { project, role, machine }: { project: string; role: string; machine: string },
+): Promise<void> {
+  const rows = await t.query(
+    `update messages set box = null, box_machine = null, num = null, verified = null,
+       shown_at = null, shown_to = '[]', shown = 0, taken_at = null
+     where to_project = $1 and box in (select jsonb_array_elements_text($2::text::jsonb)) and box_machine <> $3
+       and read_at is null and dropped_at is null
+     returning id`,
+    [project, JSON.stringify(await boxesRead(t, project, role)), machine],
+  );
+  // As new mail is told of (hub-messages.ts), to the machine that has the seat once this commits.
+  if (rows.length) await t.query("select pg_notify('messages', $1)", [project]);
 }
 
 async function listMail(db: any, a: any) {

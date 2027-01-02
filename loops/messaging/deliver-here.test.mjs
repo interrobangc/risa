@@ -214,6 +214,80 @@ describe("deliverSteps", () => {
   });
 });
 
+describe("a role's mail goes by its seat (lead-handover)", () => {
+  const MACHINES = ["galley", "pantry", "larder"];
+  const OLD = ago(SESSION_KEEP_MS + HOUR);
+  /**
+   * Each machine's step for ROW where SEATS says who sits in what (absent: nobody; null: unread), with every role
+   * live on every machine, as just after a takeover.
+   */
+  const steps = (
+    /** @type {any} */ row,
+    /** @type {Record<string, { on: string, beats?: boolean } | null>} */ seats,
+    { lead = "larder", live = new Set(["backlog", "coordinator", "tender"]) } = {},
+  ) =>
+    MACHINES.map((machine) => {
+      const where = {
+        ...{ lead: machine === lead, holderOf: () => null, shared: false },
+        seat: (/** @type {string} */ role) => {
+          const s = seats[role];
+          if (s === null) return null;
+          return s ? { here: s.on === machine, beats: s.beats !== false } : /** @type {const} */ ("none");
+        },
+      };
+      return deliverSteps([{ sentAt: ago(HOUR), ...row }], { live, now: NOW, machine, where })[0];
+    });
+
+  it("to the one machine whose seat it is, by liveness while nobody sits, and nowhere while that is unread", () => {
+    for (const session of ["backlog", "coordinator", "tender"]) {
+      const at = (/** @type {any} */ seat) => steps({ session }, { [session]: seat });
+      expect(at({ on: "pantry" })).toEqual(["leave", "copy", "leave"]);
+      // Nobody else may take it while its holder is only quiet.
+      expect(at({ on: "pantry", beats: false })).toEqual(["leave", "copy", "leave"]);
+      expect(at(undefined)).toEqual(["copy", "copy", "copy"]);
+      expect(at(null)).toEqual(["leave", "leave", "leave"]);
+    }
+    const down = steps({ session: "coordinator" }, { coordinator: { on: "pantry" } }, { live: none });
+    expect(down).toEqual(["leave", "leave", "leave"]);
+  });
+
+  it("nobody's to the coordinator's machine, then the backlog chat's, then the lead's", () => {
+    const coordinator = { on: "galley" };
+    const backlog = { on: "pantry" };
+    expect(steps({}, { coordinator, backlog })).toEqual(["copy", "leave", "leave"]);
+    expect(steps({}, { backlog })).toEqual(["leave", "copy", "leave"]);
+    expect(steps({}, { coordinator: { ...coordinator, beats: false }, backlog })).toEqual([
+      "leave",
+      "copy",
+      "leave",
+    ]);
+    expect(steps({}, { coordinator })).toEqual(["copy", "leave", "leave"]);
+    expect(steps({}, {})).toEqual(["leave", "leave", "copy"]);
+    expect(steps({}, { coordinator: null, backlog })).toEqual(["leave", "leave", "leave"]);
+  });
+
+  it("one kept for its sender's machine too, live or not, as that may have nobody to read it", () => {
+    const kept = { keep: true, from: { machine: "galley" } };
+    const on = { coordinator: { on: "pantry" } };
+    expect(steps({ ...kept, session: "coordinator" }, on, { live: none })).toEqual([
+      "leave",
+      "copy",
+      "leave",
+    ]);
+    expect(steps(kept, on)).toEqual(["leave", "copy", "leave"]);
+    expect(steps(kept, {})).toEqual(["copy", "leave", "leave"]);
+    expect(steps({ ...kept, session: "prd-kiln" }, on)).toEqual(["copy", "leave", "leave"]);
+  });
+
+  it("the tender's still dropped by the lead after a day, the coordinator's never", () => {
+    const at = { on: "pantry" };
+    const step = (/** @type {string} */ session) =>
+      steps({ session, sentAt: OLD }, { [session]: at }, { live: none });
+    expect(step("tender")).toEqual(["leave", "leave", "drop"]);
+    expect(step("coordinator")).toEqual(["leave", "leave", "leave"]);
+  });
+});
+
 describe("untakenLong (RISA-5461)", () => {
   const row = (
     /** @type {string} */ id,

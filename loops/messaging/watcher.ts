@@ -255,11 +255,14 @@ export async function watch({
     } catch (e) {
       if (!whereFailed)
         log(
-          `the lead and the claims can't be read (${e instanceof Error ? e.message : String(e)}): taking this machine's live sessions' mail only`,
+          `the lead and the claims can't be read (${e instanceof Error ? e.message : String(e)}): taking this machine's live topics' mail only`,
         );
       whereFailed = true;
-      // Which lead is open wasn't read either, so a lead's row stays on the hub (RISA-5969).
-      return whereIn(main, facts, { lead: false, holderOf: () => null, shared, leadOpen: () => null });
+      // Which lead is open wasn't read either, so a lead's row stays on the hub (RISA-5969). Nor who sits where.
+      return whereIn(main, facts, {
+        ...{ lead: false, holderOf: () => null, shared, leadOpen: () => null },
+        seat: () => null,
+      });
     }
   };
   log(`watching ${project}'s messages in ${where.repo} every ${every}s, pid ${process.pid}`);
