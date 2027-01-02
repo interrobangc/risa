@@ -89,7 +89,8 @@ const ANSWERS: Record<
   // One asked for lasts through every later start of the session, whatever its row says.
   asked: (f, _rule, provider) => f.asked || (f.recorded?.by === "asked" ? ranOn(f, provider) : undefined),
   flags: (f, rule) => {
-    const flag = f.flags?.find((name) => Object.hasOwn(rule.flags ?? {}, name));
+    // By the table's order, never the row's.
+    const flag = Object.keys(rule.flags ?? {}).find((name) => f.flags?.includes(name));
     return flag === undefined ? undefined : rule.flags?.[flag];
   },
   configured: (f) => f.configured,

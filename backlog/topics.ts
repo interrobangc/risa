@@ -45,6 +45,8 @@ export { heldText, planHash };
  * skeptic-fable: both; design-fable: all Fable (its planner, its plan pass, its code reviews). Without them all three run on Opus
  * (the `design` flag is retired, RISA-2677);
  * builder-fable: its own session (`prd-<topic>`, its builder) runs on Fable from its next fresh start or hand-over (a resumed conversation keeps its model); without it, on Opus or the model it last ran on;
+ * builder-codex: the same on Codex, whatever the machine's setting; never beside builder-fable (RISA-6374);
+ * planner-codex: its planner runs on Codex; beside design-fable, that flag's reviews stay on Fable;
  * replan: the dispatcher sends the topic back to its planner to replan the whole PRD, before it runs or, once running, at its next hand-over after a landing (the replanner clears it once its plan has landed);
  * draft: being planned: a planner's start sets it, and only a finished plan (`risa land plan/<topic>`) clears it, so a saved draft never starts;
  * lander: its waves land by code (`risa lander start`, fix-lander), allowed on a standing row only, never beside builder;
@@ -69,6 +71,8 @@ export const FLAGS = [
   "skeptic-fable",
   "design-fable",
   "builder-fable",
+  "builder-codex",
+  "planner-codex",
   "replan",
   "draft",
   "lander",
@@ -90,6 +94,8 @@ export const LANDER_STANDING = "lander is for standing topics only";
 export const BUILDER_LANDER = "a builder's topic has no slices for a lander to land";
 /** The refusal of `slices` beside `builder` (setRow): each names the other way to build the topic. */
 export const BUILDER_SLICES = "a topic is built by one builder or in slices, never both";
+/** The refusal of `builder-codex` beside `builder-fable` (setRow). */
+export const BUILDER_MODELS = "a topic's builder runs on one model";
 /** The worked-out states, as `prd list` prints them. */
 export const STATES = ["to-write", "planned", "running", "idle", "hold", "draft", "replan", "done"];
 /** Item statuses that mean "still to do" for a topic (doctor's "waiting items"). */
@@ -422,6 +428,8 @@ export function setRow(form: Form, row: Row, pairs: string[], opts: { today?: st
     throw new BacklogError(`${BUILDER_LANDER}: take one of the two flags off ${r.topic}`);
   if (r.flags.includes("builder") && r.flags.includes("slices"))
     throw new BacklogError(`${BUILDER_SLICES}: take builder or slices off ${r.topic}`);
+  if (r.flags.includes("builder-codex") && r.flags.includes("builder-fable"))
+    throw new BacklogError(`${BUILDER_MODELS}: take builder-codex or builder-fable off ${r.topic}`);
   const kept = r.flags.filter(isOnFlag);
   if (kept.length > 1)
     throw new BacklogError(`${r.topic} can be kept for one machine only: take one of ${kept.join(", ")} off`);

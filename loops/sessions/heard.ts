@@ -186,6 +186,12 @@ export function recordSeen(env: NodeJS.ProcessEnv, cwd: string, ids: string[]): 
   if (news.length) record(caller.file, "seen", news, caller.since(), Date.now());
 }
 
+/** Records that the caller's session gave the answer of its own question ID itself: no wait tells it that (RISA-6042). */
+export function recordAnswered(env: NodeJS.ProcessEnv, cwd: string, id: string): void {
+  const caller = callersFile(env, cwd);
+  if (caller) recordHeard(caller.file, [id], caller.since());
+}
+
 /**
  * For a `risa job run` or `job wait` in the foreground of the caller's session: given the job's id as
  * the wait starts, it marks the job watched and returns what to call as the wait ends, with whether
