@@ -43,7 +43,7 @@
 // doesn't start at login; required under Vitest on launchd).
 import { spawn, spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync } from "node:fs";
-import { constants as osConstants, homedir } from "node:os";
+import { constants as osConstants, homedir, userInfo } from "node:os";
 import { delimiter, join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
 import { nvmNode } from "./host.mjs";
@@ -402,6 +402,13 @@ const reload = (call: (args: string[]) => { status: number | null; stdout: strin
 
 /** launchd keeps nothing once a job is booted out: forgetting is a no-op. */
 const FORGOTTEN = () => ({ ok: true, out: "" });
+
+/** The command that has a user's systemd jobs start at boot and run on after logout. */
+export const LINGER_LINE = "loginctl enable-linger $USER";
+
+/** Whether this user's systemd jobs start at boot, with nobody logged in: logind's own mark of it is there. */
+export const lingers = (user = userInfo().username, dir = "/var/lib/systemd/linger"): boolean =>
+  existsSync(join(dir, user));
 
 /** A per-user job's host, by label. */
 interface AutostartHost {

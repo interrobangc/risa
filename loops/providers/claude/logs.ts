@@ -144,6 +144,11 @@ export function has(root: string, dir: string, sessionId?: string): boolean {
   return existsSync(folder) && readdirSync(folder).some((f: string) => f.endsWith(".jsonl"));
 }
 
+/** The log of the session SESSIONID under ROOT, by the first of the working folders DIRS that has it, or null. */
+export const logOf = (root: string, dirs: readonly string[], sessionId: string): string | null =>
+  dirs.map((dir) => join(root, projectFolder(dir), `${sessionId}.jsonl`)).find((log) => existsSync(log)) ??
+  null;
+
 /** A log's run: its file name less `.jsonl`. */
 export const runOf = (log: string) => basename(log).replace(/\.jsonl$/, "");
 

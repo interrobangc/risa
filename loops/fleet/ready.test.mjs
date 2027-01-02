@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { checkoutFit, readinessOf, readyAll, readyCli } from "./ready.ts";
+import { checkoutFit, readinessOf, readyAll, readyCli, reasonsAll } from "./ready.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 describe("ready.ts, a project's readiness here", () => {
@@ -138,6 +138,44 @@ describe("ready.ts, a project's readiness here", () => {
       "it isn't on dev (no branch checked out)",
       "no origin/dev to compare dev with",
     ]);
+  });
+
+  describe("the reasons, for a check of the machine (RISA-6341)", () => {
+    const given = (/** @type {Record<string, unknown>} */ extra = {}) => ({
+      env,
+      machine: { path: env.RISA_MACHINE_CONFIG ?? "", repos: [{ path: main, ...extra }] },
+    });
+    const softs = (/** @type {Record<string, unknown>} */ extra = {}) =>
+      Object.fromEntries(reasonsAll(given(extra))[0].reasons.map((r) => [r.id, r.soft]));
+
+    it("are soft for the switch and a trunk only behind, not for one that diverged", () => {
+      expect(softs()).toEqual({});
+      commitHere("a.txt", "1");
+      run(main, ["push", "-q", "origin", "dev"]);
+      run(main, ["reset", "-q", "--hard", "HEAD~1"]);
+      expect(softs({ work: false })).toEqual({ switch: true, behind: true });
+      commitHere("b.txt", "2");
+      expect(softs()).toEqual({ ahead: false, behind: false });
+    });
+
+    it("have a failed fetch as one of their own, which readyAll only reads past", () => {
+      run(main, ["remote", "set-url", "origin", join(t, "gone.git")]);
+      expect(softs()).toEqual({ fetch: false });
+      expect(readyAll({ env })).toEqual([{ project: "harbor", main, ready: true, why: [] }]);
+    });
+
+    it("hold nothing against a repo with no origin to follow", () => {
+      run(main, ["remote", "remove", "origin"]);
+      expect(softs()).toEqual({});
+    });
+
+    it("say of a project that can't be read that it can't, and go on with the next", () => {
+      const dirty = () => {
+        throw new Error("dubious ownership");
+      };
+      const all = reasonsAll({ ...given(), probes: { dirty } });
+      expect(all.map((p) => p.reasons.map((r) => r.id))).toEqual([["unread"]]);
+    });
   });
 
   it("prints one object per repo with --json, and exits 1 on any unready", () => {

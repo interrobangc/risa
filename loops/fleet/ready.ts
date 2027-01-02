@@ -22,6 +22,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.ts";
+import { shWord } from "../config/host.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { MachineConfigError, loadMachineConfig, machineConfigPath, workSwitch } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
@@ -30,19 +31,29 @@ export type Readiness = { project: string; main: string; ready: boolean; why: st
 export type Probes = {
   exists: (path: string) => boolean;
   isRepo: (main: string) => boolean;
-  fetch: (main: string, trunk: string) => void;
+  /** Whether it has an origin to follow. */
+  follows: (main: string) => boolean;
+  /** Fetches TRUNK; git's last line when that failed. */
+  fetch: (main: string, trunk: string) => string | null | void;
   dirty: (main: string) => number;
   branch: (main: string) => string | null;
   counts: (main: string, trunk: string) => { ahead: number; behind: number } | null;
 };
 
-/** git in DIR, its trimmed output; throws on a failure. */
-const git = (dir: string, args: string[], timeout = 15000) =>
+/** git in DIR, its trimmed output; throws on a failure. ENV: what it gets beside this process's. */
+const git = (dir: string, args: string[], timeout = 15000, env: Record<string, string> = {}) =>
   execFileSync("git", ["-C", dir, ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout,
+    env: { ...process.env, ...env },
   }).trim();
+
+/** What a failed child said last, else its error. */
+const lastSaid = (e: unknown): string => {
+  const said = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+  return said.split("\n").at(-1) ?? "";
+};
 
 export const realProbes: Probes = {
   exists: (path) => existsSync(path),
@@ -54,15 +65,15 @@ export const realProbes: Probes = {
       return false;
     }
   },
+  follows: (main) => gitSaid(main, ["remote", "get-url", "origin"]).ok,
   fetch: (main, trunk) => {
     try {
-      git(main, ["fetch", "--quiet", "origin", trunk], 60000);
+      // No login is asked for on the terminal: a dispatcher, which has none, would get the same answer.
+      git(main, ["fetch", "--quiet", "origin", trunk], 60000, { GIT_TERMINAL_PROMPT: "0" });
+      return null;
     } catch (e) {
-      // Best effort: the last fetched copy is read.
-      const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
-      console.error(
-        `ready: fetching ${trunk} in ${main} failed, its last copy is read: ${why.split("\n").at(-1)}`,
-      );
+      // The caller says it, or counts it: the last fetched copy can still be read.
+      return lastSaid(e);
     }
   },
   dirty: (main) => {
@@ -102,63 +113,177 @@ const releasesDir = (env: Record<string, string | undefined>) =>
 /** A version without its `v` prefix. */
 const bare = (v: unknown) => String(v).trim().replace(/^v/, "");
 
+/** What a reason is about, for a caller that must not read its words. */
+export type ReasonId =
+  | "checkout"
+  | "repo"
+  | "config"
+  | "switch"
+  | "release"
+  | "fetch"
+  | "dirty"
+  | "branch"
+  | "origin"
+  | "ahead"
+  | "behind"
+  | "unread";
 /**
- * The readiness of the project whose main checkout is MAIN. MACHINE: the machine config for the
- * work switch (default: loadMachineConfig's).
+ * One reason a project isn't ready, in words, and what mends it. SOFT: it keeps no machine from being fit for the
+ * project: its work switch, which is the user's to turn on, or a trunk only behind origin's, which a dispatcher
+ * brings up to date by itself.
  */
-export function readinessOf({
-  main,
-  env = process.env,
-  probes = {},
-  fetch = true,
-  machine,
-}: {
+export type Reason = { id: ReasonId; why: string; soft: boolean; fix: string };
+/** A project's reasons, none when it is ready. */
+export type Reasons = { project: string; main: string; reasons: Reason[] };
+
+type ReadOpts = {
   main: string;
   env?: Record<string, string | undefined>;
   probes?: Partial<Probes>;
-  fetch?: boolean;
   machine?: Machine | null;
-}): Readiness {
+};
+
+/** What keeps TRUNK, checked out in MAIN, from being origin's as it is, by probes P. */
+function trunkReasons(main: string, trunk: string, p: Probes): Reason[] {
+  const reasons: Reason[] = [];
+  const no = (id: ReasonId, why: string, fix: string, soft = false) =>
+    void reasons.push({ id, why, soft, fix });
+  const at = `git -C ${shWord(main)}`;
+  const dirty = p.dirty(main);
+  if (dirty)
+    no(
+      "dirty",
+      `its checkout has uncommitted changes (${dirty} file(s))`,
+      `${at} status: commit or undo them`,
+    );
+  const on = p.branch(main);
+  if (on !== trunk)
+    no(
+      "branch",
+      `it isn't on ${trunk} (${on ? `on ${on}` : "no branch checked out"})`,
+      `${at} switch ${trunk}`,
+    );
+  const c = p.counts(main, trunk);
+  if (!c) no("origin", `no origin/${trunk} to compare ${trunk} with`, `${at} fetch origin ${trunk}`);
+  else {
+    if (c.ahead)
+      no(
+        "ahead",
+        `${trunk} is ${c.ahead} commit(s) ahead of origin/${trunk}`,
+        `${at} log origin/${trunk}..${trunk}: push or drop them`,
+      );
+    if (c.behind)
+      no(
+        "behind",
+        `${trunk} is ${c.behind} commit(s) behind origin/${trunk}`,
+        `${at} pull --ff-only`,
+        !c.ahead,
+      );
+  }
+  return reasons;
+}
+
+/** What keeps MAIN's project from a start here; FETCH brings origin's trunk first, and answers its reason when it couldn't. */
+function read(
+  { main, env = process.env, probes = {}, machine }: ReadOpts,
+  fetch: (p: Probes, trunk: string) => Reason | null,
+): Reasons {
   const p = { ...realProbes, ...probes };
-  const why: string[] = [];
-  const out = (project: string) => ({ project, main, ready: why.length === 0, why });
   const folder = basename(main);
-  if (!p.exists(main)) {
-    why.push(`no checkout at ${main}`);
-    return out(folder);
-  }
-  if (!p.isRepo(main)) {
-    why.push(`${main} isn't a git repo`);
-    return out(folder);
-  }
+  const only = (id: ReasonId, why: string, fix: string): Reasons => ({
+    project: folder,
+    main,
+    reasons: [{ id, why, soft: false, fix }],
+  });
+  if (!p.exists(main))
+    return only("checkout", `no checkout at ${main}`, `git clone <its URL> ${shWord(main)}`);
+  if (!p.isRepo(main))
+    return only(
+      "repo",
+      `${main} isn't a git repo`,
+      `name its main checkout in the machine config, or clone it there`,
+    );
   let config;
   try {
     config = loadConfig({ path: configIn(main) ?? join(main, CONFIG_NAME), env }).config;
   } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
-    why.push(`its project config doesn't load (${e.problems.join("; ")})`);
-    return out(folder);
+    const why = `its project config doesn't load (${e.problems.join("; ")})`;
+    return only("config", why, `mend it, then run in ${main}: risa config check`);
   }
+  const reasons: Reason[] = [];
   const sw = workSwitch({ main, config, machine, env });
-  if (!sw.on) why.push(`its work switch is off (${sw.why})`);
+  if (!sw.on)
+    reasons.push({
+      id: "switch",
+      why: `its work switch is off (${sw.why})`,
+      soft: true,
+      fix: `set "work": true for it in the machine config`,
+    });
   if (config.risaVersion) {
     const dir = join(releasesDir(env), `v${bare(config.risaVersion)}`);
+    const install = `risa install ${bare(config.risaVersion)}`;
     if (!p.exists(dir))
-      why.push(`the release it pins isn't installed (${dir}): \`risa install ${bare(config.risaVersion)}\``);
+      reasons.push({
+        id: "release",
+        why: `the release it pins isn't installed (${dir}): \`${install}\``,
+        soft: false,
+        fix: install,
+      });
   }
   const trunk = config.branches.trunk;
-  if (fetch) p.fetch(main, trunk);
-  const dirty = p.dirty(main);
-  if (dirty) why.push(`its checkout has uncommitted changes (${dirty} file(s))`);
-  const on = p.branch(main);
-  if (on !== trunk) why.push(`it isn't on ${trunk} (${on ? `on ${on}` : "no branch checked out"})`);
-  const c = p.counts(main, trunk);
-  if (!c) why.push(`no origin/${trunk} to compare ${trunk} with`);
-  else {
-    if (c.ahead) why.push(`${trunk} is ${c.ahead} commit(s) ahead of origin/${trunk}`);
-    if (c.behind) why.push(`${trunk} is ${c.behind} commit(s) behind origin/${trunk}`);
-  }
-  return out(storeNameOf(config));
+  const unfetched = fetch(p, trunk);
+  if (unfetched) reasons.push(unfetched);
+  return { project: storeNameOf(config), main, reasons: [...reasons, ...trunkReasons(main, trunk, p)] };
+}
+
+/**
+ * The readiness of the project whose main checkout is MAIN. MACHINE: the machine config for the
+ * work switch (default: loadMachineConfig's).
+ */
+export function readinessOf({ fetch = true, ...opts }: ReadOpts & { fetch?: boolean }): Readiness {
+  const { project, main, reasons } = read(opts, (p, trunk) => {
+    const failed = fetch ? p.fetch(opts.main, trunk) : null;
+    // Best effort: the last fetched copy is read.
+    if (failed)
+      console.error(`ready: fetching ${trunk} in ${opts.main} failed, its last copy is read: ${failed}`);
+    return null;
+  });
+  return { project, main, ready: reasons.length === 0, why: reasons.map((r) => r.why) };
+}
+
+/**
+ * The reasons of each repo MACHINE lists, in its order, for a check of the machine: origin is always fetched, and a
+ * fetch that fails is a reason of its own, as a checkout it fails in takes no work (checkoutFit); one with no origin has
+ * nothing to follow, and is fit as it stands there too. A project whose reading throws says so as `unread`.
+ */
+export function reasonsAll({
+  env = process.env,
+  probes,
+  machine,
+}: Omit<ReadOpts, "main" | "machine"> & { machine: Machine }): Reasons[] {
+  return machine.repos.map(({ path: main }) => {
+    try {
+      let follows = true;
+      const all = read({ main, env, probes, machine }, (p, trunk) => {
+        follows = p.follows(main);
+        const failed = follows && p.fetch(main, trunk);
+        return failed
+          ? {
+              id: "fetch",
+              why: `origin's ${trunk} couldn't be fetched (${failed})`,
+              soft: false,
+              fix: "sign git in: gh auth setup-git (an https origin), or add this machine's SSH key to GitHub",
+            }
+          : null;
+      });
+      return follows ? all : { ...all, reasons: all.reasons.filter((r) => r.id !== "origin") };
+    } catch (e) {
+      const why = `it couldn't be read (${lastSaid(e)})`;
+      const fix = `see what git says: git -C ${shWord(main)} status`;
+      return { project: basename(main), main, reasons: [{ id: "unread", why, soft: false, fix }] };
+    }
+  });
 }
 
 /** Whether a checkout may take new work: fit (FORWARDED: its trunk was fast-forwarded just now), or why not. */
@@ -178,8 +303,7 @@ function gitSaid(
     });
     return { ok: true, out: out.trim() };
   } catch (e) {
-    const said = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
-    return { ok: false, err: said.split("\n").pop() ?? "" };
+    return { ok: false, err: lastSaid(e) };
   }
 }
 

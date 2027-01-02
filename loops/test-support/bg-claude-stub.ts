@@ -3,7 +3,8 @@
 // `stop`, as headless.test.mjs's stub does, and records each call. Its row's pid is STUB_PID
 // when set, else 1 (a process that always runs, so headless.ts reads a start for it).
 // STUB_BG_FAIL: a `--bg` whose arguments hold that word exits 1 with a line (a launch that
-// didn't start). STUB_RM_FAIL: `rm` exits 1. The calls and the row live in the folder the stub
+// didn't start). STUB_RM_FAIL: `rm` exits 1. STUB_BG_ANSWER: a `--bg` also writes its conversation
+// under its account's folder, the prompt and that text as the answer. The calls and the row live in the folder the stub
 // is written to. The stub is bash, which answers `agents`, asked on most ticks, with no node
 // start, and hands any other call to a node program beside it.
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -40,6 +41,15 @@ if (a[0] === "--bg") {
   console.log("backgrounded · " + id + " · " + name);
   fs.writeFileSync(rowFile, JSON.stringify({ pid: Number(process.env.STUB_PID || 1), id, cwd: process.cwd(),
     kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }));
+  const said = process.env.STUB_BG_ANSWER;
+  if (said) {
+    const home = process.env.CLAUDE_CONFIG_DIR || path.join(process.env.HOME, ".claude");
+    const at = path.join(home, "projects", process.cwd().replace(/[^A-Za-z0-9]/g, "-"));
+    fs.mkdirSync(at, { recursive: true });
+    const row = (type, text) => JSON.stringify({ type, timestamp: new Date().toISOString(),
+      message: { role: type, id: "m-" + type, content: [{ type: "text", text }] } }) + "\\n";
+    fs.writeFileSync(path.join(at, sid + ".jsonl"), row("user", a.at(-1)) + row("assistant", said));
+  }
 } else if (a[0] === "stop") {
   fs.rmSync(rowFile, { force: true });
   console.log("stopped " + a[1]);
