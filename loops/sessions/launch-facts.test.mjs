@@ -2,6 +2,7 @@
 import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import names from "../roles/names.json" with { type: "json" };
 import { adapterFor } from "../providers/door.ts";
 import { launchSettings } from "../providers/claude/settings.ts";
 import { keepFleetMode, setFleetMode } from "../providers/fleet-mode.ts";
@@ -80,6 +81,17 @@ describe("a session's launch", () => {
       expect(gather(kind).drops?.includes("skills"), kind).toBe(kind !== "plan");
     }
     expect(gather("hotfix").drops).toEqual([]);
+  });
+
+  it("gives full access to a topic's builder and a hotfix alone, and to none where the machine keeps the sandbox (RISA-6046)", () => {
+    const full = (/** @type {any} */ over = {}) =>
+      names.kinds.filter((kind) => gather(kind, { background: true, cli: "codex", ...over }).fullAccess);
+    expect(full()).toEqual(["hotfix"]);
+    // The mark counts on a topic's own session alone.
+    expect(full({ builder: true })).toEqual(["hotfix", "prd"]);
+    const machine = join(root, "sandboxed.json");
+    writeFileSync(machine, JSON.stringify({ repos: [], builder: { sandbox: true } }));
+    expect(full({ builder: true, env: { ...env, RISA_MACHINE_CONFIG: machine } })).toEqual([]);
   });
 
   it("hands its program those drops as settings, over its own hooks and environment", () => {

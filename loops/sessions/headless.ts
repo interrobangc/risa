@@ -7,7 +7,7 @@
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.ts; RISA_HEADLESS_WAIT: the seconds a launch
 // waits for its session to show, default 30). A launch prints the record's fields, key=value lines, for
 // session.sh to write; exit 1 with one line on stderr, and nothing left running, when it fails:
-//   node headless.ts launch <name> <kind> --display <d> [--role <r>] [--interactive true|false] [--cli <program>] -- <words…>
+//   node headless.ts launch <name> <kind> --display <d> [--role <r>] [--interactive true|false] [--builder true] [--cli <program>] -- <words…>
 //       a fresh session. The words are session.sh's (its program reads them). It makes the launch's own id (launchId,
 //       the session's RISA_SESSION_ID, which the heartbeat keys on, RISA-2577); the program picks the session's
 //       (sessionId, bgId). The files a launch writes go in <sessions dir>/.headless: not beside the records,
@@ -81,8 +81,9 @@ function launch(
     display,
     role,
     interactive,
+    builder,
     cli,
-  }: { display: string; role?: string; interactive?: boolean; cli?: string },
+  }: { display: string; role?: string; interactive?: boolean; builder?: boolean; cli?: string },
   words: string[],
 ) {
   if (!HEADLESS_KINDS.includes(kind))
@@ -99,6 +100,7 @@ function launch(
     kind,
     role,
     interactive,
+    builder,
     cli,
     background: true,
     words: program.words(words),
@@ -405,7 +407,7 @@ function recordEnd(name: string, record: SessionRecord | null) {
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--interactive true|false] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> [--if-live] [<process> [<pid> [--judged]]] | stop <name> --as <record> | attach-line <name>";
+    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--interactive true|false] [--builder true] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> [--if-live] [<process> [<pid> [--judged]]] | stop <name> --as <record> | attach-line <name>";
   try {
     if (!name) throw new Refusal(usage);
     if (cmd === "launch") {
@@ -427,12 +429,18 @@ if (isMain(import.meta.url)) {
           "--display": display,
           "--role": role,
           "--interactive": mark,
+          "--builder": builds,
           "--cli": cli,
           ...unknown
         } = given;
         if (!kind || !display || cli === "" || Object.keys(unknown).length) throw new Refusal(usage);
         fields = held(() =>
-          launch(name, kind, { display, role, interactive: mark === "true", cli }, claudeArgs),
+          launch(
+            name,
+            kind,
+            { display, role, interactive: mark === "true", builder: builds === "true", cli },
+            claudeArgs,
+          ),
         );
       }
       for (const [k, v] of Object.entries(fields))

@@ -191,6 +191,8 @@ export type LaunchAsk = {
   role?: string | null;
   /** The mark this start gives it (session.sh --interactive). */
   interactive?: boolean;
+  /** A topic's session that builds it (session.sh's builder-topic.ts). */
+  builder?: boolean;
   /** The program; none: the default one. */
   cli?: string | null;
   background: boolean;
@@ -296,6 +298,9 @@ export function launchOf(ask: LaunchAsk): Launch {
       by: record?.by as string | undefined,
     }),
     writable: [...homeFolders(env), ...(main ? [join(main, ".loops"), join(main, ".git")] : [])],
+    // Who builds and lands works as on a program with no sandbox (RISA-6046); every other session keeps it.
+    fullAccess:
+      (kind === "hotfix" || (kind === "prd" && ask.builder === true)) && machine?.builder?.sandbox !== true,
     companion: program.can.companion ? companionOf(program.id) : undefined,
   };
 }

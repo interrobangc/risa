@@ -28,6 +28,8 @@ export interface ThreadStartParams {
   cwd?: string | null;
   model?: string | null;
   approvalPolicy?: string | null;
+  /** Who judges what the policy asks about: `auto_review` is Codex's own reviewer. */
+  approvalsReviewer?: string | null;
   sandbox?: string | null;
   config?: Record<string, unknown> | null;
   developerInstructions?: string | null;
@@ -44,6 +46,8 @@ export interface TurnStartParams {
   cwd?: string | null;
   model?: string | null;
   approvalPolicy?: string | null;
+  /** As ThreadStartParams'. */
+  approvalsReviewer?: string | null;
   sandboxPolicy?: SandboxPolicy | null;
 }
 export interface TurnSteerParams {
@@ -143,7 +147,7 @@ export interface CodexRpc {
   request<T = any>(method: string, params?: unknown): Promise<T>;
   /** Sends a notification (no reply). */
   notify(method: string, params?: unknown): void;
-  /** Subscribes FN to the notifications named METHOD (or to the client's own faults, `RPC_FAULT`); the returned
+  /** Subscribes FN to the notifications named METHOD, or the server requests, each declined by then (or to the client's own faults, `RPC_FAULT`); the returned
    * function unsubscribes. */
   on<T = any>(method: string, fn: (params: T) => void): () => void;
   /** Ends the child (SIGTERM) and rejects what is pending. */
@@ -222,6 +226,7 @@ export async function connect(child: CodexChild, opts: { version?: string } = {}
           ? { id: msg.id, result: decline }
           : { id: msg.id, error: { code: -32601, message: `risa declines ${msg.method}` } },
       );
+      for (const fn of subs.get(msg.method) ?? []) fn(msg.params);
     } else if (hasId) {
       const p = pending.get(msg.id);
       if (!p) return;

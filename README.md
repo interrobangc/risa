@@ -114,6 +114,13 @@ wins. It is read as a topic starts and takes no mark off a row; the flag `slices
 that one topic on slices. Set it only once every project on the machine pins a release that
 reads it: an older one refuses the key.
 
+A builder's or a hotfix's session on Codex runs with no sandbox, as on Claude, and so do the jobs it
+starts; Codex's own reviewer judges the commands Codex flags (an `rm -f`). Every other Codex session and
+job keeps its sandbox. `"builder": { "sandbox": true }` puts it back for those two, from each session's next fresh
+start. What a project's Codex sessions run is on record in
+`.loops/.sessions/.headless/codex-commands.jsonl` of its main checkout: each command's start and end with its
+folder, time and exit, what was typed into it, and what was refused. It stays when a session is removed.
+
 `usage` sets the dispatcher's usage lines, in percent of each plan window, the same on
 every plan: at a `drain` line nothing new starts, plans or reopens; at a `stop` line the
 managed lanes end. Any part left out keeps its default, shown here:

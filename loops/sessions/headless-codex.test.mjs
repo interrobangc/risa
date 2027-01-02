@@ -278,6 +278,9 @@ describe("session.sh --headless --cli codex", () => {
     // The thread: the model, the project, and the records, heartbeats and commits writable.
     const [start] = sent("thread/start");
     expect(start.params).toMatchObject({ model: "gpt-test", cwd: realpathSync(project) });
+    // A slice keeps the sandbox; what it runs is on the project's one record (RISA-6046).
+    expect(start.params.sandbox).toBe("workspace-write");
+    expect(s.commands).toBe(join(sessions, ".headless", "codex-commands.jsonl"));
     expect(start.params.config["sandbox_workspace_write.writable_roots"]).toEqual(
       expect.arrayContaining([join(project, ".loops"), join(project, ".git")]),
     );
@@ -310,6 +313,41 @@ describe("session.sh --headless --cli codex", () => {
     expect(record().ended).toBeTruthy();
     // Never Claude's stop: Claude Code's daemon has no such session.
     expect(existsSync(join(state, "claude-calls"))).toBe(false);
+  });
+
+  it("starts a topic's builder, by its row's mark, with full access, and without the mark in the sandbox (RISA-6046)", async () => {
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const backlog = join(project, config.paths.backlog);
+    mkdirSync(dirname(backlog), { recursive: true });
+    const headless = join(sessions, ".headless");
+    try {
+      for (const [topic, flags, full] of /** @type {const} */ ([
+        ["quay", "builder", true],
+        ["cove", "—", false],
+      ])) {
+        writeFileSync(
+          backlog,
+          `# Backlog\n\n${config.backlog?.registryHeading ?? "## PRDs"}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`${topic}\` | ${flags} | — | — | — |\n\n## Items\n`,
+        );
+        const name = `prd-${topic}`;
+        const words = ["--headless", "--cli", "codex", "--", "--model", "gpt-test", "a prompt"];
+        const r = run("session.sh", [name, ...words]);
+        const state = join(headless, `${name}.codex.state.json`);
+        try {
+          expect(r.status, r.stderr).toBe(0);
+          const s = JSON.parse(readFileSync(join(headless, `${name}.codex.spec.json`), "utf8"));
+          expect(s.fullAccess, topic).toBe(full);
+        } finally {
+          if (existsSync(state)) {
+            const { pid } = JSON.parse(readFileSync(state, "utf8"));
+            killGroup(pid);
+            await ended(pid);
+          }
+        }
+      }
+    } finally {
+      rmSync(backlog, { force: true });
+    }
   });
 
   it("lets a session in a worktree write its own git folder and Risa's home folders, never the releases (RISA-4381)", () => {

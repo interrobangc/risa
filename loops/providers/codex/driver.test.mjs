@@ -6,6 +6,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { lineWith } from "../../test-support/line-with.ts";
@@ -885,6 +886,95 @@ describe("codex-driver companion", CASE, () => {
     await wait(() => d.state()?.turnId === "turn-1" && d.state().status === "idle");
     await sleep(400);
     expect(d.sent("turn/start")).toHaveLength(1);
+  });
+});
+
+describe("full access and the record (RISA-6046)", CASE, () => {
+  const item = (/** @type {string} */ method, /** @type {object} */ over = {}) => ({
+    method,
+    params: { item: { type: "commandExecution", id: "c1", command: "bash", cwd: "/work", ...over } },
+  });
+  const DENIED = item("item/completed", {
+    ...{ status: "failed", exitCode: 1, durationMs: 40 },
+    aggregatedOutput: "touch: /a: Operation not permitted",
+  });
+
+  it("keeps the sandbox, every approval refused, unless the spec says full access; then Codex's reviewer judges", async () => {
+    const bound = start();
+    await bound.running();
+    const [thread, turn] = ["thread/start", "turn/start"].map((m) => bound.sent(m)[0].params);
+    expect(thread).toMatchObject({ sandbox: "workspace-write", approvalPolicy: "never" });
+    expect(turn).toMatchObject({ sandboxPolicy: { type: "workspaceWrite" }, approvalPolicy: "never" });
+    expect(thread.approvalsReviewer ?? turn.approvalsReviewer).toBeUndefined();
+
+    const free = start([{ on: "turn/start", send: [DENIED, completed("turn-1")] }], {
+      fullAccess: true,
+      threadId: "thread-old",
+    });
+    await wait(() => free.state()?.status === "idle" && free.sent("turn/start").length);
+    const asks = { approvalPolicy: "on-request", approvalsReviewer: "auto_review" };
+    const [resumed] = free.sent("thread/resume");
+    expect(resumed.params).toMatchObject({ sandbox: "danger-full-access", ...asks });
+    expect(resumed.params.config).toBeUndefined();
+    expect(free.sent("turn/start")[0].params).toMatchObject({
+      sandboxPolicy: { type: "dangerFullAccess" },
+      ...asks,
+    });
+    // No sandbox refused that write.
+    expect(free.logged().some((l) => l.event === "sandbox denial")).toBe(false);
+  });
+
+  it("records each command's start and end, its input and what was refused, for its owner alone, after what was there", async () => {
+    const dir = testTempDir("cmds-");
+    const commands = join(dir, "codex-commands.jsonl");
+    writeFileSync(commands, '{"event":"earlier"}\n', { mode: 0o600 });
+    const review = (/** @type {string} */ status) => ({
+      method: "item/autoApprovalReview/completed",
+      params: {
+        targetItemId: "c2",
+        action: { type: "command", command: "rm -f /work/x", cwd: "/work" },
+        review: { status, riskLevel: "high", rationale: "not asked for" },
+      },
+    });
+    const typed = (/** @type {string} */ stdin) => ({
+      method: "item/commandExecution/terminalInteraction",
+      params: { itemId: "c1", stdin },
+    });
+    const asked = {
+      id: 900,
+      method: "item/commandExecution/requestApproval",
+      params: { itemId: "c3", command: "rm -f y", cwd: "/work" },
+    };
+    const send = [
+      ...[item("item/started"), typed("ls\n"), typed(""), DENIED],
+      ...[review("approved"), review("denied"), asked, completed("turn-1")],
+    ];
+    const d = start([{ on: "turn/start", send }], { commands, fullAccess: true });
+    await wait(() => d.state()?.status === "idle" && d.sent("turn/start").length);
+    const [earlier, ...lines] = wholeLines(commands).map((l) => JSON.parse(l));
+    expect(earlier).toEqual({ event: "earlier" });
+    expect(lines).toMatchObject([
+      { event: "start", id: "c1", command: "bash", cwd: "/work" },
+      { event: "input", id: "c1", stdin: "ls\n" },
+      { event: "end", id: "c1", command: "bash", cwd: "/work", exit: 1, ms: 40, status: "failed" },
+      { event: "refused", by: "reviewer", id: "c2", status: "denied", action: { command: "rm -f /work/x" } },
+      { event: "refused", by: "driver", id: "c3", action: { command: "rm -f y" } },
+    ]);
+    for (const l of lines) {
+      expect(l.session).toBe("slice-fable-1");
+      expect(Date.parse(l.at)).toBeGreaterThan(0);
+      expect(l).not.toHaveProperty("aggregatedOutput");
+    }
+    // The request that reached the driver was answered, never left waiting.
+    await wait(() => fakeRecord(d.record).some((m) => m.id === 900 && m.result?.decision === "decline"));
+  });
+
+  it("makes the record readable by its owner alone", async () => {
+    const commands = join(testTempDir("cmds-"), "codex-commands.jsonl");
+    const d = start([{ on: "turn/start", send: [item("item/started")] }], { commands });
+    await d.running();
+    await wait(() => existsSync(commands));
+    expect(statSync(commands).mode & 0o777).toBe(0o600);
   });
 });
 

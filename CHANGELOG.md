@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Builders and hotfixes on Codex run without Codex's sandbox:** they, and the jobs they start, can now do what a Claude session can (a browser check, `ps`, a landing), which the sandbox refused. Codex's own reviewer judges the commands Codex flags; slices, orchestrators, planners, skeptics and reviews keep the sandbox. Every command of every Codex session is on record in the main checkout's `.loops/.sessions/.headless/codex-commands.jsonl`. A project does nothing; `"builder": { "sandbox": true }` in `machine.json` puts the sandbox back, once every project on the machine pins this release or later (RISA-6046)
+
 ## v0.70.0
 
 ### Changes a project may need to act on
