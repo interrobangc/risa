@@ -121,6 +121,24 @@ describe("a role's model", () => {
         expect(claude("prd", when, { flags, recorded: ran("fable") })).toBe("fable");
   });
 
+  it("puts a row's builder or its planner on Codex, each by its own flag, whatever the flags' order (RISA-6374)", () => {
+    const cli = (/** @type {string} */ role, /** @type {string[]} */ ...flags) => {
+      const { model, modelBy } = describeRole(role, { when: "open", flags, recorded: ran("sonnet") });
+      return [model.claude?.startsWith("gpt-") ? "codex" : "claude", modelBy.claude];
+    };
+    expect(cli("prd", "builder", "builder-codex")).toEqual(["codex", "row"]);
+    expect(cli("plan", "builder", "builder-codex")).toEqual(["claude", undefined]);
+    expect(cli("plan", "planner-codex")).toEqual(["codex", "row"]);
+    expect(cli("prd", "planner-codex")).toEqual(["claude", undefined]);
+    for (const flags of [
+      ["planner-codex", "design-fable"],
+      ["design-fable", "planner-codex"],
+    ]) {
+      expect(cli("plan", ...flags)).toEqual(["codex", "row"]);
+      expect(claude("review", "job", { flags })).toBe("fable");
+    }
+  });
+
   it("counts builder-fable for no session but the topic's own", () => {
     const facts = { configured: "haiku", recorded: ran("sonnet") };
     for (const role of ["coordinator", "backlog", "inbox", "tender", "plan", "slice", "hotfix", "task"])

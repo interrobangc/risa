@@ -302,10 +302,11 @@ export function launchOf(ask: LaunchAsk): Launch {
       by: record?.by as string | undefined,
     }),
     writable: [...homeFolders(env), ...(main ? [join(main, ".loops"), join(main, ".git")] : [])],
-    // Who builds and lands, and an area's lead, works as on a program with no sandbox (RISA-6046, RISA-6379);
+    // Who builds and lands, a planner and an area's lead work as on a program with no sandbox (RISA-6046, RISA-6379, RISA-6374);
     // every other session keeps it.
     fullAccess:
       (kind === "hotfix" ||
+        kind === "plan" ||
         (kind === "prd" && ask.builder === true) ||
         roleOfSession(kind, ask.role) === LEAD_ROLE) &&
       machine?.builder?.sandbox !== true,

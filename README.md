@@ -114,9 +114,9 @@ wins. It is read as a topic starts and takes no mark off a row; the flag `slices
 that one topic on slices. Set it only once every project on the machine pins a release that
 reads it: an older one refuses the key.
 
-A builder's, a hotfix's or a lead's session on Codex runs with no sandbox, as on Claude, and so do the jobs it
+A builder's, a hotfix's, a planner's or a lead's session on Codex runs with no sandbox, as on Claude, and so do the jobs it
 starts; Codex's own reviewer judges the commands Codex flags (an `rm -f`). Every other Codex session and
-job keeps its sandbox. `"builder": { "sandbox": true }` puts it back for those three, from each session's next fresh
+job keeps its sandbox. `"builder": { "sandbox": true }` puts it back for those four, from each session's next fresh
 start. What a project's Codex sessions run is on record in
 `.loops/.sessions/.headless/codex-commands.jsonl` of its main checkout: each command's start and end with its
 folder, time and exit, what was typed into it, and refusals by the reviewer, driver or a PreToolUse hook.

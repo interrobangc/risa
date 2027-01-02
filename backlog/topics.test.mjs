@@ -351,12 +351,24 @@ describe("findings", () => {
       "code-skeptic-fable",
       "skeptic-fable",
       "builder-fable",
+      "builder-codex",
+      "planner-codex",
     ]) {
       const s = reg.setRow(FORM, row("a"), [`flags+=${f}`]);
       expect(s.flags).toEqual([f]);
       expect(problems([s])).toEqual([]);
     }
     expect(() => reg.setRow(FORM, row("a"), ["flags+=design"])).toThrow(/unknown flag design/);
+  });
+
+  it("refuses two models for one builder, and takes a Codex planner beside Fable's reviews (RISA-6374)", () => {
+    const fable = row("a", { flags: ["builder", "builder-fable"] });
+    expect(() => reg.setRow(FORM, fable, ["flags+=builder-codex"])).toThrow(reg.BUILDER_MODELS);
+    expect(reg.setRow(FORM, fable, ["flags=builder,builder-codex"]).flags).toEqual([
+      "builder",
+      "builder-codex",
+    ]);
+    expect(reg.setRow(FORM, row("a"), ["flags=design-fable,planner-codex"]).flags).toHaveLength(2);
   });
 
   it("builder-fable on a running topic's row changes its flags and nothing else (RISA-5141)", () => {

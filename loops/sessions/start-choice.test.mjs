@@ -91,6 +91,18 @@ describe("startChoice", () => {
     expect(prd({ kind: "hotfix", record: codex, machine: machine({}) })).toMatchObject(codex);
   });
 
+  it("starts a row's builder or planner on Codex by its flag alone, over what it ran on and a Claude machine (RISA-6374)", () => {
+    const ran = { record: { cli: "claude", model: "opus" }, machine: null };
+    expect(prd({ ...ran, flags: ["builder", "builder-codex"] })).toMatchObject({ cli: "codex", by: "row" });
+    expect(startChoice({ kind: "plan", when: "open", flags: ["planner-codex"] })).toMatchObject({
+      cli: "codex",
+      by: "row",
+    });
+    // The flag taken off: back to the role's usual model.
+    const was = { cli: "codex", model: "gpt-6.3-astra", modelBy: row };
+    expect(prd({ record: was, flags: ["builder"], machine: null }).cli).toBe("claude");
+  });
+
   it("starts a session that never ran, or whose row's flag is gone, on the machine's entry for its role", () => {
     const usual = { cli: "codex", model: "gpt-role", effort: "high" };
     expect(prd({ machine: CODEX })).toEqual(usual);
